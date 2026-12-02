@@ -38,8 +38,10 @@ func TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart(t *testing.T) {
 	gateway := dockerGateway(t)
 	base := "http://" + gateway + ":" + port
 	probe := exec.Command("docker", "run", "--rm", "--network", "bridge", "alpine:3.22", "wget", "-qO-", base+"/deps.txt")
-	if out, err := probe.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "fetched" {
-		t.Fatalf("job network cannot reach the fixture %v %s", err, out)
+	var body, pull bytes.Buffer
+	probe.Stdout, probe.Stderr = &body, &pull
+	if err := probe.Run(); err != nil || strings.TrimSpace(body.String()) != "fetched" {
+		t.Fatalf("job network cannot reach the fixture %v %s %s", err, body.String(), pull.String())
 	}
 	source := `version: 2
 on:
