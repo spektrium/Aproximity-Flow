@@ -1,4 +1,4 @@
-.PHONY: test vet build runner-help tidy integration web-typecheck web-lint web-test web-build check compose-up
+.PHONY: test vet build runner-help tidy integration web-typecheck web-lint web-test web-build web-preview check compose-up
 
 GO ?= go
 NPM ?= npm
@@ -37,6 +37,9 @@ web-test:
 
 web-build:
 	cd web && $(NPM) run build
+
+web-preview:
+	cd web && $(NPM) run build:preview
 
 web-api:
 	cd web && $(NPM) run generate:api

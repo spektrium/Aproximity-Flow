@@ -54,3 +54,5 @@ jobs:
         run: npm run test
       - working-directory: web
         run: npm run build
+      - name: Preview build
+        run: npm run build:preview

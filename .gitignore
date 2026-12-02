@@ -3,6 +3,7 @@
 *.key
 node_modules/
 dist/
+dist-preview/
 bin/
 coverage/
 playwright-report/

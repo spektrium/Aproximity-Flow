@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { VisuallyHidden } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
+import AppButton from '../components/AppButton.vue'
 import { useSystemStore } from '../stores/system'
 
 const { t } = useI18n()
@@ -49,15 +50,15 @@ function dependencyLabel(ids: string[]) {
           {{ t('status.summary') }}
         </p>
       </div>
-      <button
-        type="button"
+      <AppButton
         class="button"
-        :disabled="pending"
+        data-testid="refresh"
+        :pending="pending"
         :aria-describedby="pending ? 'refresh-reason' : undefined"
         @click="store.load()"
       >
         {{ pending ? t('status.checking') : t('status.refresh') }}
-      </button>
+      </AppButton>
     </header>
     <p
       v-if="pending"

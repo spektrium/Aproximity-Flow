@@ -6,6 +6,7 @@ export type LocaleName = 'en' | 'ru'
 
 const themeKey = 'aflow.theme'
 const localeKey = 'aflow.locale'
+const sidebarKey = 'aflow.sidebar'
 
 function readTheme(): ThemeName {
   const stored = localStorage.getItem(themeKey)
@@ -25,6 +26,7 @@ function readLocale(): LocaleName {
 export const usePreferencesStore = defineStore('preferences', () => {
   const theme = ref<ThemeName>(readTheme())
   const locale = ref<LocaleName>(readLocale())
+  const sidebar = ref<'open' | 'collapsed'>(localStorage.getItem(sidebarKey) === 'collapsed' ? 'collapsed' : 'open')
 
   function apply() {
     document.documentElement.dataset.theme = theme.value
@@ -41,7 +43,12 @@ export const usePreferencesStore = defineStore('preferences', () => {
     locale.value = next
   }
 
+  function toggleSidebar() {
+    sidebar.value = sidebar.value === 'open' ? 'collapsed' : 'open'
+    localStorage.setItem(sidebarKey, sidebar.value)
+  }
+
   watch([theme, locale], apply, { immediate: true })
 
-  return { theme, locale, setTheme, setLocale }
+  return { theme, locale, sidebar, setTheme, setLocale, toggleSidebar }
 })
