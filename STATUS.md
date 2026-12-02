@@ -1,8 +1,8 @@
 # Состояние
 
-Фазы 00–02 выполнены. Фазы 03–11 не начаты.
+Фазы 00–03 выполнены. Фазы 04–11 не начаты.
 
-Модуль: `aproximity.dev/flow`. Версии и отложенный реестр возможностей зафиксированы в [ADR 0002](docs/adr/0002-bootstrap.md). Изоляция preview — в [ADR 0003](docs/adr/0003-preview-build.md). Локальный вход — в [ADR 0004](docs/adr/0004-local-identity.md). OpenAPI дополнен путями идентификации; пробы и каталог возможностей сохранили прежний смысл.
+Модуль: `aproximity.dev/flow`. Версии и отложенный реестр возможностей зафиксированы в [ADR 0002](docs/adr/0002-bootstrap.md). Изоляция preview — в [ADR 0003](docs/adr/0003-preview-build.md). Локальный вход — в [ADR 0004](docs/adr/0004-local-identity.md). Компилятор — в [ADR 0005](docs/adr/0005-compiler.md). OpenAPI дополнен путями идентификации; пробы и каталог возможностей сохранили прежний смысл.
 
 ## 00 — реализовано
 
@@ -137,16 +137,53 @@ PostgreSQL 18 хранит данные в `/var/lib/postgresql`, не в пре
 - `go test -race` здесь недоступен.
 - Пароль Compose и `sslmode=disable` только для локальной базы.
 
+## 03 — реализовано
+
+- Компилятор версии 1: строгий YAML, `version: 1`, defaults, stages, jobs, needs, steps, manual, optional manual, allow_failure, timeout, runner tags, явные artifact paths.
+- Неявные `needs` — все задачи предыдущей стадии. `needs: []` убирает эти рёбра. Циклы, дубли ключей, лишние aliases и зависимость обязательной задачи от optional manual отклоняются. `allow_failure` оставляет предупреждение.
+- Снимок неизменяем. Digest покрывает байты исходника и канонический граф. Повторное сохранение того же digest возвращает прежнюю строку.
+- `POST /api/v1/projects/{id}/pipeline/lint` и `POST /api/v1/projects/{id}/pipeline`. Чтение — в области проекта, запись — у владельца организации или project write/admin. Чужой проект — 404.
+- Экран `/configuration`: проверка и сохранение, граф по стадиям, RU/EN, обе темы. Запуск пайплайна не добавлен.
+
+## Проверки фазы 03
+
+Команды запускались 2026-12-02 на Windows.
+
+| Команда | Результат |
+|---|---|
+| `go test ./...` | pass |
+| `go vet ./...` | pass, замечаний нет |
+| `go test -race ./...` | не запускался: `-race` требует cgo |
+| `go test -tags=integration -count=1 ./tests/integration` | pass: готовность при трёх миграциях, идентификация, снимок и IDOR |
+| `npm run typecheck` | pass |
+| `npm run lint` | pass |
+| `npm run test` | pass, 7 файлов, 13 тестов |
+| `npm run build` | pass; в `dist` нет `aflow-preview-fixture` |
+| Playwright `e2e/compiler.spec.ts` | pass: проверка, сохранение, светлая и тёмная темы, RU, 1366, прямой URL `/pipelines` остаётся недоступным |
+
+Скриншоты: `artifacts/screenshots/phase-03/configuration-light-1440.png`, `configuration-dark-1440.png`, `configuration-dark-ru-1366.png`.
+
+## Миграции
+
+`00003_pipeline_snapshots` создаёт таблицу снимков. Один `down` удаляет её и оставляет идентичность и phase `00`. Дальше откат совпадает с фазой 02. Проверено `TestMigrationReadinessRollback`.
+
+## Риски
+
+- Снимок не ставится в очередь. Capability `pipelines` выключена.
+- Rules и expressions не принимаются.
+- Лимит aliases — 8 узлов. Это ограничение документа, не песочница выполнения.
+- `go test -race` здесь недоступен.
+
 ## Дальше
 
-Фаза 03: компилятор конвейеров. Идентификация её не начинает.
+Фаза 04: очередь и состояния выполнения. Компилятор её не запускает.
 
 | Фаза | Статус | Проверки |
 |---|---|---|
 | 00 | done | см. таблицу фазы 00 |
 | 01 | done | см. таблицу фазы 01 |
 | 02 | done | см. таблицу фазы 02 |
-| 03 | planned | не запускались |
+| 03 | done | см. таблицу фазы 03 |
 | 04 | planned | не запускались |
 | 05 | planned | не запускались |
 | 06 | planned | не запускались |

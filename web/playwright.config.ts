@@ -29,5 +29,10 @@ export default defineConfig({
       testMatch: /identity\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], baseURL: statusURL },
     },
+    {
+      name: 'compiler',
+      testMatch: /compiler\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+    },
   ],
 })

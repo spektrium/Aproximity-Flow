@@ -53,7 +53,7 @@ func TestCatalogInvariants(t *testing.T) {
 	if !Enabled("platform.health") {
 		t.Fatal("health should be enabled")
 	}
-	if !Enabled("identity") || !Enabled("organizations") || !Enabled("projects") {
+	if !Enabled("identity") || !Enabled("organizations") || !Enabled("projects") || !Enabled("configuration") {
 		t.Fatal("identity scope should be enabled")
 	}
 	if Enabled("pipelines") || Enabled("missing") {

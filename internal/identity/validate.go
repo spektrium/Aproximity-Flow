@@ -32,8 +32,9 @@ var (
 )
 
 const (
-	sessionCookie = "aflow_session"
-	csrfCookie    = "aflow_csrf"
+	// SessionCookie is the HttpOnly session cookie. CSRFCookie is readable by the page.
+	SessionCookie = "aflow_session"
+	CSRFCookie    = "aflow_csrf"
 )
 
 // FieldFailure is one validation error.

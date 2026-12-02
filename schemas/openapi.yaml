@@ -548,6 +548,90 @@ paths:
       responses:
         "204":
           description: Grant removed.
+  /api/v1/projects/{id}/pipeline/lint:
+    post:
+      operationId: lintPipeline
+      tags: [identity]
+      summary: Compile a pipeline document without storing it
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineSource"
+      responses:
+        "200":
+          description: The compiled snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineLint"
+        "400":
+          description: The document was rejected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The project is outside the caller's scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/pipeline:
+    get:
+      operationId: getPipelineSnapshot
+      tags: [identity]
+      summary: Latest immutable pipeline snapshot
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: The newest snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRecord"
+        "404":
+          description: No snapshot is visible to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: savePipelineSnapshot
+      tags: [identity]
+      summary: Store a compiled snapshot
+      description: The same digest returns the existing row. The source is not written to logs.
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineSource"
+      responses:
+        "201":
+          description: Snapshot stored or reused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRecord"
+        "400":
+          description: The document was rejected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The caller cannot maintain the project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   parameters:
     UUID:
@@ -929,3 +1013,56 @@ components:
         role:
           type: string
           enum: [admin, write, read]
+    PipelineSource:
+      type: object
+      required: [source]
+      properties:
+        source:
+          type: string
+    PipelineSnapshot:
+      type: object
+      required: [compiler_version, name, stages, jobs, warnings, digest]
+      properties:
+        compiler_version:
+          type: string
+        name:
+          type: string
+        stages:
+          type: array
+          items:
+            type: string
+        jobs:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        warnings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        digest:
+          type: string
+    PipelineLint:
+      type: object
+      required: [snapshot]
+      properties:
+        snapshot:
+          $ref: "#/components/schemas/PipelineSnapshot"
+    PipelineRecord:
+      type: object
+      required: [id, project_id, source, snapshot, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        source:
+          type: string
+        snapshot:
+          $ref: "#/components/schemas/PipelineSnapshot"
+        created_at:
+          type: string
+          format: date-time

@@ -13,6 +13,7 @@ describe('production routes', () => {
       '/organizations/:id',
       '/projects',
       '/projects/:id/settings',
+      '/configuration',
       '/:pathMatch(.*)*',
     ])
     expect(routes.map((route) => route.path)).not.toContain('/pipelines')

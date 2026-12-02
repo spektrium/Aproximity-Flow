@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/config"
@@ -207,6 +208,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Draining: &draining,
 		WebRoot:  webRoot,
 		Identity: &identity.Handler{Service: accounts, Log: log, Secure: cfg.Environment == config.EnvProduction},
+		Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

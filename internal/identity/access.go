@@ -32,6 +32,15 @@ func OwnerChangeDecision(currentRole, nextRole string, ownerCount int) bool {
 	return ownerCount > 1
 }
 
+// CanWriteProject allows organization managers and project writers. Read is not enough.
+func CanWriteProject(orgRole, projectRole string) bool {
+	switch orgRole {
+	case "owner", "admin":
+		return true
+	}
+	return projectRole == "admin" || projectRole == "write"
+}
+
 // CanReadProject is deny-by-default. Platform admin does not bypass the organization.
 func CanReadProject(orgRole, projectRole string) bool {
 	switch orgRole {

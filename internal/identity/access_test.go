@@ -36,6 +36,12 @@ func TestProjectAccessIsDenyByDefault(t *testing.T) {
 	if !CanReadProject("owner", "") || !CanReadProject("admin", "") || !CanReadProject("member", "read") {
 		t.Fatal("expected readers")
 	}
+	if CanWriteProject("member", "read") || CanWriteProject("", "") {
+		t.Fatal("read is not write")
+	}
+	if !CanWriteProject("owner", "") || !CanWriteProject("member", "write") || !CanWriteProject("member", "admin") {
+		t.Fatal("expected writers")
+	}
 	if CanAssignRole("admin", "owner") || CanAssignRole("member", "member") {
 		t.Fatal("role assignment")
 	}

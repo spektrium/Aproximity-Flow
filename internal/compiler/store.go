@@ -1,0 +1,130 @@
+package compiler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"aproximity.dev/flow/internal/identity"
+)
+
+// Record is one stored snapshot. Rows are not updated.
+type Record struct {
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"project_id"`
+	Source    string    `json:"source"`
+	Snapshot  Snapshot  `json:"snapshot"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Store persists immutable pipeline snapshots.
+type Store struct {
+	Pool     *pgxpool.Pool
+	Accounts *identity.Service
+	Now      func() time.Time
+}
+
+func (s *Store) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// Lint compiles a document when the caller can read the project.
+func (s *Store) Lint(ctx context.Context, actor, projectID uuid.UUID, source string) (Snapshot, error) {
+	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+		return Snapshot{}, err
+	}
+	return Compile([]byte(source))
+}
+
+// Save stores a new snapshot when the caller can maintain the project.
+func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, requestID string) (Record, error) {
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
+		return Record{}, err
+	}
+	if !canMaintain(project.Role) {
+		return Record{}, identity.ErrForbidden
+	}
+	snapshot, err := Compile([]byte(source))
+	if err != nil {
+		return Record{}, err
+	}
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		return Record{}, err
+	}
+	record := Record{ID: uuid.New(), ProjectID: projectID, Source: source, Snapshot: snapshot, CreatedAt: s.now()}
+	err = s.Pool.QueryRow(ctx, `
+		INSERT INTO pipeline_snapshots (id, project_id, source_yaml, compiled, compiler_version, digest, created_by, created_at)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+		ON CONFLICT (project_id, digest) DO NOTHING
+		RETURNING id, created_at`,
+		record.ID, projectID, source, string(encoded), snapshot.CompilerVersion, snapshot.Digest, actor, record.CreatedAt,
+	).Scan(&record.ID, &record.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		existing, err := s.byDigest(ctx, projectID, snapshot.Digest)
+		if err != nil {
+			return Record{}, err
+		}
+		return existing, nil
+	}
+	if err != nil {
+		return Record{}, err
+	}
+	if _, err := s.Pool.Exec(ctx, `
+		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
+		VALUES ($1, $2, 'compiler.snapshot', $3, 'ok', $4, $5)`,
+		uuid.New(), actor, record.ID.String(), requestID, record.CreatedAt); err != nil {
+		return Record{}, err
+	}
+	return record, nil
+}
+
+// Latest returns the newest snapshot in the caller's scope.
+func (s *Store) Latest(ctx context.Context, actor, projectID uuid.UUID) (Record, error) {
+	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+		return Record{}, err
+	}
+	record, err := s.scan(s.Pool.QueryRow(ctx, `
+		SELECT id, project_id, source_yaml, compiled, created_at
+		FROM pipeline_snapshots WHERE project_id = $1
+		ORDER BY created_at DESC LIMIT 1`, projectID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Record{}, identity.ErrNotFound
+	}
+	return record, err
+}
+
+func (s *Store) byDigest(ctx context.Context, projectID uuid.UUID, digest string) (Record, error) {
+	return s.scan(s.Pool.QueryRow(ctx, `
+		SELECT id, project_id, source_yaml, compiled, created_at
+		FROM pipeline_snapshots WHERE project_id = $1 AND digest = $2`, projectID, digest))
+}
+
+func (s *Store) scan(row pgx.Row) (Record, error) {
+	var record Record
+	var compiled []byte
+	err := row.Scan(&record.ID, &record.ProjectID, &record.Source, &compiled, &record.CreatedAt)
+	if err != nil {
+		return Record{}, err
+	}
+	if err := json.Unmarshal(compiled, &record.Snapshot); err != nil {
+		return Record{}, err
+	}
+	return record, nil
+}
+
+func canMaintain(role string) bool {
+	if role == "owner" || role == "admin" {
+		return identity.CanWriteProject(role, "")
+	}
+	return identity.CanWriteProject("member", role)
+}

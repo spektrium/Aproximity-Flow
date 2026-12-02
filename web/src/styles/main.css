@@ -491,6 +491,10 @@ th {
   white-space: pre-wrap;
 }
 
+.stage-board { display: flex; gap: 12px; overflow: auto; align-items: flex-start; }
+.stage-board section { min-width: 180px; display: grid; gap: 8px; }
+.stage-board .dag-node { position: static; width: auto; white-space: normal; }
+.compiler textarea { min-height: 320px; }
 .auth-card { max-width: 440px; margin: 48px auto; }
 .form-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .form-row .field { flex: 1 1 180px; }

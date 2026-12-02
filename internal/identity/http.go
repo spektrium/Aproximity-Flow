@@ -70,7 +70,7 @@ func (h *Handler) issueCSRF(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	h.setCookie(w, csrfCookie, token, time.Now().Add(12*time.Hour), false)
+	h.setCookie(w, CSRFCookie, token, time.Now().Add(12*time.Hour), false)
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{"token": token})
 }
 
@@ -453,7 +453,7 @@ func (h *Handler) revokeProject(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) requireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(sessionCookie)
+		cookie, err := r.Cookie(SessionCookie)
 		if err != nil || cookie.Value == "" {
 			httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
 			return
@@ -471,7 +471,7 @@ func (h *Handler) requireSession(next http.Handler) http.Handler {
 
 func (h *Handler) requireCSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(csrfCookie)
+		cookie, err := r.Cookie(CSRFCookie)
 		header := r.Header.Get("X-CSRF-Token")
 		if err != nil || cookie.Value == "" || header == "" || !SameSecret(header, cookie.Value) {
 			httpx.WriteError(w, r, http.StatusForbidden, "csrf", "The request could not be verified.")
@@ -537,11 +537,11 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (h *Handler) setSession(w http.ResponseWriter, issued IssuedSession) {
-	h.setCookie(w, sessionCookie, issued.Token, issued.Expires, true)
+	h.setCookie(w, SessionCookie, issued.Token, issued.Expires, true)
 }
 
 func (h *Handler) clearSession(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: h.Secure, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: h.Secure, SameSite: http.SameSiteLaxMode})
 }
 
 func (h *Handler) setCookie(w http.ResponseWriter, name, value string, expires time.Time, httpOnly bool) {
