@@ -24,7 +24,7 @@
 |---|---|
 | `go test -race -count=1 ./...` | Прошёл до правки отказа симлинка. После неё тот же детектор прошёл для `cmd/runner`, `internal/engine`, `internal/executor` и `internal/compiler`. У `internal/artifacts` своих тестов нет |
 | `go test -tags=integration -count=1 ./tests/integration` | Полный прогон после правки счётчика миграций и повторно после отказа симлинка. PostgreSQL 16.15, Docker 29.1.3, образ `alpine:3.22` |
-| `TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart` | Прошёл за 14.34 с. Checkout SHA, `apk` и HTTP, артефакты, dotenv, skipped, manual, один attempt после рестарта сервера, симлинк `/etc/passwd` получил `failed` |
+| `TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart` | Прошёл локально за 14.34 с. Checkout SHA, `apk` и HTTP, артефакты, dotenv, skipped, manual, один attempt после рестарта сервера, симлинк `/etc/passwd` получил `failed`. Первый CI на `d5031e5` упал: прогресс `docker pull` попал в общий вывод пробы, хотя тело ответа было `fetched`. Проба читает stdout отдельно |
 | `TestArtifactStreamsKeepProvenanceAndLimits` | 1 МиБ, 20 МиБ, 100 МиБ, отказ сверх лимита, повторная загрузка, чужой путь, failed attempt |
 | `TestDockerSocketIsNotGrantedFromTheYAMLTag` | Метка, неверный tag и pull request сокет не получили. Доверенный grant отменён без контейнера |
 | `TestScheduleIdentityDoesNotFollowAnUnrelatedSnapshot` | Чужой снимок не стреляет. Восемь одновременных тиков дали один запуск |
