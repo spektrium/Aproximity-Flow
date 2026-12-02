@@ -17,6 +17,7 @@ import (
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/config"
 	"aproximity.dev/flow/internal/platform/db"
@@ -218,6 +219,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Identity: &identity.Handler{Service: accounts, Log: log, Secure: cfg.Environment == config.EnvProduction},
 		Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
 		Engine:   &engine.Handler{Store: queue, Log: log},
+		Logs:     &logs.Handler{Store: &logs.Store{Pool: pool, Accounts: accounts}, Log: log},
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

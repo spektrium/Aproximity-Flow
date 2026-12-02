@@ -4,6 +4,7 @@ package executor
 import (
 	"context"
 	"fmt"
+	"io"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -44,7 +45,7 @@ func (d Docker) bin() string {
 }
 
 // Run creates a workspace volume, checks out the requested SHA, and runs the steps.
-func (d Docker) Run(ctx context.Context, spec Spec) (int, error) {
+func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, error) {
 	if err := Validate(spec); err != nil {
 		return 0, err
 	}
@@ -65,7 +66,12 @@ func (d Docker) Run(ctx context.Context, spec Spec) (int, error) {
 			return 1, err
 		}
 	}
+	if output == nil {
+		output = io.Discard
+	}
 	cmd := exec.CommandContext(ctx, d.bin(), jobArgs(name, volume, spec)...)
+	cmd.Stdout = output
+	cmd.Stderr = output
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
 	if ctx.Err() != nil {

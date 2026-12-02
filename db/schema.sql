@@ -194,6 +194,15 @@ CREATE TABLE leases (
     released_at timestamptz
 );
 
+CREATE TABLE log_chunks (
+    attempt_id uuid NOT NULL REFERENCES job_attempts (id),
+    sequence bigint NOT NULL,
+    byte_offset bigint NOT NULL,
+    payload bytea NOT NULL,
+    created_at timestamptz NOT NULL,
+    PRIMARY KEY (attempt_id, sequence)
+);
+
 CREATE TABLE event_outbox (
     id uuid PRIMARY KEY,
     pipeline_id uuid NOT NULL REFERENCES pipeline_runs (id),

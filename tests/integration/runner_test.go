@@ -19,6 +19,7 @@ import (
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/executor"
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/config"
 	"aproximity.dev/flow/internal/platform/db"
 	"aproximity.dev/flow/internal/platform/health"
@@ -226,6 +227,11 @@ func (c storeClient) Renew(ctx context.Context, leaseID string, epoch int64) (en
 
 func (c storeClient) Finish(ctx context.Context, attemptID string, epoch int64, result string) error {
 	return c.store.Finish(ctx, c.token, mustParseID(attemptID), epoch, result)
+}
+
+func (c storeClient) Upload(ctx context.Context, attemptID string, epoch, sequence int64, payload []byte) error {
+	_, err := (&logs.Store{Pool: c.store.Pool, Accounts: c.store.Accounts}).Append(ctx, c.token, mustParseID(attemptID), epoch, sequence, payload)
+	return err
 }
 
 func mustParseID(id string) uuid.UUID {

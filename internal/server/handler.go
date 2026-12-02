@@ -16,6 +16,7 @@ import (
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/config"
 	"aproximity.dev/flow/internal/platform/features"
@@ -37,6 +38,7 @@ type Options struct {
 	Identity *identity.Handler
 	Compiler *compiler.Handler
 	Engine   *engine.Handler
+	Logs     *logs.Handler
 }
 
 // NewHandler builds the public HTTP handler.
@@ -81,6 +83,9 @@ func NewHandler(opts Options) http.Handler {
 		if opts.Engine != nil {
 			opts.Engine.Mount(api)
 		}
+		if opts.Logs != nil {
+			opts.Logs.Mount(api)
+		}
 		api.Get("/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
@@ -90,6 +95,12 @@ func NewHandler(opts Options) http.Handler {
 		api.NotFound(httpx.NotFound)
 		api.MethodNotAllowed(httpx.MethodNotAllowed)
 	})
+	if opts.Engine != nil {
+		opts.Engine.MountProtocol(r)
+	}
+	if opts.Logs != nil {
+		opts.Logs.MountProtocol(r)
+	}
 
 	if opts.WebRoot != nil {
 		static := staticHandler{root: opts.WebRoot}

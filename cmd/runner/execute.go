@@ -22,6 +22,10 @@ func (c runnerClient) Finish(ctx context.Context, attemptID string, epoch int64,
 	return c.protocol.Finish(attemptID, epoch, result)
 }
 
+func (c runnerClient) Upload(ctx context.Context, attemptID string, epoch, sequence int64, payload []byte) error {
+	return c.protocol.Upload(attemptID, epoch, sequence, payload)
+}
+
 func executeGrant(p *protocol, grant engine.Grant) error {
 	return agent.Execute(context.Background(), runnerClient{p}, executor.Docker{}, grant)
 }

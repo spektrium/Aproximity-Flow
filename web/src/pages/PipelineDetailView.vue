@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
+import LogPanel from '../components/LogPanel.vue'
 import { cancelRun, getRun, playJob, retryJob, type PipelineRun } from '../api/engine'
 import { apiCode } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
@@ -21,10 +22,18 @@ const pending = ref('')
 const error = ref('')
 const missing = ref(false)
 const confirmCancel = ref(false)
+const selected = ref('')
+let timer = 0
 
 onMounted(() => {
   void refresh()
+  timer = window.setInterval(() => {
+    const status = run.value?.status
+    if (status === 'queued' || status === 'running' || status === 'blocked') void refresh()
+  }, 2000)
 })
+
+onUnmounted(() => window.clearInterval(timer))
 
 async function refresh() {
   error.value = ''
@@ -39,6 +48,7 @@ async function refresh() {
     return
   }
   run.value = result.body
+  if (!selected.value && result.body.jobs[0]) selected.value = result.body.jobs[0].id
 }
 
 async function cancel() {
@@ -125,6 +135,8 @@ const stages = () => [...new Set(run.value?.jobs.map((job) => job.stage) ?? [])]
               v-for="job in jobsFor(stage)"
               :key="job.id"
               class="dag-node"
+              :data-selected="job.id === selected"
+              @click="selected = job.id"
             >
               <strong>{{ job.name }}</strong>
               <p class="caption">
@@ -148,6 +160,10 @@ const stages = () => [...new Set(run.value?.jobs.map((job) => job.stage) ?? [])]
             </article>
           </section>
         </div>
+        <LogPanel
+          v-if="run.jobs.find((job) => job.id === selected)"
+          :attempts="run.jobs.find((job) => job.id === selected)?.attempts ?? []"
+        />
       </template>
       <AppModal
         :open="confirmCancel"

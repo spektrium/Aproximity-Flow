@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -186,6 +187,16 @@ func (p *protocol) Renew(leaseID string, epoch int64) (engine.Renewal, error) {
 	var renewal engine.Renewal
 	err = p.call(http.MethodPost, "/runner/v1/renew", map[string]any{"lease_id": id, "fencing_epoch": epoch}, true, &renewal)
 	return renewal, err
+}
+
+func (p *protocol) Upload(attemptID string, epoch, sequence int64, payload []byte) error {
+	id, err := uuid.Parse(attemptID)
+	if err != nil {
+		return err
+	}
+	return p.call(http.MethodPost, "/runner/v1/logs", map[string]any{
+		"attempt_id": id, "fencing_epoch": epoch, "sequence": sequence, "data": base64.StdEncoding.EncodeToString(payload),
+	}, true, nil)
 }
 
 func (p *protocol) Finish(attemptID string, epoch int64, result string) error {

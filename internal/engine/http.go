@@ -43,6 +43,10 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/runners/{id}/enrollments", h.reenroll)
 		})
 	})
+}
+
+// MountProtocol registers the outbound runner protocol on the server root.
+func (h *Handler) MountProtocol(r chi.Router) {
 	r.Post("/runner/v1/enroll", h.enroll)
 	r.Post("/runner/v1/heartbeat", h.heartbeat)
 	r.Post("/runner/v1/acquire", h.acquire)
