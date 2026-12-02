@@ -55,7 +55,7 @@ var catalog = []Feature{
 	{ID: "identity", Status: StatusImplemented, Enabled: true, Dependencies: []string{"platform.database"}},
 	{ID: "organizations", Status: StatusImplemented, Enabled: true, Dependencies: []string{"identity"}},
 	{ID: "projects", Status: StatusImplemented, Enabled: true, Dependencies: []string{"organizations"}},
-	{ID: "pipelines", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
+	{ID: "pipelines", Status: StatusImplemented, Enabled: true, Dependencies: []string{"projects"}},
 	{ID: "jobs", Status: StatusPlanned, Enabled: false, Dependencies: []string{"pipelines"}},
 	{ID: "logs", Status: StatusPlanned, Enabled: false, Dependencies: []string{"jobs"}},
 	{ID: "runners", Status: StatusPlanned, Enabled: false, Dependencies: []string{"identity"}},

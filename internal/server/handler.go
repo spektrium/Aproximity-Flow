@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/config"
@@ -35,6 +36,7 @@ type Options struct {
 	WebRoot  *os.Root
 	Identity *identity.Handler
 	Compiler *compiler.Handler
+	Engine   *engine.Handler
 }
 
 // NewHandler builds the public HTTP handler.
@@ -75,6 +77,9 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Compiler != nil {
 			opts.Compiler.Mount(api)
+		}
+		if opts.Engine != nil {
+			opts.Engine.Mount(api)
 		}
 		api.Get("/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")

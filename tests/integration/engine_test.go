@@ -1,0 +1,304 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/platform/config"
+	"aproximity.dev/flow/internal/platform/db"
+	"aproximity.dev/flow/internal/platform/health"
+	"aproximity.dev/flow/internal/server"
+)
+
+func TestEngineQueueAndLeases(t *testing.T) {
+	dsn := disposableDatabase(t)
+	ctx := context.Background()
+	files, err := db.MigrationFS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Up(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.OpenPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	accounts, err := identity.NewService(pool, "local-bootstrap-token-1", time.Hour, 2*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	clock := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	queue := &engine.Store{Pool: pool, Accounts: accounts, LeaseFor: time.Minute, Now: func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return clock
+	}}
+	advance := func(by time.Duration) {
+		mu.Lock()
+		clock = clock.Add(by)
+		mu.Unlock()
+	}
+	handler := server.NewHandler(server.Options{
+		Config:   config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second},
+		Logger:   log,
+		Store:    health.NewPGStore(pool),
+		Version:  "engine-test",
+		Identity: &identity.Handler{Service: accounts, Log: log},
+		Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
+		Engine:   &engine.Handler{Store: queue, Log: log},
+	})
+	csrf, csrfCookie := csrfToken(t, handler)
+	session := bootstrapAdmin(t, handler, csrf, csrfCookie)
+	org := decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations", map[string]string{"name": "Platform"}, []http.Cookie{session, csrfCookie}, csrf))
+	project := decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/projects", map[string]string{"name": "flow"}, []http.Cookie{session, csrfCookie}, csrf))
+	source := "version: 1\nstages: [build, test]\ndefaults:\n  image: alpine:3.22\njobs:\n  compile:\n    stage: build\n    steps: [{run: echo compile}]\n  gate:\n    stage: build\n    when: manual\n    steps: [{run: echo gate}]\n  ship:\n    stage: test\n    needs: [compile]\n    steps: [{run: echo ship}]\n"
+	saved := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipeline", map[string]string{"source": source}, []http.Cookie{session, csrfCookie}, csrf)
+	if saved.Code != http.StatusCreated {
+		t.Fatalf("snapshot %d %s", saved.Code, saved.Body.String())
+	}
+	actor := userFrom(t, handler, session)
+	_, token := createRunner(t, queue, actor, org)
+	run, created, err := queue.CreateRun(ctx, actor, mustParse(t, project), "", "test")
+	if err != nil || !created || run.Status != "queued" {
+		t.Fatalf("run %+v created %v err %v", run.Status, created, err)
+	}
+	grant, err := queue.Acquire(ctx, token)
+	if err != nil || grant == nil || grant.JobName != "compile" {
+		t.Fatalf("acquire %+v %v", grant, err)
+	}
+	if statusOf(runJobs(t, queue, actor, run.ID), "gate") != "manual" {
+		t.Fatal("manual job took a slot")
+	}
+	again, err := queue.Acquire(ctx, token)
+	if err != nil || again == nil || again.AttemptID != grant.AttemptID {
+		t.Fatalf("duplicate acquire %+v %v", again, err)
+	}
+	if err := queue.Start(ctx, token, grant.AttemptID, grant.FencingEpoch); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Finish(ctx, token, grant.AttemptID, grant.FencingEpoch, "succeeded"); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Finish(ctx, token, grant.AttemptID, grant.FencingEpoch, "succeeded"); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Finish(ctx, token, grant.AttemptID, grant.FencingEpoch, "failed"); err != engine.ErrStale {
+		t.Fatalf("changed result %v", err)
+	}
+	if statusOf(runJobs(t, queue, actor, run.ID), "ship") != "queued" {
+		t.Fatalf("ship %s", statusOf(runJobs(t, queue, actor, run.ID), "ship"))
+	}
+
+	_ = secondRun(t, queue, actor, project)
+	staleGrant, err := queue.Acquire(ctx, token)
+	if err != nil || staleGrant == nil {
+		t.Fatal(err)
+	}
+	advance(2 * time.Minute)
+	if err := queue.Finish(ctx, token, staleGrant.AttemptID, staleGrant.FencingEpoch, "succeeded"); err != engine.ErrStale {
+		t.Fatalf("stale finish %v", err)
+	}
+	if statusOf(runJobs(t, queue, actor, staleGrant.PipelineID), staleGrant.JobName) != "unknown" {
+		t.Fatal("expired finish was accepted")
+	}
+	if follow, err := queue.Acquire(ctx, token); err != nil || (follow != nil && follow.JobID == staleGrant.JobID) {
+		t.Fatalf("lost job was queued again %+v %v", follow, err)
+	}
+
+	_ = secondRun(t, queue, actor, project)
+	recoverGrant, err := queue.Acquire(ctx, token)
+	if err != nil || recoverGrant == nil {
+		t.Fatal(err)
+	}
+	advance(2 * time.Minute)
+	count, err := queue.Recover(ctx)
+	if err != nil || count != 1 {
+		t.Fatalf("recover %d %v", count, err)
+	}
+	if statusOf(runJobs(t, queue, actor, recoverGrant.PipelineID), recoverGrant.JobName) != "unknown" {
+		t.Fatal("restart did not mark the lease unknown")
+	}
+
+	raceRun := secondRun(t, queue, actor, project)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, _ = queue.Acquire(ctx, token)
+	}()
+	go func() {
+		defer wg.Done()
+		_ = queue.Cancel(ctx, actor, raceRun.ID, "race")
+	}()
+	wg.Wait()
+	for _, job := range runJobs(t, queue, actor, raceRun.ID) {
+		if job.Status == "queued" || job.Status == "ready" || job.Status == "pending" {
+			t.Fatalf("cancel race left %s %s", job.Name, job.Status)
+		}
+	}
+}
+
+func TestConcurrentAcquireTakesDistinctJobs(t *testing.T) {
+	queue, actor, project, tokens := engineFixture(t, "version: 1\nstages: [build]\ndefaults:\n  image: alpine:3.22\njobs:\n  alpha:\n    stage: build\n    steps: [{run: echo a}]\n  beta:\n    stage: build\n    steps: [{run: echo b}]\n")
+	run, _, err := queue.CreateRun(context.Background(), actor, project, "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = run
+	var grants [2]*engine.Grant
+	var wg sync.WaitGroup
+	wg.Add(2)
+	for i := range grants {
+		go func(i int) {
+			defer wg.Done()
+			grants[i], _ = queue.Acquire(context.Background(), tokens[i])
+		}(i)
+	}
+	wg.Wait()
+	if grants[0] == nil || grants[1] == nil || grants[0].JobID == grants[1].JobID {
+		t.Fatalf("grants %+v %+v", grants[0], grants[1])
+	}
+}
+
+func engineFixture(t *testing.T, source string) (*engine.Store, uuid.UUID, uuid.UUID, [2]string) {
+	t.Helper()
+	dsn := disposableDatabase(t)
+	ctx := context.Background()
+	files, err := db.MigrationFS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Up(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.OpenPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	accounts, err := identity.NewService(pool, "local-bootstrap-token-1", time.Hour, 2*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	queue := &engine.Store{Pool: pool, Accounts: accounts}
+	handler := server.NewHandler(server.Options{
+		Config:   config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second},
+		Logger:   log,
+		Store:    health.NewPGStore(pool),
+		Identity: &identity.Handler{Service: accounts, Log: log},
+		Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
+		Engine:   &engine.Handler{Store: queue, Log: log},
+	})
+	csrf, csrfCookie := csrfToken(t, handler)
+	session := bootstrapAdmin(t, handler, csrf, csrfCookie)
+	actor := userFrom(t, handler, session)
+	org := decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations", map[string]string{"name": "Platform"}, []http.Cookie{session, csrfCookie}, csrf))
+	project := mustParse(t, decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/projects", map[string]string{"name": "flow"}, []http.Cookie{session, csrfCookie}, csrf)))
+	saved := call(t, handler, http.MethodPost, "/api/v1/projects/"+project.String()+"/pipeline", map[string]string{"source": source}, []http.Cookie{session, csrfCookie}, csrf)
+	if saved.Code != http.StatusCreated {
+		t.Fatalf("snapshot %d %s", saved.Code, saved.Body.String())
+	}
+	_, first := createRunner(t, queue, actor, org)
+	_, second := createRunner(t, queue, actor, org)
+	return queue, actor, project, [2]string{first, second}
+}
+
+func bootstrapAdmin(t *testing.T, handler http.Handler, csrf string, csrfCookie http.Cookie) http.Cookie {
+	t.Helper()
+	created := call(t, handler, http.MethodPost, "/api/v1/auth/bootstrap", map[string]string{
+		"token": "local-bootstrap-token-1", "username": "ada", "email": "ada@example.com", "display_name": "Ada", "password": "correct horse battery",
+	}, []http.Cookie{csrfCookie}, csrf)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("bootstrap %d %s", created.Code, created.Body.String())
+	}
+	return cookieNamed(t, created, "aflow_session")
+}
+
+func createRunner(t *testing.T, queue *engine.Store, actor uuid.UUID, org string) (engine.Runner, string) {
+	t.Helper()
+	runner, token, err := queue.CreateRunner(context.Background(), actor, mustParse(t, org), "slot", nil, 1, "test")
+	if err != nil || token == "" {
+		t.Fatalf("runner %v", err)
+	}
+	return runner, token
+}
+
+func userFrom(t *testing.T, handler http.Handler, session http.Cookie) uuid.UUID {
+	t.Helper()
+	res := call(t, handler, http.MethodGet, "/api/v1/auth/me", nil, []http.Cookie{session})
+	var body struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || res.Code != http.StatusOK {
+		t.Fatalf("me %d %s", res.Code, res.Body.String())
+	}
+	return mustParse(t, body.User.ID)
+}
+
+func decodeID(t *testing.T, res *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || res.Code != http.StatusCreated || body.ID == "" {
+		t.Fatalf("id %d %s", res.Code, res.Body.String())
+	}
+	return body.ID
+}
+
+func mustParse(t *testing.T, id string) uuid.UUID {
+	t.Helper()
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed
+}
+
+func secondRun(t *testing.T, queue *engine.Store, actor uuid.UUID, project string) engine.Run {
+	t.Helper()
+	run, _, err := queue.CreateRun(context.Background(), actor, mustParse(t, project), "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
+func runJobs(t *testing.T, queue *engine.Store, actor uuid.UUID, runID uuid.UUID) []engine.Job {
+	t.Helper()
+	run, err := queue.GetRun(context.Background(), actor, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run.Jobs
+}
+
+func statusOf(jobs []engine.Job, name string) string {
+	for _, job := range jobs {
+		if job.Name == name {
+			return job.Status
+		}
+	}
+	return ""
+}

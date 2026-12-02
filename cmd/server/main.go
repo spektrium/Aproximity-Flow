@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/config"
@@ -199,6 +200,10 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		log.Error("identity setup failed", "error", err.Error())
 		return 1
 	}
+	queue := &engine.Store{Pool: pool, Accounts: accounts}
+	if _, err := queue.Recover(ctx); err != nil {
+		log.Warn("lease recovery skipped", "error", err.Error())
+	}
 	var draining atomic.Bool
 	handler := server.NewHandler(server.Options{
 		Config:   cfg,
@@ -209,6 +214,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		WebRoot:  webRoot,
 		Identity: &identity.Handler{Service: accounts, Log: log, Secure: cfg.Environment == config.EnvProduction},
 		Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
+		Engine:   &engine.Handler{Store: queue, Log: log},
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

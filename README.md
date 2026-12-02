@@ -79,4 +79,8 @@ aproximity-server recover --username NAME --yes
 
 ## Фаза 03 — компилятор
 
-Проверка документа без запуска: `POST /api/v1/projects/{id}/pipeline/lint`. Сохранение снимка: `POST /api/v1/projects/{id}/pipeline`. Экран — `/configuration`. Пайплайны по-прежнему не исполняются.
+Проверка документа без запуска: `POST /api/v1/projects/{id}/pipeline/lint`. Сохранение снимка: `POST /api/v1/projects/{id}/pipeline`. Экран — `/configuration`.
+
+## Фаза 04 — очередь
+
+`POST /api/v1/projects/{id}/pipelines` ставит последний снимок в очередь. Экран — `/pipelines`. Контейнеры эта сборка не запускает: задача остаётся в очереди, пока раннер организации её не арендует. Отмена, повтор и ручной запуск меняют состояние на сервере.

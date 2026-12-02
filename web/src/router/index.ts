@@ -1,6 +1,8 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import ConfigurationView from '../pages/ConfigurationView.vue'
 import LoginView from '../pages/LoginView.vue'
+import PipelineDetailView from '../pages/PipelineDetailView.vue'
+import PipelinesView from '../pages/PipelinesView.vue'
 import OrganizationView from '../pages/OrganizationView.vue'
 import OrganizationsView from '../pages/OrganizationsView.vue'
 import ProfileView from '../pages/ProfileView.vue'
@@ -22,6 +24,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects', name: 'projects', component: ProjectsView },
   { path: '/projects/:id/settings', name: 'project-settings', component: ProjectSettingsView },
   { path: '/configuration', name: 'configuration', component: ConfigurationView },
+  { path: '/pipelines', name: 'pipelines', component: PipelinesView },
+  { path: '/pipelines/:id', name: 'pipeline', component: PipelineDetailView },
   { path: '/:pathMatch(.*)*', name: 'unavailable', component: UnavailableView },
 ]
 
