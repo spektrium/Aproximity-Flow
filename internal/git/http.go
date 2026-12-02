@@ -1,0 +1,378 @@
+package git
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/platform/features"
+	"aproximity.dev/flow/internal/platform/httpx"
+)
+
+// Handler serves Git connections and the provider webhook.
+type Handler struct {
+	Store *Store
+	Log   *slog.Logger
+}
+
+// Mount registers the session routes.
+func (h *Handler) Mount(r chi.Router) {
+	r.Group(func(protected chi.Router) {
+		protected.Use(h.requireSession)
+		protected.Get("/organizations/{id}/integrations", h.list)
+		protected.Get("/integrations/{id}/deliveries", h.deliveries)
+		protected.Get("/integrations/{id}/repos", h.repos)
+		protected.Group(func(write chi.Router) {
+			write.Use(h.requireCSRF)
+			write.Post("/organizations/{id}/integrations", h.create)
+			write.Post("/organizations/{id}/integrations/probe", h.probe)
+			write.Post("/integrations/{id}/test", h.test)
+			write.Post("/integrations/{id}/rotate", h.rotate)
+			write.Post("/integrations/{id}/disable", h.disable)
+			write.Post("/integrations/{id}/sync", h.sync)
+			write.Post("/integrations/{id}/import", h.importRepo)
+		})
+	})
+}
+
+// MountProtocol registers the unsigned webhook on the server root.
+func (h *Handler) MountProtocol(r chi.Router) {
+	r.Post("/hooks/{id}", h.hook)
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	items, err := h.Store.List(r.Context(), actor, orgID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	for i := range items {
+		items[i].WebhookURL = h.hookURL(r, items[i].ID)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var body struct {
+		Provider string `json:"provider"`
+		Name     string `json:"name"`
+		BaseURL  string `json:"base_url"`
+		Token    string `json:"token"`
+		CAPEM    string `json:"ca_pem"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	item, err := h.Store.Create(r.Context(), actor, orgID, Connect{Provider: body.Provider, Name: body.Name, BaseURL: body.BaseURL, Token: body.Token, CAPEM: body.CAPEM}, httpx.RequestID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	item.WebhookURL = h.hookURL(r, item.ID)
+	httpx.WriteJSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) probe(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var body struct {
+		Provider string `json:"provider"`
+		BaseURL  string `json:"base_url"`
+		Token    string `json:"token"`
+		CAPEM    string `json:"ca_pem"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := h.Store.requireAdmin(r.Context(), actor, orgID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	base, err := authorizeURL(r.Context(), body.BaseURL, h.Store.Allow)
+	if err != nil || !providerOK(body.Provider) || body.Token == "" {
+		h.fail(w, r, ErrInvalid)
+		return
+	}
+	client, err := newClient(h.Store.Allow, body.CAPEM)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	caps, err := probe(r.Context(), client, base, body.Token)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	repos, err := listRepos(r.Context(), client, base, body.Token)
+	if err != nil {
+		repos = []Repo{}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"capabilities": caps, "repos": repos})
+}
+
+func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
+	h.action(w, r, func(actor, id uuid.UUID) (any, int, error) {
+		item, err := h.Store.Test(r.Context(), actor, id)
+		if err == nil {
+			item.WebhookURL = h.hookURL(r, item.ID)
+		}
+		return item, http.StatusOK, err
+	})
+}
+
+func (h *Handler) rotate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	h.action(w, r, func(actor, id uuid.UUID) (any, int, error) {
+		err := h.Store.Rotate(r.Context(), actor, id, body.Token, httpx.RequestID(r.Context()))
+		return nil, http.StatusNoContent, err
+	})
+}
+
+func (h *Handler) disable(w http.ResponseWriter, r *http.Request) {
+	h.action(w, r, func(actor, id uuid.UUID) (any, int, error) {
+		err := h.Store.Disable(r.Context(), actor, id, httpx.RequestID(r.Context()))
+		return nil, http.StatusNoContent, err
+	})
+}
+
+func (h *Handler) sync(w http.ResponseWriter, r *http.Request) {
+	h.action(w, r, func(actor, id uuid.UUID) (any, int, error) {
+		repos, err := h.Store.Sync(r.Context(), actor, id)
+		return map[string]any{"items": repos}, http.StatusOK, err
+	})
+}
+
+func (h *Handler) repos(w http.ResponseWriter, r *http.Request) {
+	h.action(w, r, func(actor, id uuid.UUID) (any, int, error) {
+		repos, err := h.Store.Repos(r.Context(), actor, id)
+		return map[string]any{"items": repos}, http.StatusOK, err
+	})
+}
+
+func (h *Handler) importRepo(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ExternalID string    `json:"external_id"`
+		ProjectID  uuid.UUID `json:"project_id"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	h.action(w, r, func(actor, id uuid.UUID) (any, int, error) {
+		err := h.Store.Import(r.Context(), actor, id, body.ProjectID, body.ExternalID, httpx.RequestID(r.Context()))
+		return nil, http.StatusNoContent, err
+	})
+}
+
+func (h *Handler) deliveries(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	items, err := h.Store.Deliveries(r.Context(), actor, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) hook(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil {
+		h.fail(w, r, ErrInvalid)
+		return
+	}
+	signature := r.Header.Get("X-Gitea-Signature")
+	if signature == "" {
+		signature = r.Header.Get("X-Hub-Signature-256")
+		signature = trimPrefix(signature, "sha256=")
+	}
+	err = h.Store.Receive(r.Context(), id, r.Header.Get("X-Gitea-Event"), r.Header.Get("X-Gitea-Delivery"), signature, body)
+	if errors.Is(err, ErrDuplicate) {
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"detail": "duplicate"})
+		return
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"detail": "accepted"})
+}
+
+func (h *Handler) action(w http.ResponseWriter, r *http.Request, fn func(uuid.UUID, uuid.UUID) (any, int, error)) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	body, status, err := fn(actor, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if status == http.StatusNoContent {
+		w.WriteHeader(status)
+		return
+	}
+	httpx.WriteJSON(w, status, body)
+}
+
+func (h *Handler) gate(w http.ResponseWriter, r *http.Request) bool {
+	if features.Enabled("integrations") {
+		return true
+	}
+	httpx.NotFound(w, r)
+	return false
+}
+
+func (h *Handler) hookURL(r *http.Request, id uuid.UUID) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host + "/hooks/" + id.String()
+}
+
+func (h *Handler) requireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := h.actor(w, r); !ok {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *Handler) requireCSRF(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie(identity.CSRFCookie)
+		if err != nil || cookie.Value == "" || cookie.Value != r.Header.Get("X-CSRF-Token") {
+			httpx.WriteError(w, r, http.StatusForbidden, "csrf", "The request could not be verified.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *Handler) actor(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	cookie, err := r.Cookie(identity.SessionCookie)
+	if err != nil || cookie.Value == "" {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
+		return uuid.Nil, false
+	}
+	user, _, err := h.Store.Accounts.LookupSession(r.Context(), cookie.Value)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
+		return uuid.Nil, false
+	}
+	return user.ID, true
+}
+
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound), errors.Is(err, identity.ErrNotFound):
+		httpx.NotFound(w, r)
+	case errors.Is(err, ErrForbidden), errors.Is(err, identity.ErrForbidden):
+		httpx.WriteError(w, r, http.StatusForbidden, "forbidden", "You do not have permission for this action.")
+	case errors.Is(err, ErrConflict):
+		httpx.WriteError(w, r, http.StatusConflict, "conflict", "The connection changed. Refresh and try again.")
+	case errors.Is(err, ErrInvalid):
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+	case errors.Is(err, ErrUnauthenticated):
+		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "The Git token was rejected.")
+	case errors.Is(err, ErrUnavailable):
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Git credentials are not configured.")
+	default:
+		if h.Log != nil {
+			h.Log.Error("git", "request_id", httpx.RequestID(r.Context()), "error", err.Error())
+		}
+		httpx.WriteError(w, r, http.StatusInternalServerError, "internal_error", "The server could not complete the request.")
+	}
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, dest any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dest); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+		return false
+	}
+	return true
+}
+
+func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, name))
+	if err != nil {
+		httpx.NotFound(w, r)
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func trimPrefix(value, prefix string) string {
+	if len(value) >= len(prefix) && value[:len(prefix)] == prefix {
+		return value[len(prefix):]
+	}
+	return value
+}

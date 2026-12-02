@@ -49,5 +49,15 @@ export default defineConfig({
       testMatch: /logs\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], baseURL: statusURL },
     },
+    {
+      name: 'git',
+      testMatch: /git\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+    },
+    {
+      name: 'redesign',
+      testMatch: /redesign\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: statusURL, viewport: { width: 1440, height: 900 } },
+    },
   ],
 })

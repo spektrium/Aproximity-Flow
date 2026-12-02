@@ -20,6 +20,8 @@ type Store struct {
 	Accounts *identity.Service
 	Now      func() time.Time
 	LeaseFor time.Duration
+	// Changed runs after a committed pipeline change. It must not fail that change.
+	Changed func(ctx context.Context, pipelineID uuid.UUID)
 }
 
 func (s *Store) now() time.Time {
@@ -214,6 +216,9 @@ func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idemp
 		return Run{}, false, err
 	}
 	run, err := s.loadRun(ctx, s.Pool, runID)
+	if err == nil && created {
+		s.notify(ctx, run.ID)
+	}
 	return run, created, err
 }
 
@@ -263,7 +268,7 @@ func (s *Store) ListRuns(ctx context.Context, actor, projectID uuid.UUID) ([]Run
 
 // Cancel asks executing jobs to stop and cancels the ones that have not started.
 func (s *Store) Cancel(ctx context.Context, actor, runID uuid.UUID, requestID string) error {
-	return s.withRun(ctx, actor, runID, true, func(tx pgx.Tx, jobs []jobRow) error {
+	err := s.withRun(ctx, actor, runID, true, func(tx pgx.Tx, jobs []jobRow) error {
 		now := s.now()
 		if _, err := tx.Exec(ctx, `UPDATE pipeline_runs SET cancel_requested = true WHERE id = $1`, runID); err != nil {
 			return err
@@ -286,6 +291,10 @@ func (s *Store) Cancel(ctx context.Context, actor, runID uuid.UUID, requestID st
 		}
 		return s.audit(ctx, tx, actor, "engine.run.cancel", runID.String(), requestID, now)
 	})
+	if err == nil {
+		s.notify(ctx, runID)
+	}
+	return err
 }
 
 // Play queues a manual job whose dependencies are already satisfied.
@@ -559,7 +568,7 @@ func (s *Store) Finish(ctx context.Context, token string, attemptID uuid.UUID, e
 	default:
 		return ErrInvalid
 	}
-	return s.touchAttempt(ctx, token, attemptID, epoch, func(tx pgx.Tx, attempt attemptRow, now time.Time) error {
+	err := s.touchAttempt(ctx, token, attemptID, epoch, func(tx pgx.Tx, attempt attemptRow, now time.Time) error {
 		if attempt.Status == "succeeded" || attempt.Status == "failed" || attempt.Status == "canceled" || attempt.Status == "lost" {
 			if attempt.Result == result && attempt.Status != "lost" {
 				return nil
@@ -587,6 +596,10 @@ func (s *Store) Finish(ctx context.Context, token string, attemptID uuid.UUID, e
 		}
 		return s.outbox(ctx, tx, attempt.PipelineID, "job.finished", now)
 	})
+	if err == nil {
+		s.notifyAttempt(ctx, attemptID)
+	}
+	return err
 }
 
 // Recover marks expired leases lost and does not queue the job again.
@@ -1009,6 +1022,20 @@ func (s *Store) tx(ctx context.Context, fn func(pgx.Tx) error) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func (s *Store) notify(ctx context.Context, pipelineID uuid.UUID) {
+	if s.Changed != nil && pipelineID != uuid.Nil {
+		s.Changed(ctx, pipelineID)
+	}
+}
+
+func (s *Store) notifyAttempt(ctx context.Context, attemptID uuid.UUID) {
+	var pipelineID uuid.UUID
+	if err := s.Pool.QueryRow(ctx, `SELECT j.pipeline_id FROM job_attempts a JOIN job_runs j ON j.id = a.job_id WHERE a.id = $1`, attemptID).Scan(&pipelineID); err != nil {
+		return
+	}
+	s.notify(ctx, pipelineID)
 }
 
 func (s *Store) outbox(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, kind string, now time.Time) error {

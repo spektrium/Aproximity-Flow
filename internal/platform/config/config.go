@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/url"
@@ -34,6 +35,9 @@ type Config struct {
 	BootstrapToken    string
 	SessionTTL        time.Duration
 	RememberTTL       time.Duration
+	CredentialKey     []byte
+	GitAllow          []string
+	PublicURL         string
 }
 
 // Load reads configuration from environ entries in KEY=VALUE form.
@@ -57,6 +61,15 @@ func Load(environ []string) (Config, error) {
 		Environment:    lookup(env, "AFLOW_ENV", EnvDevelopment),
 		LogLevel:       strings.ToLower(lookup(env, "AFLOW_LOG_LEVEL", "info")),
 		BootstrapToken: lookup(env, "AFLOW_BOOTSTRAP_TOKEN", ""),
+		PublicURL:      strings.TrimRight(lookup(env, "AFLOW_PUBLIC_URL", ""), "/"),
+		GitAllow:       splitList(lookup(env, "AFLOW_GIT_ALLOWLIST", "")),
+	}
+	if raw := lookup(env, "AFLOW_CREDENTIAL_KEY", ""); raw != "" {
+		key, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil || len(key) != 32 {
+			return Config{}, fmt.Errorf("AFLOW_CREDENTIAL_KEY must be 32 bytes")
+		}
+		cfg.CredentialKey = key
 	}
 
 	var err error
@@ -104,6 +117,12 @@ func (c Config) Validate() error {
 	}
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("AFLOW_DATABASE_URL is required")
+	}
+	if c.PublicURL != "" {
+		public, err := url.Parse(c.PublicURL)
+		if err != nil || public.Host == "" || (public.Scheme != "http" && public.Scheme != "https") {
+			return fmt.Errorf("AFLOW_PUBLIC_URL must be an http or https URL")
+		}
 	}
 	parsed, err := url.Parse(c.DatabaseURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
@@ -161,6 +180,21 @@ func productionSSL(u *url.URL) bool {
 	default:
 		return false
 	}
+}
+
+func splitList(value string) []string {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	parts := strings.Split(value, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 func lookup(env map[string]string, key, fallback string) string {

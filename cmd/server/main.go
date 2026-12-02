@@ -16,6 +16,7 @@ import (
 
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/git"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/buildinfo"
@@ -202,6 +203,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		return 1
 	}
 	queue := &engine.Store{Pool: pool, Accounts: accounts}
+	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
+	queue.Changed = connections.Publish
 	if _, err := queue.Recover(ctx); err != nil {
 		log.Warn("lease recovery skipped", "error", err.Error())
 	}
@@ -220,6 +223,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
 		Engine:   &engine.Handler{Store: queue, Log: log},
 		Logs:     &logs.Handler{Store: &logs.Store{Pool: pool, Accounts: accounts}, Log: log},
+		Git:      &git.Handler{Store: connections, Log: log},
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
+import StatusBadge from '../components/StatusBadge.vue'
 import { apiCode, listOrganizations, type Organization } from '../api/identity'
 import { listRunners, runnerAction, type RunnerRecord } from '../api/runners'
 import { useIdentityText } from '../composables/identityText'
@@ -125,59 +126,83 @@ async function act(id: string, action: 'pause' | 'resume' | 'drain' | 'revoke') 
       >
         {{ t('runners.empty') }}
       </p>
-      <div class="stage-board">
-        <article
-          v-for="runner in runners"
-          :key="runner.id"
-          class="dag-node"
-        >
-          <strong>{{ runner.name }}</strong>
-          <p class="caption">
-            {{ t(`runners.state.${runner.status}`) }} · {{ runner.executor }} · {{ runner.tags.join(', ') || t('runners.anyTag') }}
-          </p>
-          <p class="caption">
-            {{ runner.protected ? t('runners.protected') : t('runners.unprotected') }}
-            <template v-if="runner.draining">
-              · {{ t('runners.draining') }}
-            </template>
-          </p>
-          <div class="row-actions">
-            <AppButton
-              v-if="runner.status === 'online'"
-              variant="secondary"
-              :disabled="!manageable()"
-              :pending="pending === runner.id"
-              @click="act(runner.id, 'pause')"
+      <div
+        v-else
+        class="table-wrap panel"
+      >
+        <table>
+          <thead>
+            <tr>
+              <th>{{ t('runners.name') }}</th>
+              <th>{{ t('engine.status') }}</th>
+              <th>{{ t('runners.tags') }}</th>
+              <th>{{ t('runners.protected') }}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="runner in runners"
+              :key="runner.id"
             >
-              {{ t('runners.pause') }}
-            </AppButton>
-            <AppButton
-              v-if="runner.status === 'paused' || runner.status === 'offline'"
-              variant="secondary"
-              :disabled="!manageable()"
-              :pending="pending === runner.id"
-              @click="act(runner.id, 'resume')"
-            >
-              {{ t('runners.resume') }}
-            </AppButton>
-            <AppButton
-              v-if="runner.status === 'online' && !runner.draining"
-              variant="secondary"
-              :disabled="!manageable()"
-              @click="confirmAction = 'drain'; confirmID = runner.id"
-            >
-              {{ t('runners.drain') }}
-            </AppButton>
-            <AppButton
-              v-if="runner.status !== 'revoked'"
-              variant="danger"
-              :disabled="!manageable()"
-              @click="confirmAction = 'revoke'; confirmID = runner.id"
-            >
-              {{ t('runners.revoke') }}
-            </AppButton>
-          </div>
-        </article>
+              <td>
+                <strong>{{ runner.name }}</strong>
+                <p class="caption">
+                  {{ runner.executor }}
+                </p>
+              </td>
+              <td>
+                <StatusBadge :status="runner.status" />
+                <span
+                  v-if="runner.draining"
+                  class="caption"
+                >
+                  · {{ t('runners.draining') }}
+                </span>
+              </td>
+              <td>{{ runner.tags.join(', ') || t('runners.anyTag') }}</td>
+              <td>{{ runner.protected ? t('runners.protected') : t('runners.unprotected') }}</td>
+              <td>
+                <div class="row-actions">
+                  <AppButton
+                    v-if="runner.status === 'online'"
+                    variant="secondary"
+                    :disabled="!manageable()"
+                    :pending="pending === runner.id"
+                    @click="act(runner.id, 'pause')"
+                  >
+                    {{ t('runners.pause') }}
+                  </AppButton>
+                  <AppButton
+                    v-if="runner.status === 'paused' || runner.status === 'offline'"
+                    variant="secondary"
+                    :disabled="!manageable()"
+                    :pending="pending === runner.id"
+                    @click="act(runner.id, 'resume')"
+                  >
+                    {{ t('runners.resume') }}
+                  </AppButton>
+                  <AppButton
+                    v-if="runner.status === 'online' && !runner.draining"
+                    variant="secondary"
+                    :disabled="!manageable()"
+                    @click="confirmAction = 'drain'; confirmID = runner.id"
+                  >
+                    {{ t('runners.drain') }}
+                  </AppButton>
+                  <AppButton
+                    v-if="runner.status !== 'revoked'"
+                    variant="danger"
+                    :disabled="!manageable()"
+                    @click="confirmAction = 'revoke'; confirmID = runner.id"
+                  >
+                    {{ t('runners.revoke') }}
+                  </AppButton>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
       <AppModal
         :open="confirmID !== ''"

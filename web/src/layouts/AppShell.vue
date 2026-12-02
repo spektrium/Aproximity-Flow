@@ -1,45 +1,94 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import ToastHost from '../components/ToastHost.vue'
 import { usePreferencesStore } from '../stores/preferences'
+import { useSessionStore } from '../stores/session'
 
-export interface ShellItem {
-  to: string
-  label: string
-  group?: string
-}
-
-const props = defineProps<{ items: ShellItem[]; bare?: boolean }>()
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const preferences = usePreferencesStore()
+const session = useSessionStore()
 const { theme, locale, sidebar } = storeToRefs(preferences)
+const { user, bootstrapRequired } = storeToRefs(session)
+const loggingOut = ref(false)
+const open = ref<Record<string, boolean>>({ workspace: true, cicd: true, infrastructure: true, administration: true })
+
+const bare = computed(() => route.name === 'login' || route.name === 'setup')
 
 const groups = computed(() => {
-  const order: string[] = []
-  const grouped = new Map<string, ShellItem[]>()
-  for (const item of props.items) {
-    const name = item.group ?? ''
-    if (!grouped.has(name)) {
-      grouped.set(name, [])
-      order.push(name)
-    }
-    grouped.get(name)?.push(item)
-  }
-  return order.map((name) => ({ name, items: grouped.get(name) ?? [] }))
+  const admin = user.value?.platform_role === 'admin'
+  return [
+    {
+      id: 'workspace',
+      label: t('shell.groups.workspace'),
+      items: [
+        { to: '/', label: t('shell.items.overview'), disabled: false },
+        { to: '/projects', label: t('nav.projects'), disabled: !user.value },
+        { to: '', label: t('shell.items.activity'), disabled: true },
+      ],
+    },
+    {
+      id: 'cicd',
+      label: t('shell.groups.cicd'),
+      items: [
+        { to: '/pipelines', label: t('nav.pipelines'), disabled: !user.value },
+        { to: '/configuration', label: t('nav.configuration'), disabled: !user.value },
+        { to: '', label: t('shell.items.jobs'), disabled: true },
+        { to: '', label: t('shell.items.schedules'), disabled: true },
+        { to: '', label: t('shell.items.artifacts'), disabled: true },
+      ],
+    },
+    {
+      id: 'infrastructure',
+      label: t('shell.groups.infrastructure'),
+      items: [
+        { to: '/runners', label: t('nav.runners'), disabled: !user.value },
+        { to: '/runners/new', label: t('shell.items.newRunner'), disabled: !user.value },
+        { to: '', label: t('shell.items.queue'), disabled: true },
+        { to: '', label: t('shell.items.environments'), disabled: true },
+      ],
+    },
+    {
+      id: 'administration',
+      label: t('shell.groups.administration'),
+      items: [
+        { to: '/admin/integrations', label: t('nav.integrations'), disabled: !user.value },
+        { to: '/organizations', label: t('nav.organizations'), disabled: !user.value },
+        { to: '/admin/users', label: t('nav.users'), disabled: !admin },
+        { to: '', label: t('shell.items.audit'), disabled: true },
+        { to: '/profile', label: t('nav.profile'), disabled: !user.value },
+      ],
+    },
+  ]
 })
 
 function active(to: string) {
-  if (to === '/') return route.path === '/'
-  return route.path === to || route.path.startsWith(`${to}/`)
+  if (!to) return false
+  if (route.path === to) return true
+  if (to === '/' || to === '/runners' || to === '/admin/integrations' || to === '/pipelines') {
+    return to === '/pipelines' && route.path.startsWith('/pipelines/')
+  }
+  return route.path.startsWith(`${to}/`)
 }
 
 function focusContent(event: MouseEvent) {
   event.preventDefault()
   document.getElementById('content')?.focus()
+}
+
+async function logout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  try {
+    await session.logout()
+    await router.push('/login')
+  } finally {
+    loggingOut.value = false
+  }
 }
 </script>
 
@@ -59,10 +108,13 @@ function focusContent(event: MouseEvent) {
         class="brand"
         to="/"
       >
-        {{ t('shell.name') }}
+        <span
+          class="brand-mark"
+          aria-hidden="true"
+        >A</span>
+        <span v-if="sidebar === 'open' || bare">{{ t('shell.name') }}</span>
       </RouterLink>
       <div class="header-actions">
-        <slot name="tools" />
         <div
           class="segmented"
           role="group"
@@ -103,6 +155,35 @@ function focusContent(event: MouseEvent) {
             {{ t('theme.dark') }}
           </button>
         </div>
+        <RouterLink
+          v-if="user"
+          class="nav-link"
+          to="/profile"
+        >
+          {{ user.display_name }}
+        </RouterLink>
+        <button
+          v-if="user"
+          type="button"
+          class="btn"
+          data-variant="ghost"
+          :disabled="loggingOut"
+          @click="logout"
+        >
+          {{ t('nav.logout') }}
+        </button>
+        <RouterLink
+          v-else
+          to="/login"
+        >
+          {{ t('nav.login') }}
+        </RouterLink>
+        <RouterLink
+          v-if="!user && bootstrapRequired"
+          to="/setup"
+        >
+          {{ t('nav.setup') }}
+        </RouterLink>
       </div>
     </header>
     <aside
@@ -110,35 +191,46 @@ function focusContent(event: MouseEvent) {
       class="sidebar"
     >
       <nav :aria-label="t('shell.workspace')">
-        <div
+        <section
           v-for="group in groups"
-          :key="group.name || 'root'"
+          :key="group.id"
         >
-          <p
-            v-if="group.name && sidebar === 'open'"
-            class="nav-label"
+          <button
+            type="button"
+            class="nav-group"
+            :aria-expanded="open[group.id]"
+            @click="open[group.id] = !open[group.id]"
           >
-            {{ group.name }}
-          </p>
-          <RouterLink
-            v-for="item in group.items"
-            :key="item.to"
-            class="nav-link"
-            :to="item.to"
-            :aria-current="active(item.to) ? 'page' : undefined"
-            :aria-label="item.label"
+            <span>{{ group.label }}</span>
+          </button>
+          <div
+            v-show="open[group.id] || sidebar === 'collapsed'"
+            class="nav-items"
           >
-            <span
-              class="nav-mark"
-              aria-hidden="true"
-            >{{ item.label.slice(0, 1) }}</span>
-            <span
-              v-if="sidebar === 'open'"
-              class="nav-text"
-              aria-hidden="true"
-            >{{ item.label }}</span>
-          </RouterLink>
-        </div>
+            <template
+              v-for="item in group.items"
+              :key="item.label"
+            >
+              <RouterLink
+                v-if="item.to && !item.disabled"
+                class="nav-link"
+                :to="item.to"
+                :aria-current="active(item.to) ? 'page' : undefined"
+              >
+                <span class="nav-text">{{ item.label }}</span>
+              </RouterLink>
+              <button
+                v-else
+                type="button"
+                class="nav-link"
+                disabled
+                :title="t('shell.soon')"
+              >
+                <span class="nav-text">{{ item.label }}</span>
+              </button>
+            </template>
+          </div>
+        </section>
       </nav>
       <button
         type="button"
@@ -154,7 +246,6 @@ function focusContent(event: MouseEvent) {
       class="shell-main"
       tabindex="-1"
     >
-      <slot name="banner" />
       <div class="main-pad">
         <slot />
       </div>

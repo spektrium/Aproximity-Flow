@@ -1,0 +1,193 @@
+//go:build integration
+
+package integration
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/git"
+	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/platform/config"
+	"aproximity.dev/flow/internal/platform/db"
+	"aproximity.dev/flow/internal/platform/health"
+	"aproximity.dev/flow/internal/server"
+)
+
+func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
+	var statuses atomic.Int32
+	provider := func(token string) *httptest.Server {
+		var server *httptest.Server
+		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "token "+token {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.URL.Path == "/api/v1/version":
+				_, _ = w.Write([]byte(`{"version":"test"}`))
+			case r.URL.Path == "/api/v1/user":
+				_, _ = w.Write([]byte(`{"login":"ada"}`))
+			case r.URL.Path == "/api/v1/user/repos":
+				_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + server.URL + `/ada/flow.git","default_branch":"main"}]`))
+			case r.Method == http.MethodPost:
+				statuses.Add(1)
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		return server
+	}
+	gitea := provider("gitea-token")
+	defer gitea.Close()
+	forgejo := provider("forgejo-token")
+	defer forgejo.Close()
+
+	dsn := disposableDatabase(t)
+	ctx := context.Background()
+	files, err := db.MigrationFS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Up(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.OpenPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	accounts, err := identity.NewService(pool, "local-bootstrap-token-1", time.Hour, 2*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	queue := &engine.Store{Pool: pool, Accounts: accounts}
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: key, Allow: []string{"127.0.0.1"}, PublicURL: "http://127.0.0.1:8080"}
+	queue.Changed = connections.Publish
+	handler := server.NewHandler(server.Options{
+		Config:   config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second},
+		Logger:   log,
+		Store:    health.NewPGStore(pool),
+		Identity: &identity.Handler{Service: accounts, Log: log},
+		Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
+		Engine:   &engine.Handler{Store: queue, Log: log},
+		Git:      &git.Handler{Store: connections, Log: log},
+	})
+	csrf, csrfCookie := csrfToken(t, handler)
+	session := bootstrapAdmin(t, handler, csrf, csrfCookie)
+	cookies := []http.Cookie{session, csrfCookie}
+	org := decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations", map[string]string{"name": "Platform"}, cookies, csrf))
+	first := decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/projects", map[string]string{"name": "one"}, cookies, csrf))
+	second := decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/projects", map[string]string{"name": "two"}, cookies, csrf))
+	source := "version: 1\nstages: [build]\ndefaults:\n  image: alpine:3.22\njobs:\n  compile:\n    stage: build\n    steps: [{run: echo hi}]\n"
+	for _, project := range []string{first, second} {
+		if saved := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipeline", map[string]string{"source": source}, cookies, csrf); saved.Code != http.StatusCreated {
+			t.Fatalf("snapshot %d %s", saved.Code, saved.Body.String())
+		}
+	}
+	created := call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/integrations", map[string]string{
+		"provider": "gitea", "name": "origin", "base_url": gitea.URL, "token": "gitea-token",
+	}, cookies, csrf)
+	if created.Code != http.StatusCreated || strings.Contains(created.Body.String(), "gitea-token") {
+		t.Fatalf("create %d %s", created.Code, created.Body.String())
+	}
+	var giteaConn struct {
+		ID            string `json:"id"`
+		WebhookSecret string `json:"webhook_secret"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &giteaConn); err != nil || giteaConn.WebhookSecret == "" {
+		t.Fatal(created.Body.String(), err)
+	}
+	other := call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/integrations", map[string]string{
+		"provider": "forgejo", "name": "origin", "base_url": forgejo.URL, "token": "forgejo-token",
+	}, cookies, csrf)
+	if other.Code != http.StatusCreated || strings.Contains(other.Body.String(), "forgejo-token") {
+		t.Fatalf("second connection %d %s", other.Code, other.Body.String())
+	}
+	var forgeConn struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(other.Body.Bytes(), &forgeConn); err != nil {
+		t.Fatal(err)
+	}
+	if imported := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/import", map[string]string{"external_id": "1", "project_id": first}, cookies, csrf); imported.Code != http.StatusNoContent {
+		t.Fatalf("import %d %s", imported.Code, imported.Body.String())
+	}
+	if imported := call(t, handler, http.MethodPost, "/api/v1/integrations/"+forgeConn.ID+"/import", map[string]string{"external_id": "1", "project_id": second}, cookies, csrf); imported.Code != http.StatusNoContent {
+		t.Fatalf("second import %d %s", imported.Code, imported.Body.String())
+	}
+	var names int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM repositories WHERE name = 'flow'`).Scan(&names); err != nil || names != 2 {
+		t.Fatalf("names %d %v", names, err)
+	}
+	body := []byte(`{"after":"0123456789abcdef0123456789abcdef01234567","repository":{"id":1}}`)
+	firstHook := postHook(t, handler, giteaConn.ID, giteaConn.WebhookSecret, "delivery-1", body)
+	if firstHook.Code != http.StatusAccepted {
+		t.Fatalf("hook %d %s", firstHook.Code, firstHook.Body.String())
+	}
+	again := postHook(t, handler, giteaConn.ID, giteaConn.WebhookSecret, "delivery-1", body)
+	if again.Code != http.StatusOK || !strings.Contains(again.Body.String(), "duplicate") {
+		t.Fatalf("replay %d %s", again.Code, again.Body.String())
+	}
+	var runs int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1`, first).Scan(&runs); err != nil || runs != 1 {
+		t.Fatalf("runs %d %v", runs, err)
+	}
+	var sha string
+	if err := pool.QueryRow(ctx, `SELECT sha FROM pipeline_runs WHERE project_id = $1`, first).Scan(&sha); err != nil || sha != "0123456789abcdef0123456789abcdef01234567" {
+		t.Fatalf("sha %s %v", sha, err)
+	}
+	if statuses.Load() != 1 {
+		t.Fatalf("statuses %d", statuses.Load())
+	}
+	req := httptest.NewRequest(http.MethodPost, "/hooks/"+giteaConn.ID, bytes.NewReader(body))
+	req.Header.Set("X-Gitea-Event", "push")
+	req.Header.Set("X-Gitea-Delivery", "delivery-3")
+	req.Header.Set("X-Gitea-Signature", "00")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusUnauthorized {
+		t.Fatalf("signature %d %s", res.Code, res.Body.String())
+	}
+	if disabled := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/disable", nil, cookies, csrf); disabled.Code != http.StatusNoContent {
+		t.Fatalf("disable %d %s", disabled.Code, disabled.Body.String())
+	}
+	if tested := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/test", map[string]string{}, cookies, csrf); tested.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked %d %s", tested.Code, tested.Body.String())
+	}
+}
+
+func postHook(t *testing.T, handler http.Handler, id, secret, delivery string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(body)
+	req := httptest.NewRequest(http.MethodPost, "/hooks/"+id, bytes.NewReader(body))
+	req.Header.Set("X-Gitea-Event", "push")
+	req.Header.Set("X-Gitea-Delivery", delivery)
+	req.Header.Set("X-Gitea-Signature", hex.EncodeToString(mac.Sum(nil)))
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	return res
+}

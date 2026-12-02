@@ -18,6 +18,8 @@ const projects = ref<Project[]>([])
 const projectID = ref('')
 const runs = ref<PipelineRun[]>([])
 const pending = ref(false)
+const ready = ref(false)
+const projectsReady = ref(false)
 const error = ref('')
 const writable = () => {
   const project = projects.value.find((item) => item.id === projectID.value)
@@ -33,19 +35,24 @@ async function load() {
   const listed = await listProjects()
   if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
     error.value = errorText(apiCode(listed.body) || 'unknown')
+    projectsReady.value = true
     return
   }
   projects.value = listed.body.items
+  projectsReady.value = true
   if (!projectID.value && projects.value[0]) projectID.value = projects.value[0].id
   await refresh()
 }
 
 async function refresh() {
+  ready.value = false
   if (!projectID.value) {
     runs.value = []
+    ready.value = true
     return
   }
   const result = await listRuns(projectID.value)
+  ready.value = true
   if (result.status === 200 && Array.isArray(result.body?.items)) {
     runs.value = result.body.items
     return
@@ -118,10 +125,16 @@ async function run() {
         </select>
       </label>
       <p
-        v-if="projects.length === 0"
+        v-if="projectsReady && projects.length === 0"
         class="summary"
       >
         {{ t('engine.noProjects') }}
+      </p>
+      <p
+        v-else-if="!ready"
+        class="summary"
+      >
+        {{ t('git.loading') }}
       </p>
       <p
         v-else-if="runs.length === 0 && !error"
@@ -134,13 +147,13 @@ async function run() {
         link-key="number"
         :columns="[
           { key: 'number', label: t('engine.number') },
-          { key: 'phase', label: t('engine.status') },
+          { key: 'status', label: t('engine.status') },
           { key: 'jobs', label: t('engine.jobs') },
         ]"
         :rows="runs.map((run) => ({
           id: run.id,
           href: `/pipelines/${run.id}`,
-          cells: { number: String(run.number), phase: t(`engine.state.${run.status}`), jobs: String(run.jobs.length) },
+          cells: { number: String(run.number), status: run.status, jobs: String(run.jobs.length) },
         }))"
       />
     </section>

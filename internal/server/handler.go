@@ -15,6 +15,7 @@ import (
 
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/git"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/buildinfo"
@@ -39,6 +40,7 @@ type Options struct {
 	Compiler *compiler.Handler
 	Engine   *engine.Handler
 	Logs     *logs.Handler
+	Git      *git.Handler
 }
 
 // NewHandler builds the public HTTP handler.
@@ -86,6 +88,9 @@ func NewHandler(opts Options) http.Handler {
 		if opts.Logs != nil {
 			opts.Logs.Mount(api)
 		}
+		if opts.Git != nil {
+			opts.Git.Mount(api)
+		}
 		api.Get("/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
@@ -100,6 +105,9 @@ func NewHandler(opts Options) http.Handler {
 	}
 	if opts.Logs != nil {
 		opts.Logs.MountProtocol(r)
+	}
+	if opts.Git != nil {
+		opts.Git.MountProtocol(r)
 	}
 
 	if opts.WebRoot != nil {

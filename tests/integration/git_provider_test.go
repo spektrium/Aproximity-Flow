@@ -1,0 +1,195 @@
+//go:build integration
+
+package integration
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestGitTalksToLocalGiteaAndForgejo(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Fatal(err)
+	}
+	talk(t, "gitea", "gitea/gitea:1.22", "gitea", 33310)
+	talk(t, "forgejo", "codeberg.org/forgejo/forgejo:7", "forgejo", 33311)
+}
+
+func talk(t *testing.T, provider, image, bin string, port int) {
+	t.Helper()
+	name := "aflow-git-" + provider
+	_ = exec.Command("docker", "rm", "-f", name).Run()
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	cmd := exec.Command("docker", "run", "-d", "--name", name,
+		"-p", fmt.Sprintf("127.0.0.1:%d:3000", port),
+		"-e", "GITEA__security__INSTALL_LOCK=true",
+		"-e", "GITEA__database__DB_TYPE=sqlite3",
+		"-e", "GITEA__server__DOMAIN=127.0.0.1",
+		"-e", "GITEA__server__ROOT_URL="+base+"/",
+		"-e", "GITEA__server__HTTP_PORT=3000",
+		"-e", "GITEA__server__DISABLE_SSH=true",
+		image)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("start %s: %v %s", provider, err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
+	waitReady(t, base+"/api/v1/version")
+	admin := exec.Command("docker", "exec", "-u", "git", name, bin, "admin", "user", "create", "--admin", "--username", "flow", "--password", "correcthorsebattery", "--email", "flow@example.com", "--must-change-password=false")
+	if out, err = admin.CombinedOutput(); err != nil {
+		t.Fatalf("user %s: %v %s", provider, err, out)
+	}
+	token := accessToken(t, base)
+	repo := createRepo(t, base, token)
+	if repo.Name != "flow" || repo.ID == 0 {
+		t.Fatalf("%s repo %+v", provider, repo)
+	}
+	file := putReadme(t, base, token)
+	if len(file) != 40 {
+		t.Fatalf("%s sha %s", provider, file)
+	}
+	status := postProviderStatus(t, base, token, file)
+	if status != "pending" {
+		t.Fatalf("%s status %s", provider, status)
+	}
+	listed := listProviderRepos(t, base, token)
+	if len(listed) != 1 || listed[0].Name != "flow" || listed[0].ID != repo.ID {
+		t.Fatalf("%s list %+v", provider, listed)
+	}
+}
+
+func waitReady(t *testing.T, raw string) {
+	t.Helper()
+	deadline := time.Now().Add(45 * time.Second)
+	var last error
+	for time.Now().Before(deadline) {
+		res, err := http.Get(raw)
+		if err == nil {
+			_ = res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				return
+			}
+			last = fmt.Errorf("status %d", res.StatusCode)
+		} else {
+			last = err
+		}
+		time.Sleep(time.Second)
+	}
+	t.Fatal(last)
+}
+
+func accessToken(t *testing.T, base string) string {
+	t.Helper()
+	body := bytes.NewBufferString(`{"name":"ci","scopes":["all"]}`)
+	req, err := http.NewRequest(http.MethodPost, base+"/api/v1/users/flow/tokens", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SetBasicAuth("flow", "correcthorsebattery")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	payload, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("token %d %s", res.StatusCode, payload)
+	}
+	var parsed struct {
+		SHA1 string `json:"sha1"`
+	}
+	if err := json.Unmarshal(payload, &parsed); err != nil || parsed.SHA1 == "" {
+		t.Fatalf("token body %s", payload)
+	}
+	return parsed.SHA1
+}
+
+type providerRepo struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func createRepo(t *testing.T, base, token string) providerRepo {
+	t.Helper()
+	var repo providerRepo
+	callProvider(t, http.MethodPost, base+"/api/v1/user/repos", token, `{"name":"flow","auto_init":false}`, &repo)
+	return repo
+}
+
+func putReadme(t *testing.T, base, token string) string {
+	t.Helper()
+	var created struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
+	callProvider(t, http.MethodPost, base+"/api/v1/repos/flow/flow/contents/README.md", token, `{"content":"aGVsbG8=","message":"init"}`, &created)
+	return created.Commit.SHA
+}
+
+func postProviderStatus(t *testing.T, base, token, sha string) string {
+	t.Helper()
+	body := `{"context":"aproximity/pipeline","description":"pipeline queued","state":"pending"}`
+	callProvider(t, http.MethodPost, base+"/api/v1/repos/flow/flow/statuses/"+sha, token, body, nil)
+	var rows []struct {
+		State   string `json:"state"`
+		Status  string `json:"status"`
+		Context string `json:"context"`
+	}
+	raw := callProvider(t, http.MethodGet, base+"/api/v1/repos/flow/flow/statuses/"+sha, token, "", &rows)
+	for _, row := range rows {
+		state := row.State
+		if state == "" {
+			state = row.Status
+		}
+		if row.Context == "aproximity/pipeline" && state != "" {
+			return state
+		}
+	}
+	t.Fatalf("statuses %s", raw)
+	return ""
+}
+
+func listProviderRepos(t *testing.T, base, token string) []providerRepo {
+	t.Helper()
+	var repos []providerRepo
+	callProvider(t, http.MethodGet, base+"/api/v1/user/repos", token, "", &repos)
+	return repos
+}
+
+func callProvider(t *testing.T, method, raw, token, body string, dest any) []byte {
+	t.Helper()
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, raw, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "token "+token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	payload, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
+		t.Fatalf("%s %s %d %s", method, raw, res.StatusCode, payload)
+	}
+	if dest != nil {
+		if err := json.Unmarshal(payload, dest); err != nil {
+			t.Fatalf("decode %s", payload)
+		}
+	}
+	return payload
+}

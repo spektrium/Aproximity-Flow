@@ -3,26 +3,42 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ status: string; label?: string }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const tones: Record<string, string> = {
   success: 'success',
+  succeeded: 'success',
   failure: 'failure',
+  failed: 'failure',
   running: 'running',
+  leased: 'running',
   pending: 'pending',
+  queued: 'pending',
+  ready: 'pending',
+  created: 'pending',
+  blocked: 'pending',
+  manual: 'pending',
   canceled: 'canceled',
   skipped: 'canceled',
-  blocked: 'pending',
+  unknown: 'canceled',
   online: 'success',
   offline: 'failure',
   draining: 'pending',
   invited: 'pending',
   active: 'success',
   paused: 'canceled',
+  revoked: 'failure',
+  disabled: 'canceled',
 }
 
 const tone = computed(() => tones[props.status] ?? 'canceled')
-const text = computed(() => props.label ?? t(`preview.jobStatus.${props.status}`))
+const text = computed(() => {
+  if (props.label) return props.label
+  for (const key of [`engine.state.${props.status}`, `runners.state.${props.status}`, `preview.jobStatus.${props.status}`]) {
+    if (te(key)) return t(key)
+  }
+  return props.status
+})
 </script>
 
 <template>
