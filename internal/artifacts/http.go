@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -41,6 +42,37 @@ func (h *Handler) Mount(r chi.Router) {
 // MountProtocol registers the runner upload on the server root.
 func (h *Handler) MountProtocol(r chi.Router) {
 	r.Post("/runner/v1/artifacts", h.upload)
+	r.Get("/runner/v1/artifacts/{id}", h.runnerDownload)
+}
+
+func (h *Handler) runnerDownload(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	token, ok := bearer(w, r)
+	if !ok {
+		return
+	}
+	attemptID, err := uuid.Parse(r.URL.Query().Get("attempt_id"))
+	epoch, epochErr := strconv.ParseInt(r.URL.Query().Get("fencing_epoch"), 10, 64)
+	id, idErr := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil || epochErr != nil || idErr != nil || epoch < 1 {
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+		return
+	}
+	item, file, err := h.Store.OpenForRunner(r.Context(), token, attemptID, epoch, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.FormatInt(item.Bytes, 10))
+	w.Header().Set("X-Checksum-SHA256", item.SHA256)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, file)
 }
 
 func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +81,10 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	token, ok := bearer(w, r)
 	if !ok {
+		return
+	}
+	if r.Header.Get("Content-Type") == "application/octet-stream" {
+		h.uploadStream(w, r, token)
 		return
 	}
 	var body struct {
@@ -67,6 +103,28 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, err := h.Store.Put(r.Context(), token, body.AttemptID, body.FencingEpoch, body.Path, body.SHA256, payload)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) uploadStream(w http.ResponseWriter, r *http.Request, token string) {
+	attemptID, err := uuid.Parse(r.Header.Get("X-Attempt-Id"))
+	epoch, epochErr := strconv.ParseInt(r.Header.Get("X-Fencing-Epoch"), 10, 64)
+	path := r.Header.Get("X-Artifact-Path")
+	sum := r.Header.Get("X-Checksum-SHA256")
+	if err != nil || epochErr != nil || epoch < 1 || path == "" || sum == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+		return
+	}
+	limit := h.Store.maxStream() + 1
+	item, err := h.Store.PutStream(r.Context(), token, attemptID, epoch, path, sum, http.MaxBytesReader(w, r.Body, limit))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		err = ErrTooLarge
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -211,6 +269,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusForbidden, "forbidden", "You do not have permission for this action.")
 	case errors.Is(err, ErrConflict):
 		httpx.WriteError(w, r, http.StatusConflict, "conflict", "The artifact does not match the stored bytes.")
+	case errors.Is(err, ErrTooLarge):
+		httpx.WriteError(w, r, http.StatusRequestEntityTooLarge, "too_large", "The artifact is larger than the configured limit.")
 	case errors.Is(err, ErrInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The artifact is not valid.")
 	case errors.Is(err, ErrUnavailable):

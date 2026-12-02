@@ -1,0 +1,12 @@
+# Trusted build runner. This file is explicit administrator consent to let a job use the Docker socket.
+# Register that runner as protected, with the tag trusted-docker. Do not point an untrusted pull request at it.
+# A separate VM or a rootless BuildKit daemon is safer for builds that are not fully trusted:
+# cap-drop and no-new-privileges do not contain a process that can talk to this socket.
+services:
+  runner:
+    extends:
+      file: compose.yaml
+      service: runner
+    environment:
+      AFLOW_TRUSTED_DOCKER: "true"
+      AFLOW_DOCKER_SOCKET: /var/run/docker.sock

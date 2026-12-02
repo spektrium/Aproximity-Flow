@@ -24,7 +24,16 @@ type Step struct {
 	Run  string
 }
 
-// Spec is the work for one attempt. The container does not see the host filesystem.
+// WorkspaceFile is written into the job workspace after checkout and before the job starts.
+type WorkspaceFile struct {
+	Path string
+	Body []byte
+	From string
+	Size int64
+}
+
+// Spec is the work for one attempt. The container does not see the host filesystem
+// except for a Docker socket the runner itself was configured to offer.
 type Spec struct {
 	AttemptID  string
 	Image      string
@@ -33,11 +42,26 @@ type Spec struct {
 	Repository string
 	SHA        string
 	Env        map[string]string
+	Files      []WorkspaceFile
+	UseDocker  bool
+}
+
+// Policy is the operator's limit for every job on this runner.
+// A zero policy keeps the historical locked-down command.
+type Policy struct {
+	Network     string
+	CPUs        string
+	Memory      string
+	Pids        string
+	BuildMemory string
+	BuildPids   string
+	Socket      string
 }
 
 // Docker drives the local Docker CLI.
 type Docker struct {
-	Bin string
+	Bin    string
+	Policy Policy
 }
 
 func (d Docker) bin() string {
@@ -171,13 +195,35 @@ func Validate(spec Spec) error {
 var namePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 
 func jobArgs(name, volume string, spec Spec) []string {
-	return configuredJobArgs(name, volume, spec, []string{"--label", "aflow.attempt=" + spec.AttemptID, "--label", "aflow.cleanup=1"}, script(spec.Steps))
+	return configuredJobArgs(name, volume, spec, []string{"--label", "aflow.attempt=" + spec.AttemptID, "--label", "aflow.cleanup=1"}, script(spec.Steps), Policy{})
 }
 
-func configuredJobArgs(name, volume string, spec Spec, labels []string, command string) []string {
+func configuredJobArgs(name, volume string, spec Spec, labels []string, command string, policy Policy) []string {
+	network, cpus, memory, pids := "none", "1", "256m", "128"
+	if policy.Network == "bridge" {
+		network = "bridge"
+	}
+	if policy.CPUs != "" {
+		cpus = policy.CPUs
+	}
+	if policy.Memory != "" {
+		memory = policy.Memory
+	}
+	if policy.Pids != "" {
+		pids = policy.Pids
+	}
+	if spec.UseDocker && policy.BuildMemory != "" {
+		memory = policy.BuildMemory
+	}
+	if spec.UseDocker && policy.BuildPids != "" {
+		pids = policy.BuildPids
+	}
 	args := []string{
-		"run", "--name", name, "--network", "none", "--cpus", "1", "--memory", "256m", "--pids-limit", "128",
+		"run", "--name", name, "--network", network, "--cpus", cpus, "--memory", memory, "--pids-limit", pids,
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+	}
+	if spec.UseDocker && policy.Socket != "" {
+		args = append(args, "-v", policy.Socket+":"+policy.Socket)
 	}
 	args = append(args, labels...)
 	names := make([]string, 0, len(spec.Env))

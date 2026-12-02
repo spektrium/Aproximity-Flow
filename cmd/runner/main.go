@@ -26,6 +26,7 @@ import (
 const helpText = `Aproximity Flow runner
 
 The runner opens outbound connections to the server and executes leased jobs with Docker.
+Jobs use bridge networking unless AFLOW_JOB_NETWORK=none. AFLOW_DOCKER_SOCKET is mounted only into jobs tagged docker-socket.
 
 Usage:
   aproximity-runner --help

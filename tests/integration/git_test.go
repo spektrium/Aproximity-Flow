@@ -169,6 +169,20 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	if statuses.Load() != 1 {
 		t.Fatalf("statuses %d", statuses.Load())
 	}
+	version2 := "version: 2\non:\n  push:\n    branches: [release]\njobs:\n  build:\n    image: alpine:3.22\n    run: echo v2\n"
+	if saved := call(t, handler, http.MethodPost, "/api/v1/projects/"+first+"/pipeline", map[string]string{"source": version2}, cookies, csrf); saved.Code != http.StatusCreated {
+		t.Fatalf("version 2 snapshot %d %s", saved.Code, saved.Body.String())
+	}
+	replayBody := []byte(`{"after":"0123456789abcdef0123456789abcdef01234567","ref":"refs/heads/release","sender":{"login":"maintainer"},"repository":{"id":1}}`)
+	if hooked := postHook(t, handler, giteaConn.ID, giteaConn.WebhookSecret, "delivery-v2", replayBody); hooked.Code != http.StatusAccepted {
+		t.Fatalf("version 2 hook %d %s", hooked.Code, hooked.Body.String())
+	}
+	if hooked := postHook(t, handler, giteaConn.ID, giteaConn.WebhookSecret, "delivery-v2", replayBody); hooked.Code != http.StatusOK || !strings.Contains(hooked.Body.String(), "duplicate") {
+		t.Fatalf("version 2 replay %d %s", hooked.Code, hooked.Body.String())
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1`, first).Scan(&runs); err != nil || runs != 2 {
+		t.Fatalf("version 2 runs %d %v", runs, err)
+	}
 	req := httptest.NewRequest(http.MethodPost, "/hooks/"+giteaConn.ID, bytes.NewReader(body))
 	req.Header.Set("X-Gitea-Event", "push")
 	req.Header.Set("X-Gitea-Delivery", "delivery-3")

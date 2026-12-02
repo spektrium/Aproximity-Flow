@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"aproximity.dev/flow/internal/compiler"
@@ -22,11 +23,13 @@ import (
 
 // Store keeps artifact and cache bytes inside one project.
 type Store struct {
-	Pool     *pgxpool.Pool
-	Accounts *identity.Service
-	Root     fileRoot
-	Now      func() time.Time
-	Keep     time.Duration
+	Pool       *pgxpool.Pool
+	Accounts   *identity.Service
+	Root       fileRoot
+	Now        func() time.Time
+	Keep       time.Duration
+	MaxStream  int64
+	MaxProject int64
 }
 
 type fileRoot interface {
@@ -67,6 +70,20 @@ func (s *Store) keep() time.Duration {
 		return s.Keep
 	}
 	return 14 * 24 * time.Hour
+}
+
+func (s *Store) maxStream() int64 {
+	if s.MaxStream > 0 {
+		return s.MaxStream
+	}
+	return MaxStream
+}
+
+func (s *Store) maxProject() int64 {
+	if s.MaxProject > 0 {
+		return s.MaxProject
+	}
+	return MaxProject
 }
 
 // Put stores a declared artifact for a live runner attempt.
@@ -122,6 +139,211 @@ func (s *Store) Put(ctx context.Context, token string, attemptID uuid.UUID, epoc
 		return File{}, err
 	}
 	return item, tx.Commit(ctx)
+}
+
+// PutStream stores a declared artifact without holding the bytes in memory.
+// The same attempt, path, and checksum returns the existing row and does not write another object.
+func (s *Store) PutStream(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, path, sum string, body io.Reader) (File, error) {
+	if s.Root == nil || !declaredPath(path) || len(sum) != 64 {
+		if s.Root == nil {
+			return File{}, ErrUnavailable
+		}
+		return File{}, ErrInvalid
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return File{}, err
+	}
+	defer tx.Rollback(ctx)
+	runnerID, err := runnerauth.Lock(ctx, tx, identity.TokenHash(token), s.now)
+	if errors.Is(err, runnerauth.ErrUnauthorized) {
+		return File{}, ErrNotFound
+	}
+	if err != nil {
+		return File{}, err
+	}
+	var projectID, jobID uuid.UUID
+	var name, status string
+	var compiled []byte
+	var expires time.Time
+	err = tx.QueryRow(ctx, `
+		SELECT pr.project_id, j.id, j.name, a.status, s.compiled, l.expires_at
+		FROM job_attempts a
+		JOIN leases l ON l.attempt_id = a.id
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		JOIN pipeline_snapshots s ON s.id = pr.snapshot_id
+		WHERE a.id = $1 AND l.runner_id = $2 AND l.fencing_epoch = $3 FOR UPDATE OF a`,
+		attemptID, runnerID, epoch).Scan(&projectID, &jobID, &name, &status, &compiled, &expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return File{}, ErrNotFound
+	}
+	if err != nil {
+		return File{}, err
+	}
+	if status == "lost" || !expires.After(s.now()) || !declared(compiled, name, path) {
+		return File{}, ErrInvalid
+	}
+	existing, err := s.sameArtifact(ctx, tx, attemptID, path, sum)
+	if err == nil {
+		return existing, tx.Commit(ctx)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return File{}, err
+	}
+	var used int64
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(bytes), 0) FROM artifacts WHERE project_id = $1 AND expires_at > $2`, projectID, s.now()).Scan(&used); err != nil {
+		return File{}, err
+	}
+	remaining := s.maxProject() - used
+	if remaining < 1 {
+		return File{}, ErrInvalid
+	}
+	limit := s.maxStream()
+	cappedByStream := true
+	if remaining < limit {
+		limit = remaining
+		cappedByStream = false
+	}
+	item := File{
+		ID: uuid.New(), ProjectID: projectID, JobID: jobID, AttemptID: attemptID,
+		Path: path, SHA256: sum, ExpiresAt: s.now().Add(s.keep()),
+	}
+	size, digest, err := s.writeLimited(ctx, item.ID.String(), body, limit, cappedByStream)
+	if err != nil {
+		_ = s.Root.Remove(item.ID.String())
+		return File{}, err
+	}
+	if digest != sum {
+		_ = s.Root.Remove(item.ID.String())
+		return File{}, ErrInvalid
+	}
+	if strings.HasSuffix(strings.ToLower(path), ".zip") {
+		if err := s.rejectZip(item.ID.String()); err != nil {
+			_ = s.Root.Remove(item.ID.String())
+			return File{}, err
+		}
+	}
+	item.Bytes = size
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO artifacts (id, project_id, job_id, attempt_id, path, bytes, sha256, created_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		item.ID, projectID, jobID, attemptID, path, item.Bytes, sum, s.now(), item.ExpiresAt); err != nil {
+		_ = s.Root.Remove(item.ID.String())
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			existing, err = s.sameArtifact(ctx, tx, attemptID, path, sum)
+			if err != nil {
+				return File{}, err
+			}
+			return existing, tx.Commit(ctx)
+		}
+		return File{}, err
+	}
+	return item, tx.Commit(ctx)
+}
+
+// OpenForRunner returns an artifact produced by the latest successful attempt of a needed job in this run.
+func (s *Store) OpenForRunner(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, fileID uuid.UUID) (File, io.ReadCloser, error) {
+	if s.Root == nil {
+		return File{}, nil, ErrUnavailable
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return File{}, nil, err
+	}
+	defer tx.Rollback(ctx)
+	runnerID, err := runnerauth.Lock(ctx, tx, identity.TokenHash(token), s.now)
+	if errors.Is(err, runnerauth.ErrUnauthorized) {
+		return File{}, nil, ErrNotFound
+	}
+	if err != nil {
+		return File{}, nil, err
+	}
+	var projectID, pipelineID uuid.UUID
+	var needs []byte
+	var expires time.Time
+	err = tx.QueryRow(ctx, `
+		SELECT pr.project_id, pr.id, j.needs, l.expires_at
+		FROM job_attempts a
+		JOIN leases l ON l.attempt_id = a.id
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		WHERE a.id = $1 AND l.runner_id = $2 AND l.fencing_epoch = $3 AND a.status <> 'lost'`,
+		attemptID, runnerID, epoch).Scan(&projectID, &pipelineID, &needs, &expires)
+	if errors.Is(err, pgx.ErrNoRows) || !expires.After(s.now()) {
+		if err == nil || errors.Is(err, pgx.ErrNoRows) {
+			return File{}, nil, ErrNotFound
+		}
+	}
+	if err != nil {
+		return File{}, nil, err
+	}
+	var item File
+	var producer string
+	err = tx.QueryRow(ctx, `
+		SELECT a.id, a.project_id, a.job_id, a.attempt_id, a.path, a.bytes, a.sha256, a.expires_at, j.name
+		FROM artifacts a
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN job_attempts att ON att.id = a.attempt_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		WHERE a.id = $1 AND a.project_id = $2 AND pr.id = $3 AND a.expires_at > $4
+		AND j.status = 'succeeded' AND att.status = 'succeeded' AND att.result = 'succeeded'
+		AND att.number = (
+			SELECT max(number) FROM job_attempts
+			WHERE job_id = j.id AND status = 'succeeded' AND result = 'succeeded'
+		)`, fileID, projectID, pipelineID, s.now()).Scan(
+		&item.ID, &item.ProjectID, &item.JobID, &item.AttemptID, &item.Path, &item.Bytes, &item.SHA256, &item.ExpiresAt, &producer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return File{}, nil, ErrNotFound
+	}
+	if err != nil {
+		return File{}, nil, err
+	}
+	var names []string
+	if json.Unmarshal(needs, &names) != nil || !containsName(names, producer) {
+		return File{}, nil, ErrNotFound
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return File{}, nil, err
+	}
+	file, err := s.Root.Open(item.ID.String())
+	if err != nil {
+		return File{}, nil, ErrNotFound
+	}
+	checked, err := verifyStored(file, item)
+	if err != nil {
+		return File{}, nil, err
+	}
+	return item, checked, nil
+}
+
+func verifyStored(file io.ReadCloser, item File) (io.ReadCloser, error) {
+	seeker, ok := file.(io.ReadSeeker)
+	if !ok {
+		file.Close()
+		return nil, ErrUnavailable
+	}
+	sum := sha256.New()
+	n, err := io.Copy(sum, seeker)
+	if err != nil || n != item.Bytes || hex.EncodeToString(sum.Sum(nil)) != item.SHA256 {
+		file.Close()
+		return nil, ErrConflict
+	}
+	if _, err := seeker.Seek(0, io.SeekStart); err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func containsName(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 // List returns unexpired artifacts in a visible project.
@@ -294,7 +516,7 @@ func (s *Store) insert(ctx context.Context, tx pgx.Tx, projectID, jobID, attempt
 	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(bytes), 0) FROM artifacts WHERE project_id = $1 AND expires_at > $2`, projectID, s.now()).Scan(&used); err != nil {
 		return File{}, err
 	}
-	if used+int64(len(body)) > MaxProject {
+	if used+int64(len(body)) > s.maxProject() {
 		return File{}, ErrInvalid
 	}
 	var existing File
@@ -322,7 +544,30 @@ func (s *Store) insert(ctx context.Context, tx pgx.Tx, projectID, jobID, attempt
 		INSERT INTO artifacts (id, project_id, job_id, attempt_id, path, bytes, sha256, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		item.ID, projectID, jobID, attemptID, path, item.Bytes, sum, s.now(), item.ExpiresAt)
-	return item, err
+	if err != nil {
+		_ = s.Root.Remove(item.ID.String())
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return s.sameArtifact(ctx, tx, attemptID, path, sum)
+		}
+		return File{}, err
+	}
+	return item, nil
+}
+
+func (s *Store) sameArtifact(ctx context.Context, tx pgx.Tx, attemptID uuid.UUID, path, sum string) (File, error) {
+	var existing File
+	err := tx.QueryRow(ctx, `
+		SELECT id, project_id, job_id, attempt_id, path, bytes, sha256, expires_at
+		FROM artifacts WHERE attempt_id = $1 AND path = $2`, attemptID, path).Scan(
+		&existing.ID, &existing.ProjectID, &existing.JobID, &existing.AttemptID, &existing.Path, &existing.Bytes, &existing.SHA256, &existing.ExpiresAt)
+	if err != nil {
+		return File{}, err
+	}
+	if existing.SHA256 != sum {
+		return File{}, ErrConflict
+	}
+	return existing, nil
 }
 
 func (s *Store) write(name string, body []byte) error {
@@ -333,6 +578,66 @@ func (s *Store) write(name string, body []byte) error {
 	defer file.Close()
 	_, err = file.Write(body)
 	return err
+}
+
+func (s *Store) writeLimited(ctx context.Context, name string, r io.Reader, limit int64, cappedByStream bool) (int64, string, error) {
+	file, err := s.Root.Create(name)
+	if err != nil {
+		return 0, "", err
+	}
+	defer file.Close()
+	sum := sha256.New()
+	n, err := io.Copy(io.MultiWriter(file, sum), &limitedReader{ctx: ctx, r: r, left: limit + 1})
+	if err != nil {
+		return 0, "", err
+	}
+	if n > limit {
+		if cappedByStream {
+			return 0, "", ErrTooLarge
+		}
+		return 0, "", ErrInvalid
+	}
+	if n == 0 {
+		return 0, "", ErrInvalid
+	}
+	return n, hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+func (s *Store) rejectZip(name string) error {
+	file, err := s.Root.Open(name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	body, err := io.ReadAll(io.LimitReader(file, MaxZipSize+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(body)) > MaxZipSize {
+		return ErrInvalid
+	}
+	return safeZip(body)
+}
+
+type limitedReader struct {
+	ctx  context.Context
+	r    io.Reader
+	left int64
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	if err := l.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if l.left <= 0 {
+		return 0, io.EOF
+	}
+	if int64(len(p)) > l.left {
+		p = p[:l.left]
+	}
+	n, err := l.r.Read(p)
+	l.left -= int64(n)
+	return n, err
 }
 
 func (s *Store) lookup(ctx context.Context, id uuid.UUID) (File, error) {

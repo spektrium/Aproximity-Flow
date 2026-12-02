@@ -1,0 +1,106 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"aproximity.dev/flow/internal/runnerauth"
+)
+
+const streamLimit = 128 << 20
+
+func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, epoch int64, fileID uuid.UUID, sum string, dst io.Writer) (int64, error) {
+	requestCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
+	defer stop()
+	endpoint := *p.server
+	endpoint.Path = "/runner/v1/artifacts/" + fileID.String()
+	query := url.Values{}
+	query.Set("attempt_id", attempt.String())
+	query.Set("fencing_epoch", strconv.FormatInt(epoch, 10))
+	endpoint.RawQuery = query.Encode()
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return 0, errors.New("could not build artifact request")
+	}
+	req.Header.Set("Authorization", "Bearer "+p.token)
+	if p.session != uuid.Nil {
+		req.Header.Set(runnerauth.SessionHeader, p.session.String())
+	}
+	result, err := p.http.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer result.Body.Close()
+	if result.StatusCode != http.StatusOK || result.Header.Get("X-Checksum-SHA256") != sum {
+		return 0, errors.New("artifact download was rejected")
+	}
+	digest := sha256.New()
+	n, err := io.Copy(io.MultiWriter(dst, digest), io.LimitReader(result.Body, streamLimit+1))
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 || n > streamLimit || hex.EncodeToString(digest.Sum(nil)) != sum {
+		return 0, errors.New("artifact checksum does not match")
+	}
+	return n, nil
+}
+
+func (p *protocol) uploadArtifact(ctx context.Context, attempt uuid.UUID, epoch int64, path, sum string, body io.Reader, size int64) error {
+	requestCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
+	defer stop()
+	endpoint := *p.server
+	endpoint.Path = "/runner/v1/artifacts"
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint.String(), body)
+	if err != nil {
+		return errors.New("could not build artifact request")
+	}
+	req.ContentLength = size
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-Attempt-Id", attempt.String())
+	req.Header.Set("X-Fencing-Epoch", strconv.FormatInt(epoch, 10))
+	req.Header.Set("X-Artifact-Path", path)
+	req.Header.Set("X-Checksum-SHA256", sum)
+	req.Header.Set("Authorization", "Bearer "+p.token)
+	if p.session != uuid.Nil {
+		req.Header.Set(runnerauth.SessionHeader, p.session.String())
+	}
+	result, err := p.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer result.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(result.Body, 1<<20))
+	if result.StatusCode != http.StatusCreated {
+		return errors.New("artifact upload was rejected")
+	}
+	return nil
+}
+
+func fileSHA(file io.ReadSeeker) (string, error) {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	sum := sha256.New()
+	if _, err := io.Copy(sum, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+func artifactDone(done []string, path string) bool {
+	for _, item := range done {
+		if item == path {
+			return true
+		}
+	}
+	return false
+}

@@ -4,8 +4,14 @@ services:
       context: ../..
       dockerfile: deploy/runner/Dockerfile
     command: ["run", "--config", "/etc/aflow/runner.json", "--data-dir", "/var/lib/aflow/state"]
+    environment:
+      AFLOW_JOB_NETWORK: bridge
+      AFLOW_JOB_MEMORY: 1g
+      AFLOW_JOB_BUILD_MEMORY: 2g
     restart: "on-failure:5"
     stop_grace_period: 75s
+    # The daemon socket lets this process create job containers. It is not mounted into those jobs.
+    # A trusted build runner is compose.trusted.yaml, and it still needs a protected runner with the trusted-docker tag.
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - runner-state:/var/lib/aflow

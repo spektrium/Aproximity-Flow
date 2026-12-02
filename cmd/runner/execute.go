@@ -27,21 +27,24 @@ var errCancelRequested = errors.New("server requested cancellation")
 var errJobTimeout = errors.New("job execution deadline reached")
 
 type execution struct {
-	Claim        uuid.UUID `json:"claim"`
-	Instance     uuid.UUID `json:"instance,omitzero"`
-	Runner       uuid.UUID `json:"runner,omitzero"`
-	Pipeline     uuid.UUID `json:"pipeline,omitzero"`
-	Job          uuid.UUID `json:"job,omitzero"`
-	Attempt      uuid.UUID `json:"attempt,omitzero"`
-	Lease        uuid.UUID `json:"lease,omitzero"`
-	Epoch        int64     `json:"epoch,omitempty"`
-	LaunchIntent bool      `json:"launch_intent,omitempty"`
-	Deadline     time.Time `json:"deadline,omitzero"`
-	Result       string    `json:"result,omitempty"`
-	Acknowledged bool      `json:"acknowledged,omitempty"`
-	LogSeq       int64     `json:"log_sequence,omitempty"`
-	LogOffset    int64     `json:"log_offset,omitempty"`
-	LogPending   int       `json:"log_pending,omitempty"`
+	Claim         uuid.UUID `json:"claim"`
+	Instance      uuid.UUID `json:"instance,omitzero"`
+	Runner        uuid.UUID `json:"runner,omitzero"`
+	Pipeline      uuid.UUID `json:"pipeline,omitzero"`
+	Job           uuid.UUID `json:"job,omitzero"`
+	Attempt       uuid.UUID `json:"attempt,omitzero"`
+	Lease         uuid.UUID `json:"lease,omitzero"`
+	Epoch         int64     `json:"epoch,omitempty"`
+	LaunchIntent  bool      `json:"launch_intent,omitempty"`
+	Deadline      time.Time `json:"deadline,omitzero"`
+	Result        string    `json:"result,omitempty"`
+	Acknowledged  bool      `json:"acknowledged,omitempty"`
+	LogSeq        int64     `json:"log_sequence,omitempty"`
+	LogOffset     int64     `json:"log_offset,omitempty"`
+	LogPending    int       `json:"log_pending,omitempty"`
+	Artifacts     []string  `json:"artifacts,omitempty"`
+	ArtifactsDone []string  `json:"artifacts_done,omitempty"`
+	ArtifactsSent bool      `json:"artifacts_sent,omitempty"`
 }
 
 func (e *execution) save(path string) error {
@@ -68,6 +71,14 @@ func loadExecution(path string) (*execution, error) {
 	}
 	if rec.Result != "" && rec.Result != "succeeded" && rec.Result != "failed" && rec.Result != "canceled" {
 		return nil, errors.New("invalid saved job result")
+	}
+	if len(rec.Artifacts) > 20 || len(rec.ArtifactsDone) > 20 {
+		return nil, errors.New("invalid saved job result")
+	}
+	for _, path := range append(append([]string{}, rec.Artifacts...), rec.ArtifactsDone...) {
+		if err := executor.WorkspacePath(path); err != nil {
+			return nil, errors.New("invalid saved job result")
+		}
 	}
 	return &rec, nil
 }
@@ -279,7 +290,7 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 		"runner_id", rec.Runner, "session_id", p.session, "pipeline_id", rec.Pipeline, "job_id", rec.Job,
 		"attempt_id", rec.Attempt, "assignment_id", rec.Lease,
 	)
-	docker := executor.Docker{}
+	docker := executor.Docker{Policy: runnerPolicy()}
 	if rec.Result == "" {
 		if rec.LaunchIntent {
 			log.Info("recovering assigned Docker execution")
@@ -356,14 +367,82 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 	}
 	defer file.file.Close()
 	if !rec.LaunchIntent {
-		rec.LaunchIntent = true
 		rec.Deadline = time.Now().Add(time.Duration(grant.TimeoutSeconds) * time.Second)
-		if err := rec.save(path); err != nil {
-			return err
-		}
-		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env}
+		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker}
 		for _, step := range grant.Steps {
 			spec.Steps = append(spec.Steps, executor.Step{Name: step.Name, Run: step.Run})
+		}
+		rec.Artifacts = append([]string{}, grant.Artifacts...)
+		var downloadedFiles []string
+		defer func() {
+			for _, name := range downloadedFiles {
+				os.Remove(name)
+			}
+		}()
+		for _, file := range grant.Files {
+			downloaded, err := os.CreateTemp("", "aflow-artifact-*")
+			if err != nil {
+				return errors.New("could not store a downloaded artifact")
+			}
+			size, err := func() (int64, error) {
+				defer downloaded.Close()
+				var size int64
+				err := retryProtocol(runCtx, func(ctx context.Context) error {
+					if _, err := downloaded.Seek(0, io.SeekStart); err != nil {
+						return err
+					}
+					if err := downloaded.Truncate(0); err != nil {
+						return err
+					}
+					var err error
+					size, err = p.downloadArtifactTo(ctx, rec.Attempt, rec.Epoch, file.ID, file.SHA256, downloaded)
+					return err
+				})
+				if err != nil {
+					return 0, err
+				}
+				if _, err := downloaded.Seek(0, io.SeekStart); err != nil {
+					return 0, err
+				}
+				if file.Dotenv {
+					if size > 8<<20 {
+						return 0, errors.New("dotenv file is too large")
+					}
+					body, err := io.ReadAll(io.LimitReader(downloaded, size))
+					if err != nil {
+						return 0, err
+					}
+					values, err := executor.ParseDotenv(body)
+					if err != nil {
+						return 0, errors.New("dotenv file is not KEY=VALUE")
+					}
+					if spec.Env == nil {
+						spec.Env = map[string]string{}
+					}
+					for key, value := range values {
+						if _, exists := spec.Env[key]; !exists {
+							spec.Env[key] = value
+						}
+					}
+					if _, err := downloaded.Seek(0, io.SeekStart); err != nil {
+						return 0, err
+					}
+				}
+				return size, nil
+			}()
+			if err != nil || size == 0 {
+				os.Remove(downloaded.Name())
+				if err == nil {
+					err = errors.New("artifact download was empty")
+				}
+				return err
+			}
+			downloadedFiles = append(downloadedFiles, downloaded.Name())
+			spec.Files = append(spec.Files, executor.WorkspaceFile{Path: file.Path, From: downloaded.Name(), Size: size})
+		}
+		rec.LaunchIntent = true
+		if err := rec.save(path); err != nil {
+			return err
 		}
 		launchCtx, stopLaunch := context.WithDeadline(runCtx, rec.Deadline)
 		possiblyStarted, err := docker.Launch(launchCtx, owner, spec)
@@ -408,6 +487,60 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		rec.Result = "canceled"
 	} else if cause == nil && container.ExitCode == 0 {
 		rec.Result = "succeeded"
+	}
+	if rec.Result == "succeeded" && len(rec.Artifacts) > 0 && !rec.ArtifactsSent {
+		for _, artifactPath := range rec.Artifacts {
+			if artifactDone(rec.ArtifactsDone, artifactPath) {
+				continue
+			}
+			uploaded, err := os.CreateTemp("", "aflow-upload-*")
+			if err != nil {
+				return errors.New("could not store an artifact for upload")
+			}
+			err = docker.CopyFile(ctx, owner, artifactPath, uploaded, streamLimit)
+			if err != nil {
+				uploaded.Close()
+				os.Remove(uploaded.Name())
+				fmt.Fprintln(stderr, "declared artifact was not a regular workspace file")
+				rec.Result = "failed"
+				break
+			}
+			info, err := uploaded.Stat()
+			if err != nil {
+				uploaded.Close()
+				os.Remove(uploaded.Name())
+				return errors.New("could not stat the artifact")
+			}
+			sum, err := fileSHA(uploaded)
+			if err != nil {
+				uploaded.Close()
+				os.Remove(uploaded.Name())
+				return errors.New("could not checksum the artifact")
+			}
+			if _, err := uploaded.Seek(0, io.SeekStart); err != nil {
+				uploaded.Close()
+				os.Remove(uploaded.Name())
+				return errors.New("could not reread the artifact")
+			}
+			err = retryProtocol(ctx, func(ctx context.Context) error {
+				if _, err := uploaded.Seek(0, io.SeekStart); err != nil {
+					return err
+				}
+				return p.uploadArtifact(ctx, rec.Attempt, rec.Epoch, artifactPath, sum, uploaded, info.Size())
+			})
+			uploaded.Close()
+			os.Remove(uploaded.Name())
+			if err != nil {
+				return fmt.Errorf("artifact upload: %s", diagnostic(err))
+			}
+			rec.ArtifactsDone = append(rec.ArtifactsDone, artifactPath)
+			if err := rec.save(path); err != nil {
+				return err
+			}
+		}
+		if rec.Result == "succeeded" {
+			rec.ArtifactsSent = true
+		}
 	}
 	if err := rec.save(path); err != nil {
 		return err

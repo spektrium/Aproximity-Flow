@@ -669,6 +669,32 @@ paths:
           description: Sign in is required.
         "404":
           description: The project is outside the caller's scope.
+    post:
+      operationId: createPipelineRun
+      summary: Queue the latest snapshot, or a version 2 plan specialized with inputs
+      description: |
+        A version 2 document that is manual-only does not start from a Git push.
+        Inputs are validated with the same rules as CI Lint. Secret values are not inputs.
+        The same Idempotency-Key returns the existing run.
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineRunRequest"
+      responses:
+        "201":
+          description: The run was queued.
+        "200":
+          description: The idempotency key already had a run.
+        "400":
+          description: The inputs do not match the pipeline.
   /api/v1/pipelines/{id}:
     get:
       operationId: getPipelineRun
@@ -1565,6 +1591,19 @@ components:
         role:
           type: string
           enum: [admin, write, read]
+    PipelineRunRequest:
+      type: object
+      properties:
+        sha:
+          type: string
+        repository:
+          type: string
+        protected:
+          type: boolean
+        inputs:
+          type: object
+          additionalProperties: true
+          description: Typed version 2 inputs. Omitted keys use defaults. Null is rejected.
     PipelineSource:
       type: object
       required: [source]

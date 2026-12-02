@@ -44,12 +44,16 @@ var (
 
 // Snapshot is the compiled document. Callers treat it as immutable.
 type Snapshot struct {
-	CompilerVersion string    `json:"compiler_version"`
-	Name            string    `json:"name"`
-	Stages          []string  `json:"stages"`
-	Jobs            []Job     `json:"jobs"`
-	Warnings        []Warning `json:"warnings"`
-	Digest          string    `json:"digest"`
+	CompilerVersion string          `json:"compiler_version"`
+	ID              string          `json:"id,omitempty"`
+	Name            string          `json:"name"`
+	Stages          []string        `json:"stages"`
+	Jobs            []Job           `json:"jobs"`
+	Warnings        []Warning       `json:"warnings"`
+	Digest          string          `json:"digest"`
+	ManualOnly      bool            `json:"manual_only,omitempty"`
+	Triggers        *Triggers       `json:"triggers,omitempty"`
+	Inputs          []ResolvedInput `json:"inputs,omitempty"`
 }
 
 // Job is one isolated container in the DAG.
@@ -65,12 +69,22 @@ type Job struct {
 	AllowFailure   bool     `json:"allow_failure"`
 	Steps          []Step   `json:"steps"`
 	Artifacts      []string `json:"artifacts"`
+	Dotenv         []string `json:"dotenv,omitempty"`
+	Display        string   `json:"display_name,omitempty"`
+	Description    string   `json:"description,omitempty"`
+	Confirmation   string   `json:"confirmation,omitempty"`
+	Skip           bool     `json:"skip,omitempty"`
+	SkipReason     string   `json:"skip_reason,omitempty"`
 }
 
 // Step is one command inside a job. Steps share that job's container.
+// Version 1 runs every step in one shell. Env is set by the runner and is not
+// concatenated into Run.
 type Step struct {
-	Name string `json:"name"`
-	Run  string `json:"run"`
+	Name string            `json:"name"`
+	Run  string            `json:"run"`
+	ID   string            `json:"id,omitempty"`
+	Env  map[string]string `json:"env,omitempty"`
 }
 
 // Warning is a non-fatal compiler finding.
@@ -82,10 +96,13 @@ type Warning struct {
 
 // Failure is one schema or graph error.
 type Failure struct {
-	Field   string
-	Line    int
-	Code    string
-	Message string
+	Field      string
+	File       string
+	Line       int
+	Column     int
+	Code       string
+	Message    string
+	Suggestion string
 }
 
 // Invalid is a set of compiler failures.
@@ -97,15 +114,20 @@ func (e *Invalid) Error() string { return "invalid pipeline" }
 
 // Compile parses source and returns a snapshot. The digest covers the source bytes and the graph.
 func Compile(source []byte) (Snapshot, error) {
-	return compile(source, nil)
+	return compile(source, nil, nil)
 }
 
 // CompileWith parses source and pins included snapshots by their digest.
 func CompileWith(source []byte, templates map[string][]byte) (Snapshot, error) {
-	return compile(source, templates)
+	return compile(source, templates, nil)
 }
 
-func compile(source []byte, templates map[string][]byte) (Snapshot, error) {
+// CompileResolved compiles a version 2 document with run inputs. An empty map uses defaults.
+func CompileResolved(source []byte, inputs map[string]json.RawMessage) (Snapshot, error) {
+	return compile(source, nil, inputs)
+}
+
+func compile(source []byte, templates map[string][]byte, inputs map[string]json.RawMessage) (Snapshot, error) {
 	if len(source) == 0 {
 		return Snapshot{}, &Invalid{Failures: []Failure{{Field: "source", Code: "required", Message: "Enter a pipeline document."}}}
 	}
@@ -123,6 +145,16 @@ func compile(source []byte, templates map[string][]byte) (Snapshot, error) {
 	doc, err := document(&root)
 	if err != nil {
 		return Snapshot{}, err
+	}
+	version, err := readVersion(doc)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if version == 2 {
+		return compileV2(doc, source, inputs)
+	}
+	if len(inputs) > 0 {
+		return Snapshot{}, fail("inputs", doc.Line, "invalid", "Inputs are available on pipeline version 2.")
 	}
 	snapshot, err := decode(doc, templates)
 	if err != nil {
@@ -154,6 +186,9 @@ func walkShape(node *yaml.Node, depth int, aliases *int, stack map[*yaml.Node]st
 	}
 	if depth > MaxDepth {
 		return &Invalid{Failures: []Failure{{Field: "source", Line: node.Line, Code: "too_deep", Message: "The document is nested too deeply."}}}
+	}
+	if err := allowedTag(node); err != nil {
+		return err
 	}
 	if node.Kind == yaml.AliasNode {
 		*aliases++
@@ -462,7 +497,7 @@ func includedJobs(item pair, stages []string, templates map[string][]byte) (map[
 		if !ok {
 			return nil, nil, fail("include", item.line, "unknown", "That snapshot is not in this project.")
 		}
-		snapshot, err := compile(source, nil)
+		snapshot, err := compile(source, nil, nil)
 		if err != nil || snapshot.Digest != digest {
 			return nil, nil, fail("include", item.line, "invalid", "The included snapshot does not match its digest.")
 		}
@@ -505,6 +540,10 @@ func IncludeDigests(source []byte) ([]string, error) {
 	doc, err := document(&root)
 	if err != nil {
 		return nil, nil
+	}
+	version, err := readVersion(doc)
+	if err != nil || version != 1 {
+		return nil, err
 	}
 	pairs, err := mapping(doc, "source")
 	if err != nil {
@@ -1132,7 +1171,43 @@ func resolve(node *yaml.Node) *yaml.Node {
 }
 
 func fail(field string, line int, code, message string) error {
-	return &Invalid{Failures: []Failure{{Field: field, Line: line, Code: code, Message: message}}}
+	return failSuggest(field, line, 0, code, message, "")
+}
+
+func failSuggest(field string, line, column int, code, message, suggestion string) error {
+	return &Invalid{Failures: []Failure{{Field: field, Line: line, Column: column, Code: code, Message: message, Suggestion: suggestion}}}
+}
+
+func allowedTag(node *yaml.Node) error {
+	switch node.Tag {
+	case "", "!!str", "!!int", "!!float", "!!bool", "!!null", "!!map", "!!seq":
+		return nil
+	default:
+		return failSuggest("source", node.Line, node.Column, "tag", "Custom YAML tags are not allowed.", "Remove the tag. Quote yes, no, on, and off when they should be strings.")
+	}
+}
+
+func readVersion(doc *yaml.Node) (int, error) {
+	pairs, err := mapping(doc, "source")
+	if err != nil {
+		return 0, err
+	}
+	item, ok := index(pairs)["version"]
+	if !ok {
+		return 0, failSuggest("version", doc.Line, doc.Column, "required", "Set version to 1 or 2.", "Version 1 is the original document. Version 2 is the pipeline language.")
+	}
+	node := resolve(item.node)
+	if node.Kind != yaml.ScalarNode || node.Tag != "!!int" {
+		return 0, failSuggest("version", node.Line, node.Column, "invalid", "Version must be the integer 1 or 2.", "Do not quote the version.")
+	}
+	switch node.Value {
+	case "1":
+		return 1, nil
+	case "2":
+		return 2, nil
+	default:
+		return 0, failSuggest("version", node.Line, node.Column, "unknown_version", "This server compiles pipeline language 1 and 2.", "Use version: 2 for the current language.")
+	}
 }
 
 func nonNil(values []string) []string {

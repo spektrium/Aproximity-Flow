@@ -128,7 +128,14 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		for i, failure := range invalid.Failures {
 			message := failure.Message
 			if failure.Line > 0 {
-				message = message + " Line " + itoa(failure.Line) + "."
+				message = message + " Line " + itoa(failure.Line)
+				if failure.Column > 0 {
+					message += ", column " + itoa(failure.Column)
+				}
+				message += "."
+			}
+			if failure.Suggestion != "" {
+				message += " " + failure.Suggestion
 			}
 			fields[i] = httpx.FieldError{Field: failure.Field, Code: failure.Code, Message: message}
 		}

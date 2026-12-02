@@ -1,0 +1,7 @@
+# Smallest version 2 pipeline. The job runs in alpine with sh.
+version: 2
+name: Hello
+jobs:
+  hello:
+    image: alpine:3.22
+    run: echo hello

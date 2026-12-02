@@ -19,6 +19,37 @@ func TestJobCommandDropsPrivileges(t *testing.T) {
 	}
 }
 
+func TestDockerSocketRequiresBothTheRunnerAndTheJob(t *testing.T) {
+	policy := Policy{Network: "bridge", Socket: "/var/run/docker.sock", Memory: "1g", CPUs: "2", Pids: "512", BuildMemory: "2g", BuildPids: "1024"}
+	plain := strings.Join(configuredJobArgs("job", "vol", Spec{Image: "alpine:3.22"}, nil, "echo hi", policy), " ")
+	if !strings.Contains(plain, "--network bridge") || strings.Contains(plain, "docker.sock") || !strings.Contains(plain, "--memory 1g") {
+		t.Fatal(plain)
+	}
+	build := strings.Join(configuredJobArgs("job", "vol", Spec{Image: "docker:27-cli", UseDocker: true}, nil, "docker version", policy), " ")
+	if !strings.Contains(build, "-v /var/run/docker.sock:/var/run/docker.sock") || !strings.Contains(build, "--memory 2g") || strings.Contains(build, "privileged") {
+		t.Fatal(build)
+	}
+}
+
+func TestDotenvDoesNotEvaluateShell(t *testing.T) {
+	values, err := ParseDotenv([]byte("TAG=test-1\n# note\nDISPATCH_IMAGE_TAG=\"test-1\"\n"))
+	if err != nil || values["TAG"] != "test-1" || values["DISPATCH_IMAGE_TAG"] != "test-1" {
+		t.Fatalf("%v %v", values, err)
+	}
+	if _, err := ParseDotenv([]byte("TAG=$(rm -rf /)\n")); err != nil {
+		t.Fatal("a literal value should be kept")
+	}
+	if got := values["TAG"]; got != "test-1" {
+		t.Fatal(got)
+	}
+	if _, err := ParseDotenv([]byte("export TAG=1\n")); err == nil {
+		t.Fatal("export accepted")
+	}
+	if _, err := ParseDotenv([]byte("AFLOW_TOKEN=secret\n")); err == nil {
+		t.Fatal("reserved name accepted")
+	}
+}
+
 func TestCheckoutRequiresAnExactRevision(t *testing.T) {
 	if err := Validate(Spec{AttemptID: "1", Image: "alpine:3.22", Repository: "https://example.test/repo.git", SHA: "main"}); err == nil {
 		t.Fatal("branch name accepted")

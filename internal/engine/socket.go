@@ -1,0 +1,50 @@
+package engine
+
+import "strings"
+
+const (
+	dockerSocketTag  = "docker-socket"
+	trustedDockerTag = "trusted-docker"
+)
+
+// socketAllowed reports whether this runner may mount the Docker socket into the job.
+// The YAML tag is only a request. The runner must be protected, carry the admin tag
+// trusted-docker, and the run must be a protected non-pull-request ref.
+func socketAllowed(jobProtected, runnerProtected bool, runnerTags []string, trigger, ref string) bool {
+	if !jobProtected || !runnerProtected || !containsTag(runnerTags, trustedDockerTag) {
+		return false
+	}
+	if trigger == "pull_request" || strings.HasPrefix(ref, "refs/pull/") {
+		return false
+	}
+	return true
+}
+
+func containsTag(tags []string, want string) bool {
+	for _, tag := range tags {
+		if tag == want {
+			return true
+		}
+	}
+	return false
+}
+
+// runnerJobMatch is the claim predicate. docker-socket is not a runner capability:
+// a runner tag of that name does not grant the socket. trusted-docker does, and only
+// together with a protected runner, a protected job, and a ref that is not a pull request.
+func runnerJobMatch(job, run string) string {
+	return `
+AND NOT EXISTS (
+	SELECT 1 FROM jsonb_array_elements_text(` + job + `.tags) AS tag(value)
+	WHERE tag.value <> '` + dockerSocketTag + `' AND tag.value <> ALL ($2::text[])
+)
+AND (
+	NOT (` + job + `.tags ? '` + dockerSocketTag + `')
+	OR (
+		$3 = true
+		AND '` + trustedDockerTag + `' = ANY ($2::text[])
+		AND ` + run + `.trigger_source IS DISTINCT FROM 'pull_request'
+		AND ` + run + `.git_ref NOT LIKE 'refs/pull/%'
+	)
+)`
+}

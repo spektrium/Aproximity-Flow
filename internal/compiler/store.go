@@ -74,6 +74,9 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 		if err != nil {
 			return Record{}, err
 		}
+		if err := s.syncSchedules(ctx, actor, projectID, existing.ID, existing.Snapshot); err != nil {
+			return Record{}, err
+		}
 		return existing, nil
 	}
 	if err != nil {
@@ -83,6 +86,9 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
 		VALUES ($1, $2, 'compiler.snapshot', $3, 'ok', $4, $5)`,
 		uuid.New(), actor, record.ID.String(), requestID, record.CreatedAt); err != nil {
+		return Record{}, err
+	}
+	if err := s.syncSchedules(ctx, actor, projectID, record.ID, snapshot); err != nil {
 		return Record{}, err
 	}
 	return record, nil

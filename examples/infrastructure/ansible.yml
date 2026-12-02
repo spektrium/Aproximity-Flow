@@ -1,0 +1,58 @@
+# Ansible check and deploy.
+#
+# ansible-playbook is an ordinary command. There is no Ansible keyword.
+# The deploy job is a blocking manual gate. SSH keys and vault passwords
+# stay in protected project variables. This build does not open a job
+# network, so CI Lint accepts the file and does not run the playbook.
+
+version: 2
+id: ansible
+name: Ansible
+on:
+  manual: true
+
+inputs:
+  inventory:
+    type: string
+    label: Inventory
+    default: inventory/production
+  limit:
+    type: string
+    label: Limit
+    default: ""
+
+jobs:
+  lint:
+    name: Lint
+    image: alpine:3.21
+    runner:
+      tags: [docker]
+    timeout: 20m
+    run: ansible-lint
+
+  check:
+    name: Check
+    image: alpine:3.21
+    runner:
+      tags: [docker]
+    timeout: 1h
+    needs: [lint]
+    env:
+      INVENTORY: "${{ inputs.inventory }}"
+      LIMIT: "${{ inputs.limit }}"
+    run: ansible-playbook -i "$INVENTORY" --limit "$LIMIT" --check site.yml
+
+  deploy:
+    name: Deploy
+    image: alpine:3.21
+    runner:
+      tags: [docker]
+    timeout: 2h
+    needs: [check]
+    manual:
+      blocking: true
+      confirmation: "Apply the Ansible playbook?"
+    env:
+      INVENTORY: "${{ inputs.inventory }}"
+      LIMIT: "${{ inputs.limit }}"
+    run: ansible-playbook -i "$INVENTORY" --limit "$LIMIT" site.yml
