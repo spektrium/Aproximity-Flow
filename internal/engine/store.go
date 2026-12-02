@@ -106,6 +106,17 @@ type Grant struct {
 	Repository     string            `json:"repository,omitempty"`
 	SHA            string            `json:"sha,omitempty"`
 	Env            map[string]string `json:"env,omitempty"`
+	Artifacts      []string          `json:"artifacts,omitempty"`
+	Files          []GrantFile       `json:"files,omitempty"`
+	UseDocker      bool              `json:"use_docker,omitempty"`
+}
+
+// GrantFile is one artifact from a needed job. Dotenv marks a KEY=VALUE file.
+type GrantFile struct {
+	ID     uuid.UUID `json:"id"`
+	Path   string    `json:"path"`
+	SHA256 string    `json:"sha256"`
+	Dotenv bool      `json:"dotenv,omitempty"`
 }
 
 // Renewal is a lease extension. CancelRequested tells the runner to stop the container.
@@ -1070,11 +1081,15 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 
 func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (Grant, error) {
 	var spec Grant
-	var steps []byte
+	var steps, tags, needs, compiled []byte
+	var pipelineID uuid.UUID
+	var name string
 	err := tx.QueryRow(ctx, `
-		SELECT j.image, j.steps, j.timeout_seconds, pr.repository, pr.sha
-		FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id
-		WHERE j.id = $1`, jobID).Scan(&spec.Image, &steps, &spec.TimeoutSeconds, &spec.Repository, &spec.SHA)
+		SELECT j.image, j.steps, j.timeout_seconds, j.tags, j.needs, j.name, pr.id, pr.repository, pr.sha, s.compiled
+		FROM job_runs j
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		JOIN pipeline_snapshots s ON s.id = pr.snapshot_id
+		WHERE j.id = $1`, jobID).Scan(&spec.Image, &steps, &spec.TimeoutSeconds, &tags, &needs, &name, &pipelineID, &spec.Repository, &spec.SHA, &compiled)
 	if err != nil {
 		return Grant{}, err
 	}
@@ -1084,7 +1099,89 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (Grant,
 	if spec.Steps == nil {
 		spec.Steps = []compiler.Step{}
 	}
+	var tagList []string
+	_ = json.Unmarshal(tags, &tagList)
+	for _, tag := range tagList {
+		if tag == "docker-socket" {
+			spec.UseDocker = true
+		}
+	}
+	var dependencies []string
+	_ = json.Unmarshal(needs, &dependencies)
+	var snapshot compiler.Snapshot
+	if json.Unmarshal(compiled, &snapshot) == nil {
+		for _, job := range snapshot.Jobs {
+			if job.Name != name {
+				continue
+			}
+			spec.Artifacts = append([]string{}, job.Artifacts...)
+			files, err := s.dependencyFiles(ctx, tx, pipelineID, dependencies, job.Dotenv)
+			if err != nil {
+				return Grant{}, err
+			}
+			spec.Files = files
+		}
+	}
 	return spec, nil
+}
+
+func (s *Store) dependencyFiles(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, needs []string, dotenv []string) ([]GrantFile, error) {
+	if len(needs) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT DISTINCT ON (j.name, a.path) j.name, a.id, a.path, a.sha256
+		FROM artifacts a
+		JOIN job_runs j ON j.id = a.job_id
+		WHERE j.pipeline_id = $1 AND j.name = ANY($2) AND j.status = 'succeeded' AND a.expires_at > $3
+		ORDER BY j.name, a.path, a.created_at DESC`, pipelineID, needs, s.now())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type stored struct {
+		name string
+		file GrantFile
+	}
+	var storedFiles []stored
+	for rows.Next() {
+		var item stored
+		if err := rows.Scan(&item.name, &item.file.ID, &item.file.Path, &item.file.SHA256); err != nil {
+			return nil, err
+		}
+		storedFiles = append(storedFiles, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	byPath := map[string]GrantFile{}
+	var order []string
+	for _, name := range needs {
+		for _, item := range storedFiles {
+			if item.name != name {
+				continue
+			}
+			if _, ok := byPath[item.file.Path]; !ok {
+				order = append(order, item.file.Path)
+			}
+			item.file.Dotenv = containsValue(dotenv, item.file.Path)
+			byPath[item.file.Path] = item.file
+		}
+	}
+	files := make([]GrantFile, 0, len(order))
+	for _, path := range order {
+		files = append(files, byPath[path])
+	}
+	return files, nil
+}
+
+func containsValue(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) settle(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, now time.Time) error {

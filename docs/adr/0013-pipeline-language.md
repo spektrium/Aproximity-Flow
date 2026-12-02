@@ -22,4 +22,4 @@ The language has to describe the Dispatch and CloudyConnect pipelines without be
 
 No migration. Version 1 files keep their meaning. `flow lint` and `flow compile` read a file and do not start work. The configuration screen already posts source to the compiler, so version 2 is validated there without a new editor.
 
-Deferred, and rejected rather than ignored: service containers, template includes, reusable components, artifact download, dotenv import, resource locks, approvals, and schedules that fire.
+Deferred, and rejected rather than ignored: service containers, template includes, reusable components, resource locks, and approvals. Artifact download, dotenv import, job network, a policy-gated Docker socket, and schedules now run. A schedule fires only while the server is up during that minute.

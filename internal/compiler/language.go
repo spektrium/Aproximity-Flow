@@ -75,6 +75,7 @@ type draft struct {
 	allowFailure bool
 	steps        []Step
 	artifacts    []string
+	dotenv       []string
 	axes         []axis
 	ifExpr       string
 	env          map[string]string
@@ -305,7 +306,6 @@ func decodeTriggers(item pair) (*Triggers, []Warning, error) {
 			return nil, nil, err
 		}
 		out.Schedule = items
-		warnings = append(warnings, Warning{Code: "schedule_not_armed", Message: "The cron is valid and stored. This build does not start it."})
 	}
 	if !out.Manual && !out.automatic() {
 		return nil, nil, failSuggest("on", item.line, 0, "required", "The pipeline has no trigger.", "Set on.manual to true or add a push, tag, or schedule.")
@@ -942,7 +942,7 @@ func decodeDraft(name string, node *yaml.Node, stages map[string]struct{}, stage
 	}
 	if err := rejectKeys(pairs, path, map[string]struct{}{
 		"name": {}, "description": {}, "stage": {}, "image": {}, "runner": {}, "timeout": {}, "needs": {},
-		"if": {}, "manual": {}, "allow_failure": {}, "run": {}, "steps": {}, "env": {}, "artifacts": {}, "matrix": {},
+		"if": {}, "manual": {}, "allow_failure": {}, "run": {}, "steps": {}, "env": {}, "artifacts": {}, "dotenv": {}, "matrix": {},
 	}, map[string]string{
 		"when":        "Use manual instead of when.",
 		"script":      "Use run or steps.",
@@ -1099,6 +1099,12 @@ func decodeDraft(name string, node *yaml.Node, stages map[string]struct{}, stage
 	}
 	if item, ok := fields["artifacts"]; ok {
 		job.artifacts, err = decodeArtifacts(item.node, path+".artifacts")
+		if err != nil {
+			return nil, err
+		}
+	}
+	if item, ok := fields["dotenv"]; ok {
+		job.dotenv, err = decodeDotenv(item.node, path+".dotenv")
 		if err != nil {
 			return nil, err
 		}
@@ -1262,6 +1268,27 @@ func decodeNeedRefs(node *yaml.Node, path string) ([]needRef, error) {
 	return refs, nil
 }
 
+func decodeDotenv(node *yaml.Node, path string) ([]string, error) {
+	values, err := stringList(node, path, MaxPaths)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) == 0 {
+		return nil, fail(path, node.Line, "required", "List at least one dotenv path.")
+	}
+	seen := map[string]struct{}{}
+	for _, value := range values {
+		if !validArtifact(value) {
+			return nil, failSuggest(path, node.Line, node.Column, "invalid", "Dotenv paths stay inside the workspace.", "Use a relative path such as build.env.")
+		}
+		if _, ok := seen[value]; ok {
+			return nil, fail(path, node.Line, "duplicate", "Dotenv paths are duplicated.")
+		}
+		seen[value] = struct{}{}
+	}
+	return values, nil
+}
+
 func decodeRunnerTags(node *yaml.Node, path string) ([]string, error) {
 	pairs, err := mapping(node, path)
 	if err != nil {
@@ -1394,6 +1421,7 @@ func expandDrafts(jobs map[string]*draft) error {
 			clone.tags = append([]string{}, job.tags...)
 			clone.steps = append([]Step{}, job.steps...)
 			clone.artifacts = append([]string{}, job.artifacts...)
+			clone.dotenv = append([]string{}, job.dotenv...)
 			clone.env = cloneEnv(job.env)
 			clone.matrix = map[string]exprValue{}
 			for i, axis := range job.axes {
@@ -1581,7 +1609,7 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 				Name: name, Stage: job.stage, Image: job.image, Tags: nonNil(job.tags),
 				TimeoutSeconds: int(job.timeout / time.Second), Needs: nonNil(needs),
 				Manual: job.manual, Optional: job.manual && !job.blocking, AllowFailure: job.allowFailure,
-				Steps: steps, Artifacts: nonNil(job.artifacts), Display: job.display, Description: job.description,
+				Steps: steps, Artifacts: nonNil(job.artifacts), Dotenv: nonNil(job.dotenv), Display: job.display, Description: job.description,
 				Confirmation: job.confirmation, Skip: job.skip, SkipReason: job.skipReason,
 			})
 		}

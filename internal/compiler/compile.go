@@ -69,6 +69,7 @@ type Job struct {
 	AllowFailure   bool     `json:"allow_failure"`
 	Steps          []Step   `json:"steps"`
 	Artifacts      []string `json:"artifacts"`
+	Dotenv         []string `json:"dotenv,omitempty"`
 	Display        string   `json:"display_name,omitempty"`
 	Description    string   `json:"description,omitempty"`
 	Confirmation   string   `json:"confirmation,omitempty"`

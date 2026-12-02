@@ -18,9 +18,9 @@
 # passed as Docker build arguments by this file. The host Docker socket is not
 # requested: this build cannot grant it from the repository.
 #
-# Job containers in this build have no network, so CI Lint accepts the file and
-# the release is not executed here. .woodpecker.env is produced by prepare and
-# is not downloaded into later jobs until artifact transfer exists.
+# prepare publishes .woodpecker.env. Later jobs that need prepare receive that
+# file in the workspace. Image jobs ask for the docker-socket tag. The runner
+# mounts the socket only when AFLOW_DOCKER_SOCKET is set.
 
 version: 2
 id: cloudyconnect-release
@@ -62,7 +62,7 @@ jobs:
     if: inputs.check_runner == true
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 15m
     needs:
       - job: sync-github
@@ -87,6 +87,8 @@ jobs:
       tags: [docker]
     timeout: 30m
     needs: [plan]
+    artifacts:
+      paths: [.woodpecker.env]
     run: sh ci/woodpecker-run.sh prepare
 
   build-server:
@@ -94,7 +96,7 @@ jobs:
     if: 'contains(inputs.components, "server")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 2h
     needs: [prepare]
     env:
@@ -106,7 +108,7 @@ jobs:
     if: 'contains(inputs.components, "landing")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 2h
     needs: [prepare]
     run: sh ci/woodpecker-run.sh landing
@@ -116,7 +118,7 @@ jobs:
     if: 'contains(inputs.components, "portal")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 2h
     needs: [prepare]
     run: sh ci/woodpecker-run.sh portal
@@ -126,7 +128,7 @@ jobs:
     if: 'contains(inputs.components, "admin")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 2h
     needs: [prepare]
     run: sh ci/woodpecker-run.sh admin
@@ -136,7 +138,7 @@ jobs:
     if: 'contains(inputs.components, "mail")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 2h
     needs: [prepare]
     run: sh ci/woodpecker-run.sh mail
@@ -146,7 +148,7 @@ jobs:
     if: 'contains(inputs.components, "xwin")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 8h
     needs: [prepare]
     run: sh ci/woodpecker-run.sh xwin
@@ -156,7 +158,7 @@ jobs:
     if: 'contains(inputs.components, "client-linux")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 8h
     needs: [prepare]
     env:
@@ -168,7 +170,7 @@ jobs:
     if: 'contains(inputs.components, "client-windows")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 8h
     needs:
       - job: prepare
@@ -185,7 +187,7 @@ jobs:
     if: 'contains(inputs.components, "client-android")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 8h
     needs:
       - job: prepare
@@ -200,7 +202,7 @@ jobs:
     if: 'contains(inputs.components, "publish")'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 2h
     needs:
       - job: prepare

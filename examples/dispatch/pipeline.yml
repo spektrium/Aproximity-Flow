@@ -14,8 +14,9 @@
 # inputs. A protected variable is sent only when the run and the runner are
 # both protected.
 #
-# This build's job containers have no network and no Docker socket, so CI Lint
-# accepts the file and a runner of this build cannot push images or open SSH.
+# A runner with AFLOW_JOB_NETWORK=bridge can install packages, reach the registry,
+# and open SSH. Image builds also need the runner tag docker-socket and
+# AFLOW_DOCKER_SOCKET. build.env is uploaded and read by the deploy job.
 # The global Docker prune from the original script is intentionally not invoked
 # here.
 
@@ -80,10 +81,13 @@ jobs:
     if: 'inputs.environment == "test" && inputs.build == true'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 2h
     manual: true
+    artifacts:
+      paths: [build.env]
     env:
+      CI_JOB_ID: flow
       REGISTRY: "${{ inputs.registry }}"
       IMAGE_TAG: "${{ inputs.image_tag }}"
       PUSH_LATEST: "${{ inputs.push_latest }}"
@@ -103,10 +107,13 @@ jobs:
     if: 'inputs.environment == "production" && inputs.build == true'
     image: docker:27-cli
     runner:
-      tags: [docker]
+      tags: [docker, docker-socket]
     timeout: 2h
     manual: true
+    artifacts:
+      paths: [build.env]
     env:
+      CI_JOB_ID: flow
       REGISTRY: "${{ inputs.registry }}"
       IMAGE_TAG: "${{ inputs.image_tag }}"
       PUSH_LATEST: "${{ inputs.push_latest }}"
@@ -132,11 +139,12 @@ jobs:
     needs:
       - job: build-test
         optional: true
+    dotenv: [build.env]
     env:
       IMAGE_TAG: "${{ inputs.image_tag }}"
     run: |
       apk add --no-cache bash openssh-client git
-      if [ -n "$IMAGE_TAG" ]; then TAG="$IMAGE_TAG"; else TAG="test-$(git rev-parse --short=8 HEAD)"; fi
+      if [ -n "$IMAGE_TAG" ]; then TAG="$IMAGE_TAG"; elif [ -n "$DISPATCH_IMAGE_TAG" ]; then TAG="$DISPATCH_IMAGE_TAG"; else TAG="test-$(git rev-parse --short=8 HEAD)"; fi
       export TAG
       chmod +x scripts/ci-remote-deploy.sh
       ./scripts/ci-remote-deploy.sh
@@ -154,11 +162,12 @@ jobs:
     needs:
       - job: build-prod
         optional: true
+    dotenv: [build.env]
     env:
       IMAGE_TAG: "${{ inputs.image_tag }}"
     run: |
       apk add --no-cache bash openssh-client git
-      if [ -n "$IMAGE_TAG" ]; then TAG="$IMAGE_TAG"; else TAG="$(git rev-parse --short=8 HEAD)"; fi
+      if [ -n "$IMAGE_TAG" ]; then TAG="$IMAGE_TAG"; elif [ -n "$DISPATCH_IMAGE_TAG" ]; then TAG="$DISPATCH_IMAGE_TAG"; else TAG="$(git rev-parse --short=8 HEAD)"; fi
       export TAG
       chmod +x scripts/ci-remote-deploy.sh
       ./scripts/ci-remote-deploy.sh

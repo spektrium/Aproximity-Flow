@@ -248,12 +248,17 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		defer close(recoveryDone)
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
+		var lastSchedule time.Time
 		for {
 			select {
 			case <-recoveryCtx.Done():
 				return
 			case <-ticker.C:
 				sweepExecutions(recoveryCtx, queue, log)
+				if time.Since(lastSchedule) >= 20*time.Second {
+					lastSchedule = time.Now()
+					queue.TickSchedules(recoveryCtx, log)
+				}
 			}
 		}
 	}()

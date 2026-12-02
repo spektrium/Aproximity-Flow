@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -41,6 +42,35 @@ func (h *Handler) Mount(r chi.Router) {
 // MountProtocol registers the runner upload on the server root.
 func (h *Handler) MountProtocol(r chi.Router) {
 	r.Post("/runner/v1/artifacts", h.upload)
+	r.Get("/runner/v1/artifacts/{id}", h.runnerDownload)
+}
+
+func (h *Handler) runnerDownload(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	token, ok := bearer(w, r)
+	if !ok {
+		return
+	}
+	attemptID, err := uuid.Parse(r.URL.Query().Get("attempt_id"))
+	epoch, epochErr := strconv.ParseInt(r.URL.Query().Get("fencing_epoch"), 10, 64)
+	id, idErr := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil || epochErr != nil || idErr != nil || epoch < 1 {
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+		return
+	}
+	item, body, err := h.Store.OpenForRunner(r.Context(), token, attemptID, epoch, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Checksum-SHA256", item.SHA256)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
 }
 
 func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {

@@ -124,6 +124,80 @@ func (s *Store) Put(ctx context.Context, token string, attemptID uuid.UUID, epoc
 	return item, tx.Commit(ctx)
 }
 
+// OpenForRunner returns an artifact produced by a job this live attempt needs.
+func (s *Store) OpenForRunner(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, fileID uuid.UUID) (File, []byte, error) {
+	if s.Root == nil {
+		return File{}, nil, ErrUnavailable
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return File{}, nil, err
+	}
+	defer tx.Rollback(ctx)
+	runnerID, err := runnerauth.Lock(ctx, tx, identity.TokenHash(token), s.now)
+	if errors.Is(err, runnerauth.ErrUnauthorized) {
+		return File{}, nil, ErrNotFound
+	}
+	if err != nil {
+		return File{}, nil, err
+	}
+	var projectID uuid.UUID
+	var needs []byte
+	var expires time.Time
+	err = tx.QueryRow(ctx, `
+		SELECT pr.project_id, j.needs, l.expires_at
+		FROM job_attempts a
+		JOIN leases l ON l.attempt_id = a.id
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		WHERE a.id = $1 AND l.runner_id = $2 AND l.fencing_epoch = $3 AND a.status <> 'lost'`,
+		attemptID, runnerID, epoch).Scan(&projectID, &needs, &expires)
+	if errors.Is(err, pgx.ErrNoRows) || !expires.After(s.now()) {
+		if err == nil || errors.Is(err, pgx.ErrNoRows) {
+			return File{}, nil, ErrNotFound
+		}
+	}
+	if err != nil {
+		return File{}, nil, err
+	}
+	var item File
+	var producer string
+	err = tx.QueryRow(ctx, `
+		SELECT a.id, a.project_id, a.job_id, a.attempt_id, a.path, a.bytes, a.sha256, a.expires_at, j.name
+		FROM artifacts a JOIN job_runs j ON j.id = a.job_id
+		WHERE a.id = $1 AND a.project_id = $2 AND a.expires_at > $3`, fileID, projectID, s.now()).Scan(
+		&item.ID, &item.ProjectID, &item.JobID, &item.AttemptID, &item.Path, &item.Bytes, &item.SHA256, &item.ExpiresAt, &producer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return File{}, nil, ErrNotFound
+	}
+	if err != nil {
+		return File{}, nil, err
+	}
+	var names []string
+	if json.Unmarshal(needs, &names) != nil || !containsName(names, producer) {
+		return File{}, nil, ErrNotFound
+	}
+	file, err := s.Root.Open(item.ID.String())
+	if err != nil {
+		return File{}, nil, err
+	}
+	defer file.Close()
+	body, err := io.ReadAll(io.LimitReader(file, MaxFile+1))
+	if err != nil || len(body) != int(item.Bytes) || sha256.Sum256(body) != parseSHA(item.SHA256) {
+		return File{}, nil, ErrConflict
+	}
+	return item, body, tx.Commit(ctx)
+}
+
+func containsName(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
 // List returns unexpired artifacts in a visible project.
 func (s *Store) List(ctx context.Context, actor, projectID uuid.UUID) ([]File, error) {
 	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
