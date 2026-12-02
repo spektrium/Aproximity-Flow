@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/httpx"
@@ -82,14 +83,15 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	meta := RunMeta{Trigger: "manual"}
 	if r.ContentLength != 0 {
 		var body struct {
-			SHA        string `json:"sha"`
-			Repository string `json:"repository"`
-			Protected  bool   `json:"protected"`
+			SHA        string                     `json:"sha"`
+			Repository string                     `json:"repository"`
+			Protected  bool                       `json:"protected"`
+			Inputs     map[string]json.RawMessage `json:"inputs"`
 		}
 		if !readJSON(w, r, &body) {
 			return
 		}
-		meta = RunMeta{SHA: body.SHA, Repository: body.Repository, Protected: body.Protected, Trigger: "manual"}
+		meta = RunMeta{SHA: body.SHA, Repository: body.Repository, Protected: body.Protected, Inputs: body.Inputs, Trigger: "manual"}
 	}
 	key := r.Header.Get("Idempotency-Key")
 	if len(key) > 256 || strings.HasPrefix(key, "webhook:") || strings.HasPrefix(key, "rerun:") {
@@ -641,6 +643,17 @@ func bearer(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	var invalid *compiler.Invalid
+	if errors.As(err, &invalid) {
+		fields := make([]httpx.FieldError, len(invalid.Failures))
+		for i, failure := range invalid.Failures {
+			fields[i] = httpx.FieldError{Field: failure.Field, Code: failure.Code, Message: failure.Message}
+		}
+		httpx.WriteJSON(w, http.StatusBadRequest, httpx.ErrorBody{
+			Code: "invalid", Message: "The pipeline inputs are not valid.", RequestID: httpx.RequestID(r.Context()), FieldErrors: fields,
+		})
+		return
+	}
 	switch {
 	case errors.Is(err, ErrNotFound), errors.Is(err, identity.ErrNotFound):
 		httpx.NotFound(w, r)

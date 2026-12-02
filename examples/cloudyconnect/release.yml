@@ -1,0 +1,213 @@
+# CloudyConnect release.
+#
+# Transcribed from the Woodpecker release pipeline. GitHub is the authoritative
+# source; ci/sync-github.sh is an external script and its fetch rules are not
+# reinvented here. Flow records the commit SHA on the run before jobs start.
+#
+# With the default component list the plan contains server, landing, portal,
+# admin, mail, the cross toolchain, the Linux client, the Windows client, the
+# Android client, and publish. ci/woodpecker-select.sh is not in these materials,
+# so selection is the typed input below rather than a guess at that script.
+#
+# Client jobs that both run stay ordered, because each one republishes the
+# shared latest manifest. A component left out of the input is skipped and does
+# not block the next client. A component that runs and fails still blocks it.
+#
+# Tokens (github_token, artifactory_user, artifactory_password, registry names)
+# are protected project variables, not YAML. Android keystore passwords are not
+# passed as Docker build arguments by this file. The host Docker socket is not
+# requested: this build cannot grant it from the repository.
+#
+# Job containers in this build have no network, so CI Lint accepts the file and
+# the release is not executed here. .woodpecker.env is produced by prepare and
+# is not downloaded into later jobs until artifact transfer exists.
+
+version: 2
+id: cloudyconnect-release
+name: CloudyConnect release
+on:
+  manual: true
+
+inputs:
+  fetch_github:
+    type: boolean
+    label: Fetch GitHub
+    default: true
+  check_runner:
+    type: boolean
+    label: Check Docker
+    default: true
+  server_url:
+    type: string
+    label: Server URL baked into clients
+    default: "https://app.cloudyconnect.ru"
+  components:
+    type: multi_choice
+    label: Components
+    options: [server, landing, portal, admin, mail, xwin, client-linux, client-windows, client-android, publish]
+    default: [server, landing, portal, admin, mail, xwin, client-linux, client-windows, client-android, publish]
+
+jobs:
+  sync-github:
+    name: Fetch GitHub
+    if: inputs.fetch_github == true
+    image: alpine:3.21
+    runner:
+      tags: [docker]
+    timeout: 30m
+    run: sh ci/sync-github.sh
+
+  check-runner:
+    name: Check Docker
+    if: inputs.check_runner == true
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 15m
+    needs:
+      - job: sync-github
+        optional: true
+    run: sh ci/woodpecker-run.sh check
+
+  plan:
+    name: Plan
+    image: alpine:3.21
+    runner:
+      tags: [docker]
+    timeout: 15m
+    needs:
+      - job: sync-github
+        optional: true
+    run: sh ci/woodpecker-run.sh plan
+
+  prepare:
+    name: Prepare version
+    image: alpine:3.21
+    runner:
+      tags: [docker]
+    timeout: 30m
+    needs: [plan]
+    run: sh ci/woodpecker-run.sh prepare
+
+  build-server:
+    name: Server
+    if: 'contains(inputs.components, "server")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 2h
+    needs: [prepare]
+    env:
+      SERVER_URL: "${{ inputs.server_url }}"
+    run: sh ci/woodpecker-run.sh server
+
+  build-landing:
+    name: Landing
+    if: 'contains(inputs.components, "landing")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 2h
+    needs: [prepare]
+    run: sh ci/woodpecker-run.sh landing
+
+  build-portal:
+    name: Portal
+    if: 'contains(inputs.components, "portal")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 2h
+    needs: [prepare]
+    run: sh ci/woodpecker-run.sh portal
+
+  build-admin:
+    name: Admin
+    if: 'contains(inputs.components, "admin")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 2h
+    needs: [prepare]
+    run: sh ci/woodpecker-run.sh admin
+
+  build-mail:
+    name: Mail
+    if: 'contains(inputs.components, "mail")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 2h
+    needs: [prepare]
+    run: sh ci/woodpecker-run.sh mail
+
+  build-xwin:
+    name: Windows toolchain
+    if: 'contains(inputs.components, "xwin")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 8h
+    needs: [prepare]
+    run: sh ci/woodpecker-run.sh xwin
+
+  build-client-linux:
+    name: Linux client
+    if: 'contains(inputs.components, "client-linux")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 8h
+    needs: [prepare]
+    env:
+      SERVER_URL: "${{ inputs.server_url }}"
+    run: sh ci/woodpecker-run.sh client-linux
+
+  build-client-windows:
+    name: Windows client
+    if: 'contains(inputs.components, "client-windows")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 8h
+    needs:
+      - job: prepare
+      - job: build-client-linux
+        optional: true
+      - job: build-xwin
+        optional: true
+    env:
+      SERVER_URL: "${{ inputs.server_url }}"
+    run: sh ci/woodpecker-run.sh client-windows
+
+  build-client-android:
+    name: Android client
+    if: 'contains(inputs.components, "client-android")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 8h
+    needs:
+      - job: prepare
+      - job: build-client-windows
+        optional: true
+    env:
+      SERVER_URL: "${{ inputs.server_url }}"
+    run: sh ci/woodpecker-run.sh client-android
+
+  publish-client:
+    name: Publish release
+    if: 'contains(inputs.components, "publish")'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 2h
+    needs:
+      - job: prepare
+      - job: build-client-linux
+        optional: true
+      - job: build-client-windows
+        optional: true
+      - job: build-client-android
+        optional: true
+    run: sh ci/woodpecker-run.sh publish

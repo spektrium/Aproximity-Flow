@@ -13,6 +13,7 @@ vet:
 build:
 	$(GO) build -o bin/aproximity-server ./cmd/server
 	$(GO) build -o bin/aproximity-runner ./cmd/runner
+	$(GO) build -o bin/flow ./cmd/flow
 
 runner-help: build
 	./bin/aproximity-runner --help

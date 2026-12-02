@@ -1,0 +1,164 @@
+# Dispatch image build and SSH deploy.
+#
+# Transcribed from the GitLab pipeline and scripts/ci-build-push.sh.
+# The pipeline starts only from the run form or the run API. A Git push,
+# including a mirror sync, does not start it.
+#
+# scripts/ci-build-push.sh builds seven images: api, web, media, admin,
+# bot-portal, scaler, and agent. It is an external script. This file does not
+# reimplement it and does not select a subset the script cannot select.
+#
+# Registry credentials, deploy SSH keys, and TEST_/PROD_ host passwords stay
+# in protected project variables (REGISTRY_USER, REGISTRY_TOKEN,
+# TEST_DEPLOY_SSH_KEY, PROD_DEPLOY_SSH_KEY, and the host names). They are not
+# inputs. A protected variable is sent only when the run and the runner are
+# both protected.
+#
+# This build's job containers have no network and no Docker socket, so CI Lint
+# accepts the file and a runner of this build cannot push images or open SSH.
+# The global Docker prune from the original script is intentionally not invoked
+# here.
+
+version: 2
+id: dispatch
+name: Dispatch
+on:
+  manual: true
+
+inputs:
+  environment:
+    type: choice
+    label: Environment
+    options: [test, production]
+    default: test
+  build:
+    type: boolean
+    label: Build images
+    description: Turn this off to deploy an image tag that already exists.
+    default: true
+  image_tag:
+    type: string
+    label: Image tag
+    description: Empty lets the build derive a tag from the checked-out commit. Deploy uses the same value.
+    default: ""
+  push_latest:
+    type: choice
+    label: Also push latest
+    description: scripts/ci-build-push.sh treats 1 as yes. A boolean would be the text true and would not match.
+    options: ["1", "0"]
+    default: "1"
+  registry:
+    type: string
+    label: Registry repository
+    description: For example my.jfrog.io/dispatch, without a trailing slash.
+    default: ""
+  test_public_api_url:
+    type: string
+    label: Test public API URL
+    default: ""
+  prod_public_api_url:
+    type: string
+    label: Production public API URL
+    default: ""
+  pypi_index:
+    type: string
+    label: PyPI index
+    default: "https://hub.homelab.net/artifactory/api/pypi/pypi-remote/simple"
+  pypi_host:
+    type: string
+    label: PyPI host
+    default: "hub.homelab.net"
+  host_ip:
+    type: string
+    label: Registry host IPv4
+    description: Optional. The build script resolves private DNS itself when this is empty.
+    default: ""
+
+jobs:
+  build-test:
+    name: Build test images
+    if: 'inputs.environment == "test" && inputs.build == true'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 2h
+    manual: true
+    env:
+      REGISTRY: "${{ inputs.registry }}"
+      IMAGE_TAG: "${{ inputs.image_tag }}"
+      PUSH_LATEST: "${{ inputs.push_latest }}"
+      PUBLIC_API_URL: "${{ inputs.test_public_api_url }}"
+      PIP_INDEX_URL: "${{ inputs.pypi_index }}"
+      PIP_TRUSTED_HOST: "${{ inputs.pypi_host }}"
+      JFROG_HOST_IP: "${{ inputs.host_ip }}"
+    run: |
+      apk add --no-cache bash git bind-tools
+      if [ -n "$IMAGE_TAG" ]; then TAG="$IMAGE_TAG"; else TAG="test-$(git rev-parse --short=8 HEAD)"; fi
+      export TAG
+      chmod +x scripts/ci-build-push.sh
+      ./scripts/ci-build-push.sh
+
+  build-prod:
+    name: Build production images
+    if: 'inputs.environment == "production" && inputs.build == true'
+    image: docker:27-cli
+    runner:
+      tags: [docker]
+    timeout: 2h
+    manual: true
+    env:
+      REGISTRY: "${{ inputs.registry }}"
+      IMAGE_TAG: "${{ inputs.image_tag }}"
+      PUSH_LATEST: "${{ inputs.push_latest }}"
+      PUBLIC_API_URL: "${{ inputs.prod_public_api_url }}"
+      PIP_INDEX_URL: "${{ inputs.pypi_index }}"
+      PIP_TRUSTED_HOST: "${{ inputs.pypi_host }}"
+      JFROG_HOST_IP: "${{ inputs.host_ip }}"
+    run: |
+      apk add --no-cache bash git bind-tools
+      if [ -n "$IMAGE_TAG" ]; then TAG="$IMAGE_TAG"; else TAG="$(git rev-parse --short=8 HEAD)"; fi
+      export TAG
+      chmod +x scripts/ci-build-push.sh
+      ./scripts/ci-build-push.sh
+
+  deploy-test:
+    name: Deploy test
+    if: 'inputs.environment == "test"'
+    image: alpine:3.20
+    runner:
+      tags: [docker]
+    timeout: 30m
+    manual: true
+    needs:
+      - job: build-test
+        optional: true
+    env:
+      IMAGE_TAG: "${{ inputs.image_tag }}"
+    run: |
+      apk add --no-cache bash openssh-client git
+      if [ -n "$IMAGE_TAG" ]; then TAG="$IMAGE_TAG"; else TAG="test-$(git rev-parse --short=8 HEAD)"; fi
+      export TAG
+      chmod +x scripts/ci-remote-deploy.sh
+      ./scripts/ci-remote-deploy.sh
+
+  deploy-prod:
+    name: Deploy production
+    if: 'inputs.environment == "production"'
+    image: alpine:3.20
+    runner:
+      tags: [docker]
+    timeout: 30m
+    manual:
+      blocking: true
+      confirmation: "Deploy to production?"
+    needs:
+      - job: build-prod
+        optional: true
+    env:
+      IMAGE_TAG: "${{ inputs.image_tag }}"
+    run: |
+      apk add --no-cache bash openssh-client git
+      if [ -n "$IMAGE_TAG" ]; then TAG="$IMAGE_TAG"; else TAG="$(git rev-parse --short=8 HEAD)"; fi
+      export TAG
+      chmod +x scripts/ci-remote-deploy.sh
+      ./scripts/ci-remote-deploy.sh

@@ -1,0 +1,221 @@
+# GitLab CI — mirror from GitHub; manual pipelines only.
+# Docs: docs/GITLAB.md
+#
+# Pipeline does NOT start on push/MR. Open CI/CD → Run pipeline, then click
+# each job (build → deploy test / deploy prod).
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
+    - if: $CI_PIPELINE_SOURCE == "trigger"
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+    # Mirror pull / push / MR: do nothing until someone runs a pipeline manually.
+    - when: never
+
+stages:
+  - build
+  - deploy_test
+  - deploy_prod
+
+variables:
+  # Shown in "Run pipeline" form — override per run if needed.
+  IMAGE_TAG:
+    value: ""
+    description: "Image tag (empty = commit short SHA, or strip v from git tag)"
+  PUSH_LATEST:
+    value: "1"
+    description: "Also push :latest (1/0)"
+  # Artifactory PyPI remote (mediasoup pip). Browse UI: /artifactory/pypi-remote/
+  # pip simple API:
+  PIP_INDEX_URL:
+    value: "https://hub.homelab.net/artifactory/api/pypi/pypi-remote/simple"
+    description: "PyPI simple index (Artifactory). Override if your repo key differs."
+  PIP_TRUSTED_HOST:
+    value: "hub.homelab.net"
+    description: "Trusted host for pip (homelab TLS)"
+  JFROG_HOST_IP:
+    value: ""
+    description: "IPv4 of hub.homelab.net for DinD builds (optional; auto-detected from job DNS). Set if BuildKit cannot resolve private DNS."
+  # Docker-in-Docker
+  DOCKER_TLS_CERTDIR: "/certs"
+  DOCKER_DRIVER: overlay2
+  FF_NETWORK_PER_BUILD: "true"
+
+default:
+  interruptible: true
+
+# ─── Build & push to JFrog ───────────────────────────────────────────
+
+.build_rules: &build_rules
+  - when: manual
+    allow_failure: false
+
+.build_tags: &build_tags
+  - docker
+
+.build_base: &build_base
+  stage: build
+  image: docker:27-cli
+  services:
+    - name: docker:27-dind
+      alias: docker
+  tags: *build_tags
+  rules: *build_rules
+  before_script:
+    - apk add --no-cache bash git bind-tools
+    - |
+      if [ -z "${JFROG_REGISTRY:-}" ]; then
+        echo "Set CI/CD variable JFROG_REGISTRY (e.g. my.jfrog.io/dispatch)" >&2
+        exit 1
+      fi
+      if [ -z "${JFROG_USER:-}" ] || [ -z "${JFROG_TOKEN:-}" ]; then
+        echo "Set JFROG_USER + JFROG_TOKEN (Artifactory identity token / password)" >&2
+        exit 1
+      fi
+    - echo "${JFROG_TOKEN}" | docker login "${JFROG_HOST:-${JFROG_REGISTRY%%/*}}" -u "${JFROG_USER}" --password-stdin
+    # Help DinD BuildKit resolve private Artifactory DNS (hub.homelab.net).
+    - |
+      if [ -z "${JFROG_HOST_IP:-}" ]; then
+        H="${JFROG_HOST:-${PIP_TRUSTED_HOST:-${JFROG_REGISTRY%%/*}}}"
+        JFROG_HOST_IP="$(getent ahostsv4 "$H" 2>/dev/null | awk '{print $1; exit}' || true)"
+        if [ -z "$JFROG_HOST_IP" ]; then
+          JFROG_HOST_IP="$(dig +short A "$H" 2>/dev/null | awk 'NF{print; exit}' || true)"
+        fi
+      fi
+      export JFROG_HOST_IP
+      echo "JFROG_HOST_IP=${JFROG_HOST_IP:-<empty — set CI variable JFROG_HOST_IP>}"
+  artifacts:
+    reports:
+      dotenv: build.env
+    expire_in: 14 days
+  timeout: 2h
+
+build_push_test:
+  <<: *build_base
+  environment:
+    name: test/images
+  script:
+    - |
+      set -euo pipefail
+      export REGISTRY="${JFROG_REGISTRY}"
+      export REGISTRY_HOST="${JFROG_HOST:-${JFROG_REGISTRY%%/*}}"
+      export REGISTRY_USER="${JFROG_USER}"
+      export REGISTRY_TOKEN="${JFROG_TOKEN}"
+      export PUBLIC_API_URL="${TEST_PUBLIC_API_URL:?set TEST_PUBLIC_API_URL}"
+      export PUBLIC_CDN_URL="${TEST_PUBLIC_CDN_URL:-${PUBLIC_API_URL%/}/cdn}"
+      export PUBLIC_CLIENT_DOWNLOAD_URL="${TEST_PUBLIC_CLIENT_DOWNLOAD_URL:-${PUBLIC_API_URL%/}/client}"
+      export PUSH_LATEST
+      export PIP_INDEX_URL="${PIP_INDEX_URL:-https://${REGISTRY_HOST}/artifactory/api/pypi/pypi-remote/simple}"
+      export PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-${REGISTRY_HOST}}"
+      export JFROG_HOST_IP="${JFROG_HOST_IP:-}"
+      if [ -n "${IMAGE_TAG}" ]; then
+        export TAG="${IMAGE_TAG}"
+      else
+        export TAG="test-${CI_COMMIT_SHORT_SHA}"
+      fi
+      chmod +x scripts/ci-build-push.sh
+      ./scripts/ci-build-push.sh
+
+build_push_prod:
+  <<: *build_base
+  environment:
+    name: production/images
+  script:
+    - |
+      set -euo pipefail
+      export REGISTRY="${JFROG_REGISTRY}"
+      export REGISTRY_HOST="${JFROG_HOST:-${JFROG_REGISTRY%%/*}}"
+      export REGISTRY_USER="${JFROG_USER}"
+      export REGISTRY_TOKEN="${JFROG_TOKEN}"
+      export PUBLIC_API_URL="${PROD_PUBLIC_API_URL:?set PROD_PUBLIC_API_URL}"
+      export PUBLIC_CDN_URL="${PROD_PUBLIC_CDN_URL:-${PUBLIC_API_URL%/}/cdn}"
+      export PUBLIC_CLIENT_DOWNLOAD_URL="${PROD_PUBLIC_CLIENT_DOWNLOAD_URL:-${PUBLIC_API_URL%/}/client}"
+      export PUSH_LATEST
+      export PIP_INDEX_URL="${PIP_INDEX_URL:-https://${REGISTRY_HOST}/artifactory/api/pypi/pypi-remote/simple}"
+      export PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-${REGISTRY_HOST}}"
+      export JFROG_HOST_IP="${JFROG_HOST_IP:-}"
+      if [ -n "${IMAGE_TAG}" ]; then
+        export TAG="${IMAGE_TAG}"
+      elif [ -n "${CI_COMMIT_TAG}" ]; then
+        export TAG="${CI_COMMIT_TAG#v}"
+      else
+        export TAG="${CI_COMMIT_SHORT_SHA}"
+      fi
+      chmod +x scripts/ci-build-push.sh
+      ./scripts/ci-build-push.sh
+
+# ─── Deploy stands (SSH) ─────────────────────────────────────────────
+
+.deploy_rules: &deploy_rules
+  - when: manual
+    allow_failure: false
+
+.deploy_base: &deploy_base
+  image: alpine:3.20
+  tags: *build_tags
+  rules: *deploy_rules
+  before_script:
+    - apk add --no-cache bash openssh-client
+    - chmod +x scripts/ci-remote-deploy.sh scripts/remote-deploy.sh
+  timeout: 30m
+
+deploy_test:
+  <<: *deploy_base
+  stage: deploy_test
+  needs:
+    - job: build_push_test
+      optional: true
+      artifacts: true
+  environment:
+    name: test
+  script:
+    - |
+      set -euo pipefail
+      export DEPLOY_HOST="${TEST_DEPLOY_HOST:?set TEST_DEPLOY_HOST}"
+      export DEPLOY_USER="${TEST_DEPLOY_USER:?set TEST_DEPLOY_USER}"
+      export DEPLOY_SSH_KEY="${TEST_DEPLOY_SSH_KEY:?set TEST_DEPLOY_SSH_KEY}"
+      export DEPLOY_PATH="${TEST_DEPLOY_PATH:-/opt/dispatch}"
+      export SSH_PORT="${TEST_SSH_PORT:-22}"
+      export REGISTRY_HOST="${JFROG_HOST:-${JFROG_REGISTRY%%/*}}"
+      export REGISTRY_USER="${JFROG_USER}"
+      export REGISTRY_TOKEN="${JFROG_TOKEN}"
+      if [ -n "${IMAGE_TAG}" ]; then
+        export TAG="${IMAGE_TAG}"
+      elif [ -n "${DISPATCH_IMAGE_TAG:-}" ]; then
+        export TAG="${DISPATCH_IMAGE_TAG}"
+      else
+        export TAG="test-${CI_COMMIT_SHORT_SHA}"
+      fi
+      ./scripts/ci-remote-deploy.sh
+
+deploy_prod:
+  <<: *deploy_base
+  stage: deploy_prod
+  needs:
+    - job: build_push_prod
+      optional: true
+      artifacts: true
+  environment:
+    name: production
+  script:
+    - |
+      set -euo pipefail
+      export DEPLOY_HOST="${PROD_DEPLOY_HOST:?set PROD_DEPLOY_HOST}"
+      export DEPLOY_USER="${PROD_DEPLOY_USER:?set PROD_DEPLOY_USER}"
+      export DEPLOY_SSH_KEY="${PROD_DEPLOY_SSH_KEY:?set PROD_DEPLOY_SSH_KEY}"
+      export DEPLOY_PATH="${PROD_DEPLOY_PATH:-/opt/dispatch}"
+      export SSH_PORT="${PROD_SSH_PORT:-22}"
+      export REGISTRY_HOST="${JFROG_HOST:-${JFROG_REGISTRY%%/*}}"
+      export REGISTRY_USER="${JFROG_USER}"
+      export REGISTRY_TOKEN="${JFROG_TOKEN}"
+      if [ -n "${IMAGE_TAG}" ]; then
+        export TAG="${IMAGE_TAG}"
+      elif [ -n "${DISPATCH_IMAGE_TAG:-}" ]; then
+        export TAG="${DISPATCH_IMAGE_TAG}"
+      elif [ -n "${CI_COMMIT_TAG}" ]; then
+        export TAG="${CI_COMMIT_TAG#v}"
+      else
+        export TAG="${CI_COMMIT_SHORT_SHA}"
+      fi
+      ./scripts/ci-remote-deploy.sh

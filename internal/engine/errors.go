@@ -13,4 +13,5 @@ var (
 	ErrSessionBusy     = errors.New("runner session does not own this identity")
 	ErrDeliverySeen    = errors.New("webhook delivery already recorded")
 	ErrConfirmUnknown  = errors.New("previous execution has an unknown outcome")
+	ErrTriggerIgnored  = errors.New("trigger does not start this pipeline")
 )

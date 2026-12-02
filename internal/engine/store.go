@@ -117,13 +117,16 @@ type Renewal struct {
 
 // RunMeta is optional execution context stored with a run.
 type RunMeta struct {
-	SHA            string
-	Repository     string
-	Protected      bool
-	Ref            string
-	Trigger        string
-	Initiator      string
-	confirmUnknown bool
+	SHA                string
+	Repository         string
+	Protected          bool
+	Ref                string
+	Trigger            string
+	Initiator          string
+	Inputs             map[string]json.RawMessage
+	confirmUnknown     bool
+	webhookIntegration uuid.UUID
+	webhookDelivery    string
 }
 
 // Runner is a queue consumer for one organization. It does not execute containers.
@@ -204,6 +207,8 @@ func (s *Store) RerunConfirmed(ctx context.Context, actor, originalID uuid.UUID,
 // CreateWebhookRun commits the verified delivery and its execution plan together.
 func (s *Store) CreateWebhookRun(ctx context.Context, actor, projectID, integrationID uuid.UUID, deliveryID string, meta RunMeta) (Run, error) {
 	key := "webhook:" + integrationID.String() + ":" + deliveryID
+	meta.webhookIntegration = integrationID
+	meta.webhookDelivery = deliveryID
 	run, _, err := s.createRun(ctx, actor, projectID, uuid.Nil, key, "webhook", meta, func(tx pgx.Tx, runID uuid.UUID) error {
 		// Serialize against repository reassignment and integration disablement.
 		var found uuid.UUID
@@ -227,6 +232,9 @@ func (s *Store) CreateWebhookRun(ctx context.Context, actor, projectID, integrat
 		}
 		return nil
 	})
+	if errors.Is(err, ErrTriggerIgnored) {
+		return Run{}, nil
+	}
 	return run, err
 }
 
@@ -287,6 +295,52 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		if err := json.Unmarshal(compiled, &snapshot); err != nil {
 			return err
 		}
+		if len(meta.Inputs) > 0 {
+			if originalID != uuid.Nil {
+				return ErrInvalid
+			}
+			var source string
+			if err := tx.QueryRow(ctx, `SELECT source_yaml FROM pipeline_snapshots WHERE id = $1`, snapshotID).Scan(&source); err != nil {
+				return err
+			}
+			resolved, err := compiler.CompileResolved([]byte(source), meta.Inputs)
+			if err != nil {
+				return err
+			}
+			if resolved.Digest != snapshot.Digest {
+				encoded, err := json.Marshal(resolved)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO pipeline_snapshots (id, project_id, source_yaml, compiled, compiler_version, digest, created_by, created_at)
+					VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+					ON CONFLICT (project_id, digest) DO NOTHING`,
+					uuid.New(), projectID, source, string(encoded), resolved.CompilerVersion, resolved.Digest, actor, s.now()); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, `SELECT id FROM pipeline_snapshots WHERE project_id = $1 AND digest = $2`, projectID, resolved.Digest).Scan(&snapshotID); err != nil {
+					return err
+				}
+				snapshot = resolved
+			}
+		}
+		if meta.Trigger == "webhook" {
+			if reason := compiler.AdmitWebhook(snapshot, meta.Ref); reason != "" {
+				tag, err := tx.Exec(ctx, `
+					INSERT INTO webhook_deliveries (id, integration_id, delivery_id, event, detail, pipeline_id, created_at)
+					VALUES ($1, $2, $3, 'push', $4, NULL, $5)
+					ON CONFLICT (integration_id, delivery_id) DO NOTHING`,
+					uuid.New(), meta.webhookIntegration, meta.webhookDelivery, reason, s.now())
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() == 0 {
+					return ErrDeliverySeen
+				}
+				return commitResult{err: ErrTriggerIgnored}
+			}
+		}
 		var number int
 		if err := tx.QueryRow(ctx, `SELECT coalesce(max(number), 0) + 1 FROM pipeline_runs WHERE project_id = $1`, projectID).Scan(&number); err != nil {
 			return err
@@ -306,7 +360,11 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		}
 		for _, job := range snapshot.Jobs {
 			status := "pending"
-			if len(job.Needs) == 0 {
+			var finished *time.Time
+			if job.Skip {
+				status = "skipped"
+				finished = &now
+			} else if len(job.Needs) == 0 {
 				if job.Manual {
 					status = "manual"
 				} else {
@@ -320,9 +378,9 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			}
 			steps, _ := json.Marshal(job.Steps)
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO job_runs (id, pipeline_id, name, stage, status, manual, optional, allow_failure, needs, tags, image, steps, timeout_seconds, protected, version, cancel_requested, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, 1, false, $15)`,
-				uuid.New(), runID, job.Name, job.Stage, status, job.Manual, job.Optional, job.AllowFailure, string(needs), string(tags), job.Image, string(steps), job.TimeoutSeconds, meta.Protected, now); err != nil {
+				INSERT INTO job_runs (id, pipeline_id, name, stage, status, manual, optional, allow_failure, needs, tags, image, steps, timeout_seconds, protected, version, cancel_requested, created_at, finished_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, 1, false, $15, $16)`,
+				uuid.New(), runID, job.Name, job.Stage, status, job.Manual, job.Optional, job.AllowFailure, string(needs), string(tags), job.Image, string(steps), job.TimeoutSeconds, meta.Protected, now, finished); err != nil {
 				return err
 			}
 		}
@@ -984,14 +1042,29 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 }
 
 func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
-	if s.Environment == nil {
-		return nil
+	env := map[string]string{}
+	if s.Environment != nil {
+		loaded, err := s.Environment(ctx, grant.JobID)
+		if err != nil {
+			return err
+		}
+		env = loaded
 	}
-	env, err := s.Environment(ctx, grant.JobID)
-	if err != nil {
-		return err
+	if env == nil {
+		env = map[string]string{}
 	}
-	grant.Env = env
+	// Project variables, including protected ones, stay ahead of the plan.
+	for _, step := range grant.Steps {
+		for key, value := range step.Env {
+			if _, exists := env[key]; exists {
+				continue
+			}
+			env[key] = value
+		}
+	}
+	if len(env) > 0 {
+		grant.Env = env
+	}
 	return nil
 }
 

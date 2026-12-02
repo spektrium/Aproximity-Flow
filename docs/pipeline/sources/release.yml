@@ -1,0 +1,164 @@
+# CloudyConnect — Woodpecker CI
+#
+# GitHub is the source repository. This pipeline runs on your forge
+# (Forgejo, Gitea, …) and fetches that same branch from GitHub before building.
+# Same Artifactory jobs as .gitlab-ci.yml. See docs/woodpecker-ci.md.
+#
+# Manual only: a mirror sync does not start a multi-hour client build.
+# With no BUILD_* variables the pipeline builds server, landing, portal, admin, mail,
+# the Linux client, the Windows client and the Android APK.
+#
+# Secrets (event "manual" must be enabled on each secret).
+# A secret is injected only into steps that name it with from_secret.
+#   github_token
+#   artifactory_user
+#   artifactory_password
+#   artifactory_docker_registry
+#   ARTIFACTORY_DOCKER_REPO
+#   ARTIFACTORY_URL
+#   ARTIFACTORY_GENERIC_REPO
+#   APP_VERSION            (prepare; empty = version from package.json)
+#   SYNC_FROM_GITHUB       (sync-github)
+#
+# The forge repo must be trusted for volumes so /var/run/docker.sock can be mounted.
+# Set the project timeout to at least 8 hours.
+
+when:
+  - event: manual
+
+clone:
+  git:
+    image: woodpeckerci/plugin-git
+    settings:
+      partial: false
+      depth: 1
+      lfs: false
+      recursive: false
+
+variables:
+  - &docker_step
+    image: docker:27-cli
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      DOCKER_BUILDKIT: "1"
+      DOCKER_HOST: unix:///var/run/docker.sock
+      DOCKER_TLS_CERTDIR: ""
+      ARTIFACTORY_USER:
+        from_secret: artifactory_user
+      ARTIFACTORY_PASSWORD:
+        from_secret: artifactory_password
+      ARTIFACTORY_DOCKER_REGISTRY:
+        from_secret: artifactory_docker_registry
+      ARTIFACTORY_DOCKER_REPO:
+        from_secret: ARTIFACTORY_DOCKER_REPO
+      ARTIFACTORY_URL:
+        from_secret: ARTIFACTORY_URL
+      ARTIFACTORY_GENERIC_REPO:
+        from_secret: ARTIFACTORY_GENERIC_REPO
+
+steps:
+  sync-github:
+    image: alpine:3.21
+    depends_on: []
+    environment:
+      GITHUB_TOKEN:
+        from_secret: github_token
+      SYNC_FROM_GITHUB:
+        from_secret: SYNC_FROM_GITHUB
+    commands:
+      - sh ci/sync-github.sh
+
+  check-runner:
+    image: docker:27-cli
+    depends_on:
+      - name: sync-github
+        optional: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      DOCKER_HOST: unix:///var/run/docker.sock
+      DOCKER_TLS_CERTDIR: ""
+    commands:
+      - sh ci/woodpecker-run.sh check
+
+  plan:
+    image: alpine:3.21
+    depends_on:
+      - name: sync-github
+        optional: true
+    commands:
+      - sh ci/woodpecker-run.sh plan
+
+  prepare:
+    image: alpine:3.21
+    depends_on: [plan]
+    environment:
+      APP_VERSION:
+        from_secret: APP_VERSION
+    commands:
+      - sh ci/woodpecker-run.sh prepare
+
+  build-server:
+    <<: *docker_step
+    depends_on: [prepare]
+    commands:
+      - sh ci/woodpecker-run.sh server
+
+  build-landing:
+    <<: *docker_step
+    depends_on: [prepare]
+    commands:
+      - sh ci/woodpecker-run.sh landing
+
+  build-portal:
+    <<: *docker_step
+    depends_on: [prepare]
+    commands:
+      - sh ci/woodpecker-run.sh portal
+
+  build-admin:
+    <<: *docker_step
+    depends_on: [prepare]
+    commands:
+      - sh ci/woodpecker-run.sh admin
+
+  build-mail:
+    <<: *docker_step
+    depends_on: [prepare]
+    commands:
+      - sh ci/woodpecker-run.sh mail
+
+  build-xwin:
+    <<: *docker_step
+    depends_on: [prepare]
+    commands:
+      - sh ci/woodpecker-run.sh xwin
+
+  build-client-linux:
+    <<: *docker_step
+    depends_on: [prepare]
+    commands:
+      - sh ci/woodpecker-run.sh client-linux
+
+  # After Linux so the client jobs do not publish updates/latest at once.
+  # A skipped Linux step still finishes first and Windows continues.
+  build-client-windows:
+    <<: *docker_step
+    depends_on: [prepare, build-client-linux, build-xwin]
+    commands:
+      - sh ci/woodpecker-run.sh client-windows
+
+  # After Windows for the same reason: the APK job republishes updates/ with every
+  # installer collected so far (linux, windows, android).
+  build-client-android:
+    <<: *docker_step
+    depends_on: [prepare, build-client-windows]
+    commands:
+      - sh ci/woodpecker-run.sh client-android
+
+  publish-client:
+    <<: *docker_step
+    depends_on: [build-client-linux, build-client-windows, build-client-android]
+    commands:
+      - sh ci/woodpecker-run.sh publish
