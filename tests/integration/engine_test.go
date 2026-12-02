@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -212,6 +213,39 @@ func TestConcurrentRunCreationReusesIdempotencyKey(t *testing.T) {
 	summary, err = queue.ListRuns(ctx, actor, project, true, &later)
 	if err != nil || len(summary) != 0 {
 		t.Fatalf("summary after run creation %+v: %v", summary, err)
+	}
+}
+
+func TestRerunUsesTheOriginalSnapshot(t *testing.T) {
+	queue, actor, project, _ := engineFixture(t, "version: 1\nname: Original\nstages: [test]\njobs:\n  test:\n    stage: test\n    image: alpine:3.22\n    steps: [{name: Verify, run: echo old}]\n")
+	ctx := context.Background()
+	meta := engine.RunMeta{SHA: "0123456789abcdef0123456789abcdef01234567", Ref: "refs/heads/main", Protected: true, Trigger: "manual"}
+	run, _, err := queue.CreateRun(ctx, actor, project, "", "test", meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := queue.Rerun(ctx, actor, run.ID, "", "test"); !errors.Is(err, engine.ErrConflict) {
+		t.Fatalf("rerun active job: %v", err)
+	}
+	if err := queue.Cancel(ctx, actor, run.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	snapshots := compiler.Store{Pool: queue.Pool, Accounts: queue.Accounts}
+	if _, err := snapshots.Save(ctx, actor, project, "version: 1\nname: Latest\nstages: [test]\njobs:\n  other:\n    stage: test\n    image: alpine:3.22\n    steps: [{run: echo new}]\n", "test"); err != nil {
+		t.Fatal(err)
+	}
+	repeated, created, err := queue.Rerun(ctx, actor, run.ID, "same", "test")
+	if err != nil || !created || repeated.ID == run.ID || repeated.Name != "Original" || repeated.SHA != meta.SHA ||
+		repeated.Ref != meta.Ref || repeated.Trigger != "rerun" || len(repeated.Jobs) != 1 || len(repeated.Jobs[0].Steps) != 1 || repeated.Jobs[0].Steps[0] != "Verify" {
+		t.Fatalf("rerun: %+v, created %v, error %v", repeated, created, err)
+	}
+	var protected bool
+	if err := queue.Pool.QueryRow(ctx, `SELECT protected FROM job_runs WHERE pipeline_id = $1`, repeated.ID).Scan(&protected); err != nil || !protected {
+		t.Fatalf("rerun lost protection: %v", err)
+	}
+	duplicate, created, err := queue.Rerun(ctx, actor, run.ID, "same", "test")
+	if err != nil || created || duplicate.ID != repeated.ID {
+		t.Fatalf("duplicate rerun: %+v, created %v, error %v", duplicate, created, err)
 	}
 }
 

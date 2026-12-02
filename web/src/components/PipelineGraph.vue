@@ -2,28 +2,34 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { JobRun } from '../api/engine'
-import { elapsedSeconds, formatDuration } from '../composables/runTime'
+import { runningDuration, formatDuration } from '../composables/runTime'
 import AppIcon from './AppIcon.vue'
+import AppButton from './AppButton.vue'
+import IconButton from './IconButton.vue'
+import { useFullscreen } from '../composables/fullscreen'
 import StatusIcon from './StatusIcon.vue'
 
-const props = defineProps<{ stages: string[]; jobs: JobRun[]; selected: string; writable: boolean; pending: boolean }>()
-defineEmits<{ select: [id: string]; play: [id: string] }>()
+const props = defineProps<{ stages: string[]; jobs: JobRun[]; selected: string; writable: boolean; pending: boolean; now: number }>()
+defineEmits<{ select: [id: string]; play: [id: string]; retry: [id: string] }>()
 const { t, locale } = useI18n()
+const graph = ref<HTMLElement>()
+const { expanded, fallback, toggle } = useFullscreen(graph)
+const mode = ref<'dag' | 'stages'>('dag')
 const viewport = ref<HTMLElement>()
 const available = ref(0)
 const scale = ref(1)
-const gap = 34
-const rowHeight = 43
-const header = 38
-const width = computed(() => Math.max(168, Math.min(290, Math.floor((available.value - 2 * gap - (props.stages.length - 1) * gap) / Math.max(1, props.stages.length)))))
+const gap = 36
+const rowHeight = 44
+const header = 37
+const width = computed(() => Math.max(168, Math.min(290, Math.floor((available.value - 40 - (props.stages.length - 1) * gap) / Math.max(1, props.stages.length)))))
 const groups = computed(() => props.stages.map(name => ({
   name,
   jobs: props.jobs.filter(job => job.stage === name),
 })).filter(group => group.jobs.length))
 const positions = computed(() => {
-  const nodes = new Map<string, { x: number; y: number; stage: number }>()
+  const nodes = new Map<string, { x: number; y: number; stage: number; id: string }>()
   groups.value.forEach((stage, column) => stage.jobs.forEach((job, row) => {
-    nodes.set(job.name, { x: column * (width.value + gap), y: header + row * rowHeight + 18, stage: column })
+    nodes.set(job.name, { x: column * (width.value + gap), y: header + row * rowHeight + 19, stage: column, id: job.id })
   }))
   return nodes
 })
@@ -35,18 +41,22 @@ const edges = computed(() => props.jobs.flatMap(job => {
   return job.needs.flatMap(need => {
     const source = positions.value.get(need)
     if (!source) return []
-    const x = source.x + width.value - 6
+    const edge = {
+      key: need + ':' + job.name,
+      selected: job.id === props.selected || source.id === props.selected,
+    }
+    const x = source.x + width.value - 7
     const right = x + 13
     const end = target.x + 5
     if (source.stage === target.stage) {
-      return [`M${x},${source.y} H${right} V${target.y} H${x + 1}`]
+      return [{ ...edge, path: `M${x},${source.y} H${right} V${target.y} H${x + 1}` }]
     }
     const left = end - 14
     if (target.stage > source.stage + 1 || target.stage < source.stage) {
-      return [`M${x},${source.y} H${right} V10 H${left} V${target.y} H${end - 1}`]
+      return [{ ...edge, path: `M${x},${source.y} H${right} V7 H${left} V${target.y} H${end - 1}` }]
     }
     const mid = (x + end) / 2
-    return [`M${x},${source.y} C${mid},${source.y} ${mid},${target.y} ${end - 1},${target.y}`]
+    return [{ ...edge, path: `M${x},${source.y} C${mid},${source.y} ${mid},${target.y} ${end - 1},${target.y}` }]
   })
 }))
 let observer: ResizeObserver | undefined
@@ -61,24 +71,90 @@ onMounted(() => {
 onUnmounted(() => observer?.disconnect())
 
 function fit() {
-  scale.value = Math.max(.72, Math.min(1, (available.value - 24) / boardWidth.value))
+  scale.value = Math.max(.32, Math.min(1, (available.value - 44) / boardWidth.value))
   viewport.value?.scrollTo({ left: 0, top: 0 })
 }
+function finished(jobs: JobRun[]) {
+  return jobs.filter(job => ['succeeded', 'failed', 'skipped', 'canceled', 'unknown'].includes(job.status)).length
+}
+function duration(job: JobRun) {
+  const attempt = job.attempts.at(-1)
+  return formatDuration(runningDuration(attempt?.created_at, attempt?.finished_at, job.status === 'running', props.now), locale.value)
+}
+
 </script>
 
 <template>
-  <div class="pipeline-graph">
+  <section
+    ref="graph"
+    class="pipeline-graph"
+    :data-expanded="fallback"
+    :aria-label="t('polish.pipelineGraph')"
+  >
+    <header class="graph-header">
+      <h2><AppIcon name="graph" />{{ t('polish.pipelineGraph') }}</h2>
+      <div class="graph-tools">
+        <div
+          class="button-segment"
+          role="group"
+          :aria-label="t('polish.graphView')"
+        >
+          <AppButton
+            variant="ghost"
+            :pressed="mode === 'dag'"
+            @click="mode = 'dag'"
+          >
+            DAG
+          </AppButton>
+          <AppButton
+            variant="ghost"
+            :pressed="mode === 'stages'"
+            @click="mode = 'stages'"
+          >
+            {{ t('polish.stages') }}
+          </AppButton>
+        </div>
+        <div class="tool-group">
+          <IconButton
+            icon="minus"
+            :label="t('redesign.zoomOut')"
+            :disabled="mode === 'stages' || scale <= .32"
+            @click="scale = Math.max(.32, scale - .15)"
+          />
+          <IconButton
+            icon="plus"
+            :label="t('redesign.zoomIn')"
+            :disabled="mode === 'stages' || scale >= 1.4"
+            @click="scale = Math.min(1.4, scale + .15)"
+          />
+          <IconButton
+            icon="fit"
+            :label="t('redesign.graphFit')"
+            :disabled="mode === 'stages'"
+            @click="fit"
+          />
+        </div>
+        <IconButton
+          :icon="expanded ? 'minimize' : 'fit'"
+          :label="t(expanded ? 'polish.exitFullscreen' : 'polish.fullscreenGraph')"
+          :pressed="expanded"
+          @click="toggle"
+        />
+      </div>
+    </header>
     <div
       ref="viewport"
       class="graph-viewport"
+      :data-view="mode"
       tabindex="0"
       :aria-label="t('engine.graph')"
     >
       <div
         class="graph-board"
-        :style="{ width: boardWidth + 'px', minHeight: boardHeight + 'px', zoom: scale }"
+        :style="mode === 'dag' ? { width: boardWidth + 'px', minHeight: boardHeight + 'px', zoom: scale } : undefined"
       >
         <svg
+          v-if="mode === 'dag'"
           class="graph-edges"
           :viewBox="`0 0 ${boardWidth} ${boardHeight}`"
           :width="boardWidth"
@@ -98,14 +174,15 @@ function fit() {
               <path
                 d="M1 1 7 4 1 7"
                 fill="none"
-                stroke="currentColor"
+                stroke="context-stroke"
               />
             </marker>
           </defs>
           <path
-            v-for="(edge, index) in edges"
-            :key="index"
-            :d="edge"
+            v-for="edge in edges"
+            :key="edge.key"
+            :d="edge.path"
+            :data-selected="edge.selected"
             fill="none"
             stroke="currentColor"
             stroke-width="1.25"
@@ -120,12 +197,13 @@ function fit() {
             v-for="stage in groups"
             :key="stage.name"
             class="graph-stage"
-            :style="{ width: width + 'px' }"
+            :style="mode === 'dag' ? { width: width + 'px' } : undefined"
+            :data-complete="stage.jobs.every(job => job.status === 'succeeded')"
           >
             <h2>
               {{ stage.name }}
-              <span :title="t('redesign.stageProgress', { done: stage.jobs.filter(job => job.status === 'succeeded').length, total: stage.jobs.length })">
-                {{ stage.jobs.filter(job => job.status === 'succeeded').length }}/{{ stage.jobs.length }}
+              <span :title="t('redesign.stageProgress', { done: finished(stage.jobs), total: stage.jobs.length })">
+                {{ finished(stage.jobs) }}/{{ stage.jobs.length }}
               </span>
             </h2>
             <article
@@ -143,60 +221,28 @@ function fit() {
               >
                 <StatusIcon :status="job.status" />
                 <span><strong :title="job.name">{{ job.name }}</strong><small>{{ t(`engine.state.${job.status}`) }}</small></span>
-                <span
-                  v-if="job.attempts.at(-1)?.finished_at"
-                  class="graph-duration"
-                >{{ formatDuration(elapsedSeconds(job.attempts.at(-1)?.created_at, job.attempts.at(-1)?.finished_at), locale) }}</span>
+                <span class="graph-duration">{{ duration(job) }}</span>
               </button>
-              <button
+              <IconButton
                 v-if="job.status === 'manual' && writable"
-                type="button"
-                class="icon-button graph-play"
-                :aria-label="t('engine.play')"
-                :title="t('engine.play')"
+                class="graph-play"
+                icon="play"
                 :disabled="pending"
+                :label="t('engine.play')"
                 @click="$emit('play', job.id)"
-              >
-                <AppIcon
-                  name="play"
-                  :size="13"
-                />
-              </button>
+              />
+              <IconButton
+                v-if="job.status === 'failed' && writable"
+                class="graph-play"
+                icon="refresh"
+                :disabled="pending"
+                :label="t('engine.retry')"
+                @click="$emit('retry', job.id)"
+              />
             </article>
           </section>
         </div>
       </div>
     </div>
-    <div class="graph-tools">
-      <button
-        type="button"
-        class="icon-button"
-        :title="t('redesign.graphFit')"
-        :aria-label="t('redesign.graphFit')"
-        @click="fit"
-      >
-        <AppIcon name="fit" />
-      </button>
-      <button
-        type="button"
-        class="icon-button"
-        :title="t('redesign.zoomIn')"
-        :aria-label="t('redesign.zoomIn')"
-        :disabled="scale >= 1.4"
-        @click="scale = Math.min(1.4, scale + .15)"
-      >
-        <AppIcon name="plus" />
-      </button>
-      <button
-        type="button"
-        class="icon-button"
-        :title="t('redesign.zoomOut')"
-        :aria-label="t('redesign.zoomOut')"
-        :disabled="scale <= .72"
-        @click="scale = Math.max(.72, scale - .15)"
-      >
-        <AppIcon name="minus" />
-      </button>
-    </div>
-  </div>
+  </section>
 </template>

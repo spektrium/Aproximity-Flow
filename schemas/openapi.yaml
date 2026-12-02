@@ -686,6 +686,36 @@ paths:
           description: Sign in is required.
         "404":
           description: The run is outside the caller's scope.
+  /api/v1/pipelines/{id}/rerun:
+    post:
+      operationId: rerunPipeline
+      summary: Queue a finished run's original snapshot and execution context
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The run already created with this key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRun"
+        "201":
+          description: A new run of the original snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRun"
+        "403":
+          description: Project write permission and CSRF are required.
+        "404":
+          description: The original run is outside the caller's scope.
+        "409":
+          description: The original run has not finished.
+
   /api/v1/organizations/{id}/runners:
     get:
       operationId: listRunners
@@ -767,6 +797,15 @@ components:
           type: string
           description: Name from the immutable snapshot.
         sha: { type: string }
+        ref:
+          type: string
+          description: Git branch or tag ref recorded by the push webhook.
+        trigger:
+          type: string
+          enum: [manual, webhook, rerun]
+        initiator:
+          type: string
+          description: Display name for a local user or login from the signed webhook.
         status: { type: string }
         cancel_requested: { type: boolean }
         created_at: { type: string, format: date-time }
@@ -793,6 +832,10 @@ components:
           type: array
           items: { type: string }
         cancel_requested: { type: boolean }
+        steps:
+          type: array
+          description: Configured step labels in execution order.
+          items: { type: string }
         attempts:
           type: array
           items:

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import AppIcon from '../components/AppIcon.vue'
 import GlobalSearch from '../components/GlobalSearch.vue'
+import SidebarNavigation from '../components/SidebarNavigation.vue'
+import { shellProject } from '../composables/shell'
+import type { Project } from '../api/identity'
 import ToastHost from '../components/ToastHost.vue'
 import { useIdentityText } from '../composables/identityText'
 import { usePreferencesStore } from '../stores/preferences'
@@ -34,11 +37,10 @@ const loggingOut = ref(false)
 const accountOpen = ref(false)
 const mobileOpen = ref(false)
 const mobileToggle = ref<HTMLButtonElement>()
-const ciOpen = ref(localStorage.getItem('aflow.navigation.ci') !== 'closed')
+const projectContext = ref<Project>()
+provide(shellProject, projectContext)
 
 const bare = computed(() => props.bare || route.name === 'login' || route.name === 'setup')
-const pipelineActive = computed(() => route.path.startsWith('/pipelines') || route.path.startsWith('/jobs/'))
-const ciActive = computed(() => pipelineActive.value || route.path === '/configuration')
 const initials = computed(() => (user.value?.display_name || user.value?.username || '').trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase())
 const links = computed(() => [
   { to: '/runners', label: t('nav.runners'), icon: 'runners' },
@@ -54,7 +56,6 @@ const searchPages = computed(() => [
   { to: '/configuration', label: t('nav.configuration'), icon: 'code' },
   ...links.value,
 ])
-const filters = ['all', 'running', 'failed', 'manual'] as const
 const themes = ['light', 'dark', 'system'] as const
 const locales = ['en', 'ru'] as const
 
@@ -62,7 +63,6 @@ watch(() => route.fullPath, () => {
   mobileOpen.value = false
   accountOpen.value = false
 })
-watch(ciOpen, open => localStorage.setItem('aflow.navigation.ci', open ? 'open' : 'closed'))
 
 function active(to: string) {
   return route.path === to || (to !== '/' && route.path.startsWith(`${to}/`))
@@ -328,121 +328,38 @@ async function logout() {
               :size="13"
             />
           </div>
+          <SidebarNavigation
+            v-if="user"
+            :project="projectContext"
+            :compact="sidebar === 'collapsed' && !mobileOpen"
+            @expand="preferences.toggleSidebar()"
+          />
           <RouterLink
+            v-else
             class="nav-link"
             to="/"
             :aria-current="active('/') ? 'page' : undefined"
-            :title="t('dashboard.title')"
-            :aria-label="t('dashboard.title')"
           >
             <AppIcon name="dashboard" /><span class="nav-text">{{ t('dashboard.title') }}</span>
           </RouterLink>
-          <template v-if="user">
-            <RouterLink
-              class="nav-link"
-              to="/projects"
-              :aria-current="active('/projects') ? 'page' : undefined"
-              :title="t('nav.projects')"
-              :aria-label="t('nav.projects')"
-            >
-              <AppIcon name="folder" /><span class="nav-text">{{ t('nav.projects') }}</span>
-            </RouterLink>
-            <div
-              class="ci-navigation"
-              :data-active="ciActive"
-            >
-              <button
-                type="button"
-                class="nav-link ci-toggle"
-                :aria-label="t('shell.groups.cicd')"
-                :aria-expanded="ciOpen"
-                @click="ciOpen = !ciOpen"
-              >
-                <AppIcon name="pipeline" /><span>{{ t('shell.groups.cicd') }}</span><AppIcon
-                  name="down"
-                  :size="13"
-                />
-              </button>
-              <div
-                v-show="ciOpen"
-                class="ci-children"
-              >
-                <RouterLink
-                  class="nav-link"
-                  to="/pipelines"
-                  :aria-current="pipelineActive ? 'page' : undefined"
-                  :title="t('nav.pipelines')"
-                  :aria-label="t('nav.pipelines')"
-                >
-                  <AppIcon name="pipeline" /><span class="nav-text">{{ t('nav.pipelines') }}</span>
-                </RouterLink>
-                <div
-                  v-if="pipelineActive && sidebar === 'open'"
-                  class="pipeline-filters"
-                >
-                  <RouterLink
-                    v-for="filter in filters"
-                    :key="filter"
-                    :to="{ name: 'pipelines', query: { project: typeof route.query.project === 'string' ? route.query.project : undefined, status: filter === 'all' ? undefined : filter } }"
-                    :aria-current="route.name === 'pipelines' && (route.query.status || 'all') === filter ? 'page' : undefined"
-                  >
-                    {{ t(`dashboard.filters.${filter}`) }}
-                  </RouterLink>
-                </div>
-                <RouterLink
-                  class="nav-link"
-                  to="/configuration"
-                  :aria-current="active('/configuration') ? 'page' : undefined"
-                  :title="t('nav.configuration')"
-                  :aria-label="t('nav.configuration')"
-                >
-                  <AppIcon name="code" /><span class="nav-text">{{ t('nav.configuration') }}</span>
-                </RouterLink>
-                <span
-                  class="nav-link nav-unavailable"
-                  :title="t('shell.soon')"
-                  aria-disabled="true"
-                >
-                  <AppIcon name="calendar" /><span class="nav-text">{{ t('shell.items.schedules') }}</span>
-                </span>
-              </div>
-            </div>
-            <RouterLink
-              v-for="link in links"
-              :key="link.to"
-              class="nav-link"
-              :to="link.to"
-              :aria-current="active(link.to) ? 'page' : undefined"
-              :title="link.label"
-              :aria-label="link.label"
-            >
-              <AppIcon :name="link.icon" /><span class="nav-text">{{ link.label }}</span>
-            </RouterLink>
-          </template>
         </template>
       </nav>
       <div class="sidebar-footer">
-        <RouterLink
-          v-if="user"
-          class="nav-link"
-          to="/profile"
-          :aria-current="active('/profile') ? 'page' : undefined"
-          :title="t('nav.profile')"
-          :aria-label="t('nav.profile')"
-        >
-          <AppIcon name="settings" /><span class="nav-text">{{ t('nav.profile') }}</span>
-        </RouterLink>
         <div class="sidebar-account">
-          <div
+          <RouterLink
             v-if="user"
+            to="/profile"
             class="sidebar-identity"
+            :title="t('nav.profile')"
+            :aria-label="t('nav.profile')"
+            :aria-current="active('/profile') ? 'page' : undefined"
           >
             <span
               class="avatar"
               aria-hidden="true"
             >{{ initials }}</span>
             <span class="nav-text"><strong>{{ user.display_name }}</strong><small>{{ user.email }}</small></span>
-          </div>
+          </RouterLink>
           <button
             type="button"
             class="icon-button desktop-toggle"
@@ -451,7 +368,7 @@ async function logout() {
             :title="sidebar === 'open' ? t('shell.collapse') : t('shell.expand')"
             @click="preferences.toggleSidebar()"
           >
-            <AppIcon :name="sidebar === 'open' ? 'left' : 'chevron'" />
+            <AppIcon :name="sidebar === 'open' ? 'collapse' : 'expand'" />
           </button>
         </div>
       </div>

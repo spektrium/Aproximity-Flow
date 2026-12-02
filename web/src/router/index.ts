@@ -5,9 +5,7 @@ import DeliveriesView from '../pages/DeliveriesView.vue'
 import HomeView from '../pages/HomeView.vue'
 import IntegrationsView from '../pages/IntegrationsView.vue'
 import NewIntegrationView from '../pages/NewIntegrationView.vue'
-import JobView from '../pages/JobView.vue'
 import LoginView from '../pages/LoginView.vue'
-import PipelineDetailView from '../pages/PipelineDetailView.vue'
 import PipelinesView from '../pages/PipelinesView.vue'
 import OrganizationView from '../pages/OrganizationView.vue'
 import OrganizationsView from '../pages/OrganizationsView.vue'
@@ -36,8 +34,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects/:id/settings', name: 'project-settings', component: ProjectSettingsView },
   { path: '/configuration', name: 'configuration', component: ConfigurationView },
   { path: '/pipelines', name: 'pipelines', component: PipelinesView },
-  { path: '/pipelines/:id', name: 'pipeline', component: PipelineDetailView },
-  { path: '/jobs/:id', name: 'job', component: JobView },
+  { path: '/pipelines/:id', name: 'pipeline', component: () => import('../pages/PipelineDetailView.vue') },
+  { path: '/jobs/:id', name: 'job', component: () => import('../pages/JobView.vue') },
   { path: '/artifacts', name: 'artifacts', component: ArtifactsView },
   { path: '/runners', name: 'runners', component: RunnersView },
   { path: '/runners/new', name: 'runner-new', component: RunnersView },

@@ -107,11 +107,7 @@ func (h *Handler) read(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		httpx.WriteError(w, r, http.StatusInternalServerError, "internal_error", "The server could not complete the request.")
-		return
-	}
+	stream := http.NewResponseController(w)
 	actor, ok := h.actor(w, r)
 	if !ok {
 		return
@@ -144,7 +140,9 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "id: %d\ndata: %s\n\n", chunk.Sequence, encoded)
 			after = chunk.Sequence
 		}
-		flusher.Flush()
+		if err := stream.Flush(); err != nil {
+			return
+		}
 		if time.Now().After(deadline) || r.Context().Err() != nil {
 			return
 		}

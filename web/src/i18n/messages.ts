@@ -1,5 +1,21 @@
 export const messages = {
   en: {
+    polish: {
+      pipelineYaml: 'Pipeline YAML', integrations: 'Integrations', access: 'Users & access', settings: 'Settings',
+      projectPipelines: 'Project pipelines', projectSettings: 'Project settings',
+      pipelineGraph: 'Pipeline graph', graphView: 'Graph view', stages: 'Stages',
+      fullscreenGraph: 'Fullscreen graph', fullscreenLogs: 'Fullscreen logs', exitFullscreen: 'Exit fullscreen',
+      searchJobs: 'Search jobs', jobStatus: 'Job status', jobActions: 'Actions for {job}', resizePanels: 'Resize job panels',
+      pipelineActions: 'Pipeline actions', copyCommit: 'Copy commit SHA', copyLink: 'Copy pipeline link',
+      rerun: 'Re-run pipeline', rerunBody: 'Queue a new run from this pipeline’s original snapshot and commit.',
+      retryFailed: 'Retry failed jobs', retryPartial: 'Queued {succeeded} of {total} retries.',
+      trigger: { manual: 'Manual launch', webhook: 'Git push', rerun: 'Re-run' },
+      jobInspector: 'Job inspector', steps: 'Steps', details: 'Details',
+      noSteps: 'No configured steps are available.', stepNumber: 'Step {number}',
+      stepTimingUnavailable: 'This run has no recorded step timings.',
+      leased: 'Lease created', noJobArtifacts: 'This job has no artifacts.',
+      caseSensitive: 'Match case', wrap: 'Wrap lines',
+    },
     dashboard: {
       title: 'Dashboard', summary: 'Overview of your CI/CD activity, projects, and infrastructure.',
       range: 'Date range', period: 'Last {days} days', success: 'Success rate', average: 'Avg. duration',
@@ -11,7 +27,7 @@ export const messages = {
       filters: { all: 'All pipelines', running: 'Running', failed: 'Failed', manual: 'Manual' },
     },
     redesign: {
-      graphFit: 'Fit graph', zoomIn: 'Zoom in', zoomOut: 'Zoom out', stageProgress: '{done} of {total} jobs succeeded',
+      graphFit: 'Fit graph', zoomIn: 'Zoom in', zoomOut: 'Zoom out', stageProgress: '{done} of {total} jobs complete',
       jobName: 'Job', openJob: 'Open job details', runner: 'Runner', commit: 'Commit',
       copy: 'Copy', copied: 'Copied to clipboard', copyError: 'Could not copy to clipboard.',
       searchRunners: 'Search runners…', allStatuses: 'All statuses', allTags: 'All tags',
@@ -417,6 +433,22 @@ export const messages = {
     },
   },
   ru: {
+    polish: {
+      pipelineYaml: 'YAML пайплайна', integrations: 'Интеграции', access: 'Пользователи и доступ', settings: 'Настройки',
+      projectPipelines: 'Пайплайны проекта', projectSettings: 'Настройки проекта',
+      pipelineGraph: 'Граф пайплайна', graphView: 'Вид графа', stages: 'Стадии',
+      fullscreenGraph: 'Граф на весь экран', fullscreenLogs: 'Журнал на весь экран', exitFullscreen: 'Выйти из полноэкранного режима',
+      searchJobs: 'Поиск задач', jobStatus: 'Статус задачи', jobActions: 'Действия для {job}', resizePanels: 'Изменить ширину панелей задач',
+      pipelineActions: 'Действия с пайплайном', copyCommit: 'Скопировать SHA коммита', copyLink: 'Скопировать ссылку на запуск',
+      rerun: 'Перезапустить пайплайн', rerunBody: 'Создать запуск с тем же снимком конфигурации и коммитом.',
+      retryFailed: 'Повторить упавшие задачи', retryPartial: 'Поставлено в очередь повторов: {succeeded} из {total}.',
+      trigger: { manual: 'Ручной запуск', webhook: 'Git push', rerun: 'Повторный запуск' },
+      jobInspector: 'Инспектор задачи', steps: 'Шаги', details: 'Детали',
+      noSteps: 'Список шагов недоступен.', stepNumber: 'Шаг {number}',
+      stepTimingUnavailable: 'Время выполнения отдельных шагов недоступно.',
+      leased: 'Начало аренды', noJobArtifacts: 'У этой задачи нет артефактов.',
+      caseSensitive: 'Учитывать регистр', wrap: 'Переносить строки',
+    },
     dashboard: {
       title: 'Обзор', summary: 'Запуски CI/CD, проекты и инфраструктура рабочей области.',
       range: 'Период', period: 'За {days} дн.', success: 'Доля успешных', average: 'Средняя длительность',
@@ -428,7 +460,7 @@ export const messages = {
       filters: { all: 'Все запуски', running: 'Активные', failed: 'С ошибкой', manual: 'Ручные' },
     },
     redesign: {
-      graphFit: 'Граф по ширине', zoomIn: 'Приблизить', zoomOut: 'Отдалить', stageProgress: 'Успешных задач: {done} из {total}',
+      graphFit: 'Граф по ширине', zoomIn: 'Приблизить', zoomOut: 'Отдалить', stageProgress: 'Завершено задач: {done} из {total}',
       jobName: 'Задача', openJob: 'Открыть задачу', runner: 'Раннер', commit: 'Коммит',
       copy: 'Копировать', copied: 'Скопировано в буфер', copyError: 'Не удалось скопировать в буфер.',
       searchRunners: 'Поиск по раннерам…', allStatuses: 'Все статусы', allTags: 'Все теги',

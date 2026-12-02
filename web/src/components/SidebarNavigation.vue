@@ -1,0 +1,239 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, type RouteLocationRaw } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import AppIcon from './AppIcon.vue'
+import { canManage, getProject, type Project } from '../api/identity'
+import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
+
+const props = defineProps<{ compact: boolean; project?: Project }>()
+const emit = defineEmits<{ expand: [] }>()
+const { t } = useI18n()
+const route = useRoute()
+const session = useSessionStore()
+const workspace = useWorkspaceStore()
+const directProject = ref<Project>()
+const project = computed(() => props.project ?? directProject.value)
+const storedKey = 'aflow.navigation.groups'
+const defaults: Record<string, boolean> = {
+  workspace: true, cicd: true, infrastructure: true, administration: true,
+  pipelines: true, configuration: false, runners: false, integrations: false, access: true, settings: false,
+}
+function readExpanded() {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(storedKey) ?? '{}')
+    if (typeof saved === 'object' && saved) {
+      return { ...defaults, ...Object.fromEntries(Object.entries(saved).filter(([id, value]) => id in defaults && typeof value === 'boolean')) }
+    }
+  } catch {
+    // Invalid browser preferences fall back to the navigation defaults.
+  }
+  return defaults
+}
+const expanded = ref(readExpanded())
+const projectID = computed(() => route.name === 'project-settings' ? String(route.params.id) : typeof route.query.project === 'string' ? route.query.project : '')
+watch([projectID, () => session.user?.id], async ([id, userID], _, onCleanup) => {
+  directProject.value = undefined
+  if (!id || !userID) return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const response = await getProject(id)
+    if (current && response.status === 200) directProject.value = response.body.project
+  } catch {
+    // The destination owns its loading and error states.
+  }
+}, { immediate: true })
+
+type NavLink = { id: string; label: string; icon: string; to: RouteLocationRaw; active: boolean }
+type NavItem = NavLink | { id: string; label: string; icon: string; children: NavLink[]; active: boolean }
+function path(id: string, label: string, icon: string, to: string, active = route.path === to): NavLink {
+  return { id, label, icon, to, active }
+}
+function section(id: string, label: string, icon: string, children: NavLink[]): NavItem {
+  return { id, label, icon, children, active: children.some(item => item.active) }
+}
+const groups = computed(() => {
+  const orgManager = canManage(workspace.organization?.role ?? '')
+  const pipeline = route.path.startsWith('/pipelines') || route.path.startsWith('/jobs/')
+  const selectedFilter = route.query.status ?? 'all'
+  const admin = session.user?.platform_role === 'admin'
+  const pipelines = (['all', 'running', 'failed', 'manual'] as const).map(filter => ({
+    id: 'pipeline-' + filter,
+    label: t(`dashboard.filters.${filter}`),
+    icon: filter === 'all' ? 'list' : filter === 'running' ? 'clock' : filter === 'failed' ? 'close' : 'play',
+    to: { name: 'pipelines', query: { project: typeof route.query.project === 'string' ? route.query.project : undefined, status: filter === 'all' ? undefined : filter } },
+    active: pipeline && (route.name === 'pipelines' ? selectedFilter === filter : filter === 'all'),
+  }))
+  const items = (group: string, children: NavItem[]) => ({
+    id: group, label: t(`shell.groups.${group}`), children, active: children.some(item => item.active),
+  })
+  return [
+    items('workspace', [
+      path('dashboard', t('dashboard.title'), 'dashboard', '/'),
+      path('projects', t('nav.projects'), 'folder', '/projects', route.path.startsWith('/projects')),
+    ]),
+    items('cicd', [
+      section('pipelines', t('nav.pipelines'), 'pipeline', pipelines),
+      section('configuration', t('nav.configuration'), 'code', [path('yaml', t('polish.pipelineYaml'), 'file', '/configuration')]),
+      path('artifacts', t('shell.items.artifacts'), 'box', '/artifacts'),
+    ]),
+    items('infrastructure', [
+      section('runners', t('nav.runners'), 'runners', [
+        path('runner-list', t('nav.runners'), 'runners', '/runners'),
+        ...(orgManager ? [path('runner-new', t('runners.new'), 'plus', '/runners/new')] : []),
+      ]),
+    ]),
+    items('administration', [
+      section('integrations', t('polish.integrations'), 'plug', [
+        path('git', t('git.title'), 'plug', '/admin/integrations', route.name === 'integrations' || route.name === 'deliveries'),
+        ...(workspace.organizations.some(org => canManage(org.role)) ? [path('git-new', t('git.add'), 'plus', '/admin/integrations/new')] : []),
+      ]),
+      section('access', t('polish.access'), 'users', [
+        path('organizations', t('nav.organizations'), 'workspace', '/organizations', route.path.startsWith('/organizations')),
+        ...(admin ? [path('users', t('nav.users'), 'users', '/admin/users')] : []),
+      ]),
+      section('settings', t('polish.settings'), 'settings', [path('system', t('status.title'), 'health', '/system')]),
+    ]),
+  ]
+})
+
+watch([groups, () => route.path], ([items]) => {
+  for (const group of items) {
+    if (group.active) expanded.value[group.id] = true
+    for (const item of group.children) {
+      if ('children' in item && item.active) expanded.value[item.id] = true
+    }
+  }
+}, { immediate: true })
+watch(expanded, value => localStorage.setItem(storedKey, JSON.stringify(value)), { deep: true })
+
+function toggle(id: string) {
+  if (props.compact) {
+    expanded.value[id] = true
+    emit('expand')
+  } else expanded.value[id] = !expanded.value[id]
+}
+</script>
+
+<template>
+  <div
+    class="sidebar-hierarchy"
+    :data-compact="compact"
+  >
+    <section
+      v-if="project"
+      class="sidebar-project"
+      :aria-label="t('engine.project')"
+    >
+      <div class="project-context-heading">
+        <AppIcon name="folder" /><strong :title="project.name">{{ project.name }}</strong>
+      </div>
+      <div class="nav-branch">
+        <RouterLink
+          class="nav-link"
+          :to="{ name: 'pipelines', query: { project: project.id } }"
+          :aria-current="route.name === 'pipelines' && route.query.project === project.id ? 'page' : undefined"
+        >
+          <AppIcon name="pipeline" /><span>{{ t('polish.projectPipelines') }}</span>
+        </RouterLink>
+        <RouterLink
+          class="nav-link"
+          :to="{ name: 'project-settings', params: { id: project.id } }"
+          :aria-current="route.name === 'project-settings' ? 'page' : undefined"
+        >
+          <AppIcon name="settings" /><span>{{ t('polish.projectSettings') }}</span>
+        </RouterLink>
+      </div>
+    </section>
+    <section
+      v-for="group in groups"
+      :key="group.id"
+      class="sidebar-group"
+    >
+      <button
+        type="button"
+        class="sidebar-group-heading"
+        :aria-expanded="expanded[group.id]"
+        :aria-controls="'sidebar-' + group.id"
+        @click="toggle(group.id)"
+      >
+        {{ group.label }}<AppIcon
+          name="down"
+          :size="13"
+        />
+      </button>
+      <div
+        v-show="compact || expanded[group.id]"
+        :id="'sidebar-' + group.id"
+      >
+        <template
+          v-for="item in group.children"
+          :key="item.id"
+        >
+          <div
+            v-if="'children' in item"
+            class="sidebar-section"
+            :data-active="item.active"
+          >
+            <button
+              type="button"
+              class="nav-link section-toggle"
+              :title="item.label"
+              :aria-label="item.label"
+              :aria-expanded="!compact && expanded[item.id]"
+              :aria-controls="'sidebar-' + item.id"
+              @click="toggle(item.id)"
+            >
+              <AppIcon :name="item.icon" /><span class="nav-text">{{ item.label }}</span><AppIcon
+                name="down"
+                class="nav-caret"
+                :size="13"
+              />
+            </button>
+            <div
+              v-show="!compact && expanded[item.id]"
+              :id="'sidebar-' + item.id"
+              class="nav-branch"
+            >
+              <RouterLink
+                v-for="child in item.children"
+                :key="child.id"
+                class="nav-link"
+                :to="child.to"
+                :title="child.label"
+                :aria-current="child.active ? 'page' : undefined"
+              >
+                <AppIcon
+                  :name="child.icon"
+                  :size="14"
+                /><span>{{ child.label }}</span>
+              </RouterLink>
+            </div>
+          </div>
+          <RouterLink
+            v-else
+            class="nav-link"
+            :to="item.to"
+            :title="item.label"
+            :aria-label="item.label"
+            :aria-current="item.active ? 'page' : undefined"
+          >
+            <AppIcon :name="item.icon" /><span class="nav-text">{{ item.label }}</span>
+          </RouterLink>
+        </template>
+      </div>
+    </section>
+    <section
+      class="sidebar-unavailable"
+      :aria-label="t('shell.soon')"
+    >
+      <span
+        class="nav-link"
+        aria-disabled="true"
+        :title="t('shell.soon')"
+      ><AppIcon name="calendar" /><span class="nav-text">{{ t('shell.items.schedules') }}</span></span>
+    </section>
+  </div>
+</template>

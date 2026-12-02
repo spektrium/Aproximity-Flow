@@ -142,7 +142,7 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM repositories WHERE name = 'flow'`).Scan(&names); err != nil || names != 2 {
 		t.Fatalf("names %d %v", names, err)
 	}
-	body := []byte(`{"after":"0123456789abcdef0123456789abcdef01234567","repository":{"id":1}}`)
+	body := []byte(`{"after":"0123456789abcdef0123456789abcdef01234567","ref":"refs/heads/release","sender":{"login":"maintainer"},"repository":{"id":1}}`)
 	firstHook := postHook(t, handler, giteaConn.ID, giteaConn.WebhookSecret, "delivery-1", body)
 	if firstHook.Code != http.StatusAccepted {
 		t.Fatalf("hook %d %s", firstHook.Code, firstHook.Body.String())
@@ -155,9 +155,16 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1`, first).Scan(&runs); err != nil || runs != 1 {
 		t.Fatalf("runs %d %v", runs, err)
 	}
-	var sha string
-	if err := pool.QueryRow(ctx, `SELECT sha FROM pipeline_runs WHERE project_id = $1`, first).Scan(&sha); err != nil || sha != "0123456789abcdef0123456789abcdef01234567" {
-		t.Fatalf("sha %s %v", sha, err)
+	var runID string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM pipeline_runs WHERE project_id = $1`, first).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	details := call(t, handler, http.MethodGet, "/api/v1/pipelines/"+runID, nil, cookies)
+	var run engine.Run
+	if err := json.Unmarshal(details.Body.Bytes(), &run); err != nil || details.Code != http.StatusOK ||
+		run.SHA != "0123456789abcdef0123456789abcdef01234567" || run.Ref != "refs/heads/release" ||
+		run.Initiator != "maintainer" || run.Trigger != "webhook" {
+		t.Fatalf("push metadata %d %+v %v", details.Code, run, err)
 	}
 	if statuses.Load() != 1 {
 		t.Fatalf("statuses %d", statuses.Load())

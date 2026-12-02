@@ -21,7 +21,7 @@ test('shows an empty git connection list', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Git-подключения')
   await screenshot(page, 'git-dark-ru-1366.png')
-  await page.getByRole('link', { name: 'Добавить подключение' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Добавить подключение' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Новое Git-подключение')
   await expect(page.getByLabel('Токен')).toHaveAttribute('type', 'password')
 })

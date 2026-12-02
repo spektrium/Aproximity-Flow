@@ -7,7 +7,7 @@ test('registers a runner, verifies the heartbeat and revokes it', async ({ page 
   await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
   await signIn(page)
   await page.goto('/runners')
-  await page.getByRole('link', { name: 'New runner' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'New runner' }).click()
   const wizard = page.getByRole('dialog', { name: 'New runner' })
   await expect(wizard).toBeVisible()
   await screenshot(page, 'runner-configuration.png')

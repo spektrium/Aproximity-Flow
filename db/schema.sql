@@ -148,6 +148,9 @@ CREATE TABLE pipeline_runs (
     created_by uuid NOT NULL REFERENCES users (id),
     created_at timestamptz NOT NULL,
     finished_at timestamptz,
+    trigger_source text NOT NULL DEFAULT '',
+    git_ref text NOT NULL DEFAULT '',
+    trigger_actor text NOT NULL DEFAULT '',
     CONSTRAINT pipeline_runs_number_unique UNIQUE (project_id, number)
 );
 

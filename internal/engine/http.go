@@ -34,6 +34,7 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Use(h.requireCSRF)
 			write.Post("/projects/{id}/pipelines", h.create)
 			write.Post("/pipelines/{id}/cancel", h.cancel)
+			write.Post("/pipelines/{id}/rerun", h.rerun)
 			write.Post("/jobs/{id}/retry", h.retry)
 			write.Post("/jobs/{id}/play", h.play)
 			write.Post("/organizations/{id}/runners", h.createRunner)
@@ -65,7 +66,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var meta RunMeta
+	meta := RunMeta{Trigger: "manual"}
 	if r.ContentLength != 0 {
 		var body struct {
 			SHA        string `json:"sha"`
@@ -75,7 +76,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		if !readJSON(w, r, &body) {
 			return
 		}
-		meta = RunMeta{SHA: body.SHA, Repository: body.Repository, Protected: body.Protected}
+		meta = RunMeta{SHA: body.SHA, Repository: body.Repository, Protected: body.Protected, Trigger: "manual"}
 	}
 	run, created, err := h.Store.CreateRun(r.Context(), actor, projectID, r.Header.Get("Idempotency-Key"), httpx.RequestID(r.Context()), meta)
 	if err != nil {
@@ -131,6 +132,27 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, run)
+}
+
+func (h *Handler) rerun(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	run, created, err := h.Store.Rerun(r.Context(), actor, id, r.Header.Get("Idempotency-Key"), httpx.RequestID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	httpx.WriteJSON(w, status, run)
 }
 
 func (h *Handler) cancel(w http.ResponseWriter, r *http.Request) {

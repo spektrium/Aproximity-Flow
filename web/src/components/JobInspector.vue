@@ -1,0 +1,214 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import type { JobRun } from '../api/engine'
+import { listArtifacts, type ArtifactFile } from '../api/artifacts'
+import { formatDuration, formatStamp, runningDuration } from '../composables/runTime'
+import AppIcon from './AppIcon.vue'
+import IconButton from './IconButton.vue'
+import LogPanel from './LogPanel.vue'
+import SkeletonBlock from './SkeletonBlock.vue'
+import StatusBadge from './StatusBadge.vue'
+
+const props = defineProps<{ job: JobRun; projectId: string; writable: boolean; pending: boolean; now: number }>()
+const emit = defineEmits<{ play: [id: string]; retry: [id: string] }>()
+const { t, locale } = useI18n()
+const tab = ref('logs')
+const attemptID = ref('')
+const attempt = computed(() => props.job.attempts.find(item => item.id === attemptID.value) ?? props.job.attempts.at(-1))
+const duration = computed(() => formatDuration(runningDuration(attempt.value?.created_at, attempt.value?.finished_at, attempt.value?.status === 'running', props.now), locale.value))
+const files = ref<ArtifactFile[]>([])
+const loading = ref(false)
+const failed = ref(false)
+
+watch(() => props.job.attempts, attempts => {
+  if (!attempts.some(item => item.id === attemptID.value)) attemptID.value = attempts.at(-1)?.id ?? ''
+}, { immediate: true })
+watch([tab, () => props.job.id, () => props.projectId], async ([active, id, project], _, onCleanup) => {
+  if (active !== 'artifacts') return
+  let current = true
+  onCleanup(() => { current = false })
+  loading.value = true
+  failed.value = false
+  files.value = []
+  try {
+    const response = await listArtifacts(project)
+    if (!current) return
+    if (response.status === 200) files.value = response.body.items.filter(file => file.job_id === id)
+    else failed.value = true
+  } catch {
+    if (current) failed.value = true
+  } finally {
+    if (current) loading.value = false
+  }
+})
+</script>
+
+<template>
+  <section class="pipeline-panel job-inspector">
+    <header class="inspector-heading">
+      <div class="inspector-identity">
+        <h2>{{ job.name }}</h2>
+        <StatusBadge :status="job.status" />
+      </div>
+      <span class="inspector-duration caption"><AppIcon
+        name="clock"
+        :size="13"
+      />{{ duration }}</span>
+      <span
+        v-if="attempt?.runner"
+        class="inspector-runner caption"
+        :title="t('redesign.runner')"
+      ><AppIcon
+        name="runners"
+        :size="13"
+      />{{ attempt.runner }}</span>
+      <label
+        v-if="job.attempts.length"
+        class="attempt-control"
+      >
+        <span>{{ t('logs.attempt') }}</span>
+        <select
+          v-model="attemptID"
+          class="app-control"
+        >
+          <option
+            v-for="item in job.attempts"
+            :key="item.id"
+            :value="item.id"
+          >#{{ item.number }} · {{ t(`engine.state.${item.status}`) }}</option>
+        </select>
+      </label>
+      <IconButton
+        v-if="writable && job.status === 'manual'"
+        icon="play"
+        :disabled="pending"
+        :label="t('engine.play')"
+        @click="emit('play', job.id)"
+      />
+      <IconButton
+        v-if="writable && ['failed', 'unknown', 'canceled'].includes(job.status)"
+        icon="refresh"
+        :disabled="pending"
+        :label="t('engine.retry')"
+        @click="emit('retry', job.id)"
+      />
+      <RouterLink
+        class="icon-button"
+        :to="{ name: 'job', params: { id: job.id } }"
+        :aria-label="t('redesign.openJob')"
+        :title="t('redesign.openJob')"
+      ><AppIcon
+        name="external"
+        :size="15"
+      /></RouterLink>
+    </header>
+    <TabsRoot
+      v-model="tab"
+      class="inspector-tabs"
+    >
+      <TabsList
+        class="tabs-list"
+        :aria-label="t('polish.jobInspector')"
+      >
+        <TabsTrigger value="logs">
+          {{ t('engine.logs') }}
+        </TabsTrigger>
+        <TabsTrigger value="steps">
+          {{ t('polish.steps') }}
+        </TabsTrigger>
+        <TabsTrigger value="details">
+          {{ t('polish.details') }}
+        </TabsTrigger>
+        <TabsTrigger value="artifacts">
+          {{ t('engine.artifacts') }}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="logs">
+        <LogPanel
+          v-model:attempt-id="attemptID"
+          :attempts="job.attempts"
+          :show-attempt-selector="false"
+        />
+      </TabsContent>
+      <TabsContent
+        value="steps"
+        class="inspector-content"
+      >
+        <p
+          v-if="!job.steps?.length"
+          class="caption"
+        >
+          {{ t('polish.noSteps') }}
+        </p>
+        <template v-else>
+          <ol class="inspector-steps">
+            <li
+              v-for="(step, index) in job.steps"
+              :key="index"
+            >
+              <span class="step-index">{{ index + 1 }}</span>{{ step || t('polish.stepNumber', { number: index + 1 }) }}
+            </li>
+          </ol>
+          <p class="caption">
+            {{ t('polish.stepTimingUnavailable') }}
+          </p>
+        </template>
+      </TabsContent>
+      <TabsContent
+        value="details"
+        class="inspector-content"
+      >
+        <dl class="inspector-facts">
+          <div><dt>{{ t('engine.stage') }}</dt><dd>{{ job.stage }}</dd></div>
+          <div><dt>{{ t('engine.needs') }}</dt><dd>{{ job.needs.join(', ') || '—' }}</dd></div>
+          <div v-if="attempt">
+            <dt>{{ t('logs.attempt') }}</dt><dd>#{{ attempt.number }} · {{ t(`engine.state.${attempt.status}`) }}</dd>
+          </div>
+          <div v-if="attempt?.created_at">
+            <dt>{{ t('polish.leased') }}</dt><dd>{{ formatStamp(attempt.created_at, locale) }}</dd>
+          </div>
+          <div v-if="attempt?.finished_at">
+            <dt>{{ t('engine.finished') }}</dt><dd>{{ formatStamp(attempt.finished_at, locale) }}</dd>
+          </div>
+        </dl>
+      </TabsContent>
+      <TabsContent
+        value="artifacts"
+        class="inspector-content"
+      >
+        <SkeletonBlock v-if="loading" />
+        <p
+          v-else-if="failed"
+          class="alert"
+          role="alert"
+        >
+          {{ t('errors.request_failed') }}
+        </p>
+        <p
+          v-else-if="!files.length"
+          class="caption"
+        >
+          {{ t('polish.noJobArtifacts') }}
+        </p>
+        <ul
+          v-else
+          class="plain-list"
+        >
+          <li
+            v-for="file in files"
+            :key="file.id"
+          >
+            <code>{{ file.path }}</code>
+            <a
+              class="btn"
+              data-variant="outline"
+              :href="`/api/v1/artifacts/${file.id}`"
+            ><AppIcon name="download" />{{ t('artifacts.download') }}</a>
+          </li>
+        </ul>
+      </TabsContent>
+    </TabsRoot>
+  </section>
+</template>

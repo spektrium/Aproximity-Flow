@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { createProject, preference, signIn } from './support'
+import { createProject, csrfHeader, preference, signIn } from './support'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -16,6 +16,10 @@ test('run a saved snapshot and cancel it', async ({ page }) => {
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Run #1')
   await expect(page.locator('.run-meta').getByText('Queued')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Re-run pipeline' })).toHaveCount(0)
+  const original = new URL(page.url()).pathname
+  expect((await page.request.post(`/api/v1${original}/rerun`, { data: {} })).status()).toBe(403)
+  expect((await page.request.post(`/api/v1${original}/rerun`, { headers: await csrfHeader(page), data: {} })).status()).toBe(409)
   await preference(page, 'Dark')
   await preference(page, 'RU')
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Запуск')
@@ -23,4 +27,16 @@ test('run a saved snapshot and cancel it', async ({ page }) => {
   await page.getByRole('button', { name: 'Отменить' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Отменить' }).click()
   await expect(page.locator('.run-meta').getByText('Отменён')).toBeVisible()
+  const updated = await page.request.post(`/api/v1/projects/${project.id}/pipeline`, {
+    headers: await csrfHeader(page),
+    data: { source: 'version: 1\nname: Changed configuration\nstages: [test]\njobs:\n  fresh:\n    stage: test\n    image: alpine:3.22\n    steps: [{run: echo fresh}]\n' },
+  })
+  expect(updated.status()).toBe(201)
+  await expect(page.locator('.run-actions').getByRole('button', { name: 'Отменить' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Перезапустить пайплайн' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Перезапустить пайплайн' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('#2')
+  await expect(page.locator('.run-meta')).toContainText('Повторный запуск')
+  await expect(page.locator('.graph-select')).toHaveText(/test/)
+  expect(new URL(page.url()).pathname).not.toBe(original)
 })

@@ -92,8 +92,20 @@ func (w *chunkWriter) Write(payload []byte) (int, error) {
 		return 0, w.err
 	}
 	_, _ = w.buf.Write(payload)
-	for w.buf.Len() >= 32*1024 {
-		if err := w.send(w.buf.Next(32 * 1024)); err != nil {
+	const maxChunk = 32 * 1024
+	for w.buf.Len() >= maxChunk {
+		length := maxChunk
+		if newline := bytes.LastIndexByte(w.buf.Bytes()[:maxChunk], '\n'); newline >= 0 {
+			length = newline + 1
+		}
+		if err := w.send(w.buf.Next(length)); err != nil {
+			w.err = err
+			return 0, err
+		}
+	}
+	// A complete line can be shown live. Keep a trailing fragment for the next write.
+	if newline := bytes.LastIndexByte(w.buf.Bytes(), '\n'); newline >= 0 {
+		if err := w.send(w.buf.Next(newline + 1)); err != nil {
 			w.err = err
 			return 0, err
 		}

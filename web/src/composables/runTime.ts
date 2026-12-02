@@ -20,3 +20,7 @@ export function formatDuration(seconds: number | null, locale: string) {
 export function formatStamp(value: string | undefined, locale: string) {
   return value ? new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 }
+
+export function runningDuration(start: string | undefined, finish: string | undefined, running: boolean, now: number) {
+  return elapsedSeconds(start, finish ?? (running ? new Date(now).toISOString() : undefined))
+}

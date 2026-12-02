@@ -4,9 +4,9 @@ import { useI18n } from 'vue-i18n'
 import LogViewer from './LogViewer.vue'
 import { logDownloadURL, readLogs, type JobAttempt, type LogChunk } from '../api/logs'
 
-const props = defineProps<{ attempts: JobAttempt[] }>()
+const props = withDefaults(defineProps<{ attempts: JobAttempt[]; showAttemptSelector?: boolean }>(), { showAttemptSelector: true })
 const { t } = useI18n()
-const attemptID = ref('')
+const attemptID = defineModel<string>('attemptId', { default: '' })
 const follow = ref(true)
 const lines = ref<{ number: number; text: string; gap: boolean }[]>([])
 const error = ref('')
@@ -148,7 +148,10 @@ function connect(id: string) {
         :download="attemptID ? logDownloadURL(attemptID) : ''"
         @follow="follow = $event"
       >
-        <label class="attempt-control">
+        <label
+          v-if="showAttemptSelector"
+          class="attempt-control"
+        >
           <span>{{ t('logs.attempt') }}</span>
           <select
             v-model="attemptID"

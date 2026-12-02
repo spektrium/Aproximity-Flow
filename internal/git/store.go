@@ -355,9 +355,9 @@ func (s *Store) Receive(ctx context.Context, id uuid.UUID, event, deliveryID, si
 	}
 	detail := "ignored"
 	var projectID *uuid.UUID
-	var sha, clone string
+	var meta engine.RunMeta
 	if event == "push" {
-		detail, projectID, sha, clone, err = s.plan(ctx, conn, body)
+		detail, projectID, meta, err = s.plan(ctx, conn, body)
 		if err != nil {
 			return err
 		}
@@ -372,7 +372,7 @@ func (s *Store) Receive(ctx context.Context, id uuid.UUID, event, deliveryID, si
 	if projectID == nil {
 		return nil
 	}
-	run, _, err := s.Engine.CreateRun(ctx, conn.CreatedBy, *projectID, deliveryID, "webhook", engine.RunMeta{SHA: sha, Repository: clone})
+	run, _, err := s.Engine.CreateRun(ctx, conn.CreatedBy, *projectID, deliveryID, "webhook", meta)
 	if err != nil {
 		_, _ = s.Pool.Exec(ctx, `DELETE FROM webhook_deliveries WHERE integration_id = $1 AND delivery_id = $2`, id, deliveryID)
 		return err
@@ -424,21 +424,25 @@ func (s *Store) Publish(ctx context.Context, pipelineID uuid.UUID) {
 	_ = postStatus(ctx, client, parsed, string(token), owner, name, sha, statusState(status), target, "pipeline "+status)
 }
 
-func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string, *uuid.UUID, string, string, error) {
+func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string, *uuid.UUID, engine.RunMeta, error) {
 	var payload struct {
-		After      string `json:"after"`
+		After  string `json:"after"`
+		Ref    string `json:"ref"`
+		Sender struct {
+			Login string `json:"login"`
+		} `json:"sender"`
 		Repository struct {
 			ID int64 `json:"id"`
 		} `json:"repository"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil || payload.Repository.ID == 0 {
-		return "", nil, "", "", ErrInvalid
+		return "", nil, engine.RunMeta{}, ErrInvalid
 	}
 	if strings.Trim(payload.After, "0") == "" && len(payload.After) == 40 {
-		return "deleted", nil, "", "", nil
+		return "deleted", nil, engine.RunMeta{}, nil
 	}
 	if !exactSHA(payload.After) {
-		return "", nil, "", "", ErrInvalid
+		return "", nil, engine.RunMeta{}, ErrInvalid
 	}
 	var projectID uuid.UUID
 	var cloneURL string
@@ -447,12 +451,19 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 		WHERE integration_id = $1 AND external_id = $2 AND project_id IS NOT NULL`,
 		conn.ID, strconv.FormatInt(payload.Repository.ID, 10)).Scan(&projectID, &cloneURL)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "unlinked", nil, "", "", nil
+		return "unlinked", nil, engine.RunMeta{}, nil
 	}
 	if err != nil {
-		return "", nil, "", "", err
+		return "", nil, engine.RunMeta{}, err
 	}
-	return "accepted", &projectID, payload.After, cloneURL, nil
+	meta := engine.RunMeta{SHA: payload.After, Repository: cloneURL, Trigger: "webhook"}
+	if (strings.HasPrefix(payload.Ref, "refs/heads/") || strings.HasPrefix(payload.Ref, "refs/tags/")) && len(payload.Ref) <= 1024 {
+		meta.Ref = payload.Ref
+	}
+	if len(payload.Sender.Login) <= 128 {
+		meta.Initiator = payload.Sender.Login
+	}
+	return "accepted", &projectID, meta, nil
 }
 
 func (s *Store) record(ctx context.Context, id uuid.UUID, deliveryID, event, detail string, pipeline *uuid.UUID) (bool, error) {

@@ -513,6 +513,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pipelines/{id}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a finished run's original snapshot and execution context */
+        post: operations["rerunPipeline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{id}/runners": {
         parameters: {
             query?: never;
@@ -561,6 +578,12 @@ export interface components {
             /** @description Name from the immutable snapshot. */
             name?: string;
             sha?: string;
+            /** @description Git branch or tag ref recorded by the push webhook. */
+            ref?: string;
+            /** @enum {string} */
+            trigger?: "manual" | "webhook" | "rerun";
+            /** @description Display name for a local user or login from the signed webhook. */
+            initiator?: string;
             status: string;
             cancel_requested: boolean;
             /** Format: date-time */
@@ -581,6 +604,8 @@ export interface components {
             allow_failure: boolean;
             needs: string[];
             cancel_requested: boolean;
+            /** @description Configured step labels in execution order. */
+            steps?: string[];
             attempts: components["schemas"]["PipelineAttempt"][];
         };
         PipelineAttempt: {
@@ -1844,6 +1869,60 @@ export interface operations {
             };
             /** @description The run is outside the caller's scope. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    rerunPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run already created with this key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRun"];
+                };
+            };
+            /** @description A new run of the original snapshot. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRun"];
+                };
+            };
+            /** @description Project write permission and CSRF are required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The original run is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The original run has not finished. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

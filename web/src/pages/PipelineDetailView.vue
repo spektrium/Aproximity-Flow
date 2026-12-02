@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import { SplitterGroup, SplitterPanel, SplitterResizeHandle, TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
+import ActionMenu from '../components/ActionMenu.vue'
 import AppButton from '../components/AppButton.vue'
 import AppIcon from '../components/AppIcon.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
-import LogPanel from '../components/LogPanel.vue'
+import JobInspector from '../components/JobInspector.vue'
+import PipelineJobs from '../components/PipelineJobs.vue'
 import PipelineGraph from '../components/PipelineGraph.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import StatusIcon from '../components/StatusIcon.vue'
 import { listArtifacts, type ArtifactFile } from '../api/artifacts'
-import { cancelRun, getRun, playJob, retryJob, type JobRun, type PipelineRun } from '../api/engine'
+import { cancelRun, getRun, playJob, rerunPipeline, retryJob, type JobRun, type PipelineRun } from '../api/engine'
 import { apiCode, canManage, getProject, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
-import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
+import { elapsedSeconds, formatDuration, formatStamp, runningDuration } from '../composables/runTime'
+import { shellProject } from '../composables/shell'
 import { useSessionStore } from '../stores/session'
 import { useToasts } from '../stores/toasts'
 
@@ -28,18 +31,29 @@ const session = useSessionStore()
 const toasts = useToasts()
 const run = ref<PipelineRun>()
 const project = ref<Project>()
+const contextProject = inject(shellProject)
+const now = ref(Date.now())
+watch(project, value => { if (contextProject) contextProject.value = value })
 const pending = ref('')
 const error = ref('')
 const loadError = ref('')
 const missing = ref(false)
-const confirmCancel = ref(false)
+const confirmAction = ref<'cancel' | 'rerun'>()
 const artifacts = ref<ArtifactFile[]>([])
 const artifactsLoading = ref(false)
 const artifactsError = ref('')
 const tabs = ['overview', 'jobs', 'logs', 'artifacts'] as const
 const tab = computed(() => tabs.find(item => item === route.query.tab) ?? 'overview')
 const selectedJob = computed(() => orderedJobs.value.find(job => job.id === route.query.job) ?? orderedJobs.value[0])
-const latestAttempt = computed(() => selectedJob.value?.attempts.at(-1))
+const failedJobs = computed(() => orderedJobs.value.filter(job => job.status === 'failed'))
+const deliveredRef = computed(() => run.value?.ref?.replace(/^refs\/(heads|tags)\//, ''))
+const rerunnable = computed(() => Boolean(writable.value && run.value?.finished_at))
+const runDuration = computed(() => formatDuration(runningDuration(run.value?.created_at, run.value?.finished_at, run.value?.status === 'running', now.value), locale.value))
+const menu = computed(() => [
+  ...(run.value?.sha ? [{ id: 'sha', label: t('polish.copyCommit'), icon: 'copy' }] : []),
+  { id: 'link', label: t('polish.copyLink'), icon: 'copy' },
+  ...(rerunnable.value && failedJobs.value.length ? [{ id: 'rerun', label: t('polish.rerun'), icon: 'refresh', disabled: pending.value !== '' }] : []),
+])
 const runArtifacts = computed(() => {
   const jobIDs = new Set(run.value?.jobs.map(job => job.id))
   return artifacts.value.filter(artifact => jobIDs.has(artifact.job_id))
@@ -82,7 +96,7 @@ watch([() => route.params.id, () => session.user?.id], ([id, userID]) => {
   loadError.value = ''
   pending.value = ''
   missing.value = false
-  confirmCancel.value = false
+  confirmAction.value = undefined
   if (typeof id === 'string' && userID) void refresh(id, generation)
 }, { immediate: true })
 
@@ -95,6 +109,7 @@ watch([() => run.value?.project_id, tab], ([projectID, activeTab]) => {
 })
 
 onUnmounted(() => {
+  if (contextProject) contextProject.value = undefined
   generation++
   artifactGeneration++
   window.clearTimeout(timer)
@@ -115,6 +130,7 @@ async function refresh(id: string, current: number) {
       return
     }
     run.value = result.body
+    now.value = Date.now()
     missing.value = false
     loadError.value = ''
     if (project.value?.id !== result.body.project_id) {
@@ -154,20 +170,57 @@ function selectJob(id: string, showLog = false) {
 function canRetry(job: JobRun) {
   return ['failed', 'unknown', 'canceled'].includes(job.status)
 }
-async function act(kind: 'retry' | 'play' | 'cancel', job?: JobRun) {
-  if (pending.value || !run.value || !writable.value || (kind === 'cancel' ? !cancelable.value : !job)) return
+async function handleMenu(action: string) {
+  if (action === 'rerun' && rerunnable.value && !pending.value) {
+    confirmAction.value = 'rerun'
+    return
+  }
+  const value = action === 'sha' ? run.value?.sha : action === 'link' ? window.location.href : undefined
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    toasts.push('success', t('redesign.copied'))
+  } catch {
+    toasts.push('error', t('redesign.copyError'))
+  }
+}
+function actOnJob(kind: 'play' | 'retry', id: string) {
+  return act(kind, orderedJobs.value.find(job => job.id === id))
+}
+async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', job?: JobRun) {
+  if (pending.value || !run.value || !writable.value) return
+  if (kind === 'cancel' && !cancelable.value) return
+  if (kind === 'retry' && (!job || !canRetry(job))) return
+  if (kind === 'play' && job?.status !== 'manual') return
+  if (kind === 'retryFailed' && !failedJobs.value.length) return
+  if (kind === 'rerun' && !rerunnable.value) return
   const id = run.value.id
   const current = ++generation
   window.clearTimeout(timer)
-  pending.value = job?.id ?? 'cancel'
-  confirmCancel.value = false
+  pending.value = job?.id ?? kind
+  confirmAction.value = undefined
   error.value = ''
   try {
-    const result = kind === 'cancel' ? await cancelRun(session.csrf, id)
-      : kind === 'retry' ? await retryJob(session.csrf, job!.id) : await playJob(session.csrf, job!.id)
-    if (current !== generation) return
-    if (result.status === 204) toasts.push('success', t('redesign.actionDone'))
-    else error.value = errorText(apiCode(result.body) || 'unknown')
+    if (kind === 'rerun') {
+      const result = await rerunPipeline(session.csrf, id)
+      if (current !== generation) return
+      if ((result.status === 200 || result.status === 201) && result.body?.id) {
+        toasts.push('success', t('redesign.actionDone'))
+        await router.push({ name: 'pipeline', params: { id: result.body.id } })
+      } else error.value = errorText(apiCode(result.body) || 'unknown')
+    } else if (kind === 'retryFailed') {
+      const results = await Promise.allSettled(failedJobs.value.map(item => retryJob(session.csrf, item.id)))
+      if (current !== generation) return
+      const succeeded = results.filter(result => result.status === 'fulfilled' && result.value.status === 204).length
+      if (succeeded !== results.length) error.value = t('polish.retryPartial', { succeeded, total: results.length })
+      else toasts.push('success', t('redesign.actionDone'))
+    } else {
+      const result = kind === 'cancel' ? await cancelRun(session.csrf, id)
+        : kind === 'retry' ? await retryJob(session.csrf, job!.id) : await playJob(session.csrf, job!.id)
+      if (current !== generation) return
+      if (result.status === 204) toasts.push('success', t('redesign.actionDone'))
+      else error.value = errorText(apiCode(result.body) || 'unknown')
+    }
   } catch {
     if (current === generation) error.value = errorText('network')
   } finally {
@@ -231,39 +284,89 @@ async function act(kind: 'retry' | 'play' | 'cancel', job?: JobRun) {
               <div class="run-meta">
                 <StatusBadge :status="run.status" />
                 <span
-                  v-if="run.sha"
-                  class="metadata-chip mono"
-                  :title="run.sha"
+                  v-if="deliveredRef"
+                  class="metadata-chip metadata-ref"
+                  :title="run.ref"
                 ><AppIcon
-                  name="code"
-                  :size="13"
-                />{{ run.sha.slice(0, 8) }}</span>
+                  name="branch"
+                  :size="14"
+                />{{ deliveredRef }}</span>
+                <button
+                  v-if="run.sha"
+                  type="button"
+                  class="metadata-chip copy-commit mono"
+                  :title="run.sha"
+                  :aria-label="t('polish.copyCommit')"
+                  @click="handleMenu('sha')"
+                >
+                  <AppIcon
+                    name="commit"
+                    :size="14"
+                  />{{ run.sha.slice(0, 8) }}<AppIcon
+                    name="copy"
+                    :size="12"
+                  />
+                </button>
+                <span v-if="run.initiator"><AppIcon
+                  name="person"
+                  :size="14"
+                />{{ run.initiator }}</span>
+                <span v-if="run.trigger"><AppIcon
+                  :name="run.trigger === 'webhook' ? 'webhook' : 'play'"
+                  :size="14"
+                />{{ t(`polish.trigger.${run.trigger}`) }}</span>
                 <span><AppIcon
                   name="clock"
-                  :size="13"
+                  :size="14"
                 />{{ formatStamp(run.created_at, locale) }}</span>
-                <span v-if="run.finished_at">{{ formatDuration(elapsedSeconds(run.created_at, run.finished_at), locale) }}</span>
+                <span v-if="runDuration !== '—'"><AppIcon
+                  name="health"
+                  :size="14"
+                />{{ runDuration }}</span>
               </div>
             </div>
-            <div
-              v-if="writable"
-              class="run-actions"
-            >
-              <AppButton
-                v-if="selectedJob && canRetry(selectedJob)"
-                variant="secondary"
-                :disabled="pending !== ''"
-                @click="act('retry', selectedJob)"
+            <div class="run-actions">
+              <div
+                v-if="writable && failedJobs.length"
+                class="button-split"
               >
-                <AppIcon name="refresh" />{{ t('engine.retry') }}
+                <AppButton
+                  :pending="pending === 'retryFailed'"
+                  :disabled="pending !== ''"
+                  @click="act('retryFailed')"
+                >
+                  <AppIcon name="refresh" />{{ t('polish.retryFailed') }}
+                </AppButton>
+                <ActionMenu
+                  icon="down"
+                  :label="t('polish.pipelineActions')"
+                  :items="menu"
+                  @select="handleMenu"
+                />
+              </div>
+              <AppButton
+                v-else-if="rerunnable"
+                variant="secondary"
+                :pending="pending === 'rerun'"
+                :disabled="pending !== ''"
+                @click="confirmAction = 'rerun'"
+              >
+                <AppIcon name="refresh" />{{ t('polish.rerun') }}
               </AppButton>
               <AppButton
-                variant="secondary"
+                v-if="writable"
+                variant="outline"
                 :disabled="!cancelable || pending !== ''"
-                @click="confirmCancel = true"
+                @click="confirmAction = 'cancel'"
               >
                 <AppIcon name="slash" />{{ t('engine.cancel') }}
               </AppButton>
+              <ActionMenu
+                v-if="!writable || !failedJobs.length"
+                :label="t('polish.pipelineActions')"
+                :items="menu"
+                @select="handleMenu"
+              />
             </div>
           </div>
         </header>
@@ -310,8 +413,10 @@ async function act(kind: 'retry' | 'play' | 'cancel', job?: JobRun) {
               :selected="selectedJob?.id ?? ''"
               :writable="writable"
               :pending="pending !== ''"
+              :now="now"
               @select="selectJob"
-              @play="id => act('play', orderedJobs.find(job => job.id === id))"
+              @play="actOnJob('play', $event)"
+              @retry="actOnJob('retry', $event)"
             />
             <p
               v-if="!run.jobs.length && tab !== 'artifacts'"
@@ -319,57 +424,50 @@ async function act(kind: 'retry' | 'play' | 'cancel', job?: JobRun) {
             >
               {{ t('engine.waiting') }}
             </p>
-            <div
+            <SplitterGroup
               v-else-if="(tab === 'overview' || tab === 'logs') && selectedJob"
               class="pipeline-inspect"
+              direction="horizontal"
+              auto-save-id="aflow.pipeline.inspector"
             >
-              <section class="pipeline-panel">
-                <header><h2>{{ t('engine.jobs') }} <span class="tab-count">{{ run.jobs.length }}</span></h2></header>
-                <div class="pipeline-job-list">
-                  <button
-                    v-for="job in orderedJobs"
-                    :key="job.id"
-                    type="button"
-                    class="pipeline-job-row"
-                    :aria-pressed="job.id === selectedJob.id"
-                    :title="t(`engine.state.${job.status}`)"
-                    @click="selectJob(job.id)"
-                  >
-                    <StatusIcon :status="job.status" />
-                    <span>{{ job.name }}</span>
-                    <small v-if="job.status === 'manual'">{{ t('engine.state.manual') }}</small>
-                    <small v-else>{{ formatDuration(elapsedSeconds(job.attempts.at(-1)?.created_at, job.attempts.at(-1)?.finished_at), locale) }}</small>
-                  </button>
-                </div>
-              </section>
-              <section class="pipeline-panel job-inspector">
-                <header>
-                  <h2><StatusIcon :status="selectedJob.status" />{{ selectedJob.name }}</h2>
-                  <StatusBadge :status="selectedJob.status" />
-                  <span
-                    v-if="latestAttempt?.runner"
-                    class="caption inspector-runner"
-                  >{{ t('redesign.runner') }} · {{ latestAttempt.runner }}</span>
-                  <AppButton
-                    v-if="writable && selectedJob.status === 'manual'"
-                    :disabled="pending !== ''"
-                    @click="act('play', selectedJob)"
-                  >
-                    <AppIcon name="play" />{{ t('engine.play') }}
-                  </AppButton>
-                  <RouterLink
-                    class="icon-button"
-                    :to="{ name: 'job', params: { id: selectedJob.id } }"
-                    :aria-label="t('redesign.openJob')"
-                    :title="t('redesign.openJob')"
-                  ><AppIcon name="chevron" /></RouterLink>
-                </header>
-                <LogPanel
-                  :key="selectedJob.id"
-                  :attempts="selectedJob.attempts"
+              <SplitterPanel
+                id="pipeline-jobs"
+                :default-size="31"
+                :min-size="23"
+                :max-size="48"
+              >
+                <PipelineJobs
+                  :jobs="orderedJobs"
+                  :selected="selectedJob.id"
+                  :writable="writable"
+                  :pending="pending !== ''"
+                  :now="now"
+                  @select="selectJob"
+                  @play="actOnJob('play', $event)"
+                  @retry="actOnJob('retry', $event)"
                 />
-              </section>
-            </div>
+              </SplitterPanel>
+              <SplitterResizeHandle
+                class="pipeline-resize"
+                :aria-label="t('polish.resizePanels')"
+              />
+              <SplitterPanel
+                id="pipeline-inspector"
+                :default-size="69"
+                :min-size="52"
+              >
+                <JobInspector
+                  :key="selectedJob.id"
+                  :job="selectedJob"
+                  :project-id="run.project_id"
+                  :writable="writable"
+                  :pending="pending !== ''"
+                  :now="now"
+                  @play="actOnJob('play', $event)"
+                  @retry="actOnJob('retry', $event)"
+                />
+              </SplitterPanel>
+            </SplitterGroup>
             <div
               v-else-if="tab === 'jobs'"
               class="table-wrap pipeline-panel"
@@ -449,24 +547,24 @@ async function act(kind: 'retry' | 'play' | 'cancel', job?: JobRun) {
         </TabsRoot>
       </template>
       <AppModal
-        :open="confirmCancel"
-        :title="t('engine.cancelTitle')"
-        :description="t('engine.cancelBody')"
-        @update:open="confirmCancel = $event"
+        :open="Boolean(confirmAction)"
+        :title="t(confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancelTitle')"
+        :description="t(confirmAction === 'rerun' ? 'polish.rerunBody' : 'engine.cancelBody')"
+        @update:open="!$event && (confirmAction = undefined)"
       >
         <div class="modal-actions">
           <AppButton
             variant="secondary"
-            @click="confirmCancel = false"
+            @click="confirmAction = undefined"
           >
             {{ t('identity.cancel') }}
           </AppButton>
           <AppButton
-            variant="danger"
-            :pending="pending === 'cancel'"
-            @click="act('cancel')"
+            :variant="confirmAction === 'rerun' ? 'primary' : 'danger'"
+            :pending="pending === confirmAction"
+            @click="confirmAction && act(confirmAction)"
           >
-            {{ t('engine.cancel') }}
+            {{ t(confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancel') }}
           </AppButton>
         </div>
       </AppModal>

@@ -67,8 +67,16 @@ func TestMigrationReadinessRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 9 || rows[0].Version != 1 || rows[6].Version != 7 || rows[7].Version != 8 || rows[8].Version != 9 || !rows[8].Applied {
+	if len(rows) != 10 || rows[0].Version != 1 || rows[8].Version != 9 || rows[9].Version != 10 || !rows[9].Applied {
 		t.Fatalf("status %+v", rows)
+	}
+
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	afterContext := getReady(t, handler)
+	if !afterContext.Ready || afterContext.Checks.Schema.Phase != "00" {
+		t.Fatalf("after pipeline context rollback: %+v", afterContext)
 	}
 
 	if err := db.Down(ctx, dsn, files); err != nil {

@@ -53,6 +53,9 @@ type Run struct {
 	SHA             string     `json:"sha,omitempty"`
 	Stages          []string   `json:"stages,omitempty"`
 	Name            string     `json:"name,omitempty"`
+	Ref             string     `json:"ref,omitempty"`
+	Trigger         string     `json:"trigger,omitempty"`
+	Initiator       string     `json:"initiator,omitempty"`
 }
 
 // Job is one node in a run.
@@ -67,6 +70,7 @@ type Job struct {
 	Needs           []string  `json:"needs"`
 	CancelRequested bool      `json:"cancel_requested"`
 	Attempts        []Attempt `json:"attempts"`
+	Steps           []string  `json:"steps,omitempty"`
 }
 
 // Attempt is one lease cycle. A terminal attempt is not rewritten.
@@ -109,6 +113,9 @@ type RunMeta struct {
 	SHA        string
 	Repository string
 	Protected  bool
+	Ref        string
+	Trigger    string
+	Initiator  string
 }
 
 // Runner is a queue consumer for one organization. It does not execute containers.
@@ -138,12 +145,33 @@ type jobRow struct {
 	AllowFailure    bool
 	Needs           []string
 	Tags            []string
+	Steps           []string
 	Version         int
 	CancelRequested bool
 }
 
 // CreateRun queues the project's latest snapshot.
 func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idempotencyKey, requestID string, meta RunMeta) (Run, bool, error) {
+	return s.createRun(ctx, actor, projectID, uuid.Nil, idempotencyKey, requestID, meta)
+}
+
+// Rerun creates a new run from the exact snapshot and execution context of a finished run.
+func (s *Store) Rerun(ctx context.Context, actor, originalID uuid.UUID, idempotencyKey, requestID string) (Run, bool, error) {
+	var projectID uuid.UUID
+	err := s.Pool.QueryRow(ctx, `SELECT project_id FROM pipeline_runs WHERE id = $1`, originalID).Scan(&projectID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Run{}, false, ErrNotFound
+	}
+	if err != nil {
+		return Run{}, false, err
+	}
+	if idempotencyKey != "" {
+		idempotencyKey = "rerun:" + originalID.String() + ":" + idempotencyKey
+	}
+	return s.createRun(ctx, actor, projectID, originalID, idempotencyKey, requestID, RunMeta{Trigger: "rerun"})
+}
+
+func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid.UUID, idempotencyKey, requestID string, meta RunMeta) (Run, bool, error) {
 	project, err := s.Accounts.GetProject(ctx, actor, projectID)
 	if err != nil {
 		return Run{}, false, err
@@ -168,7 +196,21 @@ func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idemp
 		}
 		var snapshotID uuid.UUID
 		var compiled []byte
-		err := tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE project_id = $1 ORDER BY created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
+		var err error
+		if originalID == uuid.Nil {
+			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE project_id = $1 ORDER BY created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
+		} else {
+			var finished *time.Time
+			err = tx.QueryRow(ctx, `
+				SELECT r.snapshot_id, s.compiled, r.sha, r.repository, r.git_ref, r.finished_at,
+				       EXISTS (SELECT 1 FROM job_runs j WHERE j.pipeline_id = r.id AND j.protected)
+				FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
+				WHERE r.id = $1 AND r.project_id = $2 FOR SHARE OF r`, originalID, projectID).
+				Scan(&snapshotID, &compiled, &meta.SHA, &meta.Repository, &meta.Ref, &finished, &meta.Protected)
+			if err == nil && finished == nil {
+				return ErrConflict
+			}
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -186,9 +228,9 @@ func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idemp
 		runID = uuid.New()
 		now := s.now()
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at)
-			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9)`,
-			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now); err != nil {
+			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at, git_ref, trigger_source, trigger_actor)
+			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator); err != nil {
 			return err
 		}
 		for _, job := range snapshot.Jobs {
@@ -910,15 +952,19 @@ func (s *Store) jobs(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID) ([]jo
 		return nil, err
 	}
 	defer rows.Close()
-	return scanJobs(rows)
+	return scanJobs(rows, false)
 }
 
-func scanJobs(rows pgx.Rows) ([]jobRow, error) {
+func scanJobs(rows pgx.Rows, includeSteps bool) ([]jobRow, error) {
 	var jobs []jobRow
 	for rows.Next() {
 		var job jobRow
 		var needs, tags []byte
-		if err := rows.Scan(&job.ID, &job.PipelineID, &job.Name, &job.Stage, &job.Status, &job.Manual, &job.Optional, &job.AllowFailure, &needs, &tags, &job.Version, &job.CancelRequested); err != nil {
+		fields := []any{&job.ID, &job.PipelineID, &job.Name, &job.Stage, &job.Status, &job.Manual, &job.Optional, &job.AllowFailure, &needs, &tags, &job.Version, &job.CancelRequested}
+		if includeSteps {
+			fields = append(fields, &job.Steps)
+		}
+		if err := rows.Scan(fields...); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(needs, &job.Needs); err != nil {
@@ -983,10 +1029,12 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 	var run Run
 	err := q.QueryRow(ctx, `
 		SELECT r.id, r.project_id, r.number, r.status, r.cancel_requested, r.created_at, r.finished_at, r.sha,
-		       coalesce(s.compiled->'stages', '[]'::jsonb), coalesce(s.compiled->>'name', '')
+		       coalesce(s.compiled->'stages', '[]'::jsonb), coalesce(s.compiled->>'name', ''), r.git_ref, r.trigger_source,
+		       CASE WHEN r.trigger_source = 'webhook' THEN r.trigger_actor ELSE u.display_name END
 		FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
+		JOIN users u ON u.id = r.created_by
 		WHERE r.id = $1`, runID).
-		Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA, &run.Stages, &run.Name)
+		Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA, &run.Stages, &run.Name, &run.Ref, &run.Trigger, &run.Initiator)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, ErrNotFound
 	}
@@ -994,13 +1042,14 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 		return Run{}, err
 	}
 	rows, err := q.Query(ctx, `
-		SELECT id, pipeline_id, name, stage, status, manual, optional, allow_failure, needs, tags, version, cancel_requested
+		SELECT id, pipeline_id, name, stage, status, manual, optional, allow_failure, needs, tags, version, cancel_requested,
+		       ARRAY(SELECT coalesce(value->>'name', '') FROM jsonb_array_elements(steps) WITH ORDINALITY AS step(value, position) ORDER BY position)
 		FROM job_runs WHERE pipeline_id = $1 ORDER BY stage, name`, runID)
 	if err != nil {
 		return Run{}, err
 	}
 	defer rows.Close()
-	jobs, err := scanJobs(rows)
+	jobs, err := scanJobs(rows, true)
 	if err != nil {
 		return Run{}, err
 	}
@@ -1008,7 +1057,7 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 	index := make(map[uuid.UUID]int, len(jobs))
 	for _, job := range jobs {
 		index[job.ID] = len(run.Jobs)
-		run.Jobs = append(run.Jobs, Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}})
+		run.Jobs = append(run.Jobs, Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps})
 	}
 	attempts, err := q.Query(ctx, `
 		SELECT a.job_id, a.id, a.number, a.status, a.fencing_epoch, a.result, a.created_at, a.finished_at, coalesce(r.name, '')

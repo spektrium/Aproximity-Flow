@@ -21,6 +21,10 @@ export function cancelRun(csrf: string, id: string) {
   return sendJSON<null>(`/api/v1/pipelines/${id}/cancel`, 'POST', {}, csrf)
 }
 
+export function rerunPipeline(csrf: string, id: string) {
+  return sendJSON<PipelineRun>(`/api/v1/pipelines/${id}/rerun`, 'POST', {}, csrf)
+}
+
 export function retryJob(csrf: string, id: string) {
   return sendJSON<null>(`/api/v1/jobs/${id}/retry`, 'POST', {}, csrf)
 }
