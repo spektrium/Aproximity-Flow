@@ -479,10 +479,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/pipelines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List runs for a visible project, newest first */
+        get: operations["listPipelineRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pipelines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the run and its jobs with ordered attempt history */
+        get: operations["getPipelineRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{id}/runners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List runners in a visible organization */
+        get: operations["listRunners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Runner: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            organization_id: string;
+            name: string;
+            tags: string[];
+            concurrency: number;
+            status: string;
+            version: string;
+            executor: string;
+            protected: boolean;
+            draining: boolean;
+            /** Format: date-time */
+            last_heartbeat?: string;
+            /** @description The current credential has sent a heartbeat after enrollment. */
+            heartbeat_received: boolean;
+        };
+        PipelineRun: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            number: number;
+            /** @description Name from the immutable snapshot. */
+            name?: string;
+            sha?: string;
+            status: string;
+            cancel_requested: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at?: string;
+            stages?: string[];
+            jobs: components["schemas"]["PipelineJobRun"][];
+        };
+        PipelineJobRun: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            stage: string;
+            status: string;
+            manual: boolean;
+            optional: boolean;
+            allow_failure: boolean;
+            needs: string[];
+            cancel_requested: boolean;
+            attempts: components["schemas"]["PipelineAttempt"][];
+        };
+        PipelineAttempt: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            status: string;
+            /** Format: int64 */
+            fencing_epoch: number;
+            result?: string;
+            /**
+             * Format: date-time
+             * @description Time the attempt was leased.
+             */
+            created_at: string;
+            /** Format: date-time */
+            finished_at?: string;
+            runner?: string;
+        };
         Error: {
             code: string;
             message: string;
@@ -1645,6 +1762,130 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    listPipelineRuns: {
+        parameters: {
+            query?: {
+                /** @description Set to "1" to omit job and attempt details. The jobs array is then empty. */
+                summary?: "1";
+                /** @description Include runs created at or after this timestamp. */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Project runs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["PipelineRun"][];
+                    };
+                };
+            };
+            /** @description The since timestamp is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in is required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The project is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getPipelineRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The visible run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRun"];
+                };
+            };
+            /** @description Sign in is required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The run is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listRunners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's runners. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Runner"][];
+                    };
+                };
+            };
+            /** @description Sign in is required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The organization is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

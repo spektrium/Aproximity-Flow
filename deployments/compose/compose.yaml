@@ -31,15 +31,18 @@ services:
       AFLOW_AUTO_MIGRATE: "true"
       AFLOW_ENV: development
       AFLOW_WEB_DIR: /app/web
-      AFLOW_BOOTSTRAP_TOKEN: local-bootstrap-token
+      AFLOW_ARTIFACT_DIR: /app/data/artifacts
+      AFLOW_BOOTSTRAP_TOKEN: ${AFLOW_BOOTSTRAP_TOKEN:-local-bootstrap-token}
       AFLOW_LOG_LEVEL: info
       # Base64 of exactly 32 bytes. Required before a Git token or protected secret can be stored.
-      # AFLOW_CREDENTIAL_KEY:
+      AFLOW_CREDENTIAL_KEY: ${AFLOW_CREDENTIAL_KEY:-}
       # Hosts that may use HTTP or a private address. Comma-separated.
-      # AFLOW_GIT_ALLOWLIST: 127.0.0.1
-      # AFLOW_PUBLIC_URL: http://127.0.0.1:8080
+      AFLOW_GIT_ALLOWLIST: ${AFLOW_GIT_ALLOWLIST:-}
+      AFLOW_PUBLIC_URL: ${AFLOW_PUBLIC_URL:-}
     ports:
       - "8080:8080"
+    volumes:
+      - flow-artifacts:/app/data/artifacts
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,3 +50,4 @@ services:
 
 volumes:
   flow-pg:
+  flow-artifacts:

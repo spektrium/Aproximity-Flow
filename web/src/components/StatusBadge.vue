@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import StatusIcon from './StatusIcon.vue'
 
 const props = defineProps<{ status: string; label?: string }>()
 const { t, te } = useI18n()
@@ -17,12 +18,13 @@ const tones: Record<string, string> = {
   ready: 'pending',
   created: 'pending',
   blocked: 'pending',
-  manual: 'pending',
+  manual: 'manual',
   canceled: 'canceled',
   skipped: 'canceled',
-  unknown: 'canceled',
+  unknown: 'pending',
+  lost: 'pending',
   online: 'success',
-  offline: 'failure',
+  offline: 'canceled',
   draining: 'pending',
   invited: 'pending',
   active: 'success',
@@ -45,5 +47,10 @@ const text = computed(() => {
   <span
     class="badge"
     :data-tone="tone"
-  >{{ text }}</span>
+  >
+    <StatusIcon
+      :status="status"
+      :size="10"
+    />{{ text }}
+  </span>
 </template>

@@ -1,14 +1,15 @@
 package engine
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
-func installText(scheme, host, token string) map[string]string {
-	if scheme == "" {
-		scheme = "http"
-	}
-	server := scheme + "://" + host
+func installText(server, token string) map[string]string {
+	quotedServer := "'" + strings.ReplaceAll(server, "'", "'\\''") + "'"
+
 	return map[string]string{
-		"cli": fmt.Sprintf("aproximity-runner enroll --server %s --token %s --config runner.json\naproximity-runner run --config runner.json", server, token),
+		"cli": fmt.Sprintf("aproximity-runner enroll --server %s --token %s --config runner.json\naproximity-runner run --config runner.json", quotedServer, token),
 		"systemd": `[Unit]
 Description=Aproximity Flow runner
 After=network-online.target docker.service

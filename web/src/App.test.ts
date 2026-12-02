@@ -83,7 +83,7 @@ describe('system status', () => {
       return healthy()(input)
     })
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = await mountApp()
+    const wrapper = await mountApp('/system')
     const button = wrapper.get('button.button')
     expect(button.attributes('disabled')).toBeDefined()
     await button.trigger('click')
@@ -98,7 +98,7 @@ describe('system status', () => {
   it('switches theme and language from the header', async () => {
     vi.stubGlobal('fetch', healthy())
     const wrapper = await mountApp()
-    await wrapper.get('[aria-label="Theme"] button:last-child').trigger('click')
+    await wrapper.get('[aria-label="Theme"] button:nth-child(2)').trigger('click')
     expect(document.documentElement.dataset.theme).toBe('dark')
     await wrapper.get('[aria-label="Language"] button:last-child').trigger('click')
     expect(document.documentElement.lang).toBe('ru')

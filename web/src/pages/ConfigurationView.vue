@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
@@ -24,6 +25,20 @@ const { csrf } = storeToRefs(session)
 const projects = ref<Project[]>([])
 const projectID = ref('')
 const source = ref('')
+const savedSource = ref('')
+const validatedSource = ref('')
+const loading = ref(false)
+const dirty = computed(() => source.value !== savedSource.value)
+onBeforeRouteLeave(() => !dirty.value || window.confirm(t('compiler.unsaved')))
+
+function selectProject(event: Event) {
+  const select = event.target as HTMLSelectElement
+  if (dirty.value && !window.confirm(t('compiler.unsaved'))) {
+    select.value = projectID.value
+    return
+  }
+  projectID.value = select.value
+}
 const snapshot = ref<PipelineSnapshot | null>(null)
 const pending = ref('')
 const error = ref('')
@@ -61,23 +76,34 @@ watch(projectID, () => {
 })
 
 async function loadLatest() {
-  if (!projectID.value) return
+  const id = projectID.value
+  if (!id) return
   source.value = ''
+  savedSource.value = ''
+  validatedSource.value = ''
+  error.value = ''
+  fields.value = []
+  loading.value = true
   try {
-    const result = await latestPipeline(projectID.value)
-    if (result.status === 200 && result.body?.source) {
+    const result = await latestPipeline(id)
+    if (id !== projectID.value) return
+    if (result.status === 200 && typeof result.body?.source === 'string') {
       source.value = result.body.source
+      savedSource.value = result.body.source
+      validatedSource.value = result.body.source
       snapshot.value = result.body.snapshot
       return
     }
     if (result.status !== 404) error.value = errorText(apiCode(result.body) || 'unknown')
   } catch {
-    error.value = errorText('network')
+    if (id === projectID.value) error.value = errorText('network')
+  } finally {
+    if (id === projectID.value) loading.value = false
   }
 }
 
 async function validate() {
-  if (pending.value || !projectID.value) return
+  if (pending.value || loading.value || !projectID.value) return
   pending.value = 'lint'
   error.value = ''
   fields.value = []
@@ -86,6 +112,7 @@ async function validate() {
     const result = await lintPipeline(csrf.value, projectID.value, source.value)
     if (result.status === 200 && result.body?.snapshot) {
       snapshot.value = result.body.snapshot
+      validatedSource.value = source.value
       return
     }
     snapshot.value = null
@@ -103,13 +130,15 @@ async function validate() {
 }
 
 async function store() {
-  if (pending.value || !projectID.value) return
+  if (pending.value || loading.value || !projectID.value || !writable.value || !snapshot.value || validatedSource.value !== source.value) return
   pending.value = 'save'
+  error.value = ''
   confirm.value = false
   try {
     const result = await savePipeline(csrf.value, projectID.value, source.value)
     if (result.status === 201 && result.body?.snapshot) {
       snapshot.value = result.body.snapshot
+      savedSource.value = source.value
       saved.value = true
       return
     }
@@ -161,7 +190,9 @@ function jobsFor(stage: string) {
             <span>{{ t('compiler.project') }}</span>
             <select
               id="pipeline-project"
-              v-model="projectID"
+              :value="projectID"
+              :disabled="pending !== ''"
+              @change="selectProject"
             >
               <option
                 v-for="project in projects"
@@ -180,6 +211,7 @@ function jobsFor(stage: string) {
             <textarea
               id="pipeline-source"
               v-model="source"
+              :disabled="loading || pending !== ''"
               spellcheck="false"
             />
           </label>
@@ -187,13 +219,13 @@ function jobsFor(stage: string) {
             <AppButton
               type="submit"
               :pending="pending === 'lint'"
-              :disabled="!projectID"
+              :disabled="!projectID || loading || pending !== ''"
             >
               {{ t('compiler.validate') }}
             </AppButton>
             <AppButton
               variant="secondary"
-              :disabled="!writable || !snapshot"
+              :disabled="!writable || !snapshot || validatedSource !== source || loading || pending !== ''"
               @click="confirm = true"
             >
               {{ t('compiler.save') }}

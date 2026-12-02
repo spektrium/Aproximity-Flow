@@ -219,9 +219,7 @@ func (s *Store) ListRunners(ctx context.Context, actor, orgID uuid.UUID) ([]Runn
 	if err := s.orgReader(ctx, actor, orgID); err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, `
-		SELECT id, organization_id, name, tags, concurrency, status, version, executor, protected, draining, last_heartbeat
-		FROM runners WHERE organization_id = $1 ORDER BY name`, orgID)
+	rows, err := s.Pool.Query(ctx, runnerRecordsSQL+` WHERE r.organization_id = $1 ORDER BY r.name`, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -371,11 +369,13 @@ func (s *Store) orgReader(ctx context.Context, actor, orgID uuid.UUID) error {
 	return err
 }
 
+const runnerRecordsSQL = `
+	SELECT r.id, r.organization_id, r.name, r.tags, r.concurrency, r.status, r.version, r.executor, r.protected, r.draining, r.last_heartbeat,
+	       coalesce(r.last_heartbeat > c.created_at, false)
+	FROM runners r LEFT JOIN runner_credentials c ON c.runner_id = r.id`
+
 func (s *Store) runnerByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Runner, error) {
-	row := tx.QueryRow(ctx, `
-		SELECT id, organization_id, name, tags, concurrency, status, version, executor, protected, draining, last_heartbeat
-		FROM runners WHERE id = $1`, id)
-	return scanRunner(row)
+	return scanRunner(tx.QueryRow(ctx, runnerRecordsSQL+` WHERE r.id = $1`, id))
 }
 
 type runnerScanner interface {
@@ -385,7 +385,7 @@ type runnerScanner interface {
 func scanRunner(row runnerScanner) (Runner, error) {
 	var runner Runner
 	var tags []byte
-	err := row.Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status, &runner.Version, &runner.Executor, &runner.Protected, &runner.Draining, &runner.LastHeartbeat)
+	err := row.Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status, &runner.Version, &runner.Executor, &runner.Protected, &runner.Draining, &runner.LastHeartbeat, &runner.HeartbeatReceived)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Runner{}, ErrNotFound
 	}

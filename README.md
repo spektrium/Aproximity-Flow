@@ -6,19 +6,21 @@
 
 ## Как это выглядит
 
-Светлая тема, 1440×900. Тёмные и русские кадры лежат рядом в [`artifacts/screenshots/`](artifacts/screenshots/).
+Светлая тема, 1440×900. Тёмная тема, русский интерфейс и узкие экраны показаны в [`artifacts/screenshots/release-preview/`](artifacts/screenshots/release-preview/).
+
+![Дашборд](artifacts/screenshots/release-preview/dashboard-light-en-1440.png)
 
 Запуск и граф зависимостей:
 
-![Экран запуска](artifacts/screenshots/redesign/pipeline-light-1440.png)
+![Экран запуска](artifacts/screenshots/release-preview/pipeline-light-en-1440.png)
 
 Список запусков:
 
-![Список запусков](artifacts/screenshots/redesign/pipelines-light-1440.png)
+![Список запусков](artifacts/screenshots/release-preview/pipelines-light-en-1440.png)
 
 Раннеры:
 
-![Раннеры](artifacts/screenshots/redesign/runners-light-1440.png)
+![Раннеры](artifacts/screenshots/release-preview/runners-light-en-1440.png)
 
 Подключение Git:
 
@@ -72,9 +74,9 @@ docker compose -f deployments/compose/compose.yaml up --build
 
 Сервер слушает `http://127.0.0.1:8080`. Compose сам применяет миграции. Проверки: `GET /healthz` и `GET /readyz`.
 
-Этот Compose не задаёт ключ шифрования и список Git-хостов. Без них вход и пайплайны работают, а сохранение Git-токена и защищённого секрета — нет. Для Git и секретов добавьте серверу переменные из раздела ниже и перезапустите его.
+Этот Compose не задаёт ключ шифрования и список Git-хостов. Без них вход и пайплайны работают, а сохранение Git-токена и защищённого секрета — нет. Для Git и секретов задайте переменные из раздела ниже в окружении Compose или в файле `.env`.
 
-Каталог артефактов внутри контейнера — `data/artifacts`. Он пропадёт вместе с контейнером, пока для него не смонтирован том.
+Compose хранит артефакты и кэш в томе `flow-artifacts`, смонтированном в `/app/data/artifacts`.
 
 ## Установка из исходников
 
@@ -151,13 +153,13 @@ aproximity-server recover --username NAME --yes
 2. Введите токен из `AFLOW_BOOTSTRAP_TOKEN`, имя пользователя и пароль. Повторный вызов после этого закрыт.
 3. Создайте организацию и проект. Участник другой организации этот проект не видит. Администратор платформы эту границу не обходит.
 
-Интерфейс: язык EN/RU и тема Light/Dark в шапке.
+Язык EN/RU и светлая, тёмная или системная тема доступны в меню аватара. После входа открывается обзор выбранной рабочей области. Диагностика доступна по адресу `/system`.
 
 ## Как прогнать пайплайн
 
 1. Откройте проект и экран **Configuration**. Вставьте документ, например [`examples/pipeline.yaml`](examples/pipeline.yaml). **Validate** проверяет его и ничего не ставит в очередь. **Save** сохраняет неизменяемый снимок.
 2. Откройте **Pipelines**, выберите проект и нажмите запуск. Флажок **Protected run** нужен только если задача должна получить защищённые секреты.
-3. Откройте номер запуска. Граф строится по `needs`, а не по алфавиту стадий. Журнал выбранной задачи обновляется, пока запуск идёт.
+3. После запуска откроется его страница. Порядок стадий берётся из снимка, а связи на графе строятся по `needs`. Журнал выбранной задачи обновляется во время выполнения.
 4. **Cancel** останавливает ещё не начатые задачи и просит остановку уже выполняемых. **Retry** снова ставит в очередь только выбранную упавшую, отменённую или неизвестную задачу. Кнопка ручного запуска на карточке работает, когда задача уже в состоянии `manual`.
 
 Без онлайн-раннера запуск остаётся в очереди. Раннер забирает задачу сам.
@@ -166,7 +168,7 @@ aproximity-server recover --username NAME --yes
 
 ## Раннер
 
-На сервере откройте **New runner**. Имя, метки через запятую, число одновременных задач и признак protected. Токен регистрации показывается один раз и живёт 15 минут. Экран сразу печатает команды:
+На странице **Runners** откройте **New runner**. Укажите имя, метки через запятую, число одновременных задач и признак protected. Одноразовый токен действует 15 минут. На шаге установки мастер выводит команды CLI, а на шаге проверки показывает состояние подключения:
 
 ```text
 aproximity-runner enroll --server http://127.0.0.1:8080 --token TOKEN --config runner.json
@@ -175,11 +177,10 @@ aproximity-runner run --config runner.json
 
 `enroll` записывает `runner.json` с правами `0600` и печатает `enrolled`. Содержимое файла и сам токен в вывод не попадают. `runner.json` не коммитьте.
 
-Раннеру нужен Docker: он создаёт контейнер задачи. Образ раннера в [`deploy/runner/Dockerfile`](deploy/runner/Dockerfile) копирует уже собранный бинарник `aproximity-runner` и клиент `docker-cli`. Перед сборкой этого образа:
+Раннеру нужен Docker. Образ из [`deploy/runner/Dockerfile`](deploy/runner/Dockerfile) собирает Linux-бинарник из исходников и включает `docker-cli`. Для запуска контейнера положите зарегистрированный `runner.json` в корень репозитория и укажите при регистрации адрес сервера, доступный из контейнера.
 
 ```text
-go build -o aproximity-runner ./cmd/runner
-docker compose -f deploy/runner/compose.yaml build
+docker compose -f deploy/runner/compose.yaml up --build -d
 ```
 
 Compose раннера монтирует сокет Docker и `runner.json` только в процесс раннера. Сервер сокет не монтирует. Файл службы — [`deploy/runner/aproximity-runner.service`](deploy/runner/aproximity-runner.service).

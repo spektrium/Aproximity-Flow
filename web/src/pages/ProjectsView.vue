@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AppIcon from '../components/AppIcon.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import AuthGate from '../components/AuthGate.vue'
 import DataTable from '../components/DataTable.vue'
-import { apiCode, listProjects, type Project } from '../api/identity'
+import { apiCode, canManage, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
+
+import { useWorkspaceStore } from '../stores/workspace'
 
 const { t } = useI18n()
 const { errorText } = useIdentityText()
 const items = ref<Project[]>([])
+const workspace = useWorkspaceStore()
+const visible = computed(() => items.value.filter(item => item.organization_id === workspace.selected))
+const loading = ref(true)
 const error = ref('')
 
 onMounted(() => {
@@ -26,6 +33,8 @@ async function refresh() {
     error.value = errorText(apiCode(result.body) || 'unknown')
   } catch {
     error.value = errorText('network')
+  } finally {
+    loading.value = false
   }
 }
 </script>
@@ -40,6 +49,14 @@ async function refresh() {
             {{ t('identity.projectsSummary') }}
           </p>
         </div>
+        <RouterLink
+          v-if="canManage(workspace.organization?.role ?? '')"
+          class="btn"
+          data-variant="primary"
+          :to="{ name: 'organization', params: { id: workspace.selected }, hash: '#project-name' }"
+        >
+          <AppIcon name="plus" />{{ t('dashboard.newProject') }}
+        </RouterLink>
       </header>
       <p
         v-if="error"
@@ -48,21 +65,22 @@ async function refresh() {
       >
         {{ error }}
       </p>
+      <SkeletonBlock v-if="loading || !workspace.ready" />
       <p
-        v-if="items.length === 0 && !error"
+        v-else-if="visible.length === 0 && !error"
         class="summary"
       >
         {{ t('identity.noProjects') }}
       </p>
       <DataTable
-        v-else
+        v-else-if="visible.length"
         link-key="name"
         :columns="[
           { key: 'name', label: t('identity.projectName') },
           { key: 'organization', label: t('identity.organization') },
           { key: 'role', label: t('identity.role') },
         ]"
-        :rows="items.map((item) => ({
+        :rows="visible.map((item) => ({
           id: item.id,
           href: `/projects/${item.id}/settings`,
           cells: {

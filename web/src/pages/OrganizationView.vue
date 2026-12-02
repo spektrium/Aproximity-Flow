@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
@@ -58,6 +58,10 @@ async function refresh() {
     organization.value = org.body.organization
     members.value = org.body.members ?? []
     projects.value = listed.status === 200 ? (listed.body?.items ?? []).filter((item) => item.organization_id === id) : []
+    if (route.hash === '#project-name' && manage.value) {
+      await nextTick()
+      document.getElementById('project-name')?.focus()
+    }
   } catch {
     error.value = errorText('network')
   }

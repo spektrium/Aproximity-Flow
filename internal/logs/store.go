@@ -150,34 +150,35 @@ func (s *Store) Read(ctx context.Context, actor, attemptID uuid.UUID, after int6
 	if err != nil {
 		return Page{}, err
 	}
-	defer rows.Close()
-	page := Page{Chunks: []Chunk{}, Gaps: []Gap{}}
+	type rawChunk struct {
+		sequence, offset int64
+		payload          []byte
+	}
+	chunks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (rawChunk, error) {
+		var chunk rawChunk
+		err := row.Scan(&chunk.sequence, &chunk.offset, &chunk.payload)
+		return chunk, err
+	})
+	if err != nil {
+		return Page{}, err
+	}
+	page := Page{Chunks: make([]Chunk, 0, len(chunks)), Gaps: []Gap{}}
 	previous := after
-	var last int64
-	for rows.Next() {
-		var sequence, offset int64
-		var payload []byte
-		if err := rows.Scan(&sequence, &offset, &payload); err != nil {
-			return Page{}, err
+	for _, chunk := range chunks {
+		if chunk.sequence > previous+1 {
+			page.Gaps = append(page.Gaps, Gap{After: previous, Before: chunk.sequence})
 		}
-		if sequence > previous+1 {
-			page.Gaps = append(page.Gaps, Gap{After: previous, Before: sequence})
-		}
+		payload := chunk.payload
 		if s.Redact != nil {
-			redacted, err := s.Redact(ctx, attemptID, payload)
+			payload, err = s.Redact(ctx, attemptID, payload)
 			if err != nil {
 				return Page{}, err
 			}
-			payload = redacted
 		}
-		page.Chunks = append(page.Chunks, Chunk{Sequence: sequence, Offset: offset, Text: string(sanitize(payload))})
-		previous = sequence
-		last = sequence
+		page.Chunks = append(page.Chunks, Chunk{Sequence: chunk.sequence, Offset: chunk.offset, Text: string(sanitize(payload))})
+		previous = chunk.sequence
+		page.Next = chunk.sequence
 	}
-	if err := rows.Err(); err != nil {
-		return Page{}, err
-	}
-	page.Next = last
 	return page, nil
 }
 

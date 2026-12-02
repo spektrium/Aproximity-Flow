@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import ArtifactsView from '../pages/ArtifactsView.vue'
 import ConfigurationView from '../pages/ConfigurationView.vue'
 import DeliveriesView from '../pages/DeliveriesView.vue'
+import HomeView from '../pages/HomeView.vue'
 import IntegrationsView from '../pages/IntegrationsView.vue'
 import NewIntegrationView from '../pages/NewIntegrationView.vue'
 import JobView from '../pages/JobView.vue'
@@ -12,7 +13,6 @@ import OrganizationView from '../pages/OrganizationView.vue'
 import OrganizationsView from '../pages/OrganizationsView.vue'
 import ProfileView from '../pages/ProfileView.vue'
 import ProjectSettingsView from '../pages/ProjectSettingsView.vue'
-import NewRunnerView from '../pages/NewRunnerView.vue'
 import ProjectsView from '../pages/ProjectsView.vue'
 import RunnersView from '../pages/RunnersView.vue'
 import SetupView from '../pages/SetupView.vue'
@@ -21,7 +21,8 @@ import UnavailableView from '../pages/UnavailableView.vue'
 import UsersView from '../pages/UsersView.vue'
 
 export const routes: RouteRecordRaw[] = [
-  { path: '/', name: 'status', component: SystemStatus },
+  { path: '/', name: 'home', component: HomeView },
+  { path: '/system', name: 'status', component: SystemStatus },
   { path: '/login', name: 'login', component: LoginView },
   { path: '/setup', name: 'setup', component: SetupView },
   { path: '/profile', name: 'profile', component: ProfileView },
@@ -39,7 +40,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/jobs/:id', name: 'job', component: JobView },
   { path: '/artifacts', name: 'artifacts', component: ArtifactsView },
   { path: '/runners', name: 'runners', component: RunnersView },
-  { path: '/runners/new', name: 'runner-new', component: NewRunnerView },
+  { path: '/runners/new', name: 'runner-new', component: RunnersView },
   { path: '/:pathMatch(.*)*', name: 'unavailable', component: UnavailableView },
 ]
 

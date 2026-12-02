@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { screenshot } from './support'
 
 const sizes = [
   { width: 1440, height: 900, name: '1440' },
@@ -29,11 +30,11 @@ test('pipeline detail at three resolutions and both themes', async ({ page }) =>
     await page.getByRole('button', { name: 'Light' }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await expectNoOverflow(page)
-    await page.screenshot({ path: `../artifacts/screenshots/phase-01/pipeline-light-${size.name}.png` })
+    await screenshot(page, `pipeline-light-${size.name}.png`)
     await page.getByRole('button', { name: 'Dark' }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expectNoOverflow(page)
-    await page.screenshot({ path: `../artifacts/screenshots/phase-01/pipeline-dark-${size.name}.png` })
+    await screenshot(page, `pipeline-dark-${size.name}.png`)
   }
 })
 

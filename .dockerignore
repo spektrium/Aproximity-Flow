@@ -5,6 +5,9 @@ coverage
 coverage.out
 web/node_modules
 web/dist
+web/dist-preview
+data
+artifacts
 web/test-results
 web/playwright-report
 playwright-report
@@ -15,5 +18,7 @@ prompts
 *.md
 !web/**/*.md
 .env
+runner.json
 *.pem
 *.key
+web/.e2e-auth.json

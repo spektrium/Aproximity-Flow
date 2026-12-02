@@ -5,6 +5,7 @@ describe('production routes', () => {
   it('keeps unimplemented screens out of the product router', () => {
     expect(routes.map((route) => route.path)).toEqual([
       '/',
+      '/system',
       '/login',
       '/setup',
       '/profile',

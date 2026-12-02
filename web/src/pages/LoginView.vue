@@ -12,7 +12,7 @@ import { useSessionStore } from '../stores/session'
 const { t } = useI18n()
 const { errorText, fieldText } = useIdentityText()
 const session = useSessionStore()
-const { bootstrapRequired, csrf } = storeToRefs(session)
+const { bootstrapRequired, csrf, ready } = storeToRefs(session)
 const router = useRouter()
 const route = useRoute()
 const username = ref('')
@@ -23,7 +23,7 @@ const error = ref('')
 const fields = ref<Record<string, string>>({})
 
 async function submit() {
-  if (pending.value) return
+  if (pending.value || !ready.value || !csrf.value) return
   pending.value = true
   error.value = ''
   fields.value = {}
@@ -102,6 +102,7 @@ async function submit() {
       <AppButton
         type="submit"
         :pending="pending"
+        :disabled="!ready || !csrf"
       >
         {{ pending ? t('identity.working') : t('identity.signIn') }}
       </AppButton>

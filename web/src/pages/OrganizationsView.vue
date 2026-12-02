@@ -8,10 +8,12 @@ import FormField from '../components/FormField.vue'
 import { apiCode, createOrganization, fieldNames, listOrganizations, type Organization } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
 
 const { t } = useI18n()
 const { errorText, fieldText } = useIdentityText()
 const session = useSessionStore()
+const workspace = useWorkspaceStore()
 const items = ref<Organization[]>([])
 const name = ref('')
 const pending = ref(false)
@@ -44,7 +46,8 @@ async function submit() {
     const result = await createOrganization(session.csrf, name.value)
     if (result.status === 201) {
       name.value = ''
-      await refresh()
+      await Promise.all([refresh(), workspace.load()])
+      if (result.body?.id) workspace.select(result.body.id)
       return
     }
     error.value = errorText(apiCode(result.body) || 'unknown')

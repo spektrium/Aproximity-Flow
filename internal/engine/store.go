@@ -50,6 +50,9 @@ type Run struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	FinishedAt      *time.Time `json:"finished_at,omitempty"`
 	Jobs            []Job      `json:"jobs"`
+	SHA             string     `json:"sha,omitempty"`
+	Stages          []string   `json:"stages,omitempty"`
+	Name            string     `json:"name,omitempty"`
 }
 
 // Job is one node in a run.
@@ -68,11 +71,14 @@ type Job struct {
 
 // Attempt is one lease cycle. A terminal attempt is not rewritten.
 type Attempt struct {
-	ID           uuid.UUID `json:"id"`
-	Number       int       `json:"number"`
-	Status       string    `json:"status"`
-	FencingEpoch int64     `json:"fencing_epoch"`
-	Result       string    `json:"result,omitempty"`
+	ID           uuid.UUID  `json:"id"`
+	Number       int        `json:"number"`
+	Status       string     `json:"status"`
+	FencingEpoch int64      `json:"fencing_epoch"`
+	Result       string     `json:"result,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+	Runner       string     `json:"runner,omitempty"`
 }
 
 // Grant is the work a runner acquired.
@@ -107,17 +113,18 @@ type RunMeta struct {
 
 // Runner is a queue consumer for one organization. It does not execute containers.
 type Runner struct {
-	ID            uuid.UUID  `json:"id"`
-	Organization  uuid.UUID  `json:"organization_id"`
-	Name          string     `json:"name"`
-	Tags          []string   `json:"tags"`
-	Concurrency   int        `json:"concurrency"`
-	Status        string     `json:"status"`
-	Version       string     `json:"version"`
-	Executor      string     `json:"executor"`
-	Protected     bool       `json:"protected"`
-	Draining      bool       `json:"draining"`
-	LastHeartbeat *time.Time `json:"last_heartbeat,omitempty"`
+	ID                uuid.UUID  `json:"id"`
+	Organization      uuid.UUID  `json:"organization_id"`
+	Name              string     `json:"name"`
+	Tags              []string   `json:"tags"`
+	Concurrency       int        `json:"concurrency"`
+	Status            string     `json:"status"`
+	Version           string     `json:"version"`
+	Executor          string     `json:"executor"`
+	Protected         bool       `json:"protected"`
+	Draining          bool       `json:"draining"`
+	LastHeartbeat     *time.Time `json:"last_heartbeat,omitempty"`
+	HeartbeatReceived bool       `json:"heartbeat_received"`
 }
 
 type jobRow struct {
@@ -147,6 +154,9 @@ func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idemp
 	var created bool
 	var runID uuid.UUID
 	err = s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR UPDATE`, projectID); err != nil {
+			return err
+		}
 		if idempotencyKey != "" {
 			err := tx.QueryRow(ctx, `SELECT id FROM pipeline_runs WHERE project_id = $1 AND idempotency_key = $2`, projectID, idempotencyKey).Scan(&runID)
 			if err == nil {
@@ -155,9 +165,6 @@ func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idemp
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
-		}
-		if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR UPDATE`, projectID); err != nil {
-			return err
 		}
 		var snapshotID uuid.UUID
 		var compiled []byte
@@ -242,31 +249,36 @@ func (s *Store) GetRun(ctx context.Context, actor, runID uuid.UUID) (Run, error)
 }
 
 // ListRuns returns runs for a visible project, newest first.
-func (s *Store) ListRuns(ctx context.Context, actor, projectID uuid.UUID) ([]Run, error) {
+func (s *Store) ListRuns(ctx context.Context, actor, projectID uuid.UUID, summary bool, since *time.Time) ([]Run, error) {
 	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT id FROM pipeline_runs WHERE project_id = $1 ORDER BY number DESC`, projectID)
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id, project_id, number, status, cancel_requested, created_at, finished_at, sha
+		FROM pipeline_runs
+		WHERE project_id = $1 AND ($2::timestamptz IS NULL OR created_at >= $2)
+		ORDER BY number DESC`, projectID, since)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var runs []Run
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		run, err := s.loadRun(ctx, s.Pool, id)
-		if err != nil {
-			return nil, err
-		}
-		runs = append(runs, run)
+	runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) {
+		run := Run{Jobs: []Job{}}
+		err := row.Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA)
+		return run, err
+	})
+	if err != nil {
+		return nil, err
 	}
-	if runs == nil {
-		runs = []Run{}
+	if !summary {
+		for i := range runs {
+			run, err := s.loadRun(ctx, s.Pool, runs[i].ID)
+			if err != nil {
+				return nil, err
+			}
+			runs[i] = run
+		}
 	}
-	return runs, rows.Err()
+	return runs, nil
 }
 
 // Cancel asks executing jobs to stop and cancels the ones that have not started.
@@ -969,7 +981,12 @@ func (s *Store) withJob(ctx context.Context, actor, jobID uuid.UUID, write bool,
 
 func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, error) {
 	var run Run
-	err := q.QueryRow(ctx, `SELECT id, project_id, number, status, cancel_requested, created_at, finished_at FROM pipeline_runs WHERE id = $1`, runID).Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt)
+	err := q.QueryRow(ctx, `
+		SELECT r.id, r.project_id, r.number, r.status, r.cancel_requested, r.created_at, r.finished_at, r.sha,
+		       coalesce(s.compiled->'stages', '[]'::jsonb), coalesce(s.compiled->>'name', '')
+		FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
+		WHERE r.id = $1`, runID).
+		Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA, &run.Stages, &run.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, ErrNotFound
 	}
@@ -988,26 +1005,35 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 		return Run{}, err
 	}
 	run.Jobs = make([]Job, 0, len(jobs))
+	index := make(map[uuid.UUID]int, len(jobs))
 	for _, job := range jobs {
-		item := Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}}
-		attempts, err := q.Query(ctx, `SELECT id, number, status, fencing_epoch, result FROM job_attempts WHERE job_id = $1 ORDER BY number`, job.ID)
-		if err != nil {
+		index[job.ID] = len(run.Jobs)
+		run.Jobs = append(run.Jobs, Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}})
+	}
+	attempts, err := q.Query(ctx, `
+		SELECT a.job_id, a.id, a.number, a.status, a.fencing_epoch, a.result, a.created_at, a.finished_at, coalesce(r.name, '')
+		FROM job_attempts a
+		JOIN job_runs j ON j.id = a.job_id
+		LEFT JOIN leases l ON l.attempt_id = a.id
+		LEFT JOIN runners r ON r.id = l.runner_id
+		WHERE j.pipeline_id = $1
+		ORDER BY a.job_id, a.number`, runID)
+	if err != nil {
+		return Run{}, err
+	}
+	defer attempts.Close()
+	for attempts.Next() {
+		var jobID uuid.UUID
+		var attempt Attempt
+		if err := attempts.Scan(&jobID, &attempt.ID, &attempt.Number, &attempt.Status, &attempt.FencingEpoch, &attempt.Result, &attempt.CreatedAt, &attempt.FinishedAt, &attempt.Runner); err != nil {
 			return Run{}, err
 		}
-		for attempts.Next() {
-			var attempt Attempt
-			if err := attempts.Scan(&attempt.ID, &attempt.Number, &attempt.Status, &attempt.FencingEpoch, &attempt.Result); err != nil {
-				attempts.Close()
-				return Run{}, err
-			}
-			item.Attempts = append(item.Attempts, attempt)
+		if jobIndex, ok := index[jobID]; ok {
+			run.Jobs[jobIndex].Attempts = append(run.Jobs[jobIndex].Attempts, attempt)
 		}
-		err = attempts.Err()
-		attempts.Close()
-		if err != nil {
-			return Run{}, err
-		}
-		run.Jobs = append(run.Jobs, item)
+	}
+	if err := attempts.Err(); err != nil {
+		return Run{}, err
 	}
 	return run, nil
 }

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 
-export type ThemeName = 'light' | 'dark'
+export type ThemeName = 'light' | 'dark' | 'system'
 export type LocaleName = 'en' | 'ru'
 
 const themeKey = 'aflow.theme'
@@ -10,11 +10,7 @@ const sidebarKey = 'aflow.sidebar'
 
 function readTheme(): ThemeName {
   const stored = localStorage.getItem(themeKey)
-  if (stored === 'light' || stored === 'dark') return stored
-  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-    return 'dark'
-  }
-  return 'light'
+  return stored === 'light' || stored === 'dark' ? stored : 'system'
 }
 
 function readLocale(): LocaleName {
@@ -28,8 +24,17 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const locale = ref<LocaleName>(readLocale())
   const sidebar = ref<'open' | 'collapsed'>(localStorage.getItem(sidebarKey) === 'collapsed' ? 'collapsed' : 'open')
 
+  const systemTheme = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = theme.value === 'system' ? (systemTheme?.matches ? 'dark' : 'light') : theme.value
+  }
+
+  systemTheme?.addEventListener('change', applyTheme)
+  onScopeDispose(() => systemTheme?.removeEventListener('change', applyTheme))
+
   function apply() {
-    document.documentElement.dataset.theme = theme.value
+    applyTheme()
     document.documentElement.lang = locale.value
     localStorage.setItem(themeKey, theme.value)
     localStorage.setItem(localeKey, locale.value)

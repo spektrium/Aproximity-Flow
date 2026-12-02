@@ -1,6 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { createProject, preference, signIn } from './support'
 
 const source = `version: 1
+name: Release to production
 stages: [build, test, package, deploy]
 defaults:
   image: alpine:3.22
@@ -8,17 +10,13 @@ jobs:
   build:
     stage: build
     steps: [{run: echo build}]
-  unit-tests:
-    stage: test
-    needs: [build]
-    steps: [{run: echo unit}]
   integration-tests:
     stage: test
     needs: [build]
     steps: [{run: echo integration}]
   docker-build:
     stage: package
-    needs: [unit-tests, integration-tests]
+    needs: [integration-tests]
     steps: [{run: echo package}]
   deploy-staging:
     stage: deploy
@@ -27,85 +25,70 @@ jobs:
     steps: [{run: echo staging}]
 `
 
-test.beforeEach(async ({ page }) => {
+test('matches the production layout across themes, locales and widths', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('aflow.locale', 'en')
     localStorage.setItem('aflow.theme', 'light')
     localStorage.setItem('aflow.sidebar', 'open')
   })
-  await page.setViewportSize({ width: 1440, height: 900 })
-})
-
-test('shows the pipeline screen in both themes', async ({ page }) => {
-  await page.goto('/login')
-  await page.getByLabel('Username').fill('ada')
-  await page.getByLabel('Password').fill('correct horse battery')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('System status', { timeout: 20_000 })
-  const token = await csrf(page)
-  const projects = await page.request.get('/api/v1/projects')
-  const project = (await projects.json()).items.find((item: { name: string }) => item.name === 'flow')
-  const saved = await page.request.post(`/api/v1/projects/${project.id}/pipeline`, {
-    headers: { 'X-CSRF-Token': token },
-    data: { source },
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error' && !message.location().url.endsWith('/api/v1/auth/me')) errors.push(message.text())
   })
-  expect([200, 201]).toContain(saved.status())
-  const created = await page.request.post(`/api/v1/projects/${project.id}/pipelines`, {
-    headers: { 'X-CSRF-Token': token },
-    data: {},
-  })
-  expect(created.ok()).toBeTruthy()
+  await signIn(page)
+  const { organization, project, headers } = await createProject(page, 'release')
+  const saved = await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })
+  expect(saved.status()).toBe(201)
+  const created = await page.request.post(`/api/v1/projects/${project.id}/pipelines`, { headers, data: {} })
+  expect(created.status()).toBe(201)
   const run = await created.json()
-  await page.goto(`/pipelines/${run.id}`)
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(`Run ${run.number}`)
-  await expect(page.getByRole('article').filter({ hasText: 'deploy-staging' })).toBeVisible()
-  await page.getByRole('article').filter({ hasText: 'deploy-staging' }).click()
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/pipeline-light-1440.png', fullPage: false })
-  await page.getByRole('button', { name: 'Dark' }).click()
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/pipeline-dark-1440.png', fullPage: false })
-  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'RU', exact: true }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Запуск')
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/pipeline-dark-ru-1440.png', fullPage: false })
-  await page.getByRole('button', { name: 'EN', exact: true }).click()
-  await page.goto('/pipelines')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pipelines')
-  await expect(page.getByRole('table')).toBeVisible()
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/pipelines-dark-1440.png' })
-  await page.goto('/runners')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Runners')
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/runners-dark-1440.png' })
-  await page.goto('/projects')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects')
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/projects-dark-1440.png' })
-  await page.getByRole('link', { name: 'flow', exact: true }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('flow')
-  await page.getByRole('tab', { name: 'Secrets' }).click()
-  await expect(page.getByText('No protected secrets in this project.')).toBeVisible()
-  await page.screenshot({ path: '../artifacts/screenshots/phase-08/secrets-dark-1440.png' })
-  await page.getByRole('tab', { name: 'Variables' }).click()
-  await expect(page.getByText('No variables in this project.')).toBeVisible()
-  await page.getByRole('button', { name: 'Light' }).click()
-  await page.screenshot({ path: '../artifacts/screenshots/phase-08/variables-light-1440.png' })
-  await page.getByRole('button', { name: 'Dark' }).click()
-  await page.goto('/configuration')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Configuration')
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/configuration-dark-1440.png' })
-  await page.goto('/admin/integrations')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Git integrations')
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/integrations-dark-1440.png' })
-  await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('System status')
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/overview-dark-1440.png' })
-  await page.getByRole('button', { name: 'Light' }).click()
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/overview-light-1440.png' })
-  await page.goto('/pipelines')
-  await expect(page.getByRole('table')).toBeVisible()
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/pipelines-light-1440.png' })
-  await page.goto('/runners')
-  await page.screenshot({ path: '../artifacts/screenshots/redesign/runners-light-1440.png' })
-})
 
-async function csrf(page: Page) {
-  const cookies = await page.context().cookies()
-  return cookies.find((cookie) => cookie.name === 'aflow_csrf')?.value ?? ''
-}
+  await page.reload()
+  await page.locator('.workspace-picker select').selectOption(organization.id)
+  await expect(page.getByRole('heading', { name: 'Recent pipelines' })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: project.name })).toContainText('Queued')
+  await page.getByRole('link', { name: 'New project' }).click()
+  await expect(page.locator('#project-name')).toBeFocused()
+  await page.keyboard.press('Control+k')
+  const search = page.getByRole('searchbox', { name: 'Search pages and projects' })
+  await expect(search).toBeFocused()
+  await search.fill(project.name)
+  await expect(page.getByRole('dialog').getByRole('link', { name: project.name })).toBeVisible()
+  await search.press('Enter')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(project.name)
+
+  await page.goto(`/pipelines/${run.id}`)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Release to production')
+  await expect(page.locator('.graph-edges > path')).toHaveCount(3)
+  const job = page.locator('.graph-select').filter({ hasText: 'deploy-staging' })
+  await job.focus()
+  await page.keyboard.press('Enter')
+  await expect(job).toHaveAttribute('aria-pressed', 'true')
+  await expect(page).toHaveURL(/[?&]job=/)
+  await page.reload()
+  await expect(job).toHaveAttribute('aria-pressed', 'true')
+  const overview = page.getByRole('tab', { name: 'Overview' })
+  await overview.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('tab', { name: 'Jobs' })).toHaveAttribute('data-state', 'active')
+  await expect(page.getByRole('tabpanel')).toContainText('deploy-staging')
+  await overview.click()
+  for (const [theme, language] of [['Light', 'EN'], ['Dark', 'RU']]) {
+    await preference(page, theme!)
+    await preference(page, language!)
+    for (const width of [1920, 1440, 1366, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      const overflow = await page.locator('#content').evaluate(element => element.scrollWidth - element.clientWidth)
+      expect(overflow).toBeLessThanOrEqual(1)
+      await expect(page.locator('.pipeline-inspect')).toBeVisible()
+    }
+  }
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: 'Пространство' }).click()
+  await expect(page.getByRole('navigation', { name: 'Пространство' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('navigation', { name: 'Пространство' })).not.toBeVisible()
+  expect(errors).toEqual([])
+})

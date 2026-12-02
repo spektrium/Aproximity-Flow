@@ -18,8 +18,9 @@ import (
 
 // Handler serves pipeline runs and the queue protocol.
 type Handler struct {
-	Store *Store
-	Log   *slog.Logger
+	Store     *Store
+	Log       *slog.Logger
+	PublicURL string
 }
 
 // Mount registers user and runner routes.
@@ -97,7 +98,17 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	runs, err := h.Store.ListRuns(r.Context(), actor, projectID)
+	query := r.URL.Query()
+	var since *time.Time
+	if raw := query.Get("since"); raw != "" {
+		value, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "invalid_field", "Invalid since timestamp")
+			return
+		}
+		since = &value
+	}
+	runs, err := h.Store.ListRuns(r.Context(), actor, projectID, query.Get("summary") == "1", since)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -184,7 +195,7 @@ func (h *Handler) createRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
 		"runner": runner, "enrollment_token": token, "expires_at": expires.UTC().Format(time.RFC3339),
-		"install": installText(requestScheme(r), r.Host, token),
+		"install": installText(h.runnerURL(r), token),
 	})
 }
 
@@ -221,7 +232,7 @@ func (h *Handler) reenroll(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
 		"enrollment_token": token, "expires_at": expires.UTC().Format(time.RFC3339),
-		"install": installText(requestScheme(r), r.Host, token),
+		"install": installText(h.runnerURL(r), token),
 	})
 }
 
@@ -452,11 +463,14 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-func requestScheme(r *http.Request) string {
-	if r.TLS != nil {
-		return "https"
+func (h *Handler) runnerURL(r *http.Request) string {
+	if h.PublicURL != "" {
+		return h.PublicURL
 	}
-	return "http"
+	if r.TLS != nil {
+		return "https://" + r.Host
+	}
+	return "http://" + r.Host
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, dest any) bool {

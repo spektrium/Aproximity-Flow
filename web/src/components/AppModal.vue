@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogOverlay,
@@ -7,6 +8,7 @@ import {
   DialogRoot,
   DialogTitle,
 } from 'reka-ui'
+import AppIcon from './AppIcon.vue'
 
 defineProps<{
   open: boolean
@@ -23,11 +25,22 @@ defineEmits<{ 'update:open': [boolean] }>()
     @update:open="$emit('update:open', $event)"
   >
     <DialogPortal>
-      <DialogOverlay class="modal-overlay" />
+      <DialogOverlay
+        class="modal-overlay"
+        :data-variant="variant ?? 'modal'"
+      />
       <DialogContent
         class="modal-content"
         :data-variant="variant ?? 'modal'"
       >
+        <DialogClose
+          v-if="variant === 'drawer'"
+          class="icon-button drawer-close"
+          :aria-label="$t('shell.close')"
+          :title="$t('shell.close')"
+        >
+          <AppIcon name="close" />
+        </DialogClose>
         <DialogTitle class="modal-title">
           {{ title }}
         </DialogTitle>

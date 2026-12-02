@@ -1,39 +1,12 @@
 import { getJSON, sendJSON } from './client'
+import type { components } from './schema'
 
-export interface Attempt {
-  id: string
-  number: number
-  status: string
-  fencing_epoch: number
-  result?: string
-}
+export type JobRun = components['schemas']['PipelineJobRun']
+export type PipelineRun = components['schemas']['PipelineRun']
 
-export interface JobRun {
-  id: string
-  name: string
-  stage: string
-  status: string
-  manual: boolean
-  optional: boolean
-  allow_failure: boolean
-  needs: string[]
-  cancel_requested: boolean
-  attempts: Attempt[]
-}
-
-export interface PipelineRun {
-  id: string
-  project_id: string
-  number: number
-  status: string
-  cancel_requested: boolean
-  created_at: string
-  finished_at?: string
-  jobs: JobRun[]
-}
-
-export function listRuns(projectID: string) {
-  return getJSON<{ items: PipelineRun[] }>(`/api/v1/projects/${projectID}/pipelines`)
+export function listRuns(projectID: string, since?: Date) {
+  const query = since ? `?summary=1&since=${encodeURIComponent(since.toISOString())}` : ''
+  return getJSON<{ items: PipelineRun[] }>(`/api/v1/projects/${projectID}/pipelines${query}`)
 }
 
 export function getRun(id: string) {

@@ -1,18 +1,7 @@
 import { getJSON, sendJSON } from './client'
+import type { components } from './schema'
 
-export interface RunnerRecord {
-  id: string
-  organization_id: string
-  name: string
-  tags: string[]
-  concurrency: number
-  status: string
-  version: string
-  executor: string
-  protected: boolean
-  draining: boolean
-  last_heartbeat?: string
-}
+export type RunnerRecord = components['schemas']['Runner']
 
 export interface Enrollment {
   runner: RunnerRecord

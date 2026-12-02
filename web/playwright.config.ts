@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
+import { authState } from './e2e/auth-state'
 
+const browserPath = process.env.AFLOW_E2E_CHROMIUM_PATH
+const chromium = { ...devices['Desktop Chrome'], launchOptions: { executablePath: browserPath } }
 const statusURL = process.env.AFLOW_E2E_BASE_URL ?? 'http://127.0.0.1:8080'
 
 export default defineConfig({
@@ -7,6 +10,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: 'list',
+  globalTeardown: './e2e/auth-state.ts',
   webServer: {
     command: 'npm run build:preview && npm run preview:serve',
     url: 'http://127.0.0.1:4174/preview.html',
@@ -17,52 +21,59 @@ export default defineConfig({
     {
       name: 'preview',
       testMatch: /preview\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:4174' },
+      use: { ...chromium, baseURL: 'http://127.0.0.1:4174' },
     },
     {
       name: 'status',
       testMatch: /status\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+      use: { ...chromium, baseURL: statusURL },
     },
     {
       name: 'identity',
       testMatch: /identity\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+      use: { ...chromium, baseURL: statusURL },
     },
     {
       name: 'compiler',
+      dependencies: ['identity'],
       testMatch: /compiler\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+      use: { ...chromium, baseURL: statusURL, storageState: authState },
     },
     {
       name: 'engine',
+      dependencies: ['identity'],
       testMatch: /engine\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+      use: { ...chromium, baseURL: statusURL, storageState: authState },
     },
     {
       name: 'runner',
+      dependencies: ['identity'],
       testMatch: /runner\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+      use: { ...chromium, baseURL: statusURL, storageState: authState },
     },
     {
       name: 'logs',
+      dependencies: ['identity'],
       testMatch: /logs\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+      use: { ...chromium, baseURL: statusURL, storageState: authState },
     },
     {
       name: 'git',
+      dependencies: ['identity'],
       testMatch: /git\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+      use: { ...chromium, baseURL: statusURL, storageState: authState },
     },
     {
       name: 'artifacts',
+      dependencies: ['identity'],
       testMatch: /artifacts\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: statusURL, viewport: { width: 1440, height: 900 } },
+      use: { ...chromium, baseURL: statusURL, storageState: authState, viewport: { width: 1440, height: 900 } },
     },
     {
       name: 'redesign',
+      dependencies: ['identity'],
       testMatch: /redesign\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: statusURL, viewport: { width: 1440, height: 900 } },
+      use: { ...chromium, baseURL: statusURL, storageState: authState, viewport: { width: 1440, height: 900 } },
     },
   ],
 })

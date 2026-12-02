@@ -1,228 +1,381 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppIcon from '../components/AppIcon.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
-import { apiCode, listOrganizations, type Organization } from '../api/identity'
+import NewRunnerView from './NewRunnerView.vue'
+import { apiCode, canManage } from '../api/identity'
 import { listRunners, runnerAction, type RunnerRecord } from '../api/runners'
 import { useIdentityText } from '../composables/identityText'
+import { formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
+import { useToasts } from '../stores/toasts'
+import { useWorkspaceStore } from '../stores/workspace'
 
-const { t } = useI18n()
+type RunnerAction = 'pause' | 'resume' | 'drain' | 'revoke'
+
+const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
-const { csrf } = storeToRefs(session)
-const organizations = ref<Organization[]>([])
-const organizationID = ref('')
+const toasts = useToasts()
+const route = useRoute()
+const workspace = useWorkspaceStore()
+const { selected, organization, ready } = storeToRefs(workspace)
 const runners = ref<RunnerRecord[]>([])
-const pending = ref('')
+const loading = ref(false)
+const loaded = ref(false)
+const pending = ref(false)
+const loadError = ref('')
 const error = ref('')
-const confirmID = ref('')
-const confirmAction = ref<'revoke' | 'drain'>('revoke')
-const manageable = () => {
-  const organization = organizations.value.find((item) => item.id === organizationID.value)
-  return organization?.role === 'owner' || organization?.role === 'admin'
-}
+const confirm = ref<{ runner: RunnerRecord; action: 'drain' | 'revoke' }>()
+const search = ref('')
+const status = ref('')
+const tag = ref('')
+let revision = 0
+let interval: number
 
-onMounted(() => {
-  void load()
+const wizardOpen = computed(() => route.name === 'runner-new')
+const manageable = computed(() => canManage(organization.value?.role ?? ''))
+const tags = computed(() => [...new Set(runners.value.flatMap(runner => runner.tags))].sort())
+const online = computed(() => runners.value.filter(runner => runner.status === 'online'))
+const stats = computed(() => [
+  { icon: 'health', label: t('redesign.online'), value: online.value.length, tone: 'success' },
+  { icon: 'slash', label: t('redesign.offline'), value: runners.value.filter(runner => runner.status === 'offline').length, tone: 'neutral' },
+  { icon: 'runners', label: t('dashboard.slots'), value: online.value.filter(runner => !runner.draining).reduce((sum, runner) => sum + runner.concurrency, 0), tone: 'accent' },
+  { icon: 'dashboard', label: t('redesign.total'), value: runners.value.length, tone: 'accent' },
+])
+const filtered = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return runners.value.filter(runner =>
+    (!status.value || runner.status === status.value) &&
+    (!tag.value || runner.tags.includes(tag.value)) &&
+    (!query || [runner.name, runner.executor, ...runner.tags].some(value => value.toLowerCase().includes(query))),
+  )
 })
 
-async function load() {
+watch(selected, () => {
+  runners.value = []
+  loaded.value = false
+  status.value = ''
+  tag.value = ''
+  confirm.value = undefined
   error.value = ''
-  const listed = await listOrganizations()
-  if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
-    error.value = errorText(apiCode(listed.body) || 'unknown')
-    return
-  }
-  organizations.value = listed.body.items
-  if (!organizationID.value && organizations.value[0]) organizationID.value = organizations.value[0].id
-  await refresh()
-}
+  void refresh()
+}, { immediate: true })
+watch(wizardOpen, async open => {
+  if (open) return
+  void refresh()
+  await nextTick()
+  document.getElementById('new-runner-link')?.focus()
+})
+onMounted(() => {
+  interval = window.setInterval(() => { if (!wizardOpen.value && !pending.value && !loading.value) void refresh() }, 10000)
+})
+onUnmounted(() => { revision++; window.clearInterval(interval) })
 
 async function refresh() {
-  if (!organizationID.value) {
-    runners.value = []
-    return
-  }
-  const result = await listRunners(organizationID.value)
-  if (result.status === 200 && Array.isArray(result.body?.items)) {
+  const current = ++revision
+  const id = selected.value
+  loadError.value = ''
+  loading.value = Boolean(id)
+  if (!id) return
+  try {
+    const result = await listRunners(id)
+    if (current !== revision) return
+    if (result.status !== 200 || !Array.isArray(result.body?.items)) {
+      loadError.value = errorText(apiCode(result.body) || 'unknown')
+      return
+    }
     runners.value = result.body.items
-    return
+    loaded.value = true
+    if (tag.value && !tags.value.includes(tag.value)) tag.value = ''
+  } catch {
+    if (current === revision) loadError.value = errorText('network')
+  } finally {
+    if (current === revision) loading.value = false
   }
-  error.value = errorText(apiCode(result.body) || 'unknown')
 }
 
-async function act(id: string, action: 'pause' | 'resume' | 'drain' | 'revoke') {
-  if (pending.value) return
-  pending.value = id
-  confirmID.value = ''
+async function act(runner: RunnerRecord, action: RunnerAction) {
+  if (pending.value || !manageable.value || runner.organization_id !== selected.value) return
+  const id = selected.value
+  pending.value = true
+  confirm.value = undefined
+  error.value = ''
   try {
-    const result = await runnerAction(csrf.value, id, action)
-    if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
+    const result = await runnerAction(session.csrf, runner.id, action)
+    if (id !== selected.value) return
+    if (result.status === 204) toasts.push('success', t('redesign.actionDone'))
+    else error.value = errorText(apiCode(result.body) || 'unknown')
     await refresh()
   } catch {
-    error.value = errorText('network')
+    if (id === selected.value) error.value = errorText('network')
   } finally {
-    pending.value = ''
+    pending.value = false
   }
 }
-
 </script>
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending !== ''">
+    <section
+      class="runner-page"
+      :aria-busy="loading || pending"
+    >
       <header class="page-head">
         <div>
-          <h1>{{ t('runners.title') }}</h1>
-          <p class="summary">
+          <h1>{{ t('runners.title') }}</h1><p class="summary">
             {{ t('runners.summary') }}
           </p>
         </div>
-        <router-link
-          class="btn"
-          to="/runners/new"
-        >
-          {{ t('runners.new') }}
-        </router-link>
+        <div class="dashboard-actions">
+          <AppButton
+            variant="secondary"
+            :disabled="!selected"
+            :pending="loading"
+            @click="refresh"
+          >
+            <AppIcon name="refresh" />{{ t('status.refresh') }}
+          </AppButton>
+          <RouterLink
+            v-if="manageable"
+            id="new-runner-link"
+            class="btn"
+            data-variant="primary"
+            :to="{ name: 'runner-new' }"
+          ><AppIcon name="plus" />{{ t('runners.new') }}</RouterLink>
+        </div>
       </header>
       <p
-        v-if="error"
+        v-if="error || loadError"
         class="alert"
         role="alert"
       >
-        {{ error }}
-      </p>
-      <label
-        v-if="organizations.length"
-        class="field"
-        for="runner-org"
-      >
-        <span>{{ t('runners.organization') }}</span>
-        <select
-          id="runner-org"
-          v-model="organizationID"
-          @change="refresh"
-        >
-          <option
-            v-for="organization in organizations"
-            :key="organization.id"
-            :value="organization.id"
-          >
-            {{ organization.name }}
-          </option>
-        </select>
-      </label>
-      <p class="caption">
-        {{ t('runners.counts', { online: runners.filter((runner) => runner.status === 'online').length, total: runners.length }) }}
-      </p>
-      <p
-        v-if="runners.length === 0"
-        class="summary"
-      >
-        {{ t('runners.empty') }}
+        {{ error || loadError }}
       </p>
       <div
-        v-else
-        class="table-wrap panel"
+        v-if="workspace.failed"
+        class="alert"
+        role="alert"
       >
-        <table>
-          <thead>
-            <tr>
-              <th>{{ t('runners.name') }}</th>
-              <th>{{ t('engine.status') }}</th>
-              <th>{{ t('runners.tags') }}</th>
-              <th>{{ t('runners.protected') }}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="runner in runners"
-              :key="runner.id"
-            >
-              <td>
-                <strong>{{ runner.name }}</strong>
-                <p class="caption">
-                  {{ runner.executor }}
-                </p>
-              </td>
-              <td>
-                <StatusBadge :status="runner.status" />
-                <span
-                  v-if="runner.draining"
-                  class="caption"
-                >
-                  · {{ t('runners.draining') }}
-                </span>
-              </td>
-              <td>{{ runner.tags.join(', ') || t('runners.anyTag') }}</td>
-              <td>{{ runner.protected ? t('runners.protected') : t('runners.unprotected') }}</td>
-              <td>
-                <div class="row-actions">
-                  <AppButton
-                    v-if="runner.status === 'online'"
-                    variant="secondary"
-                    :disabled="!manageable()"
-                    :pending="pending === runner.id"
-                    @click="act(runner.id, 'pause')"
-                  >
-                    {{ t('runners.pause') }}
-                  </AppButton>
-                  <AppButton
-                    v-if="runner.status === 'paused' || runner.status === 'offline'"
-                    variant="secondary"
-                    :disabled="!manageable()"
-                    :pending="pending === runner.id"
-                    @click="act(runner.id, 'resume')"
-                  >
-                    {{ t('runners.resume') }}
-                  </AppButton>
-                  <AppButton
-                    v-if="runner.status === 'online' && !runner.draining"
-                    variant="secondary"
-                    :disabled="!manageable()"
-                    @click="confirmAction = 'drain'; confirmID = runner.id"
-                  >
-                    {{ t('runners.drain') }}
-                  </AppButton>
-                  <AppButton
-                    v-if="runner.status !== 'revoked'"
-                    variant="danger"
-                    :disabled="!manageable()"
-                    @click="confirmAction = 'revoke'; confirmID = runner.id"
-                  >
-                    {{ t('runners.revoke') }}
-                  </AppButton>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        {{ t('dashboard.workspaceError') }}
+        <AppButton
+          variant="secondary"
+          @click="workspace.load()"
+        >
+          {{ t('status.refresh') }}
+        </AppButton>
       </div>
-      <AppModal
-        :open="confirmID !== ''"
-        :title="t(`runners.${confirmAction}Title`)"
-        :description="t(`runners.${confirmAction}Body`)"
-        @update:open="confirmID = $event ? confirmID : ''"
+      <SkeletonBlock v-else-if="!ready || (loading && !loaded)" />
+      <p
+        v-else-if="!selected"
+        class="card dashboard-empty"
       >
-        <div class="modal-actions">
+        {{ t('dashboard.noWorkspace') }}
+      </p>
+      <template v-else-if="loaded">
+        <div class="dashboard-kpis">
+          <article
+            v-for="metric in stats"
+            :key="metric.label"
+            class="card dashboard-metric"
+          >
+            <span
+              class="metric-icon"
+              :data-tone="metric.tone"
+            ><AppIcon
+              :name="metric.icon"
+              :size="18"
+            /></span>
+            <div><h2>{{ metric.label }}</h2><strong>{{ metric.value }}</strong></div>
+          </article>
+        </div>
+        <h2 class="runner-section-title">
+          {{ t('runners.title') }} <span class="tab-count">{{ runners.length }}</span>
+        </h2>
+        <div class="list-filters">
+          <label class="log-filter">
+            <AppIcon name="search" />
+            <input
+              v-model="search"
+              class="app-control"
+              type="search"
+              :aria-label="t('redesign.searchRunners')"
+              :placeholder="t('redesign.searchRunners')"
+            >
+          </label>
+          <select
+            v-model="status"
+            class="app-control"
+            :aria-label="t('engine.status')"
+          >
+            <option value="">
+              {{ t('redesign.allStatuses') }}
+            </option>
+            <option
+              v-for="key in ['online', 'offline', 'paused', 'revoked']"
+              :key="key"
+              :value="key"
+            >
+              {{ t(`runners.state.${key}`) }}
+            </option>
+          </select>
+          <select
+            v-model="tag"
+            class="app-control"
+            :aria-label="t('runners.tags')"
+          >
+            <option value="">
+              {{ t('redesign.allTags') }}
+            </option>
+            <option
+              v-for="key in tags"
+              :key="key"
+              :value="key"
+            >
+              {{ key }}
+            </option>
+          </select>
+        </div>
+        <div class="pipeline-panel table-wrap">
+          <table
+            v-if="filtered.length"
+            class="runner-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">
+                  {{ t('runners.name') }}
+                </th><th scope="col">
+                  {{ t('engine.status') }}
+                </th>
+                <th scope="col">
+                  {{ t('redesign.executor') }}
+                </th><th scope="col">
+                  {{ t('runners.tags') }}
+                </th>
+                <th scope="col">
+                  {{ t('runners.slots') }}
+                </th><th scope="col">
+                  {{ t('status.version') }}
+                </th>
+                <th scope="col">
+                  {{ t('redesign.lastSeen') }}
+                </th><th
+                  v-if="manageable"
+                  scope="col"
+                >
+                  <span class="sr-only">{{ t('redesign.actions') }}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="runner in filtered"
+                :key="runner.id"
+              >
+                <td>
+                  <strong>{{ runner.name }}</strong><small
+                    v-if="runner.protected"
+                    class="caption runner-protected"
+                  >{{ t('runners.protected') }}</small>
+                </td>
+                <td>
+                  <StatusBadge :status="runner.status" /><small
+                    v-if="runner.draining"
+                    class="caption runner-protected"
+                  >{{ t('runners.draining') }}</small>
+                </td>
+                <td>{{ runner.executor === 'docker' ? 'Docker' : runner.executor }}</td>
+                <td>
+                  <span
+                    v-for="item in runner.tags"
+                    :key="item"
+                    class="runner-tag"
+                  >{{ item }}</span><span
+                    v-if="!runner.tags.length"
+                    class="caption"
+                  >—</span>
+                </td>
+                <td>{{ runner.concurrency }}</td><td>{{ runner.version || '—' }}</td><td>{{ formatStamp(runner.last_heartbeat, locale) }}</td>
+                <td v-if="manageable">
+                  <div
+                    v-if="runner.status !== 'revoked'"
+                    class="row-actions"
+                  >
+                    <AppButton
+                      v-if="runner.status === 'online' && !runner.draining"
+                      variant="secondary"
+                      :disabled="pending"
+                      @click="act(runner, 'pause')"
+                    >
+                      {{ t('runners.pause') }}
+                    </AppButton>
+                    <AppButton
+                      v-else-if="runner.status === 'paused' || runner.draining"
+                      variant="secondary"
+                      :disabled="pending"
+                      @click="act(runner, 'resume')"
+                    >
+                      {{ t('runners.resume') }}
+                    </AppButton>
+                    <AppButton
+                      v-if="runner.status === 'online' && !runner.draining"
+                      variant="secondary"
+                      :disabled="pending"
+                      @click="confirm = { runner, action: 'drain' }"
+                    >
+                      {{ t('runners.drain') }}
+                    </AppButton>
+                    <AppButton
+                      variant="ghost"
+                      :disabled="pending"
+                      @click="confirm = { runner, action: 'revoke' }"
+                    >
+                      {{ t('runners.revoke') }}
+                    </AppButton>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p
+            v-else
+            class="dashboard-empty"
+          >
+            {{ t(runners.length ? 'redesign.noFiltered' : 'runners.empty') }}
+          </p>
+        </div>
+      </template>
+      <NewRunnerView v-if="wizardOpen" />
+      <AppModal
+        :open="Boolean(confirm)"
+        :title="confirm ? `${t(`runners.${confirm.action}Title`)} · ${confirm.runner.name}` : ''"
+        :description="confirm ? t(`runners.${confirm.action}Body`) : undefined"
+        @update:open="!$event && (confirm = undefined)"
+      >
+        <div
+          v-if="confirm"
+          class="modal-actions"
+        >
           <AppButton
             variant="secondary"
-            @click="confirmID = ''"
+            @click="confirm = undefined"
           >
             {{ t('identity.cancel') }}
           </AppButton>
           <AppButton
             variant="danger"
-            :pending="pending !== ''"
-            @click="act(confirmID, confirmAction)"
+            :disabled="pending"
+            @click="act(confirm.runner, confirm.action)"
           >
-            {{ t(`runners.${confirmAction}`) }}
+            {{ t(`runners.${confirm.action}`) }}
           </AppButton>
         </div>
       </AppModal>

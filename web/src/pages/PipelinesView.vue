@@ -1,79 +1,111 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { storeToRefs } from 'pinia'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppIcon from '../components/AppIcon.vue'
 import AuthGate from '../components/AuthGate.vue'
-import DataTable from '../components/DataTable.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import StatusBadge from '../components/StatusBadge.vue'
 import { createRun, listRuns, type PipelineRun } from '../api/engine'
 import { apiCode, canManage, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
+import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
-const { csrf } = storeToRefs(session)
-const projects = ref<Project[]>([])
-const projectID = ref('')
+const workspace = useWorkspaceStore()
+const route = useRoute()
+const router = useRouter()
+const allProjects = ref<Project[]>([])
 const runs = ref<PipelineRun[]>([])
-const pending = ref(false)
 const protectedRun = ref(false)
+const pending = ref(false)
 const ready = ref(false)
-const projectsReady = ref(false)
+const loading = ref(false)
+const projectError = ref('')
 const error = ref('')
-const writable = () => {
-  const project = projects.value.find((item) => item.id === projectID.value)
-  return project ? canManage(project.role) || project.role === 'write' : false
-}
+const options = ['running', 'failed', 'manual'] as const
+const explicit = computed(() => allProjects.value.find(project => project.id === route.query.project))
+const projects = computed(() => allProjects.value.filter(project => project.organization_id === (explicit.value?.organization_id ?? workspace.selected)))
+const project = computed(() => explicit.value ?? projects.value[0])
+const writable = computed(() => Boolean(project.value && (canManage(project.value.role) || project.value.role === 'write')))
+const status = computed(() => options.find(item => item === route.query.status) ?? '')
+const search = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
+const visible = computed(() => {
+  const keyword = search.value.trim().toLowerCase().replace(/^#/, '')
+  return runs.value.filter(run => {
+    const matchesStatus = !status.value
+      || (status.value === 'running' && ['created', 'queued', 'running'].includes(run.status))
+      || (status.value === 'failed' && run.status === 'failed')
+      || (status.value === 'manual' && (run.status === 'blocked' || run.jobs.some(job => job.status === 'manual')))
+    return matchesStatus && (!keyword || [String(run.number), run.sha, run.name].some(value => value?.toLowerCase().includes(keyword)))
+  })
+})
+let revision = 0
 
-onMounted(() => {
-  void load()
+onMounted(() => { void loadProjects() })
+onUnmounted(() => { revision++ })
+watch(() => project.value?.id, () => { void refresh() })
+watch(() => workspace.selected, (id, previous) => {
+  if (previous && explicit.value && explicit.value.organization_id !== id) changeFilter('project', '')
 })
 
-async function load() {
-  error.value = ''
-  const listed = await listProjects()
-  if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
-    error.value = errorText(apiCode(listed.body) || 'unknown')
-    projectsReady.value = true
-    return
+async function loadProjects() {
+  ready.value = false
+  projectError.value = ''
+  try {
+    const result = await listProjects()
+    if (result.status === 200) allProjects.value = result.body.items
+    else projectError.value = errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    projectError.value = errorText('network')
+  } finally {
+    ready.value = true
   }
-  projects.value = listed.body.items
-  projectsReady.value = true
-  if (!projectID.value && projects.value[0]) projectID.value = projects.value[0].id
-  await refresh()
 }
 
 async function refresh() {
-  ready.value = false
-  if (!projectID.value) {
-    runs.value = []
-    ready.value = true
-    return
+  const current = ++revision
+  const id = project.value?.id
+  runs.value = []
+  error.value = ''
+  loading.value = Boolean(id)
+  if (!id) return
+  try {
+    const result = await listRuns(id)
+    if (current !== revision) return
+    if (result.status === 200) runs.value = result.body.items
+    else error.value = errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    if (current === revision) error.value = errorText('network')
+  } finally {
+    if (current === revision) loading.value = false
   }
-  const result = await listRuns(projectID.value)
-  ready.value = true
-  if (result.status === 200 && Array.isArray(result.body?.items)) {
-    runs.value = result.body.items
-    return
-  }
-  error.value = errorText(apiCode(result.body) || 'unknown')
 }
 
-async function run() {
-  if (pending.value || !projectID.value) return
+function changeFilter(key: 'project' | 'status' | 'q', value: string) {
+  void router.replace({ query: { ...route.query, [key]: value || undefined } })
+}
+
+async function startRun() {
+  if (pending.value || !project.value || !writable.value) return
+  const id = project.value.id
   pending.value = true
   error.value = ''
   try {
-    const result = await createRun(csrf.value, projectID.value, protectedRun.value)
-    if (result.status === 201 || result.status === 200) {
-      await refresh()
+    const result = await createRun(session.csrf, id, protectedRun.value)
+    if (project.value?.id !== id) return
+    if ((result.status === 201 || result.status === 200) && result.body?.id) {
+      await router.push({ name: 'pipeline', params: { id: result.body.id } })
       return
     }
-    error.value = errorText(apiCode(result.body) || 'unknown')
+    error.value = errorText(result.status === 404 ? 'no_snapshot' : apiCode(result.body) || 'unknown')
   } catch {
-    error.value = errorText('network')
+    if (project.value?.id === id) error.value = errorText('network')
   } finally {
     pending.value = false
   }
@@ -82,91 +114,154 @@ async function run() {
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending">
+    <section :aria-busy="loading || pending">
       <header class="page-head">
         <div>
-          <h1>{{ t('engine.title') }}</h1>
-          <p class="summary">
+          <h1>{{ t('engine.title') }}</h1><p class="summary">
             {{ t('engine.summary') }}
           </p>
         </div>
-        <div class="row-actions">
-          <label class="check">
-            <input
-              v-model="protectedRun"
-              type="checkbox"
-              :disabled="!writable()"
-            >
-            <span>{{ t('engine.protectedRun') }}</span>
-          </label>
+        <div
+          v-if="writable"
+          class="row-actions"
+        >
+          <label class="check"><input
+            v-model="protectedRun"
+            type="checkbox"
+            :disabled="pending"
+          ><span>{{ t('engine.protectedRun') }}</span></label>
           <AppButton
             :pending="pending"
-            :disabled="!writable()"
-            @click="run"
+            @click="startRun"
           >
-            {{ t('engine.run') }}
+            <AppIcon name="play" />{{ t('engine.run') }}
           </AppButton>
         </div>
       </header>
-      <p
-        v-if="error"
+      <div
+        v-if="projectError || error || workspace.failed"
         class="alert"
         role="alert"
       >
-        {{ error }}
-      </p>
-      <label
-        v-if="projects.length"
-        class="field"
-        for="run-project"
-      >
-        <span>{{ t('engine.project') }}</span>
-        <select
-          id="run-project"
-          v-model="projectID"
-          @change="refresh"
+        {{ projectError || error || t('dashboard.workspaceError') }}
+        <AppButton
+          variant="secondary"
+          @click="projectError ? loadProjects() : workspace.failed ? workspace.load() : refresh()"
         >
-          <option
-            v-for="project in projects"
-            :key="project.id"
-            :value="project.id"
-          >
-            {{ project.organization_name }} / {{ project.name }}
-          </option>
-        </select>
-      </label>
+          {{ t('status.refresh') }}
+        </AppButton>
+      </div>
+      <SkeletonBlock v-if="!ready || !workspace.ready" />
       <p
-        v-if="projectsReady && projects.length === 0"
-        class="summary"
+        v-else-if="!projects.length && !projectError && !workspace.failed"
+        class="card dashboard-empty"
       >
         {{ t('engine.noProjects') }}
       </p>
-      <p
-        v-else-if="!ready"
-        class="summary"
-      >
-        {{ t('git.loading') }}
-      </p>
-      <p
-        v-else-if="runs.length === 0 && !error"
-        class="summary"
-      >
-        {{ t('engine.empty') }}
-      </p>
-      <DataTable
-        v-else
-        link-key="number"
-        :columns="[
-          { key: 'number', label: t('engine.number') },
-          { key: 'status', label: t('engine.status') },
-          { key: 'jobs', label: t('engine.jobs') },
-        ]"
-        :rows="runs.map((run) => ({
-          id: run.id,
-          href: `/pipelines/${run.id}`,
-          cells: { number: String(run.number), status: run.status, jobs: String(run.jobs.length) },
-        }))"
-      />
+      <template v-else-if="projects.length">
+        <div class="list-filters">
+          <label class="log-filter">
+            <AppIcon name="search" />
+            <input
+              :value="search"
+              class="app-control"
+              type="search"
+              :aria-label="t('redesign.searchPipelines')"
+              :placeholder="t('redesign.searchPipelines')"
+              @input="changeFilter('q', ($event.target as HTMLInputElement).value)"
+            >
+          </label>
+          <select
+            id="run-project"
+            class="app-control"
+            :aria-label="t('engine.project')"
+            :value="project?.id"
+            @change="changeFilter('project', ($event.target as HTMLSelectElement).value)"
+          >
+            <option
+              v-for="item in projects"
+              :key="item.id"
+              :value="item.id"
+            >
+              {{ item.organization_name }} / {{ item.name }}
+            </option>
+          </select>
+          <select
+            class="app-control"
+            :aria-label="t('engine.status')"
+            :value="status"
+            @change="changeFilter('status', ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">
+              {{ t('redesign.allStatuses') }}
+            </option>
+            <option
+              v-for="item in options"
+              :key="item"
+              :value="item"
+            >
+              {{ t(`dashboard.filters.${item}`) }}
+            </option>
+          </select>
+        </div>
+        <SkeletonBlock v-if="loading" />
+        <div
+          v-else
+          class="pipeline-panel table-wrap"
+        >
+          <table
+            v-if="visible.length"
+            class="runner-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">
+                  #
+                </th><th scope="col">
+                  {{ t('engine.status') }}
+                </th><th scope="col">
+                  {{ t('redesign.commit') }}
+                </th><th scope="col">
+                  {{ t('engine.jobs') }}
+                </th><th scope="col">
+                  {{ t('engine.duration') }}
+                </th><th scope="col">
+                  {{ t('engine.started') }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="run in visible"
+                :key="run.id"
+              >
+                <td>
+                  <RouterLink
+                    class="link-button"
+                    :to="{ name: 'pipeline', params: { id: run.id } }"
+                  >#{{ run.number }}</RouterLink><strong
+                    v-if="run.name"
+                    class="pipeline-list-name"
+                  >{{ run.name }}</strong>
+                </td>
+                <td><StatusBadge :status="run.status" /></td>
+                <td class="mono">
+                  {{ run.sha?.slice(0, 8) || '—' }}
+                </td>
+                <td>{{ run.jobs.length }}</td>
+                <td>{{ formatDuration(elapsedSeconds(run.created_at, run.finished_at), locale) }}</td>
+                <td>{{ formatStamp(run.created_at, locale) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p
+            v-else-if="!error"
+            class="dashboard-empty"
+          >
+            {{ t(runs.length ? 'redesign.noFiltered' : 'engine.empty') }}
+          </p>
+        </div>
+      </template>
     </section>
   </AuthGate>
 </template>

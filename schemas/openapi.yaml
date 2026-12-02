@@ -632,6 +632,83 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/pipelines:
+    get:
+      operationId: listPipelineRuns
+      summary: List runs for a visible project, newest first
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - name: summary
+          in: query
+          description: Set to "1" to omit job and attempt details. The jobs array is then empty.
+          schema:
+            type: string
+            enum: ["1"]
+        - name: since
+          in: query
+          description: Include runs created at or after this timestamp.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Project runs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PipelineRun"
+        "400":
+          description: The since timestamp is invalid.
+        "401":
+          description: Sign in is required.
+        "404":
+          description: The project is outside the caller's scope.
+  /api/v1/pipelines/{id}:
+    get:
+      operationId: getPipelineRun
+      summary: Get the run and its jobs with ordered attempt history
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: The visible run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRun"
+        "401":
+          description: Sign in is required.
+        "404":
+          description: The run is outside the caller's scope.
+  /api/v1/organizations/{id}/runners:
+    get:
+      operationId: listRunners
+      summary: List runners in a visible organization
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: The organization's runners.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Runner"
+        "401":
+          description: Sign in is required.
+        "404":
+          description: The organization is outside the caller's scope.
 components:
   parameters:
     UUID:
@@ -659,6 +736,82 @@ components:
         minLength: 1
         maxLength: 128
   schemas:
+    Runner:
+      type: object
+      required: [id, organization_id, name, tags, concurrency, status, version, executor, protected, draining, heartbeat_received]
+      properties:
+        id: { type: string, format: uuid }
+        organization_id: { type: string, format: uuid }
+        name: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        concurrency: { type: integer }
+        status: { type: string }
+        version: { type: string }
+        executor: { type: string }
+        protected: { type: boolean }
+        draining: { type: boolean }
+        last_heartbeat: { type: string, format: date-time }
+        heartbeat_received:
+          type: boolean
+          description: The current credential has sent a heartbeat after enrollment.
+    PipelineRun:
+      type: object
+      required: [id, project_id, number, status, cancel_requested, created_at, jobs]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        number: { type: integer }
+        name:
+          type: string
+          description: Name from the immutable snapshot.
+        sha: { type: string }
+        status: { type: string }
+        cancel_requested: { type: boolean }
+        created_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        stages:
+          type: array
+          items: { type: string }
+        jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PipelineJobRun"
+    PipelineJobRun:
+      type: object
+      required: [id, name, stage, status, manual, optional, allow_failure, needs, cancel_requested, attempts]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        stage: { type: string }
+        status: { type: string }
+        manual: { type: boolean }
+        optional: { type: boolean }
+        allow_failure: { type: boolean }
+        needs:
+          type: array
+          items: { type: string }
+        cancel_requested: { type: boolean }
+        attempts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PipelineAttempt"
+    PipelineAttempt:
+      type: object
+      required: [id, number, status, fencing_epoch, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer }
+        status: { type: string }
+        fencing_epoch: { type: integer, format: int64 }
+        result: { type: string }
+        created_at:
+          type: string
+          format: date-time
+          description: Time the attempt was leased.
+        finished_at: { type: string, format: date-time }
+        runner: { type: string }
     Error:
       type: object
       required: [code, message, request_id]

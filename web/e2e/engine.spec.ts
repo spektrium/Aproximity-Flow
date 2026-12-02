@@ -1,34 +1,26 @@
 import { expect, test } from '@playwright/test'
+import { createProject, preference, signIn } from './support'
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('aflow.locale', 'en')
-    localStorage.setItem('aflow.theme', 'light')
-  })
-  await page.setViewportSize({ width: 1440, height: 900 })
-})
+test.use({ viewport: { width: 1440, height: 900 } })
 
 test('run a saved snapshot and cancel it', async ({ page }) => {
-  await page.goto('/login')
-  await page.getByLabel('Username').fill('ada')
-  await page.getByLabel('Password').fill('correct horse battery')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('System status', { timeout: 20_000 })
-  await page.goto('/pipelines')
-  await page.locator('#run-project').selectOption({ label: 'Platform / flow' })
-  await page.getByRole('button', { name: 'Run' }).click()
-  await expect(page.getByRole('link', { name: '1' }).or(page.getByRole('link', { name: '2' })).or(page.getByRole('link', { name: '3' }))).toBeVisible()
-  await page.getByRole('link').filter({ hasText: /^[0-9]+$/ }).first().click()
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Run')
-  await expect(page.getByText('Queued').first()).toBeVisible()
-  await page.screenshot({ path: '../artifacts/screenshots/phase-04/pipeline-light-1440.png' })
-  await page.getByRole('button', { name: 'Dark' }).click()
-  await page.screenshot({ path: '../artifacts/screenshots/phase-04/pipeline-dark-1440.png' })
-  await page.getByRole('button', { name: 'RU' }).click()
+  await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
+  await signIn(page)
+  const { project, headers } = await createProject(page, 'engine')
+  const saved = await page.request.post(`/api/v1/projects/${project.id}/pipeline`, {
+    headers,
+    data: { source: 'version: 1\nstages: [test]\njobs:\n  test:\n    stage: test\n    image: alpine:3.22\n    steps: [{run: echo test}]\n' },
+  })
+  expect(saved.status()).toBe(201)
+  await page.goto(`/pipelines?project=${project.id}`)
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Run #1')
+  await expect(page.locator('.run-meta').getByText('Queued')).toBeVisible()
+  await preference(page, 'Dark')
+  await preference(page, 'RU')
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Запуск')
   await page.setViewportSize({ width: 1366, height: 768 })
-  await page.screenshot({ path: '../artifacts/screenshots/phase-04/pipeline-dark-ru-1366.png' })
   await page.getByRole('button', { name: 'Отменить' }).click()
-  await page.getByRole('button', { name: 'Отменить' }).last().click()
-  await expect(page.getByText('Отменён').first()).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Отменить' }).click()
+  await expect(page.locator('.run-meta').getByText('Отменён')).toBeVisible()
 })

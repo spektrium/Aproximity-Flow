@@ -178,6 +178,43 @@ func TestConcurrentAcquireTakesDistinctJobs(t *testing.T) {
 	}
 }
 
+func TestConcurrentRunCreationReusesIdempotencyKey(t *testing.T) {
+	queue, actor, project, _ := engineFixture(t, "version: 1\nname: Release\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	type outcome struct {
+		run     engine.Run
+		created bool
+		err     error
+	}
+	start := make(chan struct{})
+	results := make(chan outcome, 2)
+	for range 2 {
+		go func() {
+			<-start
+			run, created, err := queue.CreateRun(ctx, actor, project, "repeat", "test", engine.RunMeta{})
+			results <- outcome{run, created, err}
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	if first.err != nil || second.err != nil || first.run.ID != second.run.ID || first.created == second.created {
+		t.Fatalf("concurrent runs: %+v %+v", first, second)
+	}
+	if first.run.Number != 1 || first.run.Name != "Release" || len(first.run.Stages) != 1 || first.run.Stages[0] != "build" {
+		t.Fatalf("run metadata %+v", first.run)
+	}
+	summary, err := queue.ListRuns(ctx, actor, project, true, nil)
+	if err != nil || len(summary) != 1 || summary[0].ID != first.run.ID || len(summary[0].Jobs) != 0 {
+		t.Fatalf("summary %+v: %v", summary, err)
+	}
+	later := first.run.CreatedAt.Add(time.Second)
+	summary, err = queue.ListRuns(ctx, actor, project, true, &later)
+	if err != nil || len(summary) != 0 {
+		t.Fatalf("summary after run creation %+v: %v", summary, err)
+	}
+}
+
 func engineFixture(t *testing.T, source string) (*engine.Store, uuid.UUID, uuid.UUID, [2]string) {
 	t.Helper()
 	dsn := disposableDatabase(t)

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { preference, screenshot, signIn } from './support'
 
 const source = `version: 1
 stages: [build, test]
@@ -23,11 +24,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('validate and store a pipeline snapshot', async ({ page }) => {
-  await page.goto('/login')
-  await page.getByLabel('Username').fill('ada')
-  await page.getByLabel('Password').fill('correct horse battery')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('System status', { timeout: 20_000 })
+  await signIn(page)
 
   await page.goto('/configuration')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Configuration')
@@ -36,20 +33,20 @@ test('validate and store a pipeline snapshot', async ({ page }) => {
   await page.getByRole('button', { name: 'Validate' }).click()
   await expect(page.getByRole('article').filter({ hasText: 'build' })).toBeVisible()
   await expect(page.getByRole('article').filter({ hasText: 'test' })).toBeVisible()
-  await page.screenshot({ path: '../artifacts/screenshots/phase-03/configuration-light-1440.png' })
+  await screenshot(page, 'configuration-light-1440.png')
 
   await page.getByRole('button', { name: 'Save' }).click()
   await page.getByRole('button', { name: 'Save' }).last().click()
   await expect(page.getByText('Snapshot stored.')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Dark' }).click()
+  await preference(page, 'Dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await page.screenshot({ path: '../artifacts/screenshots/phase-03/configuration-dark-1440.png' })
-  await page.getByRole('button', { name: 'RU' }).click()
+  await screenshot(page, 'configuration-dark-1440.png')
+  await preference(page, 'RU')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Конфигурация')
   await page.setViewportSize({ width: 1366, height: 768 })
-  await page.screenshot({ path: '../artifacts/screenshots/phase-03/configuration-dark-ru-1366.png' })
+  await screenshot(page, 'configuration-dark-ru-1366.png')
 
   await page.goto('/pipelines')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Not in this build')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pipelines')
 })

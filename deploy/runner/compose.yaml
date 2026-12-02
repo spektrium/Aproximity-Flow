@@ -1,9 +1,14 @@
 services:
   runner:
     build:
-      context: .
+      context: ../..
       dockerfile: deploy/runner/Dockerfile
     command: ["run", "--config", "/etc/aflow/runner.json"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./runner.json:/etc/aflow/runner.json:ro
+      - type: bind
+        source: ../../runner.json
+        target: /etc/aflow/runner.json
+        read_only: true
+        bind:
+          create_host_path: false

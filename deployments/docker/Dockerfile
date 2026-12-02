@@ -27,6 +27,9 @@ RUN apt-get update \
 USER flow:flow
 
 FROM runtime AS server
+USER root
+RUN install -d -m 0700 -o flow -g flow /app/data/artifacts
+USER flow:flow
 COPY --from=build /out/aproximity-server /usr/local/bin/aproximity-server
 COPY --from=web /src/web/dist /app/web
 WORKDIR /app

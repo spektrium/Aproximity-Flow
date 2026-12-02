@@ -2,7 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LogViewer from './LogViewer.vue'
-import { readLogs, type JobAttempt } from '../api/logs'
+import { logDownloadURL, readLogs, type JobAttempt, type LogChunk } from '../api/logs'
 
 const props = defineProps<{ attempts: JobAttempt[] }>()
 const { t } = useI18n()
@@ -10,110 +10,166 @@ const attemptID = ref('')
 const follow = ref(true)
 const lines = ref<{ number: number; text: string; gap: boolean }[]>([])
 const error = ref('')
-let source: EventSource | null = null
+const loading = ref(false)
+const current = computed(() => props.attempts.find(attempt => attempt.id === attemptID.value))
+const active = computed(() => ['leased', 'running'].includes(current.value?.status ?? ''))
+let stream: EventSource | null = null
+let revision = 0
 let cursor = 0
+let number = 0
+let partial = false
+let gapBefore = 0
 
-const attempts = computed(() => props.attempts)
-
-watch(attemptID, () => {
-  void load()
+watch(() => props.attempts, items => {
+  if (!items.some(item => item.id === attemptID.value)) attemptID.value = items.at(-1)?.id ?? ''
+}, { immediate: true })
+watch(attemptID, reload, { immediate: true })
+watch(active, () => {
+  if (!loading.value && current.value) {
+    closeStream()
+    void sync(attemptID.value, revision)
+  }
+})
+onUnmounted(() => {
+  revision++
+  closeStream()
 })
 
-watch(attempts, (items) => {
-  if (!attemptID.value && items.length) attemptID.value = items[items.length - 1]?.id ?? ''
-}, { immediate: true })
+function closeStream() {
+  stream?.close()
+  stream = null
+}
 
-watch(follow, () => connect())
-
-onUnmounted(() => source?.close())
-
-async function load() {
-  source?.close()
+function reload() {
+  revision++
+  closeStream()
   lines.value = []
   cursor = 0
+  number = 0
+  partial = false
+  gapBefore = 0
   error.value = ''
-  if (!attemptID.value) return
-  const result = await readLogs(attemptID.value, 0)
-  if (result.status !== 200 || !result.body) {
-    error.value = t('logs.failed')
-    return
-  }
-  append(result.body.chunks, result.body.gaps)
-  cursor = result.body.next
-  if (follow.value) connect()
+  if (attemptID.value) void sync(attemptID.value, revision)
 }
 
-function append(chunks: { sequence: number; text: string }[], gaps: { before: number }[]) {
-  const gapBefore = new Set(gaps.map((gap) => gap.before))
-  for (const chunk of chunks) {
-    if (gapBefore.has(chunk.sequence)) lines.value.push({ number: chunk.sequence, text: '', gap: true })
-    if (lines.value.some((line) => !line.gap && line.number === chunk.sequence)) continue
-    lines.value.push({ number: chunk.sequence, text: chunk.text, gap: false })
+function append(chunk: LogChunk) {
+  if (chunk.sequence <= cursor) return
+  if (gapBefore === chunk.sequence) {
+    lines.value.push({ number: chunk.sequence, text: '', gap: true })
+    partial = false
+  }
+  const pieces = chunk.text.split('\n')
+  if (partial) {
+    const last = lines.value.at(-1)
+    if (last) last.text += pieces.shift() ?? ''
+  }
+  const complete = chunk.text.endsWith('\n')
+  if (complete) pieces.pop()
+  for (const piece of pieces) lines.value.push({ number: ++number, text: piece.replace(/\r$/, ''), gap: false })
+  partial = !complete
+  cursor = chunk.sequence
+  gapBefore = 0
+}
+
+async function sync(id: string, generation: number) {
+  loading.value = true
+  error.value = ''
+  try {
+    let next = cursor
+    let previous: number
+    do {
+      previous = next
+      const result = await readLogs(id, next)
+      if (generation !== revision) return
+      if (result.status !== 200 || !result.body) throw new Error('logs')
+      const gaps = new Set(result.body.gaps.map(gap => gap.before))
+      for (const chunk of result.body.chunks) {
+        if (gaps.has(chunk.sequence)) gapBefore = chunk.sequence
+        append(chunk)
+      }
+      next = result.body.next
+    } while (next > previous)
+    if (active.value) connect(id)
+  } catch {
+    if (generation === revision) error.value = 'logs.failed'
+  } finally {
+    if (generation === revision) loading.value = false
   }
 }
 
-function connect() {
-  source?.close()
-  if (!follow.value || !attemptID.value) return
-  source = new EventSource(`/api/v1/attempts/${attemptID.value}/logs/stream?after=${cursor}`)
-  source.addEventListener('gap', (event) => {
-    const body = JSON.parse((event as MessageEvent).data) as { before: number }
-    if (!lines.value.some((line) => line.gap && line.number === body.before)) {
-      lines.value.push({ number: body.before, text: '', gap: true })
-    }
+function connect(id: string) {
+  const connection = new EventSource(`/api/v1/attempts/${id}/logs/stream?after=${cursor}`)
+  stream = connection
+  connection.onopen = () => { if (stream === connection) error.value = '' }
+  connection.onerror = () => { if (stream === connection) error.value = 'logs.reconnect' }
+  connection.addEventListener('gap', event => {
+    if (stream === connection) gapBefore = (JSON.parse((event as MessageEvent).data) as { before: number }).before
   })
-  source.onmessage = (event) => {
-    const chunk = JSON.parse(event.data) as { sequence: number; text: string }
-    if (lines.value.some((line) => !line.gap && line.number === chunk.sequence)) return
-    lines.value.push({ number: chunk.sequence, text: chunk.text, gap: false })
-    cursor = chunk.sequence
+  connection.onmessage = event => {
+    if (stream !== connection) return
+    const chunk = JSON.parse(event.data) as LogChunk
+    if (chunk.sequence > cursor + 1) gapBefore = chunk.sequence
+    append(chunk)
   }
-  source.onerror = () => {
-    error.value = t('logs.reconnect')
-  }
-}
-
-function download() {
-  if (!attemptID.value) return
-  window.location.href = `/api/v1/attempts/${attemptID.value}/logs?download=1`
 }
 </script>
 
 <template>
-  <section class="log-panel">
-    <header class="log-tools">
-      <label for="attempt-select">{{ t('logs.attempt') }}</label>
-      <select
-        id="attempt-select"
-        v-model="attemptID"
-      >
-        <option
-          v-for="attempt in attempts"
-          :key="attempt.id"
-          :value="attempt.id"
-        >
-          {{ attempt.number }} · {{ attempt.status }}
-        </option>
-      </select>
-    </header>
-    <p
-      v-if="error"
-      class="caption"
-    >
-      {{ error }}
-    </p>
+  <section
+    class="log-panel"
+    :aria-busy="loading"
+  >
     <p
       v-if="!attempts.length"
-      class="summary"
+      class="summary log-empty"
     >
       {{ t('logs.empty') }}
     </p>
-    <LogViewer
-      v-else
-      :lines="lines"
-      :follow="follow"
-      @follow="follow = $event"
-      @download="download"
-    />
+    <template v-else>
+      <p
+        v-if="error"
+        class="caption log-message"
+        role="status"
+      >
+        {{ t(error) }}
+        <button
+          v-if="error === 'logs.failed'"
+          type="button"
+          class="link-button"
+          @click="reload"
+        >
+          {{ t('status.refresh') }}
+        </button>
+      </p>
+      <LogViewer
+        :key="attemptID"
+        :lines="lines"
+        :follow="follow"
+        :download="attemptID ? logDownloadURL(attemptID) : ''"
+        @follow="follow = $event"
+      >
+        <label class="attempt-control">
+          <span>{{ t('logs.attempt') }}</span>
+          <select
+            v-model="attemptID"
+            class="app-control"
+          >
+            <option
+              v-for="attempt in attempts"
+              :key="attempt.id"
+              :value="attempt.id"
+            >
+              {{ attempt.number }} · {{ t(`engine.state.${attempt.status}`) }}
+            </option>
+          </select>
+        </label>
+      </LogViewer>
+      <p
+        v-if="!loading && !error && !lines.length"
+        class="caption log-message"
+      >
+        {{ t('logs.noOutput') }}
+      </p>
+    </template>
   </section>
 </template>

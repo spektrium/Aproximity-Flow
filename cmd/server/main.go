@@ -243,7 +243,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		WebRoot:   webRoot,
 		Identity:  &identity.Handler{Service: accounts, Log: log, Secure: cfg.Environment == config.EnvProduction},
 		Compiler:  &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
-		Engine:    &engine.Handler{Store: queue, Log: log},
+		Engine:    &engine.Handler{Store: queue, Log: log, PublicURL: cfg.PublicURL},
 		Logs:      &logs.Handler{Store: spool, Log: log},
 		Git:       &git.Handler{Store: connections, Log: log},
 		Variables: &variables.Handler{Store: projectVariables, Log: log},
