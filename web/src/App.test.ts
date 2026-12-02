@@ -87,7 +87,7 @@ describe('system status', () => {
     const button = wrapper.get('button.button')
     expect(button.attributes('disabled')).toBeDefined()
     await button.trigger('click')
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
     release?.()
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('System status')
@@ -109,9 +109,9 @@ describe('system status', () => {
 
   it('keeps a direct product URL unavailable', async () => {
     vi.stubGlobal('fetch', healthy())
-    const wrapper = await mountApp('/projects')
+    const wrapper = await mountApp('/pipelines')
     expect(wrapper.get('h1').text()).toBe('Not in this build')
-    expect(wrapper.text()).toContain('projects')
+    expect(wrapper.text()).toContain('pipelines')
     expect(wrapper.find('button.button').exists()).toBe(false)
     await wrapper.get('a.back').trigger('click')
     await flushPromises()

@@ -53,6 +53,9 @@ func TestCatalogInvariants(t *testing.T) {
 	if !Enabled("platform.health") {
 		t.Fatal("health should be enabled")
 	}
+	if !Enabled("identity") || !Enabled("organizations") || !Enabled("projects") {
+		t.Fatal("identity scope should be enabled")
+	}
 	if Enabled("pipelines") || Enabled("missing") {
 		t.Fatal("planned or unknown capability must stay disabled")
 	}
@@ -72,8 +75,8 @@ func TestListHandler(t *testing.T) {
 		t.Fatalf("items %d", len(body.Items))
 	}
 	for _, feature := range body.Items {
-		if feature.ID == "projects" && (feature.Enabled || feature.Status != StatusPlanned) {
-			t.Fatalf("projects gate %+v", feature)
+		if feature.ID == "pipelines" && (feature.Enabled || feature.Status != StatusPlanned) {
+			t.Fatalf("pipelines gate %+v", feature)
 		}
 	}
 }

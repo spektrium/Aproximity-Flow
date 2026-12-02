@@ -3,10 +3,9 @@ info:
   title: Aproximity Flow API
   version: 0.0.0
   description: |
-    Phase 00 exposes liveness, readiness, the capability catalog, and this document.
-    Product resources are not implemented. Errors use the Error schema.
-    Collection endpoints added later use cursor pagination and UTC timestamps.
-    Authentication is not enforced in this revision.
+    This revision exposes liveness, readiness, the capability catalog, and local identity.
+    Sessions use an HttpOnly cookie. Mutations require the CSRF cookie and X-CSRF-Token.
+    Errors use the Error schema. Timestamps are UTC.
 servers:
   - url: /
 tags:
@@ -16,6 +15,8 @@ tags:
     description: Read-only capability catalog for this build.
   - name: contract
     description: This OpenAPI document.
+  - name: identity
+    description: Local accounts, sessions, organizations, and project permissions.
 paths:
   /healthz:
     get:
@@ -90,14 +91,485 @@ paths:
             application/yaml:
               schema:
                 type: string
+  /api/v1/auth/csrf:
+    get:
+      operationId: issueCSRF
+      tags: [identity]
+      summary: Issue a CSRF token
+      responses:
+        "200":
+          description: Token, also set as the aflow_csrf cookie.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CSRFToken"
+  /api/v1/auth/bootstrap:
+    get:
+      operationId: getBootstrap
+      tags: [identity]
+      summary: Whether first-run setup is still required
+      responses:
+        "200":
+          description: Bootstrap state. This does not create an account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BootstrapStatus"
+    post:
+      operationId: bootstrap
+      tags: [identity]
+      summary: Create the first administrator
+      description: Requires CSRF and AFLOW_BOOTSTRAP_TOKEN. A second call returns bootstrap_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BootstrapRequest"
+      responses:
+        "201":
+          description: Administrator created and session cookie set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserEnvelope"
+        "401":
+          description: The bootstrap token was rejected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: CSRF failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No bootstrap token is configured.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Setup is already complete.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      tags: [identity]
+      summary: Start a session
+      description: Unknown user, bad password, and disabled account return the same error.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Session cookie set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserEnvelope"
+        "401":
+          description: Credentials were not accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: CSRF failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many attempts from this address and username.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      tags: [identity]
+      summary: Revoke the current session
+      responses:
+        "204":
+          description: Session revoked.
+        "401":
+          description: No active session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/me:
+    get:
+      operationId: getMe
+      tags: [identity]
+      summary: Current user
+      responses:
+        "200":
+          description: The signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserEnvelope"
+        "401":
+          description: No active session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: updateMe
+      tags: [identity]
+      summary: Change the display name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              properties:
+                display_name:
+                  type: string
+      responses:
+        "200":
+          description: Updated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserEnvelope"
+  /api/v1/auth/password:
+    post:
+      operationId: changePassword
+      tags: [identity]
+      summary: Change password and rotate the session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password:
+                  type: string
+                new_password:
+                  type: string
+      responses:
+        "200":
+          description: Password changed. Older sessions are revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserEnvelope"
+  /api/v1/auth/sessions:
+    get:
+      operationId: listSessions
+      tags: [identity]
+      summary: List the caller's sessions
+      responses:
+        "200":
+          description: Sessions without secrets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+  /api/v1/auth/sessions/{id}/revoke:
+    post:
+      operationId: revokeSession
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "204":
+          description: Session revoked.
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      tags: [identity]
+      summary: List users
+      description: Platform administrators only.
+      responses:
+        "200":
+          description: Users.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        "403":
+          description: The caller is not a platform administrator.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createUser
+      tags: [identity]
+      summary: Create a user with a one-time password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: User created. temporary_password is shown once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedUser"
+  /api/v1/users/{id}/disable:
+    post:
+      operationId: disableUser
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "204":
+          description: User disabled.
+        "409":
+          description: The caller cannot disable themselves or the last administrator.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/users/{id}/enable:
+    post:
+      operationId: enableUser
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "204":
+          description: User enabled.
+  /api/v1/users/{id}/sessions/revoke:
+    post:
+      operationId: revokeUserSessions
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "204":
+          description: Sessions revoked.
+  /api/v1/organizations:
+    get:
+      operationId: listOrganizations
+      tags: [identity]
+      summary: Organizations visible to the caller
+      responses:
+        "200":
+          description: Memberships.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationList"
+    post:
+      operationId: createOrganization
+      tags: [identity]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        "201":
+          description: Organization created. The caller is the owner.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+  /api/v1/organizations/{id}:
+    get:
+      operationId: getOrganization
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: Organization and members.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationDetail"
+        "404":
+          description: The organization is outside the caller's scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/organizations/{id}/members:
+    post:
+      operationId: addMember
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MembershipRequest"
+      responses:
+        "204":
+          description: Existing user added.
+  /api/v1/organizations/{id}/members/{userID}:
+    patch:
+      operationId: setMemberRole
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - $ref: "#/components/parameters/UserID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [owner, admin, member]
+      responses:
+        "204":
+          description: Role changed.
+        "409":
+          description: The last owner cannot be demoted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: removeMember
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "204":
+          description: Member removed.
+        "409":
+          description: The last owner cannot be removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/organizations/{id}/projects:
+    post:
+      operationId: createProject
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        "201":
+          description: Project created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      tags: [identity]
+      summary: Projects the caller can read
+      responses:
+        "200":
+          description: Projects.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectList"
+  /api/v1/projects/{id}:
+    get:
+      operationId: getProject
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: Project and explicit grants.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectDetail"
+        "404":
+          description: The project is outside the caller's scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/members:
+    post:
+      operationId: grantProject
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectGrantRequest"
+      responses:
+        "204":
+          description: Grant saved.
+  /api/v1/projects/{id}/members/{userID}:
+    delete:
+      operationId: revokeProject
+      tags: [identity]
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "204":
+          description: Grant removed.
 components:
   parameters:
+    UUID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    UserID:
+      name: userID
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     IdempotencyKey:
       name: Idempotency-Key
       in: header
       required: false
       description: |
-        Reserved for later launch and retry operations. Phase 00 endpoints do not read it.
+        Reserved for later launch and retry operations. Current endpoints do not read it.
       schema:
         type: string
         minLength: 1
@@ -129,7 +601,7 @@ components:
           type: string
     Cursor:
       type: object
-      description: Shared cursor page fields. No collection endpoint is implemented in this revision.
+      description: Shared cursor page fields. Identity collections in this revision return the full list.
       properties:
         next_cursor:
           type: string
@@ -214,3 +686,246 @@ components:
           type: array
           items:
             type: string
+    CSRFToken:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+    BootstrapStatus:
+      type: object
+      required: [required, configured]
+      properties:
+        required:
+          type: boolean
+        configured:
+          type: boolean
+    BootstrapRequest:
+      type: object
+      required: [token, username, email, display_name, password]
+      properties:
+        token:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+        display_name:
+          type: string
+        password:
+          type: string
+          format: password
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+        remember:
+          type: boolean
+    User:
+      type: object
+      required: [id, username, email, display_name, platform_role, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+        display_name:
+          type: string
+        platform_role:
+          type: string
+          enum: [admin, member]
+        status:
+          type: string
+          enum: [active, disabled]
+        created_at:
+          type: string
+          format: date-time
+        last_login_at:
+          type: string
+          format: date-time
+    UserEnvelope:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+    UserList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/User"
+    CreateUserRequest:
+      type: object
+      required: [username, email, display_name, platform_role]
+      properties:
+        username:
+          type: string
+        email:
+          type: string
+        display_name:
+          type: string
+        platform_role:
+          type: string
+          enum: [admin, member]
+    CreatedUser:
+      type: object
+      required: [user, temporary_password]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        temporary_password:
+          type: string
+    SessionInfo:
+      type: object
+      required: [id, created_at, expires_at, current]
+      properties:
+        id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+    SessionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionInfo"
+    Organization:
+      type: object
+      required: [id, name, slug, role, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        role:
+          type: string
+          enum: [owner, admin, member]
+        created_at:
+          type: string
+          format: date-time
+    OrganizationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Organization"
+    Member:
+      type: object
+      required: [user_id, username, email, display_name, role]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+        display_name:
+          type: string
+        role:
+          type: string
+          enum: [owner, admin, member]
+    OrganizationDetail:
+      type: object
+      required: [organization, members]
+      properties:
+        organization:
+          $ref: "#/components/schemas/Organization"
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+    MembershipRequest:
+      type: object
+      required: [username, role]
+      properties:
+        username:
+          type: string
+        role:
+          type: string
+          enum: [owner, admin, member]
+    Project:
+      type: object
+      required: [id, organization_id, organization_name, name, slug, role, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        organization_name:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        role:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    ProjectList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Project"
+    ProjectMember:
+      type: object
+      required: [user_id, username, role]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        role:
+          type: string
+          enum: [admin, write, read]
+    ProjectDetail:
+      type: object
+      required: [project, members]
+      properties:
+        project:
+          $ref: "#/components/schemas/Project"
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectMember"
+    ProjectGrantRequest:
+      type: object
+      required: [username, role]
+      properties:
+        username:
+          type: string
+        role:
+          type: string
+          enum: [admin, write, read]

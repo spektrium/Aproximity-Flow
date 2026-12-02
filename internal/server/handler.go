@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/config"
 	"aproximity.dev/flow/internal/platform/features"
@@ -31,6 +32,7 @@ type Options struct {
 	Draining *atomic.Bool
 	OpenAPI  []byte
 	WebRoot  *os.Root
+	Identity *identity.Handler
 }
 
 // NewHandler builds the public HTTP handler.
@@ -66,6 +68,9 @@ func NewHandler(opts Options) http.Handler {
 	r.MethodNotAllowed(httpx.MethodNotAllowed)
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/features", catalog.List)
+		if opts.Identity != nil {
+			opts.Identity.Mount(api)
+		}
 		api.Get("/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")

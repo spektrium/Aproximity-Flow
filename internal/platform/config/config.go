@@ -31,6 +31,9 @@ type Config struct {
 	WebDir            string
 	Environment       string
 	LogLevel          string
+	BootstrapToken    string
+	SessionTTL        time.Duration
+	RememberTTL       time.Duration
 }
 
 // Load reads configuration from environ entries in KEY=VALUE form.
@@ -47,12 +50,13 @@ func Load(environ []string) (Config, error) {
 	}
 
 	cfg := Config{
-		HTTPAddr:      lookup(env, "AFLOW_HTTP_ADDR", ":8080"),
-		DatabaseURL:   lookup(env, "AFLOW_DATABASE_URL", ""),
-		MigrationsDir: lookup(env, "AFLOW_MIGRATIONS_DIR", ""),
-		WebDir:        lookup(env, "AFLOW_WEB_DIR", ""),
-		Environment:   lookup(env, "AFLOW_ENV", EnvDevelopment),
-		LogLevel:      strings.ToLower(lookup(env, "AFLOW_LOG_LEVEL", "info")),
+		HTTPAddr:       lookup(env, "AFLOW_HTTP_ADDR", ":8080"),
+		DatabaseURL:    lookup(env, "AFLOW_DATABASE_URL", ""),
+		MigrationsDir:  lookup(env, "AFLOW_MIGRATIONS_DIR", ""),
+		WebDir:         lookup(env, "AFLOW_WEB_DIR", ""),
+		Environment:    lookup(env, "AFLOW_ENV", EnvDevelopment),
+		LogLevel:       strings.ToLower(lookup(env, "AFLOW_LOG_LEVEL", "info")),
+		BootstrapToken: lookup(env, "AFLOW_BOOTSTRAP_TOKEN", ""),
 	}
 
 	var err error
@@ -78,6 +82,12 @@ func Load(environ []string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.ReadyTimeout, err = lookupDuration(env, "AFLOW_READY_TIMEOUT", 2*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.SessionTTL, err = lookupDuration(env, "AFLOW_SESSION_TTL", 12*time.Hour); err != nil {
+		return Config{}, err
+	}
+	if cfg.RememberTTL, err = lookupDuration(env, "AFLOW_REMEMBER_TTL", 14*24*time.Hour); err != nil {
 		return Config{}, err
 	}
 
@@ -123,6 +133,8 @@ func (c Config) Validate() error {
 		{"AFLOW_WRITE_TIMEOUT", c.WriteTimeout},
 		{"AFLOW_IDLE_TIMEOUT", c.IdleTimeout},
 		{"AFLOW_READY_TIMEOUT", c.ReadyTimeout},
+		{"AFLOW_SESSION_TTL", c.SessionTTL},
+		{"AFLOW_REMEMBER_TTL", c.RememberTTL},
 	} {
 		if item.d <= 0 {
 			return fmt.Errorf("%s must be greater than zero", item.name)

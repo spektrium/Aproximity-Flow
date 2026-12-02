@@ -20,7 +20,7 @@ MVP: локальный вход → Forgejo/Gitea → регистрация Do
 docker compose -f deployments/compose/compose.yaml up --build
 ```
 
-Сервер слушает `:8080`. Compose включает `AFLOW_AUTO_MIGRATE=true` и применяет `migrations/00001_platform_meta.sql`. Проверки: `GET /healthz`, `GET /readyz`. Каталог возможностей: `GET /api/v1/features`. Контракт: `GET /api/v1/openapi.yaml`.
+Сервер слушает `:8080`. Compose включает `AFLOW_AUTO_MIGRATE=true` и применяет миграции. Проверки: `GET /healthz`, `GET /readyz`. Каталог возможностей: `GET /api/v1/features`. Контракт: `GET /api/v1/openapi.yaml`.
 
 Без Compose, из корня репозитория:
 
@@ -32,7 +32,7 @@ go build -o bin/aproximity-runner.exe ./cmd/runner
 bin\aproximity-runner.exe --help
 ```
 
-Миграции вручную: `aproximity-server migrate up`, `migrate status`, `migrate down --yes`. `down` откатывает ровно одну миграцию и удаляет только `platform_meta`.
+Миграции вручную: `aproximity-server migrate up`, `migrate status`, `migrate down --yes`. `down` откатывает ровно одну миграцию.
 
 Клиент:
 
@@ -64,3 +64,15 @@ npm run preview:serve
 ```
 
 Preview открывается на `http://127.0.0.1:4174/preview.html`. Это не продукт: действия меняют только пример в памяти браузера.
+
+## Фаза 02 — локальный вход
+
+`AFLOW_BOOTSTRAP_TOKEN` включает одноразовый `POST /api/v1/auth/bootstrap`. Пустое значение оставляет этот вызов 404. После создания администратора повторный вызов закрыт. Сессия — cookie `aflow_session`. Изменяющие запросы требуют `X-CSRF-Token`.
+
+Восстановление пароля, с аудитом и без передачи пароля аргументом:
+
+```text
+aproximity-server recover --username NAME --yes
+```
+
+Команда печатает новый пароль один раз. Git в первый запуск не входит. Организации и проекты доступны только участникам; администратор платформы не обходит эту границу.

@@ -31,6 +31,7 @@ services:
       AFLOW_AUTO_MIGRATE: "true"
       AFLOW_ENV: development
       AFLOW_WEB_DIR: /app/web
+      AFLOW_BOOTSTRAP_TOKEN: local-bootstrap-token
       AFLOW_LOG_LEVEL: info
     ports:
       - "8080:8080"

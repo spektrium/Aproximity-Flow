@@ -26,25 +26,38 @@ interface Result<T> {
 }
 
 export async function getJSON<T>(path: string): Promise<Result<T>> {
+  return requestJSON<T>(path, 'GET')
+}
+
+export async function sendJSON<T>(path: string, method: string, body: unknown, csrf: string): Promise<Result<T>> {
+  return requestJSON<T>(path, method, body, csrf)
+}
+
+async function requestJSON<T>(path: string, method: string, body?: unknown, csrf?: string): Promise<Result<T>> {
   let response: Response
   try {
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    if (csrf) headers['X-CSRF-Token'] = csrf
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
     response = await fetch(path, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
       cache: 'no-store',
+      credentials: 'same-origin',
     })
   } catch {
     throw new APIClientError(0, 'network', '')
   }
   const requestID = response.headers.get('X-Request-ID') ?? ''
   const text = await response.text()
-  let body: unknown
+  let parsed: unknown
   try {
-    body = text === '' ? null : JSON.parse(text)
+    parsed = text === '' ? null : JSON.parse(text)
   } catch {
     throw new APIClientError(response.status, 'invalid_response', requestID)
   }
-  return { status: response.status, body: body as T, requestID }
+  return { status: response.status, body: parsed as T, requestID }
 }
 
 export function isLiveness(value: unknown): value is Liveness {

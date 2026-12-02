@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/config"
 	"aproximity.dev/flow/internal/platform/db"
@@ -28,12 +29,13 @@ Usage:
   aproximity-server migrate up
   aproximity-server migrate status
   aproximity-server migrate down --yes
+  aproximity-server recover --username NAME --yes
   aproximity-server --version
   aproximity-server --help
 
 The process listens on AFLOW_HTTP_ADDR and connects with AFLOW_DATABASE_URL.
 migrate down rolls back exactly one migration and requires --yes.
-Authentication and product APIs are not part of this command set.
+recover replaces one password, revokes that user's sessions, and prints the new password once.
 `
 
 func main() {
@@ -53,6 +55,8 @@ func run(args []string, stdout, stderr io.Writer, environ []string) int {
 		return 0
 	case "migrate":
 		return migrateCommand(args[1:], stdout, stderr, environ)
+	case "recover":
+		return recoverCommand(args[1:], stdout, stderr, environ)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n%s", args[0], helpText)
 		return 2
@@ -189,6 +193,11 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	}
 	defer pool.Close()
 
+	accounts, err := identity.NewService(pool, cfg.BootstrapToken, cfg.SessionTTL, cfg.RememberTTL)
+	if err != nil {
+		log.Error("identity setup failed", "error", err.Error())
+		return 1
+	}
 	var draining atomic.Bool
 	handler := server.NewHandler(server.Options{
 		Config:   cfg,
@@ -197,6 +206,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Version:  buildinfo.Version,
 		Draining: &draining,
 		WebRoot:  webRoot,
+		Identity: &identity.Handler{Service: accounts, Log: log, Secure: cfg.Environment == config.EnvProduction},
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

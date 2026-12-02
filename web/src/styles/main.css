@@ -491,6 +491,18 @@ th {
   white-space: pre-wrap;
 }
 
+.auth-card { max-width: 440px; margin: 48px auto; }
+.form-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.form-row .field { flex: 1 1 180px; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.plain-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.check { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
+.facts { display: grid; gap: 8px; margin: 0 0 16px; }
+.facts div { display: grid; gap: 2px; }
+.facts dt { color: var(--af-muted); font-size: 12px; }
+.facts dd { margin: 0; }
+.secret { word-break: break-all; }
 .field { display: grid; gap: 4px; margin-bottom: 12px; }
 .field input, .field textarea, .field select {
   min-height: 36px;

@@ -1,9 +1,25 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import LoginView from '../pages/LoginView.vue'
+import OrganizationView from '../pages/OrganizationView.vue'
+import OrganizationsView from '../pages/OrganizationsView.vue'
+import ProfileView from '../pages/ProfileView.vue'
+import ProjectSettingsView from '../pages/ProjectSettingsView.vue'
+import ProjectsView from '../pages/ProjectsView.vue'
+import SetupView from '../pages/SetupView.vue'
 import SystemStatus from '../pages/SystemStatus.vue'
 import UnavailableView from '../pages/UnavailableView.vue'
+import UsersView from '../pages/UsersView.vue'
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', name: 'status', component: SystemStatus },
+  { path: '/login', name: 'login', component: LoginView },
+  { path: '/setup', name: 'setup', component: SetupView },
+  { path: '/profile', name: 'profile', component: ProfileView },
+  { path: '/admin/users', name: 'users', component: UsersView },
+  { path: '/organizations', name: 'organizations', component: OrganizationsView },
+  { path: '/organizations/:id', name: 'organization', component: OrganizationView },
+  { path: '/projects', name: 'projects', component: ProjectsView },
+  { path: '/projects/:id/settings', name: 'project-settings', component: ProjectSettingsView },
   { path: '/:pathMatch(.*)*', name: 'unavailable', component: UnavailableView },
 ]
 

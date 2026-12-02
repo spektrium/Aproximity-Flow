@@ -3,6 +3,18 @@ import { routes } from '../router'
 
 describe('production routes', () => {
   it('keeps unimplemented screens out of the product router', () => {
-    expect(routes.map((route) => route.path)).toEqual(['/', '/:pathMatch(.*)*'])
+    expect(routes.map((route) => route.path)).toEqual([
+      '/',
+      '/login',
+      '/setup',
+      '/profile',
+      '/admin/users',
+      '/organizations',
+      '/organizations/:id',
+      '/projects',
+      '/projects/:id/settings',
+      '/:pathMatch(.*)*',
+    ])
+    expect(routes.map((route) => route.path)).not.toContain('/pipelines')
   })
 })
