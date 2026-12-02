@@ -67,10 +67,17 @@ func TestMigrationReadinessRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 4 || rows[0].Version != 1 || rows[2].Version != 3 || rows[3].Version != 4 || !rows[3].Applied {
+	if len(rows) != 5 || rows[0].Version != 1 || rows[3].Version != 4 || rows[4].Version != 5 || !rows[4].Applied {
 		t.Fatalf("status %+v", rows)
 	}
 
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	afterRunner := getReady(t, handler)
+	if !afterRunner.Ready || afterRunner.Checks.Schema.Phase != "00" {
+		t.Fatalf("after runner rollback: %+v", afterRunner)
+	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}

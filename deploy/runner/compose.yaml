@@ -1,0 +1,9 @@
+services:
+  runner:
+    build:
+      context: .
+      dockerfile: deploy/runner/Dockerfile
+    command: ["run", "--config", "/etc/aflow/runner.json"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runner.json:/etc/aflow/runner.json:ro

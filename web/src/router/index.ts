@@ -7,7 +7,9 @@ import OrganizationView from '../pages/OrganizationView.vue'
 import OrganizationsView from '../pages/OrganizationsView.vue'
 import ProfileView from '../pages/ProfileView.vue'
 import ProjectSettingsView from '../pages/ProjectSettingsView.vue'
+import NewRunnerView from '../pages/NewRunnerView.vue'
 import ProjectsView from '../pages/ProjectsView.vue'
+import RunnersView from '../pages/RunnersView.vue'
 import SetupView from '../pages/SetupView.vue'
 import SystemStatus from '../pages/SystemStatus.vue'
 import UnavailableView from '../pages/UnavailableView.vue'
@@ -26,6 +28,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/configuration', name: 'configuration', component: ConfigurationView },
   { path: '/pipelines', name: 'pipelines', component: PipelinesView },
   { path: '/pipelines/:id', name: 'pipeline', component: PipelineDetailView },
+  { path: '/runners', name: 'runners', component: RunnersView },
+  { path: '/runners/new', name: 'runner-new', component: NewRunnerView },
   { path: '/:pathMatch(.*)*', name: 'unavailable', component: UnavailableView },
 ]
 

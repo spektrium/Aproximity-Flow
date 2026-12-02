@@ -76,7 +76,7 @@ func TestEngineQueueAndLeases(t *testing.T) {
 	}
 	actor := userFrom(t, handler, session)
 	_, token := createRunner(t, queue, actor, org)
-	run, created, err := queue.CreateRun(ctx, actor, mustParse(t, project), "", "test")
+	run, created, err := queue.CreateRun(ctx, actor, mustParse(t, project), "", "test", engine.RunMeta{})
 	if err != nil || !created || run.Status != "queued" {
 		t.Fatalf("run %+v created %v err %v", run.Status, created, err)
 	}
@@ -158,7 +158,7 @@ func TestEngineQueueAndLeases(t *testing.T) {
 
 func TestConcurrentAcquireTakesDistinctJobs(t *testing.T) {
 	queue, actor, project, tokens := engineFixture(t, "version: 1\nstages: [build]\ndefaults:\n  image: alpine:3.22\njobs:\n  alpha:\n    stage: build\n    steps: [{run: echo a}]\n  beta:\n    stage: build\n    steps: [{run: echo b}]\n")
-	run, _, err := queue.CreateRun(context.Background(), actor, project, "", "test")
+	run, _, err := queue.CreateRun(context.Background(), actor, project, "", "test", engine.RunMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func mustParse(t *testing.T, id string) uuid.UUID {
 
 func secondRun(t *testing.T, queue *engine.Store, actor uuid.UUID, project string) engine.Run {
 	t.Helper()
-	run, _, err := queue.CreateRun(context.Background(), actor, mustParse(t, project), "", "test")
+	run, _, err := queue.CreateRun(context.Background(), actor, mustParse(t, project), "", "test", engine.RunMeta{})
 	if err != nil {
 		t.Fatal(err)
 	}

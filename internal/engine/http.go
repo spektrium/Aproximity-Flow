@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -26,6 +28,7 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Use(h.requireSession)
 		protected.Get("/projects/{id}/pipelines", h.list)
 		protected.Get("/pipelines/{id}", h.get)
+		protected.Get("/organizations/{id}/runners", h.listRunners)
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
 			write.Post("/projects/{id}/pipelines", h.create)
@@ -33,8 +36,15 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/jobs/{id}/retry", h.retry)
 			write.Post("/jobs/{id}/play", h.play)
 			write.Post("/organizations/{id}/runners", h.createRunner)
+			write.Post("/runners/{id}/pause", h.pause)
+			write.Post("/runners/{id}/resume", h.resume)
+			write.Post("/runners/{id}/drain", h.drain)
+			write.Post("/runners/{id}/revoke", h.revoke)
+			write.Post("/runners/{id}/enrollments", h.reenroll)
 		})
 	})
+	r.Post("/runner/v1/enroll", h.enroll)
+	r.Post("/runner/v1/heartbeat", h.heartbeat)
 	r.Post("/runner/v1/acquire", h.acquire)
 	r.Post("/runner/v1/start", h.start)
 	r.Post("/runner/v1/renew", h.renew)
@@ -50,7 +60,19 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	run, created, err := h.Store.CreateRun(r.Context(), actor, projectID, r.Header.Get("Idempotency-Key"), httpx.RequestID(r.Context()))
+	var meta RunMeta
+	if r.ContentLength != 0 {
+		var body struct {
+			SHA        string `json:"sha"`
+			Repository string `json:"repository"`
+			Protected  bool   `json:"protected"`
+		}
+		if !readJSON(w, r, &body) {
+			return
+		}
+		meta = RunMeta{SHA: body.SHA, Repository: body.Repository, Protected: body.Protected}
+	}
+	run, created, err := h.Store.CreateRun(r.Context(), actor, projectID, r.Header.Get("Idempotency-Key"), httpx.RequestID(r.Context()), meta)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -143,6 +165,7 @@ func (h *Handler) createRunner(w http.ResponseWriter, r *http.Request) {
 		Name        string   `json:"name"`
 		Tags        []string `json:"tags"`
 		Concurrency int      `json:"concurrency"`
+		Protected   bool     `json:"protected"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -150,12 +173,109 @@ func (h *Handler) createRunner(w http.ResponseWriter, r *http.Request) {
 	if body.Concurrency == 0 {
 		body.Concurrency = 1
 	}
-	runner, token, err := h.Store.CreateRunner(r.Context(), actor, orgID, body.Name, body.Tags, body.Concurrency, httpx.RequestID(r.Context()))
+	runner, token, expires, err := h.Store.CreateEnrollment(r.Context(), actor, orgID, body.Name, body.Tags, body.Concurrency, body.Protected, httpx.RequestID(r.Context()))
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"runner": runner, "token": token})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
+		"runner": runner, "enrollment_token": token, "expires_at": expires.UTC().Format(time.RFC3339),
+		"install": installText(requestScheme(r), r.Host, token),
+	})
+}
+
+func (h *Handler) listRunners(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	items, err := h.Store.ListRunners(r.Context(), actor, orgID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) reenroll(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	token, expires, err := h.Store.Reenroll(r.Context(), actor, id, httpx.RequestID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
+		"enrollment_token": token, "expires_at": expires.UTC().Format(time.RFC3339),
+		"install": installText(requestScheme(r), r.Host, token),
+	})
+}
+
+func (h *Handler) pause(w http.ResponseWriter, r *http.Request)  { h.runnerAdmin(w, r, h.Store.Pause) }
+func (h *Handler) resume(w http.ResponseWriter, r *http.Request) { h.runnerAdmin(w, r, h.Store.Resume) }
+func (h *Handler) drain(w http.ResponseWriter, r *http.Request)  { h.runnerAdmin(w, r, h.Store.Drain) }
+func (h *Handler) revoke(w http.ResponseWriter, r *http.Request) { h.runnerAdmin(w, r, h.Store.Revoke) }
+
+func (h *Handler) runnerAdmin(w http.ResponseWriter, r *http.Request, fn func(context.Context, uuid.UUID, uuid.UUID, string) error) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if err := fn(r.Context(), actor, id, httpx.RequestID(r.Context())); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) enroll(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token    string `json:"token"`
+		Version  string `json:"version"`
+		Protocol int    `json:"protocol"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	credential, runner, err := h.Store.Enroll(r.Context(), body.Token, body.Version, body.Protocol)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"token": credential, "runner": runner, "protocol": ProtocolVersion})
+}
+
+func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
+	token, ok := bearer(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Version  string `json:"version"`
+		Protocol int    `json:"protocol"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := h.Store.Heartbeat(r.Context(), token, body.Version, body.Protocol); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) acquire(w http.ResponseWriter, r *http.Request) {
@@ -163,16 +283,41 @@ func (h *Handler) acquire(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	grant, err := h.Store.Acquire(r.Context(), token)
-	if err != nil {
-		h.fail(w, r, err)
-		return
+	wait := 0
+	if raw := r.URL.Query().Get("wait"); raw != "" {
+		seconds, err := strconv.Atoi(raw)
+		if err != nil || seconds < 0 {
+			httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+			return
+		}
+		if seconds > 25 {
+			seconds = 25
+		}
+		wait = seconds
 	}
-	if grant == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
+	deadline := time.Now().Add(time.Duration(wait) * time.Second)
+	for {
+		grant, err := h.Store.Acquire(r.Context(), token)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if grant != nil {
+			httpx.WriteJSON(w, http.StatusOK, grant)
+			return
+		}
+		if wait == 0 || time.Now().After(deadline) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		timer := time.NewTimer(300 * time.Millisecond)
+		select {
+		case <-r.Context().Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
 	}
-	httpx.WriteJSON(w, http.StatusOK, grant)
 }
 
 func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
@@ -190,12 +335,12 @@ func (h *Handler) renew(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
-	expires, err := h.Store.Renew(r.Context(), token, body.LeaseID, body.FencingEpoch)
+	renewal, err := h.Store.Renew(r.Context(), token, body.LeaseID, body.FencingEpoch)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"expires_at": expires.UTC().Format(time.RFC3339)})
+	httpx.WriteJSON(w, http.StatusOK, renewal)
 }
 
 func (h *Handler) finish(w http.ResponseWriter, r *http.Request) {
@@ -291,12 +436,23 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusConflict, "stale", "The lease is no longer current.")
 	case errors.Is(err, ErrInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+	case errors.Is(err, ErrUnauthenticated):
+		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
+	case errors.Is(err, ErrUnsupported):
+		httpx.WriteError(w, r, http.StatusConflict, "unsupported", "The runner protocol is not supported.")
 	default:
 		if h.Log != nil {
 			h.Log.Error("engine", "request_id", httpx.RequestID(r.Context()), "error", err.Error())
 		}
 		httpx.WriteError(w, r, http.StatusInternalServerError, "internal_error", "The server could not complete the request.")
 	}
+}
+
+func requestScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
+	}
+	return "http"
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, dest any) bool {

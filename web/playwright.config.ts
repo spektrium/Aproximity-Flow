@@ -39,5 +39,10 @@ export default defineConfig({
       testMatch: /engine\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], baseURL: statusURL },
     },
+    {
+      name: 'runner',
+      testMatch: /runner\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: statusURL },
+    },
   ],
 })

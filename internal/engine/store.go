@@ -73,23 +73,46 @@ type Attempt struct {
 
 // Grant is the work a runner acquired.
 type Grant struct {
-	AttemptID    uuid.UUID `json:"attempt_id"`
-	LeaseID      uuid.UUID `json:"lease_id"`
-	JobID        uuid.UUID `json:"job_id"`
-	JobName      string    `json:"job_name"`
-	PipelineID   uuid.UUID `json:"pipeline_id"`
-	FencingEpoch int64     `json:"fencing_epoch"`
-	ExpiresAt    time.Time `json:"expires_at"`
+	AttemptID      uuid.UUID       `json:"attempt_id"`
+	LeaseID        uuid.UUID       `json:"lease_id"`
+	JobID          uuid.UUID       `json:"job_id"`
+	JobName        string          `json:"job_name"`
+	PipelineID     uuid.UUID       `json:"pipeline_id"`
+	FencingEpoch   int64           `json:"fencing_epoch"`
+	ExpiresAt      time.Time       `json:"expires_at"`
+	Image          string          `json:"image"`
+	Steps          []compiler.Step `json:"steps"`
+	TimeoutSeconds int             `json:"timeout_seconds"`
+	Repository     string          `json:"repository,omitempty"`
+	SHA            string          `json:"sha,omitempty"`
+}
+
+// Renewal is a lease extension. CancelRequested tells the runner to stop the container.
+type Renewal struct {
+	ExpiresAt       time.Time `json:"expires_at"`
+	CancelRequested bool      `json:"cancel_requested"`
+}
+
+// RunMeta is optional execution context stored with a run.
+type RunMeta struct {
+	SHA        string
+	Repository string
+	Protected  bool
 }
 
 // Runner is a queue consumer for one organization. It does not execute containers.
 type Runner struct {
-	ID           uuid.UUID `json:"id"`
-	Organization uuid.UUID `json:"organization_id"`
-	Name         string    `json:"name"`
-	Tags         []string  `json:"tags"`
-	Concurrency  int       `json:"concurrency"`
-	Status       string    `json:"status"`
+	ID            uuid.UUID  `json:"id"`
+	Organization  uuid.UUID  `json:"organization_id"`
+	Name          string     `json:"name"`
+	Tags          []string   `json:"tags"`
+	Concurrency   int        `json:"concurrency"`
+	Status        string     `json:"status"`
+	Version       string     `json:"version"`
+	Executor      string     `json:"executor"`
+	Protected     bool       `json:"protected"`
+	Draining      bool       `json:"draining"`
+	LastHeartbeat *time.Time `json:"last_heartbeat,omitempty"`
 }
 
 type jobRow struct {
@@ -108,7 +131,7 @@ type jobRow struct {
 }
 
 // CreateRun queues the project's latest snapshot.
-func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idempotencyKey, requestID string) (Run, bool, error) {
+func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idempotencyKey, requestID string, meta RunMeta) (Run, bool, error) {
 	project, err := s.Accounts.GetProject(ctx, actor, projectID)
 	if err != nil {
 		return Run{}, false, err
@@ -151,9 +174,9 @@ func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idemp
 		runID = uuid.New()
 		now := s.now()
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, created_by, created_at)
-			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7)`,
-			runID, projectID, snapshotID, number, idempotencyKey, actor, now); err != nil {
+			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at)
+			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9)`,
+			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now); err != nil {
 			return err
 		}
 		for _, job := range snapshot.Jobs {
@@ -167,10 +190,14 @@ func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idemp
 			}
 			needs, _ := json.Marshal(nonNil(job.Needs))
 			tags, _ := json.Marshal(nonNil(job.Tags))
+			if job.Steps == nil {
+				job.Steps = []compiler.Step{}
+			}
+			steps, _ := json.Marshal(job.Steps)
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO job_runs (id, pipeline_id, name, stage, status, manual, optional, allow_failure, needs, tags, version, cancel_requested, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, 1, false, $11)`,
-				uuid.New(), runID, job.Name, job.Stage, status, job.Manual, job.Optional, job.AllowFailure, string(needs), string(tags), now); err != nil {
+				INSERT INTO job_runs (id, pipeline_id, name, stage, status, manual, optional, allow_failure, needs, tags, image, steps, timeout_seconds, protected, version, cancel_requested, created_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, 1, false, $15)`,
+				uuid.New(), runID, job.Name, job.Stage, status, job.Manual, job.Optional, job.AllowFailure, string(needs), string(tags), job.Image, string(steps), job.TimeoutSeconds, meta.Protected, now); err != nil {
 				return err
 			}
 		}
@@ -371,6 +398,9 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 			grant = existing
 			return nil
 		}
+		if runner.Draining {
+			return nil
+		}
 		var active int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM leases WHERE runner_id = $1 AND released_at IS NULL AND expires_at > $2`, runner.ID, now).Scan(&active); err != nil {
 			return err
@@ -390,6 +420,7 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 			AND EXISTS (
 				SELECT 1 FROM job_runs j
 				WHERE j.pipeline_id = pr.id AND j.status = 'queued' AND j.cancel_requested = false
+				AND j.protected = $3
 				AND NOT EXISTS (
 					SELECT 1 FROM jsonb_array_elements_text(j.tags) AS tag(value)
 					WHERE tag.value <> ALL ($2::text[])
@@ -397,7 +428,7 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 			)
 			ORDER BY pr.number
 			FOR UPDATE OF pr
-			LIMIT 1`, runner.Organization, runner.Tags).Scan(&pipelineID)
+			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected).Scan(&pipelineID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -407,13 +438,14 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 		err = tx.QueryRow(ctx, `
 			SELECT id, name, version FROM job_runs
 			WHERE pipeline_id = $1 AND status = 'queued' AND cancel_requested = false
+			AND protected = $3
 			AND NOT EXISTS (
 				SELECT 1 FROM jsonb_array_elements_text(tags) AS tag(value)
 				WHERE tag.value <> ALL ($2::text[])
 			)
 			ORDER BY created_at, name
 			FOR UPDATE
-			LIMIT 1`, pipelineID, runner.Tags).Scan(&jobID, &name, &version)
+			LIMIT 1`, pipelineID, runner.Tags, runner.Protected).Scan(&jobID, &name, &version)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -454,7 +486,11 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 		if err := s.refresh(ctx, tx, pipelineID, now); err != nil {
 			return err
 		}
-		grant = &Grant{AttemptID: attemptID, LeaseID: leaseID, JobID: jobID, JobName: name, PipelineID: pipelineID, FencingEpoch: epoch, ExpiresAt: expires}
+		spec, err := s.jobSpec(ctx, tx, jobID)
+		if err != nil {
+			return err
+		}
+		grant = &Grant{AttemptID: attemptID, LeaseID: leaseID, JobID: jobID, JobName: name, PipelineID: pipelineID, FencingEpoch: epoch, ExpiresAt: expires, Image: spec.Image, Steps: spec.Steps, TimeoutSeconds: spec.TimeoutSeconds, Repository: spec.Repository, SHA: spec.SHA}
 		return nil
 	})
 	return grant, err
@@ -484,8 +520,8 @@ func (s *Store) Start(ctx context.Context, token string, attemptID uuid.UUID, ep
 }
 
 // Renew extends a live lease. An expired lease is not renewed.
-func (s *Store) Renew(ctx context.Context, token string, leaseID uuid.UUID, epoch int64) (time.Time, error) {
-	var expires time.Time
+func (s *Store) Renew(ctx context.Context, token string, leaseID uuid.UUID, epoch int64) (Renewal, error) {
+	var renewal Renewal
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		runner, err := s.runner(ctx, tx, token)
 		if err != nil {
@@ -503,11 +539,17 @@ func (s *Store) Renew(ctx context.Context, token string, leaseID uuid.UUID, epoc
 			}
 			return ErrStale
 		}
-		expires = now.Add(s.leaseFor())
-		_, err = tx.Exec(ctx, `UPDATE leases SET expires_at = $2 WHERE id = $1`, leaseID, expires)
-		return err
+		renewal.ExpiresAt = now.Add(s.leaseFor())
+		if _, err = tx.Exec(ctx, `UPDATE leases SET expires_at = $2 WHERE id = $1`, leaseID, renewal.ExpiresAt); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `
+			SELECT j.cancel_requested FROM leases l
+			JOIN job_attempts a ON a.id = l.attempt_id
+			JOIN job_runs j ON j.id = a.job_id
+			WHERE l.id = $1`, leaseID).Scan(&renewal.CancelRequested)
 	})
-	return expires, err
+	return renewal, err
 }
 
 // Finish records a terminal result. A repeated result is idempotent. A stale epoch is rejected.
@@ -652,16 +694,20 @@ func (s *Store) attempt(ctx context.Context, tx pgx.Tx, id uuid.UUID) (attemptRo
 func (s *Store) runner(ctx context.Context, tx pgx.Tx, token string) (Runner, error) {
 	var runner Runner
 	var tags []byte
+	var expiresAt *time.Time
 	err := tx.QueryRow(ctx, `
-		SELECT r.id, r.organization_id, r.name, r.tags, r.concurrency, r.status
+		SELECT r.id, r.organization_id, r.name, r.tags, r.concurrency, r.status, r.protected, r.draining, r.version, r.executor, c.expires_at
 		FROM runners r JOIN runner_credentials c ON c.runner_id = r.id
 		WHERE c.token_hash = $1
-		FOR UPDATE OF r`, identity.TokenHash(token)).Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status)
+		FOR UPDATE OF r`, identity.TokenHash(token)).Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status, &runner.Protected, &runner.Draining, &runner.Version, &runner.Executor, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Runner{}, ErrNotFound
+		return Runner{}, ErrUnauthenticated
 	}
 	if err != nil {
 		return Runner{}, err
+	}
+	if expiresAt != nil && !expiresAt.After(s.now()) {
+		return Runner{}, ErrUnauthenticated
 	}
 	if err := json.Unmarshal(tags, &runner.Tags); err != nil {
 		return Runner{}, err
@@ -671,14 +717,21 @@ func (s *Store) runner(ctx context.Context, tx pgx.Tx, token string) (Runner, er
 
 func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID uuid.UUID, now time.Time) (*Grant, error) {
 	var grant Grant
+	var steps []byte
 	err := tx.QueryRow(ctx, `
-		SELECT a.id, l.id, j.id, j.name, j.pipeline_id, a.fencing_epoch, l.expires_at
+		SELECT a.id, l.id, j.id, j.name, j.pipeline_id, a.fencing_epoch, l.expires_at, j.image, j.steps, j.timeout_seconds, pr.repository, pr.sha
 		FROM leases l
 		JOIN job_attempts a ON a.id = l.attempt_id
 		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
 		WHERE l.runner_id = $1 AND l.released_at IS NULL AND l.expires_at > $2 AND a.status = 'leased'
 		ORDER BY l.expires_at
-		LIMIT 1`, runnerID, now).Scan(&grant.AttemptID, &grant.LeaseID, &grant.JobID, &grant.JobName, &grant.PipelineID, &grant.FencingEpoch, &grant.ExpiresAt)
+		LIMIT 1`, runnerID, now).Scan(&grant.AttemptID, &grant.LeaseID, &grant.JobID, &grant.JobName, &grant.PipelineID, &grant.FencingEpoch, &grant.ExpiresAt, &grant.Image, &steps, &grant.TimeoutSeconds, &grant.Repository, &grant.SHA)
+	if err == nil {
+		if err = json.Unmarshal(steps, &grant.Steps); err != nil {
+			return nil, err
+		}
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -686,6 +739,25 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID uuid.UUID, no
 		return nil, err
 	}
 	return &grant, nil
+}
+
+func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (Grant, error) {
+	var spec Grant
+	var steps []byte
+	err := tx.QueryRow(ctx, `
+		SELECT j.image, j.steps, j.timeout_seconds, pr.repository, pr.sha
+		FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		WHERE j.id = $1`, jobID).Scan(&spec.Image, &steps, &spec.TimeoutSeconds, &spec.Repository, &spec.SHA)
+	if err != nil {
+		return Grant{}, err
+	}
+	if err := json.Unmarshal(steps, &spec.Steps); err != nil {
+		return Grant{}, err
+	}
+	if spec.Steps == nil {
+		spec.Steps = []compiler.Step{}
+	}
+	return spec, nil
 }
 
 func (s *Store) settle(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, now time.Time) error {

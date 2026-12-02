@@ -27,6 +27,7 @@ const items = computed(() => {
       { to: '/projects', label: t('nav.projects'), group: workspace },
       { to: '/configuration', label: t('nav.configuration'), group: workspace },
       { to: '/pipelines', label: t('nav.pipelines'), group: workspace },
+      { to: '/runners', label: t('nav.runners'), group: workspace },
       { to: '/profile', label: t('nav.profile'), group: account },
     )
     if (user.value.platform_role === 'admin') {

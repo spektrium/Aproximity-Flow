@@ -204,6 +204,9 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	if _, err := queue.Recover(ctx); err != nil {
 		log.Warn("lease recovery skipped", "error", err.Error())
 	}
+	if _, err := queue.Sweep(ctx); err != nil {
+		log.Warn("runner sweep skipped", "error", err.Error())
+	}
 	var draining atomic.Bool
 	handler := server.NewHandler(server.Options{
 		Config:   cfg,

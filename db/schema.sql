@@ -111,12 +111,27 @@ CREATE TABLE runners (
     tags jsonb NOT NULL,
     concurrency integer NOT NULL,
     status text NOT NULL,
+    version text NOT NULL DEFAULT '',
+    executor text NOT NULL DEFAULT 'docker',
+    protected boolean NOT NULL DEFAULT false,
+    draining boolean NOT NULL DEFAULT false,
+    last_heartbeat timestamptz,
     created_at timestamptz NOT NULL
 );
 
 CREATE TABLE runner_credentials (
     runner_id uuid PRIMARY KEY REFERENCES runners (id),
     token_hash text NOT NULL UNIQUE,
+    expires_at timestamptz,
+    created_at timestamptz NOT NULL
+);
+
+CREATE TABLE runner_enrollments (
+    id uuid PRIMARY KEY,
+    runner_id uuid NOT NULL REFERENCES runners (id),
+    token_hash text NOT NULL UNIQUE,
+    expires_at timestamptz NOT NULL,
+    consumed_at timestamptz,
     created_at timestamptz NOT NULL
 );
 
@@ -128,6 +143,8 @@ CREATE TABLE pipeline_runs (
     status text NOT NULL,
     cancel_requested boolean NOT NULL,
     idempotency_key text NOT NULL DEFAULT '',
+    sha text NOT NULL DEFAULT '',
+    repository text NOT NULL DEFAULT '',
     created_by uuid NOT NULL REFERENCES users (id),
     created_at timestamptz NOT NULL,
     finished_at timestamptz,
@@ -145,6 +162,10 @@ CREATE TABLE job_runs (
     allow_failure boolean NOT NULL,
     needs jsonb NOT NULL,
     tags jsonb NOT NULL,
+    image text NOT NULL DEFAULT '',
+    steps jsonb NOT NULL DEFAULT '[]'::jsonb,
+    timeout_seconds integer NOT NULL DEFAULT 3600,
+    protected boolean NOT NULL DEFAULT false,
     version integer NOT NULL,
     cancel_requested boolean NOT NULL,
     created_at timestamptz NOT NULL,

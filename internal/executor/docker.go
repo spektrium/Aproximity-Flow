@@ -1,0 +1,141 @@
+// Package executor runs a leased job in a short-lived container.
+package executor
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var (
+	imagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,200}$`)
+	shaPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+// Step is one shell command inside the job container.
+type Step struct {
+	Name string
+	Run  string
+}
+
+// Spec is the work for one attempt. The container does not see the host filesystem.
+type Spec struct {
+	AttemptID  string
+	Image      string
+	Steps      []Step
+	Timeout    time.Duration
+	Repository string
+	SHA        string
+}
+
+// Docker drives the local Docker CLI.
+type Docker struct {
+	Bin string
+}
+
+func (d Docker) bin() string {
+	if d.Bin != "" {
+		return d.Bin
+	}
+	return "docker"
+}
+
+// Run creates a workspace volume, checks out the requested SHA, and runs the steps.
+func (d Docker) Run(ctx context.Context, spec Spec) (int, error) {
+	if err := Validate(spec); err != nil {
+		return 0, err
+	}
+	if spec.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, spec.Timeout)
+		defer cancel()
+	}
+	volume := "aflow-" + spec.AttemptID
+	name := "aflow-job-" + spec.AttemptID
+	d.Cleanup(context.Background(), spec.AttemptID)
+	if err := d.exec(ctx, "volume", "create", volume); err != nil {
+		return 0, err
+	}
+	defer d.Cleanup(context.Background(), spec.AttemptID)
+	if spec.Repository != "" {
+		if err := d.exec(ctx, checkoutArgs(volume, spec.Repository, spec.SHA)...); err != nil {
+			return 1, err
+		}
+	}
+	cmd := exec.CommandContext(ctx, d.bin(), jobArgs(name, volume, spec)...)
+	cmd.WaitDelay = 2 * time.Second
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	if err == nil {
+		return 0, nil
+	}
+	if exit, ok := err.(*exec.ExitError); ok {
+		return exit.ExitCode(), nil
+	}
+	return 1, err
+}
+
+// Cleanup removes the job container and its volume.
+func (d Docker) Cleanup(ctx context.Context, attemptID string) {
+	_ = d.exec(ctx, "rm", "-f", "aflow-job-"+attemptID)
+	_ = d.exec(ctx, "volume", "rm", "-f", "aflow-"+attemptID)
+}
+
+func (d Docker) exec(ctx context.Context, args ...string) error {
+	cmd := exec.CommandContext(ctx, d.bin(), args...)
+	cmd.WaitDelay = 2 * time.Second
+	return cmd.Run()
+}
+
+// Validate rejects images, repositories, and revisions the executor will not pass to Docker.
+func Validate(spec Spec) error {
+	if !imagePattern.MatchString(spec.Image) || spec.AttemptID == "" || strings.Contains(spec.AttemptID, "/") {
+		return fmt.Errorf("invalid job spec")
+	}
+	if spec.Repository == "" && spec.SHA == "" {
+		return nil
+	}
+	if !shaPattern.MatchString(spec.SHA) {
+		return fmt.Errorf("invalid revision")
+	}
+	if !strings.HasPrefix(spec.Repository, "https://") && !strings.HasPrefix(spec.Repository, "http://") {
+		return fmt.Errorf("invalid repository")
+	}
+	if strings.ContainsAny(spec.Repository, " \t\r\n'\"`$") {
+		return fmt.Errorf("invalid repository")
+	}
+	return nil
+}
+
+func jobArgs(name, volume string, spec Spec) []string {
+	return []string{
+		"run", "--name", name, "--network", "none", "--cpus", "1", "--memory", "256m", "--pids-limit", "128",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--label", "aflow.attempt=" + spec.AttemptID, "--label", "aflow.cleanup=1",
+		"-v", volume + ":/workspace", "-w", "/workspace", spec.Image, "sh", "-c", script(spec.Steps),
+	}
+}
+
+func checkoutArgs(volume, repository, sha string) []string {
+	script := `apk add --no-cache git >/dev/null && git clone "$AFLOW_REPO" /workspace && git -C /workspace checkout --detach "$AFLOW_SHA" && chmod -R a+rwX /workspace`
+	return []string{
+		"run", "--rm", "--network", "bridge", "--memory", "512m",
+		"-e", "AFLOW_REPO=" + repository, "-e", "AFLOW_SHA=" + sha,
+		"-v", volume + ":/workspace", "alpine:3.22", "sh", "-c", script,
+	}
+}
+
+func script(steps []Step) string {
+	var builder strings.Builder
+	builder.WriteString("set -eu\n")
+	for _, step := range steps {
+		builder.WriteString(step.Run)
+		builder.WriteByte('\n')
+	}
+	return builder.String()
+}
