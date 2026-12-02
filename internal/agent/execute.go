@@ -59,7 +59,7 @@ func Execute(ctx context.Context, client Client, runner Executor, grant engine.G
 	sink := &chunkWriter{ctx: runCtx, client: client, attemptID: grant.AttemptID.String(), epoch: grant.FencingEpoch}
 	code, err := runner.Run(runCtx, executor.Spec{
 		AttemptID: grant.AttemptID.String(), Image: grant.Image, Steps: steps, Timeout: timeout,
-		Repository: grant.Repository, SHA: grant.SHA,
+		Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env,
 	}, sink)
 	flushErr := sink.Flush()
 	if err == nil {

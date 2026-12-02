@@ -40,8 +40,8 @@ export function getRun(id: string) {
   return getJSON<PipelineRun>(`/api/v1/pipelines/${id}`)
 }
 
-export function createRun(csrf: string, projectID: string) {
-  return sendJSON<PipelineRun>(`/api/v1/projects/${projectID}/pipelines`, 'POST', {}, csrf)
+export function createRun(csrf: string, projectID: string, protectedRun = false) {
+  return sendJSON<PipelineRun>(`/api/v1/projects/${projectID}/pipelines`, 'POST', { protected: protectedRun }, csrf)
 }
 
 export function cancelRun(csrf: string, id: string) {

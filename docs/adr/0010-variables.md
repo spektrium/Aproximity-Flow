@@ -1,0 +1,16 @@
+# ADR 0010 — project variables and protected secrets
+
+Status: accepted
+
+## Context
+Phase 08 connects the existing login, import, runner, pipeline, and log path and adds the variables the jobs need. The compiler still rejects unknown YAML keys, so variables are not part of the pipeline document.
+
+## Decision
+- A project variable has an uppercase name and a value. A plain value is stored as text and sent to every job in the project. A protected value is sealed with AES-GCM under `AFLOW_CREDENTIAL_KEY` and is never returned by the API.
+- A protected value is placed in the job environment only when the run is protected and the runner is protected. A push webhook does not mark a run protected.
+- Log chunks are rewritten before they are stored and again before they are shown. A protected value is replaced with `***`.
+- Creating or deleting a variable requires project write access and is audited without the value. A reader receives 403. A project outside the caller's scope is 404.
+- Names beginning with `AFLOW_` are rejected. Protected values are at least 8 characters and cannot contain a line break.
+
+## Consequences
+Schema phase stays `00`. One rollback drops `variables` and leaves runs, logs, and Git connections in place. A server without the credential key can store plain variables and cannot store or reveal protected ones.

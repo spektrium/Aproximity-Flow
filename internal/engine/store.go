@@ -22,6 +22,8 @@ type Store struct {
 	LeaseFor time.Duration
 	// Changed runs after a committed pipeline change. It must not fail that change.
 	Changed func(ctx context.Context, pipelineID uuid.UUID)
+	// Environment supplies job variables after the lease is committed. A failure hides the grant.
+	Environment func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
 }
 
 func (s *Store) now() time.Time {
@@ -75,18 +77,19 @@ type Attempt struct {
 
 // Grant is the work a runner acquired.
 type Grant struct {
-	AttemptID      uuid.UUID       `json:"attempt_id"`
-	LeaseID        uuid.UUID       `json:"lease_id"`
-	JobID          uuid.UUID       `json:"job_id"`
-	JobName        string          `json:"job_name"`
-	PipelineID     uuid.UUID       `json:"pipeline_id"`
-	FencingEpoch   int64           `json:"fencing_epoch"`
-	ExpiresAt      time.Time       `json:"expires_at"`
-	Image          string          `json:"image"`
-	Steps          []compiler.Step `json:"steps"`
-	TimeoutSeconds int             `json:"timeout_seconds"`
-	Repository     string          `json:"repository,omitempty"`
-	SHA            string          `json:"sha,omitempty"`
+	AttemptID      uuid.UUID         `json:"attempt_id"`
+	LeaseID        uuid.UUID         `json:"lease_id"`
+	JobID          uuid.UUID         `json:"job_id"`
+	JobName        string            `json:"job_name"`
+	PipelineID     uuid.UUID         `json:"pipeline_id"`
+	FencingEpoch   int64             `json:"fencing_epoch"`
+	ExpiresAt      time.Time         `json:"expires_at"`
+	Image          string            `json:"image"`
+	Steps          []compiler.Step   `json:"steps"`
+	TimeoutSeconds int               `json:"timeout_seconds"`
+	Repository     string            `json:"repository,omitempty"`
+	SHA            string            `json:"sha,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
 }
 
 // Renewal is a lease extension. CancelRequested tells the runner to stop the container.
@@ -502,7 +505,10 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 		grant = &Grant{AttemptID: attemptID, LeaseID: leaseID, JobID: jobID, JobName: name, PipelineID: pipelineID, FencingEpoch: epoch, ExpiresAt: expires, Image: spec.Image, Steps: spec.Steps, TimeoutSeconds: spec.TimeoutSeconds, Repository: spec.Repository, SHA: spec.SHA}
 		return nil
 	})
-	return grant, err
+	if err != nil || grant == nil {
+		return grant, err
+	}
+	return grant, s.attachEnv(ctx, grant)
 }
 
 // Start confirms that the runner began the leased attempt.
@@ -752,6 +758,18 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID uuid.UUID, no
 		return nil, err
 	}
 	return &grant, nil
+}
+
+func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
+	if s.Environment == nil {
+		return nil
+	}
+	env, err := s.Environment(ctx, grant.JobID)
+	if err != nil {
+		return err
+	}
+	grant.Env = env
+	return nil
 }
 
 func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (Grant, error) {

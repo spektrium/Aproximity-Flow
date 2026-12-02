@@ -17,6 +17,7 @@ import {
   type Project,
   type ProjectMember,
 } from '../api/identity'
+import VariableList from '../components/VariableList.vue'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
@@ -34,7 +35,7 @@ const missing = ref(false)
 const fields = ref<Record<string, string>>({})
 const removeID = ref('')
 const manage = computed(() => canManage(project.value?.role ?? ''))
-const later = ['git', 'variables', 'secrets', 'runners', 'triggers', 'webhooks', 'retention']
+const later = ['git', 'runners', 'triggers', 'webhooks', 'retention']
 
 async function refresh() {
   error.value = ''
@@ -140,6 +141,12 @@ async function confirmRevoke() {
             >
               {{ t('identity.permissions') }}
             </TabsTrigger>
+            <TabsTrigger value="variables">
+              {{ t('variables.title') }}
+            </TabsTrigger>
+            <TabsTrigger value="secrets">
+              {{ t('variables.secrets') }}
+            </TabsTrigger>
           </TabsList>
           <TabsContent
             class="panel"
@@ -236,6 +243,28 @@ async function confirmRevoke() {
                 </AppButton>
               </li>
             </ul>
+          </TabsContent>
+          <TabsContent
+            class="panel"
+            value="variables"
+          >
+            <VariableList
+              v-if="project"
+              :project-id="project.id"
+              :secret="false"
+              :writable="manage"
+            />
+          </TabsContent>
+          <TabsContent
+            class="panel"
+            value="secrets"
+          >
+            <VariableList
+              v-if="project"
+              :project-id="project.id"
+              :secret="true"
+              :writable="manage"
+            />
           </TabsContent>
         </TabsRoot>
       </template>

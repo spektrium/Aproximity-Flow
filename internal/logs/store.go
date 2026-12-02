@@ -18,6 +18,8 @@ type Store struct {
 	Pool     *pgxpool.Pool
 	Accounts *identity.Service
 	Now      func() time.Time
+	// Redact removes protected values before a chunk is stored or shown.
+	Redact func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error)
 }
 
 func (s *Store) now() time.Time {
@@ -68,6 +70,16 @@ type Attempt struct {
 func (s *Store) Append(ctx context.Context, token string, attemptID uuid.UUID, epoch, sequence int64, payload []byte) (int64, error) {
 	if sequence < 1 || len(payload) == 0 || len(payload) > MaxChunk {
 		return 0, ErrInvalid
+	}
+	if s.Redact != nil {
+		var err error
+		payload, err = s.Redact(ctx, attemptID, payload)
+		if err != nil {
+			return 0, err
+		}
+		if len(payload) == 0 || len(payload) > MaxChunk {
+			return 0, ErrInvalid
+		}
 	}
 	var acked int64
 	err := s.tx(ctx, func(tx pgx.Tx) error {
@@ -150,6 +162,13 @@ func (s *Store) Read(ctx context.Context, actor, attemptID uuid.UUID, after int6
 		}
 		if sequence > previous+1 {
 			page.Gaps = append(page.Gaps, Gap{After: previous, Before: sequence})
+		}
+		if s.Redact != nil {
+			redacted, err := s.Redact(ctx, attemptID, payload)
+			if err != nil {
+				return Page{}, err
+			}
+			payload = redacted
 		}
 		page.Chunks = append(page.Chunks, Chunk{Sequence: sequence, Offset: offset, Text: string(sanitize(payload))})
 		previous = sequence

@@ -218,6 +218,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
 	case errors.Is(err, ErrUnauthenticated):
 		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
+	case errors.Is(err, ErrUnavailable):
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Protected values could not be read.")
 	default:
 		if h.Log != nil {
 			h.Log.Error("logs", "request_id", httpx.RequestID(r.Context()), "error", err.Error())

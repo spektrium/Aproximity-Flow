@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/git"
@@ -24,6 +26,7 @@ import (
 	"aproximity.dev/flow/internal/platform/db"
 	"aproximity.dev/flow/internal/platform/health"
 	"aproximity.dev/flow/internal/server"
+	"aproximity.dev/flow/internal/variables"
 )
 
 const helpText = `Aproximity Flow server
@@ -205,6 +208,15 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	queue := &engine.Store{Pool: pool, Accounts: accounts}
 	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
 	queue.Changed = connections.Publish
+	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey}
+	queue.Environment = projectVariables.ForJob
+	spool := &logs.Store{Pool: pool, Accounts: accounts, Redact: func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
+		out, err := projectVariables.Redact(ctx, attemptID, payload)
+		if errors.Is(err, variables.ErrUnavailable) {
+			return nil, logs.ErrUnavailable
+		}
+		return out, err
+	}}
 	if _, err := queue.Recover(ctx); err != nil {
 		log.Warn("lease recovery skipped", "error", err.Error())
 	}
@@ -213,17 +225,18 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	}
 	var draining atomic.Bool
 	handler := server.NewHandler(server.Options{
-		Config:   cfg,
-		Logger:   log,
-		Store:    health.NewPGStore(pool),
-		Version:  buildinfo.Version,
-		Draining: &draining,
-		WebRoot:  webRoot,
-		Identity: &identity.Handler{Service: accounts, Log: log, Secure: cfg.Environment == config.EnvProduction},
-		Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
-		Engine:   &engine.Handler{Store: queue, Log: log},
-		Logs:     &logs.Handler{Store: &logs.Store{Pool: pool, Accounts: accounts}, Log: log},
-		Git:      &git.Handler{Store: connections, Log: log},
+		Config:    cfg,
+		Logger:    log,
+		Store:     health.NewPGStore(pool),
+		Version:   buildinfo.Version,
+		Draining:  &draining,
+		WebRoot:   webRoot,
+		Identity:  &identity.Handler{Service: accounts, Log: log, Secure: cfg.Environment == config.EnvProduction},
+		Compiler:  &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
+		Engine:    &engine.Handler{Store: queue, Log: log},
+		Logs:      &logs.Handler{Store: spool, Log: log},
+		Git:       &git.Handler{Store: connections, Log: log},
+		Variables: &variables.Handler{Store: projectVariables, Log: log},
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

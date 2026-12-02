@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -30,6 +31,7 @@ type Spec struct {
 	Timeout    time.Duration
 	Repository string
 	SHA        string
+	Env        map[string]string
 }
 
 // Docker drives the local Docker CLI.
@@ -103,6 +105,11 @@ func Validate(spec Spec) error {
 	if !imagePattern.MatchString(spec.Image) || spec.AttemptID == "" || strings.Contains(spec.AttemptID, "/") {
 		return fmt.Errorf("invalid job spec")
 	}
+	for name, value := range spec.Env {
+		if !namePattern.MatchString(name) || strings.ContainsAny(value, "\x00\r\n") {
+			return fmt.Errorf("invalid environment")
+		}
+	}
 	if spec.Repository == "" && spec.SHA == "" {
 		return nil
 	}
@@ -118,13 +125,24 @@ func Validate(spec Spec) error {
 	return nil
 }
 
+var namePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+
 func jobArgs(name, volume string, spec Spec) []string {
-	return []string{
+	args := []string{
 		"run", "--name", name, "--network", "none", "--cpus", "1", "--memory", "256m", "--pids-limit", "128",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--label", "aflow.attempt=" + spec.AttemptID, "--label", "aflow.cleanup=1",
-		"-v", volume + ":/workspace", "-w", "/workspace", spec.Image, "sh", "-c", script(spec.Steps),
 	}
+	names := make([]string, 0, len(spec.Env))
+	for key := range spec.Env {
+		names = append(names, key)
+	}
+	sort.Strings(names)
+	for _, key := range names {
+		args = append(args, "-e", key+"="+spec.Env[key])
+	}
+	args = append(args, "-v", volume+":/workspace", "-w", "/workspace", spec.Image, "sh", "-c", script(spec.Steps))
+	return args
 }
 
 func checkoutArgs(volume, repository, sha string) []string {

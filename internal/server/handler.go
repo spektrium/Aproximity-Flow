@@ -23,24 +23,26 @@ import (
 	"aproximity.dev/flow/internal/platform/features"
 	"aproximity.dev/flow/internal/platform/health"
 	"aproximity.dev/flow/internal/platform/httpx"
+	"aproximity.dev/flow/internal/variables"
 	"aproximity.dev/flow/schemas"
 )
 
 // Options configures the HTTP application.
 type Options struct {
-	Config   config.Config
-	Logger   *slog.Logger
-	Store    health.Store
-	Version  string
-	Now      func() time.Time
-	Draining *atomic.Bool
-	OpenAPI  []byte
-	WebRoot  *os.Root
-	Identity *identity.Handler
-	Compiler *compiler.Handler
-	Engine   *engine.Handler
-	Logs     *logs.Handler
-	Git      *git.Handler
+	Config    config.Config
+	Logger    *slog.Logger
+	Store     health.Store
+	Version   string
+	Now       func() time.Time
+	Draining  *atomic.Bool
+	OpenAPI   []byte
+	WebRoot   *os.Root
+	Identity  *identity.Handler
+	Compiler  *compiler.Handler
+	Engine    *engine.Handler
+	Logs      *logs.Handler
+	Git       *git.Handler
+	Variables *variables.Handler
 }
 
 // NewHandler builds the public HTTP handler.
@@ -90,6 +92,9 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Git != nil {
 			opts.Git.Mount(api)
+		}
+		if opts.Variables != nil {
+			opts.Variables.Mount(api)
 		}
 		api.Get("/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")

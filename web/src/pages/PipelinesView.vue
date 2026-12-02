@@ -18,6 +18,7 @@ const projects = ref<Project[]>([])
 const projectID = ref('')
 const runs = ref<PipelineRun[]>([])
 const pending = ref(false)
+const protectedRun = ref(false)
 const ready = ref(false)
 const projectsReady = ref(false)
 const error = ref('')
@@ -65,7 +66,7 @@ async function run() {
   pending.value = true
   error.value = ''
   try {
-    const result = await createRun(csrf.value, projectID.value)
+    const result = await createRun(csrf.value, projectID.value, protectedRun.value)
     if (result.status === 201 || result.status === 200) {
       await refresh()
       return
@@ -89,13 +90,23 @@ async function run() {
             {{ t('engine.summary') }}
           </p>
         </div>
-        <AppButton
-          :pending="pending"
-          :disabled="!writable()"
-          @click="run"
-        >
-          {{ t('engine.run') }}
-        </AppButton>
+        <div class="row-actions">
+          <label class="check">
+            <input
+              v-model="protectedRun"
+              type="checkbox"
+              :disabled="!writable()"
+            >
+            <span>{{ t('engine.protectedRun') }}</span>
+          </label>
+          <AppButton
+            :pending="pending"
+            :disabled="!writable()"
+            @click="run"
+          >
+            {{ t('engine.run') }}
+          </AppButton>
+        </div>
       </header>
       <p
         v-if="error"

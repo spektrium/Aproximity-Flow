@@ -251,6 +251,20 @@ CREATE TABLE webhook_deliveries (
     CONSTRAINT webhook_deliveries_unique UNIQUE (integration_id, delivery_id)
 );
 
+CREATE TABLE variables (
+    id uuid PRIMARY KEY,
+    project_id uuid NOT NULL REFERENCES projects (id),
+    name text NOT NULL,
+    value text NOT NULL DEFAULT '',
+    ciphertext bytea,
+    key_id text NOT NULL DEFAULT '',
+    protected boolean NOT NULL,
+    created_by uuid NOT NULL REFERENCES users (id),
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL,
+    CONSTRAINT variables_name_unique UNIQUE (project_id, name)
+);
+
 CREATE TABLE event_outbox (
     id uuid PRIMARY KEY,
     pipeline_id uuid NOT NULL REFERENCES pipeline_runs (id),
