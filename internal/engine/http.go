@@ -7,13 +7,18 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/httpx"
+	"aproximity.dev/flow/internal/runnerauth"
 )
 
 // Handler serves pipeline runs and the queue protocol.
@@ -21,6 +26,8 @@ type Handler struct {
 	Store     *Store
 	Log       *slog.Logger
 	PublicURL string
+	Draining  *atomic.Bool
+	AllowHTTP bool
 }
 
 // Mount registers user and runner routes.
@@ -30,6 +37,9 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Get("/projects/{id}/pipelines", h.list)
 		protected.Get("/pipelines/{id}", h.get)
 		protected.Get("/organizations/{id}/runners", h.listRunners)
+		protected.Get("/organizations/{id}/runner-connection", h.runnerConnection)
+		protected.Get("/organizations/{id}/runner-metrics", h.runnerMetrics)
+		protected.Get("/runners/{id}", h.getRunner)
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
 			write.Post("/projects/{id}/pipelines", h.create)
@@ -42,6 +52,7 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/runners/{id}/resume", h.resume)
 			write.Post("/runners/{id}/drain", h.drain)
 			write.Post("/runners/{id}/revoke", h.revoke)
+			write.Delete("/runners/{id}", h.archive)
 			write.Post("/runners/{id}/enrollments", h.reenroll)
 		})
 	})
@@ -51,6 +62,8 @@ func (h *Handler) Mount(r chi.Router) {
 func (h *Handler) MountProtocol(r chi.Router) {
 	r.Post("/runner/v1/enroll", h.enroll)
 	r.Post("/runner/v1/heartbeat", h.heartbeat)
+	r.Post("/runner/v1/diagnose", h.diagnose)
+	r.Post("/runner/v1/release", h.release)
 	r.Post("/runner/v1/acquire", h.acquire)
 	r.Post("/runner/v1/start", h.start)
 	r.Post("/runner/v1/renew", h.renew)
@@ -78,7 +91,12 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		}
 		meta = RunMeta{SHA: body.SHA, Repository: body.Repository, Protected: body.Protected, Trigger: "manual"}
 	}
-	run, created, err := h.Store.CreateRun(r.Context(), actor, projectID, r.Header.Get("Idempotency-Key"), httpx.RequestID(r.Context()), meta)
+	key := r.Header.Get("Idempotency-Key")
+	if len(key) > 256 || strings.HasPrefix(key, "webhook:") || strings.HasPrefix(key, "rerun:") {
+		h.fail(w, r, ErrInvalid)
+		return
+	}
+	run, created, err := h.Store.CreateRun(r.Context(), actor, projectID, key, httpx.RequestID(r.Context()), meta)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -143,7 +161,18 @@ func (h *Handler) rerun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	run, created, err := h.Store.Rerun(r.Context(), actor, id, r.Header.Get("Idempotency-Key"), httpx.RequestID(r.Context()))
+	var body struct {
+		ConfirmUnknown bool `json:"confirm_unknown"`
+	}
+	if r.ContentLength != 0 && !readJSON(w, r, &body) {
+		return
+	}
+	key := r.Header.Get("Idempotency-Key")
+	if len(key) > 256 {
+		h.fail(w, r, ErrInvalid)
+		return
+	}
+	run, created, err := h.Store.RerunConfirmed(r.Context(), actor, id, key, httpx.RequestID(r.Context()), body.ConfirmUnknown)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -162,8 +191,14 @@ func (h *Handler) cancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) retry(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ConfirmUnknown bool `json:"confirm_unknown"`
+	}
+	if r.ContentLength != 0 && !readJSON(w, r, &body) {
+		return
+	}
 	h.mutate(w, r, func(actor, id uuid.UUID) error {
-		return h.Store.Retry(r.Context(), actor, id, httpx.RequestID(r.Context()))
+		return h.Store.RetryJob(r.Context(), actor, id, httpx.RequestID(r.Context()), body.ConfirmUnknown)
 	})
 }
 
@@ -203,6 +238,8 @@ func (h *Handler) createRunner(w http.ResponseWriter, r *http.Request) {
 		Tags        []string `json:"tags"`
 		Concurrency int      `json:"concurrency"`
 		Protected   bool     `json:"protected"`
+		ServerURL   string   `json:"server_url"`
+		CustomCA    bool     `json:"custom_ca"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -210,15 +247,79 @@ func (h *Handler) createRunner(w http.ResponseWriter, r *http.Request) {
 	if body.Concurrency == 0 {
 		body.Concurrency = 1
 	}
-	runner, token, expires, err := h.Store.CreateEnrollment(r.Context(), actor, orgID, body.Name, body.Tags, body.Concurrency, body.Protected, httpx.RequestID(r.Context()))
+	endpoint := body.ServerURL
+	if endpoint == "" {
+		endpoint = h.runnerURL(r)
+	}
+	parsed, err := runnerauth.ParseOrigin(endpoint)
+	if err != nil || len(endpoint) > 1024 || (body.ServerURL != "" && parsed.Scheme == "http" && !h.AllowHTTP) || (body.CustomCA && parsed.Scheme != "https") {
+		h.fail(w, r, ErrInvalid)
+		return
+	}
+	endpoint = parsed.String()
+	runner, token, expires, err := h.Store.CreateEnrollmentForEndpoint(r.Context(), actor, orgID, body.Name, body.Tags, body.Concurrency, body.Protected, httpx.RequestID(r.Context()), endpoint)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
 		"runner": runner, "enrollment_token": token, "expires_at": expires.UTC().Format(time.RFC3339),
-		"install": installText(h.runnerURL(r), token),
+		"install": installText(endpoint, body.CustomCA),
 	})
+}
+
+func (h *Handler) runnerConnection(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if err := h.Store.orgReader(r.Context(), actor, orgID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	endpoint := ""
+	if parsed, err := runnerauth.ParseOrigin(h.PublicURL); err == nil {
+		endpoint = parsed.String()
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"server_url": endpoint, "allow_http": h.AllowHTTP})
+}
+
+func (h *Handler) getRunner(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	runner, err := h.Store.GetRunner(r.Context(), actor, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, runner)
+}
+
+func (h *Handler) runnerMetrics(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	metrics, err := h.Store.GetRunnerMetrics(r.Context(), actor, orgID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, metrics)
 }
 
 func (h *Handler) listRunners(w http.ResponseWriter, r *http.Request) {
@@ -247,14 +348,23 @@ func (h *Handler) reenroll(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	runner, err := h.Store.GetRunner(r.Context(), actor, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	token, expires, err := h.Store.Reenroll(r.Context(), actor, id, httpx.RequestID(r.Context()))
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	endpoint := runner.ServerEndpoint
+	if endpoint == "" {
+		endpoint = h.runnerURL(r)
+	}
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
 		"enrollment_token": token, "expires_at": expires.UTC().Format(time.RFC3339),
-		"install": installText(h.runnerURL(r), token),
+		"install": installText(endpoint, false),
 	})
 }
 
@@ -262,6 +372,9 @@ func (h *Handler) pause(w http.ResponseWriter, r *http.Request)  { h.runnerAdmin
 func (h *Handler) resume(w http.ResponseWriter, r *http.Request) { h.runnerAdmin(w, r, h.Store.Resume) }
 func (h *Handler) drain(w http.ResponseWriter, r *http.Request)  { h.runnerAdmin(w, r, h.Store.Drain) }
 func (h *Handler) revoke(w http.ResponseWriter, r *http.Request) { h.runnerAdmin(w, r, h.Store.Revoke) }
+func (h *Handler) archive(w http.ResponseWriter, r *http.Request) {
+	h.runnerAdmin(w, r, h.Store.Archive)
+}
 
 func (h *Handler) runnerAdmin(w http.ResponseWriter, r *http.Request, fn func(context.Context, uuid.UUID, uuid.UUID, string) error) {
 	actor, ok := h.actor(w, r)
@@ -281,19 +394,22 @@ func (h *Handler) runnerAdmin(w http.ResponseWriter, r *http.Request, fn func(co
 
 func (h *Handler) enroll(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Token    string `json:"token"`
-		Version  string `json:"version"`
-		Protocol int    `json:"protocol"`
+		Token     string    `json:"token"`
+		Version   string    `json:"version"`
+		Protocol  int       `json:"protocol"`
+		RequestID uuid.UUID `json:"registration_request_id"`
+		Proof     string    `json:"registration_proof"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	credential, runner, err := h.Store.Enroll(r.Context(), body.Token, body.Version, body.Protocol)
+	credential, runner, err := h.Store.EnrollWithProof(r.Context(), body.Token, body.Version, body.Protocol, body.RequestID, body.Proof)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"token": credential, "runner": runner, "protocol": ProtocolVersion})
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"token": credential, "runner": runner, "protocol": body.Protocol})
 }
 
 func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
@@ -302,13 +418,51 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Version  string `json:"version"`
-		Protocol int    `json:"protocol"`
+		Version         string `json:"version"`
+		Protocol        int    `json:"protocol"`
+		Draining        bool   `json:"draining"`
+		ExecutorHealthy *bool  `json:"executor_healthy"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if err := h.Store.Heartbeat(r.Context(), token, body.Version, body.Protocol); err != nil {
+	if err := h.Store.HeartbeatSession(r.Context(), token, body.Version, body.Protocol, body.Draining, body.ExecutorHealthy); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if body.Protocol == CurrentProtocolVersion {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"protocol_min": ProtocolVersion, "protocol_max": CurrentProtocolVersion, "compatible": true,
+			"heartbeat_seconds": int(h.Store.heartbeatEvery() / time.Second), "lease_ttl_seconds": int(h.Store.leaseFor() / time.Second),
+			"maintenance": h.Draining != nil && h.Draining.Load(), "server_version": buildinfo.Version,
+		})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) diagnose(w http.ResponseWriter, r *http.Request) {
+	token, ok := bearer(w, r)
+	if !ok {
+		return
+	}
+	err := h.Store.tx(r.Context(), func(tx pgx.Tx) error {
+		_, err := h.Store.authenticatedRunner(r.Context(), tx, token)
+		return err
+	})
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"protocol_min": ProtocolVersion, "protocol_max": CurrentProtocolVersion})
+}
+
+func (h *Handler) release(w http.ResponseWriter, r *http.Request) {
+	token, ok := bearer(w, r)
+	if !ok {
+		return
+	}
+	if err := h.Store.ReleaseSession(r.Context(), token); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -321,6 +475,26 @@ func (h *Handler) acquire(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wait := 0
+	var acquireRequestID uuid.UUID
+	if key := r.Header.Get("Idempotency-Key"); key != "" {
+		var err error
+		acquireRequestID, err = uuid.Parse(key)
+		if err != nil || acquireRequestID == uuid.Nil {
+			h.fail(w, r, ErrInvalid)
+			return
+		}
+	}
+	if r.URL.Query().Get("resume") == "true" {
+		grant, err := h.Store.ReplayAssignment(r.Context(), token, acquireRequestID)
+		if err != nil {
+			h.fail(w, r, err)
+		} else if grant == nil {
+			w.WriteHeader(http.StatusNoContent)
+		} else {
+			httpx.WriteJSON(w, http.StatusOK, grant)
+		}
+		return
+	}
 	if raw := r.URL.Query().Get("wait"); raw != "" {
 		seconds, err := strconv.Atoi(raw)
 		if err != nil || seconds < 0 {
@@ -334,7 +508,12 @@ func (h *Handler) acquire(w http.ResponseWriter, r *http.Request) {
 	}
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
 	for {
-		grant, err := h.Store.Acquire(r.Context(), token)
+		if h.Draining != nil && h.Draining.Load() {
+			w.Header().Set("Retry-After", "5")
+			httpx.WriteError(w, r, http.StatusServiceUnavailable, "maintenance", "The server is draining.")
+			return
+		}
+		grant, err := h.Store.AcquireForRequest(r.Context(), token, acquireRequestID)
 		if err != nil {
 			h.fail(w, r, err)
 			return
@@ -471,12 +650,17 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusConflict, "conflict", "The pipeline changed. Refresh and try again.")
 	case errors.Is(err, ErrStale):
 		httpx.WriteError(w, r, http.StatusConflict, "stale", "The lease is no longer current.")
+	case errors.Is(err, ErrConfirmUnknown):
+		httpx.WriteError(w, r, http.StatusConflict, "confirm_unknown", "The previous command might still be running. Confirm the retry after checking its side effects.")
 	case errors.Is(err, ErrInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
 	case errors.Is(err, ErrUnauthenticated):
 		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
 	case errors.Is(err, ErrUnsupported):
 		httpx.WriteError(w, r, http.StatusConflict, "unsupported", "The runner protocol is not supported.")
+	case errors.Is(err, ErrSessionBusy):
+		w.Header().Set("Retry-After", "5")
+		httpx.WriteError(w, r, http.StatusConflict, "runner_session_busy", "Another process owns this runner identity.")
 	default:
 		if h.Log != nil {
 			h.Log.Error("engine", "request_id", httpx.RequestID(r.Context()), "error", err.Error())

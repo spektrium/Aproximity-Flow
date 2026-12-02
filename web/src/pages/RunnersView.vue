@@ -10,6 +10,7 @@ import AuthGate from '../components/AuthGate.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import NewRunnerView from './NewRunnerView.vue'
+import RunnerDetailView from './RunnerDetailView.vue'
 import { apiCode, canManage } from '../api/identity'
 import { listRunners, runnerAction, type RunnerRecord } from '../api/runners'
 import { useIdentityText } from '../composables/identityText'
@@ -41,19 +42,21 @@ let revision = 0
 let interval: number
 
 const wizardOpen = computed(() => route.name === 'runner-new')
+const detailID = computed(() => route.name === 'runner-detail' && typeof route.params.id === 'string' ? route.params.id : '')
 const manageable = computed(() => canManage(organization.value?.role ?? ''))
 const tags = computed(() => [...new Set(runners.value.flatMap(runner => runner.tags))].sort())
-const online = computed(() => runners.value.filter(runner => runner.status === 'online'))
+const online = computed(() => runners.value.filter(runner => (runner.connectivity ?? runner.status) === 'online' && runner.status !== 'revoked'))
 const stats = computed(() => [
   { icon: 'health', label: t('redesign.online'), value: online.value.length, tone: 'success' },
-  { icon: 'slash', label: t('redesign.offline'), value: runners.value.filter(runner => runner.status === 'offline').length, tone: 'neutral' },
-  { icon: 'runners', label: t('dashboard.slots'), value: online.value.filter(runner => !runner.draining).reduce((sum, runner) => sum + runner.concurrency, 0), tone: 'accent' },
-  { icon: 'dashboard', label: t('redesign.total'), value: runners.value.length, tone: 'accent' },
+  { icon: 'slash', label: t('redesign.offline'), value: runners.value.filter(runner => (runner.connectivity ?? runner.status) === 'offline' && runner.status !== 'revoked').length, tone: 'neutral' },
+  { icon: 'clock', label: t('runners.busy'), value: runners.value.filter(runner => (runner.active_attempts ?? 0) > 0).length, tone: 'warning' },
+  { icon: 'runners', label: t('runners.draining'), value: runners.value.filter(runner => runner.draining).length, tone: 'accent' },
+  { icon: 'dashboard', label: t('dashboard.slots'), value: runners.value.reduce((sum, runner) => sum + (runner.available_slots ?? (runner.status === 'online' && !runner.draining ? runner.concurrency : 0)), 0), tone: 'accent' },
 ])
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase()
   return runners.value.filter(runner =>
-    (!status.value || runner.status === status.value) &&
+    (!status.value || runner.status === status.value || runner.connectivity === status.value || runner.administrative_state === status.value || (status.value === 'busy' && (runner.active_attempts ?? 0) > 0)) &&
     (!tag.value || runner.tags.includes(tag.value)) &&
     (!query || [runner.name, runner.executor, ...runner.tags].some(value => value.toLowerCase().includes(query))),
   )
@@ -74,6 +77,7 @@ watch(wizardOpen, async open => {
   await nextTick()
   document.getElementById('new-runner-link')?.focus()
 })
+watch(detailID, (id, previous) => { if (!id && previous) void refresh() })
 onMounted(() => {
   interval = window.setInterval(() => { if (!wizardOpen.value && !pending.value && !loading.value) void refresh() }, 10000)
 })
@@ -219,7 +223,7 @@ async function act(runner: RunnerRecord, action: RunnerAction) {
               {{ t('redesign.allStatuses') }}
             </option>
             <option
-              v-for="key in ['online', 'offline', 'paused', 'revoked']"
+              v-for="key in ['online', 'offline', 'never_connected', 'degraded', 'paused', 'draining', 'busy', 'revoked']"
               :key="key"
               :value="key"
             >
@@ -261,7 +265,7 @@ async function act(runner: RunnerRecord, action: RunnerAction) {
                   {{ t('runners.tags') }}
                 </th>
                 <th scope="col">
-                  {{ t('runners.slots') }}
+                  {{ t('runners.jobsSlots') }}
                 </th><th scope="col">
                   {{ t('status.version') }}
                 </th>
@@ -281,16 +285,26 @@ async function act(runner: RunnerRecord, action: RunnerAction) {
                 :key="runner.id"
               >
                 <td>
-                  <strong>{{ runner.name }}</strong><small
+                  <RouterLink
+                    class="link-button"
+                    :to="{ name: 'runner-detail', params: { id: runner.id } }"
+                  >{{ runner.name }}</RouterLink><small
                     v-if="runner.protected"
                     class="caption runner-protected"
                   >{{ t('runners.protected') }}</small>
                 </td>
                 <td>
-                  <StatusBadge :status="runner.status" /><small
-                    v-if="runner.draining"
+                  <StatusBadge
+                    v-if="runner.status === 'revoked' || !runner.connectivity || ['online', 'offline'].includes(runner.connectivity)"
+                    :status="runner.status === 'revoked' ? 'revoked' : runner.connectivity ?? runner.status"
+                  />
+                  <span
+                    v-else
+                    class="badge"
+                  >{{ t(`runners.state.${runner.connectivity}`) }}</span><small
+                    v-if="runner.draining || runner.status === 'paused'"
                     class="caption runner-protected"
-                  >{{ t('runners.draining') }}</small>
+                  >{{ t(runner.draining ? 'runners.draining' : 'runners.state.paused') }}</small>
                 </td>
                 <td>{{ runner.executor === 'docker' ? 'Docker' : runner.executor }}</td>
                 <td>
@@ -303,7 +317,7 @@ async function act(runner: RunnerRecord, action: RunnerAction) {
                     class="caption"
                   >—</span>
                 </td>
-                <td>{{ runner.concurrency }}</td><td>{{ runner.version || '—' }}</td><td>{{ formatStamp(runner.last_heartbeat, locale) }}</td>
+                <td>{{ runner.active_attempts === undefined ? runner.concurrency : `${runner.active_attempts} / ${runner.available_slots ?? 0}` }}</td><td>{{ runner.version || '—' }}</td><td>{{ formatStamp(runner.last_heartbeat, locale) }}</td>
                 <td v-if="manageable">
                   <div
                     v-if="runner.status !== 'revoked'"
@@ -354,6 +368,10 @@ async function act(runner: RunnerRecord, action: RunnerAction) {
         </div>
       </template>
       <NewRunnerView v-if="wizardOpen" />
+      <RunnerDetailView
+        v-if="detailID"
+        :id="detailID"
+      />
       <AppModal
         :open="Boolean(confirm)"
         :title="confirm ? `${t(`runners.${confirm.action}Title`)} · ${confirm.runner.name}` : ''"

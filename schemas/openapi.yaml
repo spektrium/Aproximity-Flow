@@ -696,6 +696,11 @@ paths:
           in: header
           schema:
             type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmUnknown"
       responses:
         "200":
           description: The run already created with this key.
@@ -714,7 +719,28 @@ paths:
         "404":
           description: The original run is outside the caller's scope.
         "409":
-          description: The original run has not finished.
+          description: The original run is active or its unknown outcome requires confirmation.
+
+  /api/v1/jobs/{id}/retry:
+    post:
+      operationId: retryJob
+      summary: Queue a new attempt of an existing finished job
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmUnknown"
+      responses:
+        "204":
+          description: The job was returned to the queue.
+        "403":
+          description: Project write permission and CSRF are required.
+        "404":
+          description: The job is outside the caller's scope.
+        "409":
+          description: The job is ineligible or its unknown outcome requires confirmation.
 
   /api/v1/organizations/{id}/runners:
     get:
@@ -739,8 +765,311 @@ paths:
           description: Sign in is required.
         "404":
           description: The organization is outside the caller's scope.
+    post:
+      operationId: createRunner
+      summary: Create a runner and an enrollment token
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 80 }
+                tags: { type: array, items: { type: string } }
+                concurrency: { type: integer, minimum: 1, maximum: 20 }
+                protected: { type: boolean }
+                server_url: { type: string, format: uri }
+                custom_ca: { type: boolean }
+      responses:
+        "201":
+          description: Runner, one-time token and installation instructions.
+        "403":
+          description: Organization administration and CSRF are required.
+  /api/v1/organizations/{id}/runner-connection:
+    get:
+      operationId: runnerConnection
+      summary: Read the deployment's suggested endpoint and cleartext policy
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: Configured connection options.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [server_url, allow_http]
+                properties:
+                  server_url: { type: string }
+                  allow_http: { type: boolean }
+        "404":
+          description: The organization is outside the caller's scope.
+  /api/v1/runners/{id}:
+    get:
+      operationId: getRunner
+      summary: Read a runner in a visible organization
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: Runner and current observed status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Runner"
+        "404":
+          description: The runner is outside the caller's scope.
+    delete:
+      operationId: archiveRunner
+      summary: Remove a revoked runner from management and retain its attempt history
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "204":
+          description: The runner was archived.
+        "403":
+          description: Organization administration and CSRF are required.
+        "409":
+          description: The runner must be revoked and have no live leases.
+  /api/v1/organizations/{id}/runner-metrics:
+    get:
+      operationId: runnerMetrics
+      summary: Read organization-scoped queue and runner gauges
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: Runner, work and stored log counts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  connected_runners: { type: integer }
+                  offline_runners: { type: integer }
+                  active_attempts: { type: integer }
+                  queued_jobs: { type: integer }
+                  unknown_jobs: { type: integer }
+                  lost_attempts: { type: integer }
+                  stored_log_bytes: { type: integer, format: int64 }
+        "404":
+          description: The organization is outside the caller's scope.
+  /runner/v1/enroll:
+    post:
+      operationId: enrollRunnerProtocol
+      summary: Exchange a scoped enrollment token for a runner credential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, protocol, version]
+              properties:
+                token: { type: string }
+                protocol: { type: integer, enum: [1, 2] }
+                version: { type: string }
+                registration_request_id: { type: string, format: uuid }
+                registration_proof:
+                  type: string
+                  description: Base64url-encoded 32-byte random proof required by protocol 2.
+      responses:
+        "201":
+          description: The runner, protocol, and credential. A valid protocol 2 replay returns the same credential.
+        "401":
+          description: The enrollment token is unknown or its runner was revoked.
+        "409":
+          description: Enrollment is expired, already consumed by another request, or incompatible.
+  /runner/v1/heartbeat:
+    post:
+      operationId: runnerHeartbeat
+      summary: Claim or refresh the runner process incarnation
+      security: [{ RunnerCredential: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RunnerSession"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [protocol, version]
+              properties:
+                protocol: { type: integer }
+                version: { type: string }
+                draining: { type: boolean }
+                executor_healthy: { type: boolean }
+      responses:
+        "200":
+          description: Compatibility, intervals and maintenance state for protocol 2.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [protocol_min, protocol_max, compatible, heartbeat_seconds, lease_ttl_seconds, maintenance]
+                properties:
+                  protocol_min: { type: integer }
+                  protocol_max: { type: integer }
+                  compatible: { type: boolean }
+                  heartbeat_seconds: { type: integer }
+                  lease_ttl_seconds: { type: integer }
+                  maintenance: { type: boolean }
+                  server_version: { type: string }
+        "204":
+          description: Legacy protocol 1 heartbeat recorded.
+        "409":
+          description: Another process owns the session or the protocol is incompatible.
+  /runner/v1/acquire:
+    post:
+      operationId: acquireRunnerAssignment
+      summary: Claim a job or replay an existing assignment
+      security: [{ RunnerCredential: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RunnerSession"
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, format: uuid }
+          description: Required on protocol 2 acquire and resume requests.
+        - name: wait
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 25 }
+        - name: resume
+          in: query
+          schema: { type: boolean }
+          description: Lookup of an existing assignment by key for protocol 2 recovery. It never allocates work.
+      responses:
+        "200":
+          description: An assignment and execution plan for the authenticated runner.
+        "204":
+          description: No work or matching assignment.
+        "409":
+          description: The session or the assigned lease is stale.
+        "503":
+          description: The server is in maintenance and has paused new assignments.
+  /runner/v1/start:
+    post:
+      operationId: startRunnerAttempt
+      summary: Acknowledge and start the current attempt
+      security: [{ RunnerCredential: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RunnerSession"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunnerAttemptReference"
+      responses:
+        "204":
+          description: Start recorded, including an identical replay.
+        "409":
+          description: The attempt was canceled before start or the lease is stale.
+  /runner/v1/renew:
+    post:
+      operationId: renewRunnerLease
+      summary: Renew the current lease and read persistent cancellation state
+      security: [{ RunnerCredential: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RunnerSession"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lease_id, fencing_epoch]
+              properties:
+                lease_id: { type: string, format: uuid }
+                fencing_epoch: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Renewal with server deadline, relative TTL, and cancellation state.
+        "409":
+          description: The session or lease is stale.
+  /runner/v1/logs:
+    post:
+      operationId: appendRunnerLog
+      summary: Append or replay a sequenced log chunk
+      security: [{ RunnerCredential: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RunnerSession"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/RunnerAttemptReference"
+                - type: object
+                  required: [sequence, data]
+                  properties:
+                    sequence: { type: integer, format: int64, minimum: 1 }
+                    data: { type: string, format: byte }
+      responses:
+        "200":
+          description: Highest contiguous sequence acknowledged by the server.
+        "409":
+          description: The attempt is stale or the sequence has a conflicting payload.
+  /runner/v1/finish:
+    post:
+      operationId: finishRunnerAttempt
+      summary: Record an immutable terminal result or replay its acknowledgement
+      security: [{ RunnerCredential: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RunnerSession"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/RunnerAttemptReference"
+                - type: object
+                  required: [result]
+                  properties:
+                    result: { type: string, enum: [succeeded, failed, canceled] }
+      responses:
+        "204":
+          description: Terminal result recorded, including an identical replay.
+        "409":
+          description: The lease is stale or the already recorded result differs.
+  /runner/v1/release:
+    post:
+      operationId: releaseRunnerSession
+      summary: Release the current runner session after it drains
+      security: [{ RunnerCredential: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RunnerSession"
+      responses:
+        "204":
+          description: Session released.
+        "409":
+          description: The session is stale or still has an active lease.
+  /runner/v1/diagnose:
+    post:
+      operationId: diagnoseRunnerCredential
+      summary: Verify authentication and read protocol range without claiming a session
+      security: [{ RunnerCredential: [] }]
+      responses:
+        "200":
+          description: The credential is current and the response declares the supported protocol range.
+        "401":
+          description: The credential is invalid or revoked.
 components:
+  securitySchemes:
+    RunnerCredential:
+      type: http
+      scheme: bearer
   parameters:
+    RunnerSession:
+      name: Aflow-Runner-Session
+      in: header
+      description: UUID of the process incarnation. Required for protocol 2 mutations.
+      schema: { type: string, format: uuid }
     UUID:
       name: id
       in: path
@@ -766,6 +1095,18 @@ components:
         minLength: 1
         maxLength: 128
   schemas:
+    RunnerAttemptReference:
+      type: object
+      required: [attempt_id, fencing_epoch]
+      properties:
+        attempt_id: { type: string, format: uuid }
+        fencing_epoch: { type: integer, format: int64 }
+    ConfirmUnknown:
+      type: object
+      properties:
+        confirm_unknown:
+          type: boolean
+          description: Explicitly confirms a repeat after checking the previous attempt's possible side effects.
     Runner:
       type: object
       required: [id, organization_id, name, tags, concurrency, status, version, executor, protected, draining, heartbeat_received]
@@ -786,6 +1127,20 @@ components:
         heartbeat_received:
           type: boolean
           description: The current credential has sent a heartbeat after enrollment.
+        connectivity:
+          type: string
+          enum: [never_connected, online, degraded, offline]
+        administrative_state:
+          type: string
+          enum: [enabled, paused, draining, revoked]
+        capacity_state:
+          type: string
+          enum: [idle, busy, saturated, unavailable]
+        protocol_version: { type: integer }
+        executor_healthy: { type: boolean }
+        active_attempts: { type: integer }
+        available_slots: { type: integer }
+        server_endpoint: { type: string }
     PipelineRun:
       type: object
       required: [id, project_id, number, status, cancel_requested, created_at, jobs]
@@ -832,6 +1187,7 @@ components:
           type: array
           items: { type: string }
         cancel_requested: { type: boolean }
+        queue_reason: { type: string }
         steps:
           type: array
           description: Configured step labels in execution order.

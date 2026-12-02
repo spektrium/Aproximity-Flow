@@ -10,13 +10,14 @@ type JobFact struct {
 }
 
 // PipelineStatus applies the v1 priority:
-// executing work, then queued work, then an explicit cancel, then unknown,
-// then a required failure, then a blocking manual job, then success.
+// executing work, then runnable queued work, then unknown ownership, then an
+// explicit cancel, a required failure, a blocking manual job, or success.
 // An optional manual job does not keep the pipeline blocked.
 // A required failure stays hidden while other work is still active.
 func PipelineStatus(jobs []JobFact, cancelRequested bool) string {
 	executing := false
 	queued := false
+	pending := false
 	unknown := false
 	requiredFailed := false
 	blockingManual := false
@@ -24,8 +25,10 @@ func PipelineStatus(jobs []JobFact, cancelRequested bool) string {
 		switch job.Status {
 		case "leased", "running":
 			executing = true
-		case "queued", "ready", "pending":
+		case "queued", "ready":
 			queued = true
+		case "pending":
+			pending = true
 		case "unknown":
 			unknown = true
 		case "failed":
@@ -43,14 +46,16 @@ func PipelineStatus(jobs []JobFact, cancelRequested bool) string {
 		return "running"
 	case queued:
 		return "queued"
-	case cancelRequested:
-		return "canceled"
 	case unknown:
 		return "unknown"
+	case cancelRequested:
+		return "canceled"
 	case requiredFailed:
 		return "failed"
 	case blockingManual:
 		return "blocked"
+	case pending:
+		return "queued"
 	default:
 		return "succeeded"
 	}

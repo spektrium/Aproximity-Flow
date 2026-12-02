@@ -17,6 +17,7 @@ import (
 
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/runnerauth"
 )
 
 // Store keeps artifact and cache bytes inside one project.
@@ -81,30 +82,46 @@ func (s *Store) Put(ctx context.Context, token string, attemptID uuid.UUID, epoc
 			return File{}, err
 		}
 	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return File{}, err
+	}
+	defer tx.Rollback(ctx)
+	runnerID, err := runnerauth.Lock(ctx, tx, identity.TokenHash(token), s.now)
+	if errors.Is(err, runnerauth.ErrUnauthorized) {
+		return File{}, ErrNotFound
+	}
+	if err != nil {
+		return File{}, err
+	}
 	var projectID, jobID uuid.UUID
 	var name string
 	var compiled []byte
 	var status string
-	err := s.Pool.QueryRow(ctx, `
-		SELECT pr.project_id, j.id, j.name, a.status, s.compiled
+	var expires time.Time
+	err = tx.QueryRow(ctx, `
+		SELECT pr.project_id, j.id, j.name, a.status, s.compiled, l.expires_at
 		FROM job_attempts a
 		JOIN leases l ON l.attempt_id = a.id
-		JOIN runner_credentials c ON c.runner_id = l.runner_id
 		JOIN job_runs j ON j.id = a.job_id
 		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
 		JOIN pipeline_snapshots s ON s.id = pr.snapshot_id
-		WHERE a.id = $1 AND c.token_hash = $2 AND l.fencing_epoch = $3`,
-		attemptID, identity.TokenHash(token), epoch).Scan(&projectID, &jobID, &name, &status, &compiled)
+		WHERE a.id = $1 AND l.runner_id = $2 AND l.fencing_epoch = $3 FOR UPDATE OF a`,
+		attemptID, runnerID, epoch).Scan(&projectID, &jobID, &name, &status, &compiled, &expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return File{}, ErrNotFound
 	}
 	if err != nil {
 		return File{}, err
 	}
-	if status == "lost" || !declared(compiled, name, path) {
+	if status == "lost" || !expires.After(s.now()) || !declared(compiled, name, path) {
 		return File{}, ErrInvalid
 	}
-	return s.insert(ctx, projectID, jobID, attemptID, path, sum, body)
+	item, err := s.insert(ctx, tx, projectID, jobID, attemptID, path, sum, body)
+	if err != nil {
+		return File{}, err
+	}
+	return item, tx.Commit(ctx)
 }
 
 // List returns unexpired artifacts in a visible project.
@@ -272,16 +289,16 @@ func (s *Store) Sweep(ctx context.Context) error {
 	return rows.Err()
 }
 
-func (s *Store) insert(ctx context.Context, projectID, jobID, attemptID uuid.UUID, path, sum string, body []byte) (File, error) {
+func (s *Store) insert(ctx context.Context, tx pgx.Tx, projectID, jobID, attemptID uuid.UUID, path, sum string, body []byte) (File, error) {
 	var used int64
-	if err := s.Pool.QueryRow(ctx, `SELECT coalesce(sum(bytes), 0) FROM artifacts WHERE project_id = $1 AND expires_at > $2`, projectID, s.now()).Scan(&used); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(bytes), 0) FROM artifacts WHERE project_id = $1 AND expires_at > $2`, projectID, s.now()).Scan(&used); err != nil {
 		return File{}, err
 	}
 	if used+int64(len(body)) > MaxProject {
 		return File{}, ErrInvalid
 	}
 	var existing File
-	err := s.Pool.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
 		SELECT id, project_id, job_id, attempt_id, path, bytes, sha256, expires_at
 		FROM artifacts WHERE attempt_id = $1 AND path = $2`, attemptID, path).Scan(
 		&existing.ID, &existing.ProjectID, &existing.JobID, &existing.AttemptID, &existing.Path, &existing.Bytes, &existing.SHA256, &existing.ExpiresAt)
@@ -301,7 +318,7 @@ func (s *Store) insert(ctx context.Context, projectID, jobID, attemptID uuid.UUI
 	if err := s.write(item.ID.String(), body); err != nil {
 		return File{}, err
 	}
-	_, err = s.Pool.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO artifacts (id, project_id, job_id, attempt_id, path, bytes, sha256, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		item.ID, projectID, jobID, attemptID, path, item.Bytes, sum, s.now(), item.ExpiresAt)

@@ -21,12 +21,12 @@ export function cancelRun(csrf: string, id: string) {
   return sendJSON<null>(`/api/v1/pipelines/${id}/cancel`, 'POST', {}, csrf)
 }
 
-export function rerunPipeline(csrf: string, id: string) {
-  return sendJSON<PipelineRun>(`/api/v1/pipelines/${id}/rerun`, 'POST', {}, csrf)
+export function rerunPipeline(csrf: string, id: string, key: string, confirmUnknown: boolean) {
+  return sendJSON<PipelineRun>(`/api/v1/pipelines/${id}/rerun`, 'POST', { confirm_unknown: confirmUnknown }, csrf, key)
 }
 
-export function retryJob(csrf: string, id: string) {
-  return sendJSON<null>(`/api/v1/jobs/${id}/retry`, 'POST', {}, csrf)
+export function retryJob(csrf: string, id: string, confirmUnknown = false) {
+  return sendJSON<null>(`/api/v1/jobs/${id}/retry`, 'POST', { confirm_unknown: confirmUnknown }, csrf)
 }
 
 export function playJob(csrf: string, id: string) {

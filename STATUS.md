@@ -4,6 +4,42 @@
 
 Модуль: `aproximity.dev/flow`. Версии и отложенный реестр возможностей зафиксированы в [ADR 0002](docs/adr/0002-bootstrap.md). Изоляция preview — в [ADR 0003](docs/adr/0003-preview-build.md). Локальный вход — в [ADR 0004](docs/adr/0004-local-identity.md). Компилятор — в [ADR 0005](docs/adr/0005-compiler.md). Очередь выполнения — в [ADR 0006](docs/adr/0006-engine.md). Раннер — в [ADR 0007](docs/adr/0007-runner.md). Журналы — в [ADR 0008](docs/adr/0008-logs.md). Git — в [ADR 0009](docs/adr/0009-git.md). Переменные — в [ADR 0010](docs/adr/0010-variables.md). Артефакты — в [ADR 0011](docs/adr/0011-artifacts.md). OpenAPI дополнен путями идентификации; пробы и каталог возможностей сохранили прежний смысл.
 
+## Надёжность раннеров и восстановление — 2026-12-02
+
+Исходный аудит с проблемами, рисками и тестами находится в [docs/testing/runner-reliability-audit.md](docs/testing/runner-reliability-audit.md). Архитектуру и матрицу совместимости описывают [ADR 0012](docs/adr/0012-runner-recovery.md), [протокол](docs/architecture/runner-protocol.md), [переходы состояний](docs/architecture/execution-state-machine.md), [reconciliation](docs/architecture/reconciliation.md) и [матрица версий](docs/testing/compatibility-matrix.md).
+
+| Изменение | Основные файлы |
+|---|---|
+| Атомарные назначения и неизменяемые результаты, expiry, persistent Cancel, подтверждение `unknown` | `internal/engine/store.go`, `internal/engine/status.go`, `migrations/00011_runner_assignments.sql` |
+| Proof регистрации, incarnation, credential rotation и revoke | `internal/engine/runners.go`, `internal/runnerauth`, `migrations/00012_runner_sessions.sql` |
+| HTTPS, trusted proxies, maintenance и version handshake | `internal/server/runner_protocol.go`, `cmd/runner/transport.go`, `cmd/server/main.go`, `schemas/openapi.yaml` |
+| Durable claim, состояние команды, восстановление Docker и log spool | `cmd/runner/execute.go`, `cmd/runner/spool.go`, `internal/executor/recovery.go`, `internal/logs/store.go` |
+| Git push и запуск в одной транзакции | `internal/git/store.go`, `internal/engine/store.go` |
+| Мастер регистрации, карточка раннера, причины ожидания, агрегаты, диагностика | `web/src/pages/NewRunnerView.vue`, `web/src/pages/RunnersView.vue`, `web/src/pages/RunnerDetailView.vue`, `internal/engine/diagnostics.go`, `cmd/runner/doctor.go` |
+
+`00011` добавляет durable ключ выдачи, время назначения, время продления lease и защиту от второй активной попытки. `00012` добавляет session, минимальный протокол, состояние Docker, выбранный адрес сервера, архивацию и ID запроса регистрации. Для перехода сначала примените миграции и обновите сервер. Для уже работающего v1 раннера дождитесь окончания его текущего lease, затем обновите бинарник, оставив credential и каталог данных. Подробности в [инструкции обновления сервера](docs/operations/server-upgrade.md).
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| `go test ./...`, `go vet ./...`, `go test -race ./...` | Прошли. Интеграционные тесты конкурентной выдачи, replay, fencing и диагностики также запущены с `-race` |
+| `go test -tags=integration -count=1 -v ./tests/integration` | 21 прошёл на PostgreSQL 18.7 с реальным Docker. Opt-in профиль нагрузки выполнен отдельно |
+| Проверки сбоев | Потерянные enrollment, Start, log append и Finish ответы. Смена процесса раннера и отдельно процесса сервера во время выполнения. Подтверждены одна попытка, один старт Docker и единичный вывод |
+| Транспорт | Неизвестная CA и redirect отклоняются. Клиент переживает замену leaf-сертификата той же CA с прежним credential |
+| Frontend | Lint, typecheck, 15 Vitest, production и preview build прошли. 12 Playwright сценариев прошли на собранном сервере, включая мастер, heartbeat v2, диагностику, revoke и архивирование |
+| Развёртывание | Собраны Linux сервер и раннер и Windows CLI. Обе Compose конфигурации проверены. Миграции и откат проверены на отдельной PostgreSQL базе |
+
+Короткая проверка нагрузки на PostgreSQL и Docker запустила по два пайплайна в каждом профиле. В каждом профиле было шесть фактических попыток, без повторных попыток, повторных маркеров и самовольного запуска ручного шага. Цифры относятся к этому стенду и короткому прогону.
+
+| Раннеры | Время обработки | p95 от создания job до выдачи | p95 доставки тестового маркера | Пик соединений пула | Пик локального spool по выборкам |
+|---|---:|---:|---:|---:|---:|
+| 1 | 14,66 с | 12,84 с | 0,53 с | 2 | 8214 байт |
+| 3 | 5,92 с | 3,52 с | 0,48 с | 3 | 16435 байт |
+| 10 | 6,94 с | 2,25 с | 0,17 с | 6 | 16428 байт |
+
+Порядок воспроизведения, fault-инъекции и измерения описаны в [docs/testing/fault-injection.md](docs/testing/fault-injection.md). Скриншоты интерфейса хранятся в [artifacts/screenshots/runner-reliability/](artifacts/screenshots/runner-reliability/). Отдельно зафиксированы [границы реализации и незавершённая эксплуатационная приёмка](KNOWN_LIMITATIONS.md).
+
 ## Визуальная полировка — 2026-12-02
 
 Перед изменениями снята рабочая сборка в Chromium. Кадры сверены с оригиналами и новыми high-fidelity референсами Aproximity Flow. Этот этап охватывает App Shell, Sidebar и детали запуска. По сравнению с исходной сборкой светлая тема разделяет фон, навигацию, белые панели и вложенные поверхности. Группы навигации имеют вложенные ссылки, линии и сохранённое состояние. Активный маршрут раскрывает родительские группы, а проект получает контекстные ссылки из видимых пользователю данных. Навигация в компактном режиме использует иконки Lucide с подсказками.

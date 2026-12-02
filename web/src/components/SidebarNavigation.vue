@@ -81,7 +81,7 @@ const groups = computed(() => {
     ]),
     items('infrastructure', [
       section('runners', t('nav.runners'), 'runners', [
-        path('runner-list', t('nav.runners'), 'runners', '/runners'),
+        path('runner-list', t('nav.runners'), 'runners', '/runners', route.name === 'runners' || route.name === 'runner-detail'),
         ...(orgManager ? [path('runner-new', t('runners.new'), 'plus', '/runners/new')] : []),
       ]),
     ]),

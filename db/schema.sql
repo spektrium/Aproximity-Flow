@@ -115,6 +115,12 @@ CREATE TABLE runners (
     executor text NOT NULL DEFAULT 'docker',
     protected boolean NOT NULL DEFAULT false,
     draining boolean NOT NULL DEFAULT false,
+    session_id uuid,
+    session_draining boolean NOT NULL DEFAULT false,
+    protocol_floor integer NOT NULL DEFAULT 1,
+    executor_healthy boolean,
+    server_endpoint text NOT NULL DEFAULT '',
+    archived_at timestamptz,
     last_heartbeat timestamptz,
     created_at timestamptz NOT NULL
 );
@@ -131,6 +137,7 @@ CREATE TABLE runner_enrollments (
     runner_id uuid NOT NULL REFERENCES runners (id),
     token_hash text NOT NULL UNIQUE,
     expires_at timestamptz NOT NULL,
+    registration_request_id uuid,
     consumed_at timestamptz,
     created_at timestamptz NOT NULL
 );
@@ -194,8 +201,15 @@ CREATE TABLE leases (
     runner_id uuid NOT NULL REFERENCES runners (id),
     fencing_epoch bigint NOT NULL,
     expires_at timestamptz NOT NULL,
-    released_at timestamptz
+    released_at timestamptz,
+    acquire_request_id uuid,
+    issued_at timestamptz NOT NULL DEFAULT now(),
+    renewed_at timestamptz
 );
+
+CREATE UNIQUE INDEX leases_acquire_request_idx ON leases (runner_id, acquire_request_id) WHERE acquire_request_id IS NOT NULL;
+CREATE INDEX leases_open_expiry_idx ON leases (expires_at) WHERE released_at IS NULL;
+CREATE UNIQUE INDEX job_attempts_active_job_idx ON job_attempts (job_id) WHERE status IN ('leased', 'running');
 
 CREATE TABLE log_chunks (
     attempt_id uuid NOT NULL REFERENCES job_attempts (id),

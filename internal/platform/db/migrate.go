@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 
 	"aproximity.dev/flow/migrations"
 )
@@ -109,7 +110,11 @@ func withProvider(ctx context.Context, databaseURL string, files fs.FS, fn func(
 		return errors.New("database is not reachable")
 	}
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files)
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return fmt.Errorf("migration lock: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files, goose.WithSessionLocker(locker))
 	if err != nil {
 		return fmt.Errorf("migration provider: %w", err)
 	}

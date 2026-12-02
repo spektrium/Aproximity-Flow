@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/runnerauth"
 )
 
 // Store is the durable log spool.
@@ -83,15 +84,22 @@ func (s *Store) Append(ctx context.Context, token string, attemptID uuid.UUID, e
 	}
 	var acked int64
 	err := s.tx(ctx, func(tx pgx.Tx) error {
+		runnerID, err := runnerauth.Lock(ctx, tx, identity.TokenHash(token), s.now)
+		if errors.Is(err, runnerauth.ErrUnauthorized) {
+			return ErrUnauthenticated
+		}
+		if err != nil {
+			return err
+		}
 		var storedEpoch int64
 		var status string
-		err := tx.QueryRow(ctx, `
-			SELECT l.fencing_epoch, a.status
+		var expires time.Time
+		err = tx.QueryRow(ctx, `
+			SELECT l.fencing_epoch, a.status, l.expires_at
 			FROM job_attempts a
 			JOIN leases l ON l.attempt_id = a.id
-			JOIN runner_credentials c ON c.runner_id = l.runner_id
-			WHERE a.id = $1 AND c.token_hash = $2
-			FOR UPDATE OF a`, attemptID, identity.TokenHash(token)).Scan(&storedEpoch, &status)
+			WHERE a.id = $1 AND l.runner_id = $2
+			FOR UPDATE OF a`, attemptID, runnerID).Scan(&storedEpoch, &status, &expires)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthenticated
 		}
@@ -113,6 +121,9 @@ func (s *Store) Append(ctx context.Context, token string, attemptID uuid.UUID, e
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		if (status != "leased" && status != "running") || !expires.After(s.now()) {
+			return ErrStale
+		}
 		var used int64
 		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(octet_length(payload)), 0) FROM log_chunks WHERE attempt_id = $1`, attemptID).Scan(&used); err != nil {
 			return err
@@ -127,6 +138,10 @@ func (s *Store) Append(ctx context.Context, token string, attemptID uuid.UUID, e
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO log_chunks (attempt_id, sequence, byte_offset, payload, created_at)
 			VALUES ($1, $2, $3, $4, $5)`, attemptID, sequence, offset, payload, s.now()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE log_chunks SET byte_offset = byte_offset + $3
+			WHERE attempt_id = $1 AND sequence > $2`, attemptID, sequence, len(payload)); err != nil {
 			return err
 		}
 		acked, err = s.ack(ctx, tx, attemptID)

@@ -3,12 +3,18 @@ services:
     build:
       context: ../..
       dockerfile: deploy/runner/Dockerfile
-    command: ["run", "--config", "/etc/aflow/runner.json"]
+    command: ["run", "--config", "/etc/aflow/runner.json", "--data-dir", "/var/lib/aflow/state"]
+    restart: "on-failure:5"
+    stop_grace_period: 75s
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - runner-state:/var/lib/aflow
       - type: bind
         source: ../../runner.json
         target: /etc/aflow/runner.json
         read_only: true
         bind:
           create_host_path: false
+
+volumes:
+  runner-state:

@@ -1,0 +1,18 @@
+# ADR 0012 — Durable runner execution and recovery
+
+Status: accepted
+
+## Context
+
+Infrastructure jobs may have irreversible or externally visible effects. A disconnection, expired lease or missing HTTP reply cannot establish that the job never performed them. Existing installations have runner credentials and leases already stored in PostgreSQL.
+
+## Decision
+
+- Retain the outbound HTTP control/execution planes. Persist request IDs and lease timestamps in PostgreSQL. Serialize transitions in pipeline, attempt and lease order. A lost lease closes the old attempt and leaves the job `unknown`.
+- Introduce protocol 2 with unchanged routes and optional compatibility for protocol 1 identities. The runner persists its claim and launch intent before invoking Docker. A separate process session protects mutations and is taken over only after heartbeat timeout or release.
+- Observe detached Docker containers using labels for server instance, runner, assignment and attempt. Save terminal outcome and exact pending log chunk before transmission. Cleanup always checks ownership and requires an acknowledged result.
+- Atomically commit verified Git delivery records with their runs. Distinct Git integrations have separate delivery namespaces. Connections only turn signed `push` events into pipeline runs.
+
+## Consequences
+
+Recovery follows the original attempt until ownership expires or the result is acknowledged. Unknown results require an explicit operator decision after consulting the external system. External deployment locks and exactly-once behavior remain outside the lease contract. Migrations 00011 and 00012 are additive on upgrade. Downgrade drops local-recovery associations in the server schema and requires drained runners and a tested backup.

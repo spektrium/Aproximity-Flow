@@ -38,7 +38,10 @@ const pending = ref('')
 const error = ref('')
 const loadError = ref('')
 const missing = ref(false)
-const confirmAction = ref<'cancel' | 'rerun'>()
+const confirmAction = ref<'cancel' | 'rerun' | 'retry'>()
+const confirmJobId = ref<string>()
+const rerunKey = ref<string>()
+const unknownBody = 'polish.unknownRetryBody'
 const artifacts = ref<ArtifactFile[]>([])
 const artifactsLoading = ref(false)
 const artifactsError = ref('')
@@ -97,6 +100,8 @@ watch([() => route.params.id, () => session.user?.id], ([id, userID]) => {
   pending.value = ''
   missing.value = false
   confirmAction.value = undefined
+  confirmJobId.value = undefined
+  rerunKey.value = undefined
   if (typeof id === 'string' && userID) void refresh(id, generation)
 }, { immediate: true })
 
@@ -185,9 +190,20 @@ async function handleMenu(action: string) {
   }
 }
 function actOnJob(kind: 'play' | 'retry', id: string) {
-  return act(kind, orderedJobs.value.find(job => job.id === id))
+  const job = orderedJobs.value.find(item => item.id === id)
+  if (kind === 'retry' && job?.status === 'unknown') {
+    confirmJobId.value = id
+    confirmAction.value = 'retry'
+    return
+  }
+  return act(kind, job)
 }
-async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', job?: JobRun) {
+function confirmOperation() {
+  if (!confirmAction.value) return
+  const job = confirmAction.value === 'retry' ? orderedJobs.value.find(item => item.id === confirmJobId.value) : undefined
+  void act(confirmAction.value, job, confirmAction.value === 'retry' || run.value?.status === 'unknown')
+}
+async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', job?: JobRun, confirmUnknown = false) {
   if (pending.value || !run.value || !writable.value) return
   if (kind === 'cancel' && !cancelable.value) return
   if (kind === 'retry' && (!job || !canRetry(job))) return
@@ -199,10 +215,12 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
   window.clearTimeout(timer)
   pending.value = job?.id ?? kind
   confirmAction.value = undefined
+  confirmJobId.value = undefined
   error.value = ''
   try {
     if (kind === 'rerun') {
-      const result = await rerunPipeline(session.csrf, id)
+      rerunKey.value ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+      const result = await rerunPipeline(session.csrf, id, rerunKey.value, confirmUnknown)
       if (current !== generation) return
       if ((result.status === 200 || result.status === 201) && result.body?.id) {
         toasts.push('success', t('redesign.actionDone'))
@@ -216,7 +234,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
       else toasts.push('success', t('redesign.actionDone'))
     } else {
       const result = kind === 'cancel' ? await cancelRun(session.csrf, id)
-        : kind === 'retry' ? await retryJob(session.csrf, job!.id) : await playJob(session.csrf, job!.id)
+        : kind === 'retry' ? await retryJob(session.csrf, job!.id, confirmUnknown) : await playJob(session.csrf, job!.id)
       if (current !== generation) return
       if (result.status === 204) toasts.push('success', t('redesign.actionDone'))
       else error.value = errorText(apiCode(result.body) || 'unknown')
@@ -548,8 +566,8 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
       </template>
       <AppModal
         :open="Boolean(confirmAction)"
-        :title="t(confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancelTitle')"
-        :description="t(confirmAction === 'rerun' ? 'polish.rerunBody' : 'engine.cancelBody')"
+        :title="t(confirmAction === 'retry' ? 'engine.retry' : confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancelTitle')"
+        :description="t(confirmAction === 'retry' || (confirmAction === 'rerun' && run?.status === 'unknown') ? unknownBody : confirmAction === 'rerun' ? 'polish.rerunBody' : 'engine.cancelBody')"
         @update:open="!$event && (confirmAction = undefined)"
       >
         <div class="modal-actions">
@@ -562,9 +580,9 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
           <AppButton
             :variant="confirmAction === 'rerun' ? 'primary' : 'danger'"
             :pending="pending === confirmAction"
-            @click="confirmAction && act(confirmAction)"
+            @click="confirmOperation"
           >
-            {{ t(confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancel') }}
+            {{ t(confirmAction === 'retry' ? 'engine.retry' : confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancel') }}
           </AppButton>
         </div>
       </AppModal>

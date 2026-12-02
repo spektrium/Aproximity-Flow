@@ -94,6 +94,7 @@ jobs:
           AFLOW_HTTP_ADDR: 127.0.0.1:3000
           AFLOW_E2E_BASE_URL: http://127.0.0.1:3000
           AFLOW_AUTO_MIGRATE: "true"
+          AFLOW_RUNNER_ALLOW_HTTP: "true"
           AFLOW_WEB_DIR: web/dist
           AFLOW_BOOTSTRAP_TOKEN: local-bootstrap-token
         run: |

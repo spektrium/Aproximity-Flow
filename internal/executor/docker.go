@@ -3,6 +3,7 @@ package executor
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
@@ -58,9 +59,11 @@ func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, erro
 	}
 	volume := "aflow-" + spec.AttemptID
 	name := "aflow-job-" + spec.AttemptID
-	d.Cleanup(context.Background(), spec.AttemptID)
-	if err := d.exec(ctx, "volume", "create", volume); err != nil {
+	if err := d.exec(ctx, "volume", "create", "--label", "aflow.attempt="+spec.AttemptID, volume); err != nil {
 		return 0, err
+	}
+	if label, err := d.output(ctx, "volume", "inspect", "--format", `{{index .Labels "aflow.attempt"}}`, volume); err != nil || strings.TrimSpace(string(label)) != spec.AttemptID {
+		return 0, ErrResourceOwnership
 	}
 	defer d.Cleanup(context.Background(), spec.AttemptID)
 	if spec.Repository != "" {
@@ -71,11 +74,23 @@ func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, erro
 	if output == nil {
 		output = io.Discard
 	}
-	cmd := exec.CommandContext(ctx, d.bin(), jobArgs(name, volume, spec)...)
+	// Let Docker settle create even if cancellation arrives. Killing an in-flight
+	// docker run can leave a newly created container behind after cleanup finishes.
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	err := d.createJob(ctx, spec.Image, jobArgs(name, volume, spec)[1:])
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	if err != nil {
+		return 1, err
+	}
+	cmd := exec.CommandContext(ctx, d.bin(), "start", "--attach", name)
 	cmd.Stdout = output
 	cmd.Stderr = output
 	cmd.WaitDelay = 2 * time.Second
-	err := cmd.Run()
+	err = cmd.Run()
 	if ctx.Err() != nil {
 		return 0, ctx.Err()
 	}
@@ -90,8 +105,36 @@ func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, erro
 
 // Cleanup removes the job container and its volume.
 func (d Docker) Cleanup(ctx context.Context, attemptID string) {
-	_ = d.exec(ctx, "rm", "-f", "aflow-job-"+attemptID)
-	_ = d.exec(ctx, "volume", "rm", "-f", "aflow-"+attemptID)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	container := "aflow-job-" + attemptID
+	if raw, err := d.output(ctx, "container", "inspect", "--format", "{{json .}}", container); err == nil {
+		var resource struct {
+			ID     string
+			Config struct{ Labels map[string]string }
+		}
+		if json.Unmarshal(raw, &resource) == nil && len(resource.ID) == 64 && resource.Config.Labels["aflow.attempt"] == attemptID && resource.Config.Labels["aflow.cleanup"] == "1" {
+			_ = d.exec(ctx, "container", "rm", "-f", resource.ID)
+		}
+	}
+	volume := "aflow-" + attemptID
+	if label, err := d.output(ctx, "volume", "inspect", "--format", `{{index .Labels "aflow.attempt"}}`, volume); err == nil && strings.TrimSpace(string(label)) == attemptID {
+		_ = d.exec(ctx, "volume", "rm", volume)
+	}
+}
+
+func (d Docker) createJob(ctx context.Context, image string, args []string) error {
+	if err := d.exec(ctx, "image", "inspect", image); err != nil {
+		if err := d.exec(ctx, "pull", image); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	creation, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer stop()
+	return d.exec(creation, append([]string{"create", "--pull", "never"}, args...)...)
 }
 
 func (d Docker) exec(ctx context.Context, args ...string) error {
@@ -128,11 +171,15 @@ func Validate(spec Spec) error {
 var namePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 
 func jobArgs(name, volume string, spec Spec) []string {
+	return configuredJobArgs(name, volume, spec, []string{"--label", "aflow.attempt=" + spec.AttemptID, "--label", "aflow.cleanup=1"}, script(spec.Steps))
+}
+
+func configuredJobArgs(name, volume string, spec Spec, labels []string, command string) []string {
 	args := []string{
 		"run", "--name", name, "--network", "none", "--cpus", "1", "--memory", "256m", "--pids-limit", "128",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"--label", "aflow.attempt=" + spec.AttemptID, "--label", "aflow.cleanup=1",
 	}
+	args = append(args, labels...)
 	names := make([]string, 0, len(spec.Env))
 	for key := range spec.Env {
 		names = append(names, key)
@@ -141,7 +188,7 @@ func jobArgs(name, volume string, spec Spec) []string {
 	for _, key := range names {
 		args = append(args, "-e", key+"="+spec.Env[key])
 	}
-	args = append(args, "-v", volume+":/workspace", "-w", "/workspace", spec.Image, "sh", "-c", script(spec.Steps))
+	args = append(args, "-v", volume+":/workspace", "-w", "/workspace", spec.Image, "sh", "-c", command)
 	return args
 }
 

@@ -2,30 +2,626 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math/rand/v2"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync/atomic"
+	"time"
 
-	"aproximity.dev/flow/internal/agent"
+	"github.com/google/uuid"
+
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/executor"
+	"aproximity.dev/flow/internal/platform/buildinfo"
 )
 
-type runnerClient struct{ protocol *protocol }
+var errLeaseLost = errors.New("assignment ownership could not be confirmed")
+var errCancelRequested = errors.New("server requested cancellation")
+var errJobTimeout = errors.New("job execution deadline reached")
 
-func (c runnerClient) Start(ctx context.Context, attemptID string, epoch int64) error {
-	return c.protocol.Start(attemptID, epoch)
+type execution struct {
+	Claim        uuid.UUID `json:"claim"`
+	Instance     uuid.UUID `json:"instance,omitzero"`
+	Runner       uuid.UUID `json:"runner,omitzero"`
+	Pipeline     uuid.UUID `json:"pipeline,omitzero"`
+	Job          uuid.UUID `json:"job,omitzero"`
+	Attempt      uuid.UUID `json:"attempt,omitzero"`
+	Lease        uuid.UUID `json:"lease,omitzero"`
+	Epoch        int64     `json:"epoch,omitempty"`
+	LaunchIntent bool      `json:"launch_intent,omitempty"`
+	Deadline     time.Time `json:"deadline,omitzero"`
+	Result       string    `json:"result,omitempty"`
+	Acknowledged bool      `json:"acknowledged,omitempty"`
+	LogSeq       int64     `json:"log_sequence,omitempty"`
+	LogOffset    int64     `json:"log_offset,omitempty"`
+	LogPending   int       `json:"log_pending,omitempty"`
 }
 
-func (c runnerClient) Renew(ctx context.Context, leaseID string, epoch int64) (engine.Renewal, error) {
-	return c.protocol.Renew(leaseID, epoch)
+func (e *execution) save(path string) error {
+	if err := writePrivateJSON(path, e); err != nil {
+		return errors.New("could not persist runner execution state")
+	}
+	return nil
 }
 
-func (c runnerClient) Finish(ctx context.Context, attemptID string, epoch int64, result string) error {
-	return c.protocol.Finish(attemptID, epoch, result)
+func loadExecution(path string) (*execution, error) {
+	data, err := readPrivateLimit(path, 64<<10, true)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.New("could not read runner execution state")
+	}
+	var rec execution
+	if json.Unmarshal(data, &rec) != nil || rec.Claim == uuid.Nil || rec.LogPending > 32<<10 || rec.LogPending < 0 || rec.LogSeq < 0 || rec.LogOffset < 0 || rec.LogOffset > 8<<20 {
+		return nil, errors.New("invalid runner execution state")
+	}
+	if rec.Attempt != uuid.Nil && (rec.Instance == uuid.Nil || rec.Runner == uuid.Nil || rec.Lease == uuid.Nil || rec.Epoch < 1) {
+		return nil, errors.New("incomplete runner assignment state")
+	}
+	if rec.Result != "" && rec.Result != "succeeded" && rec.Result != "failed" && rec.Result != "canceled" {
+		return nil, errors.New("invalid saved job result")
+	}
+	return &rec, nil
 }
 
-func (c runnerClient) Upload(ctx context.Context, attemptID string, epoch, sequence int64, payload []byte) error {
-	return c.protocol.Upload(attemptID, epoch, sequence, payload)
+func runAgent(signalCtx context.Context, cfg configFile, stderr io.Writer) error {
+	lock, err := openRunnerLock(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	p, err := newProtocol(cfg)
+	if err != nil {
+		return err
+	}
+	defer p.http.CloseIdleConnections()
+	if cfg.AllowHTTP && p.server.Scheme == "http" {
+		fmt.Fprintln(stderr, "warning: runner credentials travel over cleartext HTTP")
+	}
+	p.session = uuid.New()
+	var heartbeatInterval time.Duration
+	if err := retryProtocol(signalCtx, func(ctx context.Context) error {
+		var err error
+		heartbeatInterval, err = p.heartbeat(ctx, false)
+		return err
+	}); err != nil {
+		if signalCtx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("heartbeat: %s", diagnostic(err))
+	}
+	workCtx, stopWork := context.WithCancelCause(context.Background())
+	defer stopWork(nil)
+	var draining atomic.Bool
+	heartbeatDone := make(chan struct{})
+	go func() {
+		defer close(heartbeatDone)
+		ticker := time.NewTicker(heartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-workCtx.Done():
+				return
+			case <-ticker.C:
+				if err := retryProtocol(workCtx, func(ctx context.Context) error {
+					interval, err := p.heartbeat(ctx, draining.Load())
+					if err == nil && interval != heartbeatInterval {
+						heartbeatInterval = interval
+						ticker.Reset(interval)
+					}
+					if isSessionBusy(err) {
+						return errLeaseLost
+					}
+					return err
+				}); err != nil && workCtx.Err() == nil {
+					stopWork(fmt.Errorf("heartbeat: %s", diagnostic(err)))
+					return
+				}
+			}
+		}
+	}()
+	graceDone := make(chan struct{})
+	go func() {
+		defer close(graceDone)
+		select {
+		case <-workCtx.Done():
+			return
+		case <-signalCtx.Done():
+			draining.Store(true)
+		}
+		_, _ = p.heartbeat(workCtx, true)
+		if waitContext(workCtx, 60*time.Second) == nil {
+			stopWork(context.Canceled)
+		}
+	}()
+	defer func() {
+		stopWork(nil)
+		<-heartbeatDone
+		<-graceDone
+		if signalCtx.Err() != nil {
+			_ = p.mutate(context.Background(), "release", nil, nil)
+		}
+	}()
+
+	pollCtx, stopPoll := context.WithCancel(signalCtx)
+	stopOnWork := context.AfterFunc(workCtx, stopPoll)
+	defer func() { stopOnWork(); stopPoll() }()
+	path := filepath.Join(cfg.DataDir, "execution.json")
+	for pollCtx.Err() == nil {
+		rec, err := loadExecution(path)
+		if err != nil {
+			return err
+		}
+		if rec == nil {
+			if err := waitDocker(pollCtx, stderr); err != nil {
+				break
+			}
+			rec = &execution{Claim: uuid.New()}
+			if err := rec.save(path); err != nil {
+				return err
+			}
+		}
+		if cfg.RunnerID != uuid.Nil && rec.Runner != uuid.Nil && cfg.RunnerID != rec.Runner {
+			return errors.New("saved assignment belongs to another runner identity")
+		}
+		if err := processAssignment(pollCtx, workCtx, p, cfg, path, rec, stderr); err != nil {
+			if signalCtx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			return errors.New("could not clear completed runner state")
+		}
+	}
+	if err := context.Cause(workCtx); err != nil && signalCtx.Err() == nil {
+		return err
+	}
+	return nil
 }
 
-func executeGrant(p *protocol, grant engine.Grant) error {
-	return agent.Execute(context.Background(), runnerClient{p}, executor.Docker{}, grant)
+func (p *protocol) heartbeat(ctx context.Context, draining bool) (time.Duration, error) {
+	healthy := dockerHealthy(ctx)
+	requestCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	var info struct {
+		Compatible  bool `json:"compatible"`
+		ProtocolMax int  `json:"protocol_max"`
+		Interval    int  `json:"heartbeat_seconds"`
+	}
+	err := p.call(requestCtx, "heartbeat", nil, map[string]any{
+		"version": buildinfo.Version, "protocol": engine.CurrentProtocolVersion, "draining": draining, "executor_healthy": healthy,
+	}, true, uuid.Nil, &info)
+	if errors.Is(err, errEmpty) || (err == nil && (!info.Compatible || info.ProtocolMax < engine.CurrentProtocolVersion)) {
+		return 0, &responseError{status: 409, code: "unsupported"}
+	}
+	if err == nil && (info.Interval < 1 || info.Interval > 60) {
+		return 0, errors.New("server heartbeat interval is outside the supported range")
+	}
+	return time.Duration(info.Interval) * time.Second, err
+}
+
+func (p *protocol) acquire(ctx context.Context, key uuid.UUID, resume bool) (*engine.Grant, error) {
+	query := url.Values{"wait": {"25"}}
+	if resume {
+		query = url.Values{"resume": {"true"}}
+	}
+	var grant engine.Grant
+	err := p.call(ctx, "acquire", query, nil, true, key, &grant)
+	if errors.Is(err, errEmpty) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if grant.InstanceID == uuid.Nil || grant.AttemptID == uuid.Nil || grant.LeaseID == uuid.Nil || grant.RunnerID == uuid.Nil || grant.FencingEpoch < 1 {
+		return nil, errors.New("invalid server assignment")
+	}
+	return &grant, nil
+}
+
+func (p *protocol) mutate(ctx context.Context, path string, body any, dest any) error {
+	requestCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	return p.call(requestCtx, path, nil, body, true, uuid.Nil, dest)
+}
+
+func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg configFile, path string, rec *execution, stderr io.Writer) error {
+	var grant *engine.Grant
+	if !rec.LaunchIntent && rec.Result == "" {
+		resume := rec.Attempt != uuid.Nil
+		claimCtx := pollCtx
+		if resume {
+			claimCtx = workCtx
+		}
+		err := retryProtocol(claimCtx, func(ctx context.Context) error {
+			var err error
+			grant, err = p.acquire(ctx, rec.Claim, resume)
+			return err
+		})
+		if isStale(err) || (err == nil && grant == nil) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("acquire: %s", diagnostic(err))
+		}
+		if cfg.RunnerID != uuid.Nil && cfg.RunnerID != grant.RunnerID || resume && (rec.Instance != grant.InstanceID || rec.Attempt != grant.AttemptID || rec.Lease != grant.LeaseID || rec.Epoch != grant.FencingEpoch) {
+			return errors.New("server assignment does not match the saved runner state")
+		}
+		rec.Runner, rec.Attempt, rec.Lease, rec.Epoch = grant.RunnerID, grant.AttemptID, grant.LeaseID, grant.FencingEpoch
+		rec.Instance, rec.Pipeline, rec.Job = grant.InstanceID, grant.PipelineID, grant.JobID
+		if err := rec.save(path); err != nil {
+			return err
+		}
+		if signalErr := pollCtx.Err(); signalErr != nil && !resume {
+			return signalErr
+		}
+		err = retryProtocol(workCtx, func(ctx context.Context) error {
+			return p.mutate(ctx, "start", map[string]any{"attempt_id": rec.Attempt, "fencing_epoch": rec.Epoch}, nil)
+		})
+		if isStale(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("start: %s", diagnostic(err))
+		}
+	}
+	owner := executor.Ownership{Instance: rec.Instance, Runner: rec.Runner, Attempt: rec.Attempt, Lease: rec.Lease}
+	log := slog.New(slog.NewJSONHandler(stderr, nil)).With(
+		"runner_id", rec.Runner, "session_id", p.session, "pipeline_id", rec.Pipeline, "job_id", rec.Job,
+		"attempt_id", rec.Attempt, "assignment_id", rec.Lease,
+	)
+	docker := executor.Docker{}
+	if rec.Result == "" {
+		if rec.LaunchIntent {
+			log.Info("recovering assigned Docker execution")
+		} else {
+			log.Info("assignment accepted")
+		}
+		if err := observeAssignment(workCtx, p, docker, owner, grant, path, rec, stderr); err != nil {
+			return err
+		}
+	}
+	if !rec.Acknowledged {
+		file, err := openSpool(cfg.DataDir, rec.Attempt)
+		if err != nil {
+			return errors.New("could not read pending logs for completed execution")
+		}
+		err = retryProtocol(workCtx, func(ctx context.Context) error { return uploadLogs(ctx, p, file, rec, path, true) })
+		file.file.Close()
+		if err != nil {
+			return fmt.Errorf("log replay: %s; result preserved locally", diagnostic(err))
+		}
+		if err := retryProtocol(workCtx, func(ctx context.Context) error {
+			return p.mutate(ctx, "finish", map[string]any{"attempt_id": rec.Attempt, "fencing_epoch": rec.Epoch, "result": rec.Result}, nil)
+		}); err != nil {
+			return fmt.Errorf("finish: %s; result preserved locally", diagnostic(err))
+		}
+		rec.Acknowledged = true
+		if err := rec.save(path); err != nil {
+			return err
+		}
+		log.Info("terminal result acknowledged", "result", rec.Result)
+	}
+	cleanupCtx, stop := context.WithTimeout(workCtx, 20*time.Second)
+	defer stop()
+	if err := docker.CleanupOwned(cleanupCtx, owner); err != nil {
+		return errors.New("result acknowledged; Docker cleanup needs attention")
+	}
+	if err := os.Remove(filepath.Join(cfg.DataDir, rec.Attempt.String()+".log")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("could not clear acknowledged local log spool")
+	}
+	if err := os.Remove(stopFile(path, rec.Attempt)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("could not clear local stop state")
+	}
+	return nil
+}
+
+func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker, owner executor.Ownership, grant *engine.Grant, path string, rec *execution, stderr io.Writer) error {
+	var initial engine.Renewal
+	var sentAt time.Time
+	renewCtx, endRenew := context.WithTimeout(ctx, 25*time.Second)
+	err := retryProtocol(renewCtx, func(ctx context.Context) error {
+		var err error
+		initial, sentAt, err = renew(ctx, p, rec.Lease, rec.Epoch)
+		return err
+	})
+	endRenew()
+	if err != nil {
+		return fmt.Errorf("renew: %s; assignment preserved locally", diagnostic(err))
+	}
+	if initial.CancelRequested && !rec.LaunchIntent {
+		rec.Result = "canceled"
+		return rec.save(path)
+	}
+	runCtx, stopRun := context.WithCancelCause(ctx)
+	defer stopRun(nil)
+	leaseDone := make(chan struct{})
+	go func() {
+		defer close(leaseDone)
+		maintainLease(runCtx, p, rec.Lease, rec.Epoch, initial, sentAt, stopRun)
+	}()
+	defer func() { stopRun(nil); <-leaseDone }()
+	file, err := openSpool(filepath.Dir(path), rec.Attempt)
+	if err != nil {
+		return errors.New("could not open durable log spool")
+	}
+	defer file.file.Close()
+	if !rec.LaunchIntent {
+		rec.LaunchIntent = true
+		rec.Deadline = time.Now().Add(time.Duration(grant.TimeoutSeconds) * time.Second)
+		if err := rec.save(path); err != nil {
+			return err
+		}
+		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env}
+		for _, step := range grant.Steps {
+			spec.Steps = append(spec.Steps, executor.Step{Name: step.Name, Run: step.Run})
+		}
+		launchCtx, stopLaunch := context.WithDeadline(runCtx, rec.Deadline)
+		possiblyStarted, err := docker.Launch(launchCtx, owner, spec)
+		stopLaunch()
+		if !possiblyStarted && errors.Is(context.Cause(runCtx), errCancelRequested) {
+			stopCtx, stop := context.WithTimeout(ctx, 20*time.Second)
+			_, stopErr := docker.Stop(stopCtx, owner)
+			stop()
+			if stopErr != nil {
+				return errors.New("Docker could not confirm termination during preparation")
+			}
+			rec.Result = "canceled"
+			return rec.save(path)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "Docker launch did not return success; inspecting the assignment before taking further action")
+		}
+	}
+	captureCtx, stopCapture := context.WithCancel(ctx)
+	defer stopCapture()
+	uploadCtx, stopUpload := context.WithCancel(ctx)
+	uploadDone := make(chan error, 1)
+	go func() {
+		for uploadCtx.Err() == nil {
+			err := retryProtocol(uploadCtx, func(ctx context.Context) error { return uploadLogs(ctx, p, file, rec, path, false) })
+			if err != nil && uploadCtx.Err() == nil {
+				uploadDone <- err
+				return
+			}
+			_ = waitContext(uploadCtx, 150*time.Millisecond)
+		}
+		uploadDone <- nil
+	}()
+	container, cause, observeErr := waitContainer(captureCtx, runCtx, docker, owner, file, rec.Deadline, stopFile(path, rec.Attempt), stderr)
+	stopUpload()
+	uploadErr := <-uploadDone
+	if observeErr != nil {
+		return observeErr
+	}
+	rec.Result = "failed"
+	if errors.Is(cause, errCancelRequested) {
+		rec.Result = "canceled"
+	} else if cause == nil && container.ExitCode == 0 {
+		rec.Result = "succeeded"
+	}
+	if err := rec.save(path); err != nil {
+		return err
+	}
+	if uploadErr != nil {
+		return errors.New("log delivery failed; local logs and result were preserved")
+	}
+	return nil
+}
+
+func stopFile(path string, attempt uuid.UUID) string {
+	return filepath.Join(filepath.Dir(path), attempt.String()+".stop")
+}
+
+func waitContainer(parent, leased context.Context, docker executor.Docker, owner executor.Ownership, file *spool, deadline time.Time, stopPath string, stderr io.Writer) (executor.Container, error, error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	var captureDone chan error
+	defer func() {
+		cancel()
+		if captureDone != nil {
+			<-captureDone
+		}
+	}()
+	var stopReason error
+	if raw, err := readPrivateLimit(stopPath, 32, true); err == nil {
+		switch string(raw) {
+		case "cancel":
+			stopReason = errCancelRequested
+		case "timeout":
+			stopReason = errJobTimeout
+		default:
+			return executor.Container{}, nil, errors.New("invalid saved stop reason")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return executor.Container{}, nil, errors.New("could not read saved stop reason")
+	}
+	for {
+		cause := context.Cause(leased)
+		if cause != nil && !errors.Is(cause, errCancelRequested) {
+			return executor.Container{}, cause, cause
+		}
+		inspectCtx, stop := context.WithTimeout(ctx, 8*time.Second)
+		container, err := docker.Inspect(inspectCtx, owner)
+		stop()
+		if err != nil {
+			if errors.Is(err, executor.ErrResourceOwnership) {
+				return executor.Container{}, nil, err
+			}
+			if waitContext(ctx, 2*time.Second) != nil {
+				return executor.Container{}, nil, ctx.Err()
+			}
+			continue
+		}
+		if container == nil || (container.Status != "exited" && !container.Running) {
+			return executor.Container{}, nil, errors.New("Docker cannot confirm the command outcome; assignment preserved without restarting it")
+		}
+		if captureDone == nil {
+			captureDone = make(chan error, 1)
+			go func(done chan error, resource executor.Container) {
+				sink := &capture{spool: file}
+				err := docker.Stream(ctx, resource, sink)
+				if sink.err != nil {
+					err = sink.err
+				}
+				done <- err
+			}(captureDone, *container)
+		}
+		if container.Running && (stopReason != nil || cause != nil || time.Now().After(deadline)) {
+			if stopReason == nil {
+				stopReason = errJobTimeout
+				value := "timeout"
+				if errors.Is(cause, errCancelRequested) {
+					stopReason, value = errCancelRequested, "cancel"
+				}
+				if err := writePrivate(stopPath, []byte(value)); err != nil {
+					return executor.Container{}, nil, errors.New("could not persist job stop reason")
+				}
+			}
+			stopCtx, stop := context.WithTimeout(ctx, 20*time.Second)
+			observed, stopErr := docker.Stop(stopCtx, owner)
+			stop()
+			if stopErr != nil || observed == nil || observed.Status != "exited" {
+				return executor.Container{}, stopReason, errors.New("Docker could not confirm termination; assignment preserved")
+			}
+			container = observed
+		}
+		if container.Status == "exited" {
+			select {
+			case err := <-captureDone:
+				captureDone = nil
+				if err != nil {
+					return executor.Container{}, stopReason, errors.New("Docker log capture failed; local execution was preserved")
+				}
+			case <-ctx.Done():
+				return executor.Container{}, nil, ctx.Err()
+			case <-time.After(15 * time.Second):
+				return executor.Container{}, nil, errors.New("Docker log drain timed out")
+			}
+			return *container, stopReason, nil
+		}
+		select {
+		case <-ctx.Done():
+			return executor.Container{}, nil, ctx.Err()
+		case err := <-captureDone:
+			captureDone = nil
+			if errors.Is(err, errSpoolUnavailable) {
+				return executor.Container{}, nil, errors.New("local log spool unavailable; Docker execution was preserved")
+			}
+			fmt.Fprintln(stderr, "Docker log stream interrupted; replaying from the durable prefix")
+			if err := waitContext(ctx, time.Second); err != nil {
+				return executor.Container{}, nil, err
+			}
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func renew(ctx context.Context, p *protocol, lease uuid.UUID, epoch int64) (engine.Renewal, time.Time, error) {
+	var value engine.Renewal
+	start := time.Now()
+	err := p.mutate(ctx, "renew", map[string]any{"lease_id": lease, "fencing_epoch": epoch}, &value)
+	if err == nil && value.TTLSeconds <= 0 {
+		err = errors.New("server response is missing lease duration")
+	}
+	return value, start, err
+}
+
+func maintainLease(ctx context.Context, p *protocol, lease uuid.UUID, epoch int64, last engine.Renewal, start time.Time, stop context.CancelCauseFunc) {
+	deadline := start.Add(time.Duration(last.TTLSeconds) * time.Second)
+	if last.CancelRequested {
+		stop(errCancelRequested)
+		return
+	}
+	for waitContext(ctx, min(2*time.Second, time.Until(deadline))) == nil {
+		if !deadline.After(time.Now()) {
+			stop(errLeaseLost)
+			return
+		}
+		requestCtx, finish := context.WithDeadline(ctx, deadline)
+		value, sent, err := renew(requestCtx, p, lease, epoch)
+		finish()
+		if err != nil {
+			if !temporary(err) || isSessionBusy(err) {
+				stop(errLeaseLost)
+				return
+			}
+			continue
+		}
+		if value.CancelRequested {
+			stop(errCancelRequested)
+			return
+		}
+		deadline = sent.Add(time.Duration(value.TTLSeconds) * time.Second)
+	}
+}
+
+func isSessionBusy(err error) bool {
+	var response *responseError
+	return errors.As(err, &response) && response.code == "runner_session_busy"
+}
+
+func isStale(err error) bool {
+	var response *responseError
+	return errors.As(err, &response) && response.code == "stale"
+}
+
+func retryProtocol(ctx context.Context, fn func(context.Context) error) error {
+	for delay := time.Second; ; delay = min(60*time.Second, 2*delay) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := fn(ctx)
+		if err == nil || !temporary(err) {
+			return err
+		}
+		wait := delay/2 + time.Duration(rand.Int64N(int64(delay/2)))
+		var response *responseError
+		if errors.As(err, &response) {
+			wait = max(wait, response.wait)
+		}
+		if err := waitContext(ctx, wait); err != nil {
+			return err
+		}
+	}
+}
+
+func waitContext(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(max(0, delay))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func waitDocker(ctx context.Context, stderr io.Writer) error {
+	for attempt := 0; ; attempt++ {
+		if dockerHealthy(ctx) {
+			return nil
+		}
+		if attempt == 0 {
+			fmt.Fprintln(stderr, "Docker is unavailable; waiting before requesting an assignment")
+		}
+		if err := waitContext(ctx, 10*time.Second); err != nil {
+			return err
+		}
+	}
+}
+
+func dockerHealthy(ctx context.Context) bool {
+	probe, stop := context.WithTimeout(ctx, 4*time.Second)
+	defer stop()
+	return exec.CommandContext(probe, "docker", "info", "--format", "{{.ServerVersion}}").Run() == nil
 }

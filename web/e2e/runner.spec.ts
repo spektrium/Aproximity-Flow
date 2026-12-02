@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { screenshot, signIn } from './support'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { preference, screenshot, signIn } from './support'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -14,22 +15,29 @@ test('registers a runner, verifies the heartbeat and revokes it', async ({ page 
   const name = `runner-e2e-${Date.now()}`
   await wizard.getByLabel('Name').fill(name)
   await wizard.getByLabel('Tags').fill('linux')
+  await wizard.getByRole('button', { name: 'Continue' }).click()
+  await expect(wizard.getByLabel('Server URL')).toHaveValue(/^http:/)
+  await expect(wizard.getByText('This endpoint sends runner credentials over cleartext HTTP.')).toBeVisible()
+  await screenshot(page, 'runner-connection.png')
   await wizard.getByRole('button', { name: 'Generate token' }).click()
   const token = wizard.locator('#enrollment-token')
   await expect(token).toBeVisible()
   const secret = await token.textContent()
+  await wizard.getByRole('button', { name: 'Installation', exact: true }).click()
   await expect(wizard.locator('pre')).toContainText('aproximity-runner enroll')
   await wizard.getByRole('button', { name: 'Verify', exact: true }).click()
   await expect(wizard.getByText('Waiting for the first runner heartbeat.')).toBeVisible()
   await expect(token).toHaveCount(0)
-  const response = await page.request.post('/runner/v1/enroll', { data: { token: secret, version: 'e2e', protocol: 1 } })
+  const response = await page.request.post('/runner/v1/enroll', {
+    data: { token: secret, version: 'e2e', protocol: 2, registration_request_id: randomUUID(), registration_proof: randomBytes(32).toString('base64url') },
+  })
   expect(response.status()).toBe(201)
   const credential = await response.json()
   await wizard.getByRole('button', { name: 'Check connection' }).click()
   await expect(wizard.getByText('Waiting for the first runner heartbeat.')).toBeVisible()
   const heartbeat = await page.request.post('/runner/v1/heartbeat', {
-    headers: { Authorization: `Bearer ${credential.token}` },
-    data: { version: 'e2e', protocol: 1 },
+    headers: { Authorization: `Bearer ${credential.token}`, 'Aflow-Runner-Session': randomUUID() },
+    data: { version: 'e2e', protocol: 2, executor_healthy: true },
   })
   expect(heartbeat.ok()).toBeTruthy()
   await wizard.getByRole('button', { name: 'Check connection' }).click()
@@ -38,7 +46,28 @@ test('registers a runner, verifies the heartbeat and revokes it', async ({ page 
   await expect(wizard).toHaveCount(0)
   const row = page.getByRole('row').filter({ hasText: name })
   await expect(row.getByText('Online')).toBeVisible()
+  await screenshot(page, 'runners.png')
+  await row.getByRole('link', { name }).click()
+  const details = page.getByRole('dialog', { name })
+  await details.getByRole('tab', { name: 'Connection' }).click()
+  await expect(details.getByText('Runner protocol')).toBeVisible()
+  await expect(details.getByRole('tabpanel').getByText('2', { exact: true })).toBeVisible()
+  await screenshot(page, 'runner-details.png')
+  await details.getByRole('button', { name: 'Close', exact: true }).click()
+  await preference(page, 'Dark')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await row.getByRole('link', { name }).click()
+  await details.getByRole('tab', { name: 'Diagnostics' }).click()
+  await expect(details.getByText('Docker health')).toBeVisible()
+  await expect(details.getByRole('button', { name: 'Copy' })).toBeVisible()
+  await screenshot(page, 'runner-diagnostics-dark.png')
+  await details.getByRole('button', { name: 'Close', exact: true }).click()
   await row.getByRole('button', { name: 'Revoke' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click()
   await expect(row.getByText('Revoked')).toBeVisible()
+  await row.getByRole('link', { name }).click()
+  await details.getByRole('button', { name: 'Remove from runner list' }).click()
+  const archive = page.getByRole('dialog', { name: 'Remove from runner list' })
+  await archive.getByRole('button', { name: 'Remove from runner list' }).click()
+  await expect(row).toHaveCount(0)
 })

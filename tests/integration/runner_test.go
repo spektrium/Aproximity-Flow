@@ -230,7 +230,7 @@ func (c storeClient) Finish(ctx context.Context, attemptID string, epoch int64, 
 }
 
 func (c storeClient) Upload(ctx context.Context, attemptID string, epoch, sequence int64, payload []byte) error {
-	_, err := (&logs.Store{Pool: c.store.Pool, Accounts: c.store.Accounts}).Append(ctx, c.token, mustParseID(attemptID), epoch, sequence, payload)
+	_, err := (&logs.Store{Pool: c.store.Pool, Accounts: c.store.Accounts, Now: c.store.Now}).Append(ctx, c.token, mustParseID(attemptID), epoch, sequence, payload)
 	return err
 }
 

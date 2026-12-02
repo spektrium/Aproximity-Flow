@@ -24,6 +24,7 @@ describe('production routes', () => {
       '/artifacts',
       '/runners',
       '/runners/new',
+      '/runners/:id',
       '/:pathMatch(.*)*',
     ])
     expect(routes.map((route) => route.path)).not.toContain('/schedules')

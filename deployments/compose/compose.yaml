@@ -39,6 +39,7 @@ services:
       # Hosts that may use HTTP or a private address. Comma-separated.
       AFLOW_GIT_ALLOWLIST: ${AFLOW_GIT_ALLOWLIST:-}
       AFLOW_PUBLIC_URL: ${AFLOW_PUBLIC_URL:-}
+      AFLOW_RUNNER_ALLOW_HTTP: ${AFLOW_RUNNER_ALLOW_HTTP:-true}
     ports:
       - "8080:8080"
     volumes:

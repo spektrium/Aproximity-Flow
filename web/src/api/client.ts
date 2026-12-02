@@ -29,15 +29,16 @@ export async function getJSON<T>(path: string): Promise<Result<T>> {
   return requestJSON<T>(path, 'GET')
 }
 
-export async function sendJSON<T>(path: string, method: string, body: unknown, csrf: string): Promise<Result<T>> {
-  return requestJSON<T>(path, method, body, csrf)
+export async function sendJSON<T>(path: string, method: string, body: unknown, csrf: string, idempotencyKey?: string): Promise<Result<T>> {
+  return requestJSON<T>(path, method, body, csrf, idempotencyKey)
 }
 
-async function requestJSON<T>(path: string, method: string, body?: unknown, csrf?: string): Promise<Result<T>> {
+async function requestJSON<T>(path: string, method: string, body?: unknown, csrf?: string, idempotencyKey?: string): Promise<Result<T>> {
   let response: Response
   try {
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (csrf) headers['X-CSRF-Token'] = csrf
+    if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     response = await fetch(path, {
       method,

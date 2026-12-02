@@ -20,7 +20,7 @@
 
 Раннеры:
 
-![Раннеры](artifacts/screenshots/release-preview/runners-light-en-1440.png)
+![Раннеры](artifacts/screenshots/runner-reliability/runners.png)
 
 Подключение Git:
 
@@ -133,7 +133,11 @@ aproximity-server migrate down --yes
 | `AFLOW_BOOTSTRAP_TOKEN` | пусто | Пустое значение оставляет `POST /api/v1/auth/bootstrap` ответом 404 |
 | `AFLOW_CREDENTIAL_KEY` | пусто | Стандартный base64 ровно 32 байт. Нужен для Git-токена и защищённого секрета. В базу не пишется |
 | `AFLOW_GIT_ALLOWLIST` | пусто | Хосты через запятую, которым разрешены HTTP и частный адрес |
-| `AFLOW_PUBLIC_URL` | пусто | Внешний адрес сервера. Попадает в ссылку статуса коммита |
+| `AFLOW_PUBLIC_URL` | пусто | Внешний адрес для ссылок Git и подсказки мастера раннера |
+| `AFLOW_RUNNER_ALLOW_HTTP` | `false` | Разрешить HTTP для раннеров. Локальный Compose задаёт `true` |
+| `AFLOW_TRUSTED_PROXIES` | пусто | CIDR непосредственных reverse proxy, которым доверяет runner gateway |
+| `AFLOW_RUNNER_MAINTENANCE` | `false` | При запуске блокирует новые назначения и переводит readiness в unavailable |
+| `AFLOW_RUNNER_HEARTBEAT_INTERVAL`, `AFLOW_RUNNER_HEARTBEAT_TTL`, `AFLOW_RUNNER_LEASE_TTL` | `10s`, `45s`, `120s` | Серверные интервалы heartbeat, offline и lease |
 | `AFLOW_ARTIFACT_DIR` | `data/artifacts` | Каталог байтов артефактов и кэша, режим `0700` |
 | `AFLOW_LOG_LEVEL` | `info` | Уровень журнала сервера |
 | `AFLOW_SESSION_TTL` | `12h` | Срок обычной сессии |
@@ -168,26 +172,25 @@ aproximity-server recover --username NAME --yes
 
 ## Раннер
 
-На странице **Runners** откройте **New runner**. Укажите имя, метки через запятую, число одновременных задач и признак protected. Одноразовый токен действует 15 минут. На шаге установки мастер выводит команды CLI, а на шаге проверки показывает состояние подключения:
+На странице **Runners** откройте **New runner**. Укажите имя, метки, scope и адрес сервера. Мастер выдаёт одноразовый токен на 15 минут, показывает команды установки и проверяет первый heartbeat.
 
-```text
-aproximity-runner enroll --server http://127.0.0.1:8080 --token TOKEN --config runner.json
+```sh
+aproximity-runner enroll --server https://ci.example.com --token-stdin --config runner.json
 aproximity-runner run --config runner.json
+aproximity-runner doctor --config runner.json --json
 ```
 
-`enroll` записывает `runner.json` с правами `0600` и печатает `enrolled`. Содержимое файла и сам токен в вывод не попадают. `runner.json` не коммитьте.
+Передайте токен через stdin и закройте ввод. CLI сохраняет `runner.json` с правами `0600`. Для локального HTTP установите `AFLOW_RUNNER_ALLOW_HTTP=true` на сервере и передайте `--allow-insecure-http` при регистрации. Для собственной CA задайте `--ca-file`.
 
-Раннеру нужен Docker. Образ из [`deploy/runner/Dockerfile`](deploy/runner/Dockerfile) собирает Linux-бинарник из исходников и включает `docker-cli`. Для запуска контейнера положите зарегистрированный `runner.json` в корень репозитория и укажите при регистрации адрес сервера, доступный из контейнера.
+Раннеру нужен Docker. Образ из [`deploy/runner/Dockerfile`](deploy/runner/Dockerfile) собирает Linux-бинарник и включает `docker-cli`. Для Compose положите private `runner.json` в корень репозитория и укажите при регистрации адрес, доступный из контейнера.
 
-```text
+```sh
 docker compose -f deploy/runner/compose.yaml up --build -d
 ```
 
-Compose раннера монтирует сокет Docker и `runner.json` только в процесс раннера. Сервер сокет не монтирует. Файл службы — [`deploy/runner/aproximity-runner.service`](deploy/runner/aproximity-runner.service).
+Compose сохраняет локальное состояние в томе `runner-state`. Команда обновления переиспользует этот том. Раннер берёт подходящую по тегам и уровню защиты задачу только при доступной ёмкости. Один экземпляр протокола 2 выделяет один execution slot.
 
-Раннер берёт задачу, если он online, не на паузе и не осушается. Метки задачи должны входить в метки раннера. Пустые метки задачи подходят любому раннеру. Protected-задача подходит только protected-раннеру, и наоборот.
-
-На экране **Runners** доступны пауза, возобновление, осушение и отзыв. Отзыв удаляет учётные данные и теряет активные аренды.
+См. [установку](docs/operations/runner-installation.md), [конфигурацию](docs/operations/runner-configuration.md), [обновление](docs/operations/runner-upgrade.md), [HTTPS и proxy](docs/operations/reverse-proxy.md) и [ограничения](KNOWN_LIMITATIONS.md).
 
 ## Как проверить связь с Git
 

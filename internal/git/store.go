@@ -362,22 +362,17 @@ func (s *Store) Receive(ctx context.Context, id uuid.UUID, event, deliveryID, si
 			return err
 		}
 	}
-	inserted, err := s.record(ctx, id, deliveryID, event, detail, nil)
-	if err != nil || !inserted {
-		if err == nil {
+	if projectID == nil {
+		inserted, err := s.record(ctx, id, deliveryID, event, detail, nil)
+		if err == nil && !inserted {
 			return ErrDuplicate
 		}
 		return err
 	}
-	if projectID == nil {
-		return nil
+	_, err = s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, *projectID, id, deliveryID, meta)
+	if errors.Is(err, engine.ErrDeliverySeen) {
+		return ErrDuplicate
 	}
-	run, _, err := s.Engine.CreateRun(ctx, conn.CreatedBy, *projectID, deliveryID, "webhook", meta)
-	if err != nil {
-		_, _ = s.Pool.Exec(ctx, `DELETE FROM webhook_deliveries WHERE integration_id = $1 AND delivery_id = $2`, id, deliveryID)
-		return err
-	}
-	_, err = s.Pool.Exec(ctx, `UPDATE webhook_deliveries SET detail = 'started', pipeline_id = $3 WHERE integration_id = $1 AND delivery_id = $2`, id, deliveryID, run.ID)
 	return err
 }
 

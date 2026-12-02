@@ -900,7 +900,7 @@ button.nav-link { width: 100%; border: 0; background: transparent; color: var(--
 .modal-content[data-variant="drawer"] { top: 52px; bottom: 8px; right: 8px; height: auto; width: min(440px, calc(100vw - 16px)); border-radius: 9px; box-shadow: var(--af-overlay); padding: 16px; }
 .modal-content[data-variant="drawer"] > .modal-title { padding-right: 36px; font-size: 17px; }
 .drawer-close { position: absolute; top: 10px; right: 10px; }
-.wizard-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; list-style: none; margin: 17px 0; padding: 13px 0; border-top: 1px solid var(--af-border); border-bottom: 1px solid var(--af-border); }
+.wizard-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; list-style: none; margin: 17px 0; padding: 13px 0; border-top: 1px solid var(--af-border); border-bottom: 1px solid var(--af-border); }
 .wizard-steps li { position: relative; display: grid; justify-items: center; gap: 5px; color: var(--af-muted); font-weight: 600; font-size: 12px; }
 .wizard-steps li::after { content: ''; position: absolute; top: 12px; left: calc(50% + 17px); width: calc(100% - 29px); height: 1px; background: var(--af-border); }
 .wizard-steps li:last-child::after { content: none; }
@@ -1106,3 +1106,10 @@ button.nav-link { width: 100%; border: 0; background: transparent; color: var(--
 }
 .log-viewer[data-expanded="true"], .pipeline-graph[data-expanded="true"] { position: fixed; inset: 0; z-index: 50; }
 .log-viewer:is(:fullscreen, [data-expanded="true"]) .log-screen, .pipeline-graph:is(:fullscreen, [data-expanded="true"]) .graph-viewport { flex: 1; max-height: none; height: auto; }
+
+.runner-page .dashboard-kpis { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
+.runner-detail-tabs { display: flex; flex-wrap: wrap; margin-bottom: 12px; }
+.runner-detail-tabs button[data-state="active"] { background: var(--af-tint); color: var(--af-primary); }
+.runner-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px 16px; margin: 16px 0; }
+.runner-facts dt { color: var(--af-muted); }
+.runner-facts dd { margin: 0; overflow-wrap: anywhere; }

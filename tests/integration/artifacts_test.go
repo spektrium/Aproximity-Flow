@@ -56,7 +56,7 @@ func TestArtifactsStayInProjectAndIncludesStayPinned(t *testing.T) {
 	queue := &engine.Store{Pool: pool, Accounts: accounts}
 	blobs := &artifacts.Store{Pool: pool, Accounts: accounts, Root: root, Keep: time.Hour}
 	handler := server.NewHandler(server.Options{
-		Config:    config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second},
+		Config:    config.Config{Environment: config.EnvDevelopment, RunnerAllowHTTP: true, ReadyTimeout: time.Second},
 		Logger:    log,
 		Store:     health.NewPGStore(pool),
 		Identity:  &identity.Handler{Service: accounts, Log: log},

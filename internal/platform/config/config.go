@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -18,27 +19,33 @@ const (
 
 // Config is the server process configuration.
 type Config struct {
-	HTTPAddr          string
-	DatabaseURL       string
-	MigrationsDir     string
-	AutoMigrate       bool
-	ShutdownTimeout   time.Duration
-	RequestTimeout    time.Duration
-	ReadHeaderTimeout time.Duration
-	ReadTimeout       time.Duration
-	WriteTimeout      time.Duration
-	IdleTimeout       time.Duration
-	ReadyTimeout      time.Duration
-	WebDir            string
-	Environment       string
-	LogLevel          string
-	BootstrapToken    string
-	SessionTTL        time.Duration
-	RememberTTL       time.Duration
-	CredentialKey     []byte
-	GitAllow          []string
-	PublicURL         string
-	ArtifactDir       string
+	HTTPAddr                string
+	DatabaseURL             string
+	MigrationsDir           string
+	AutoMigrate             bool
+	ShutdownTimeout         time.Duration
+	RequestTimeout          time.Duration
+	ReadHeaderTimeout       time.Duration
+	ReadTimeout             time.Duration
+	WriteTimeout            time.Duration
+	IdleTimeout             time.Duration
+	ReadyTimeout            time.Duration
+	WebDir                  string
+	Environment             string
+	LogLevel                string
+	BootstrapToken          string
+	SessionTTL              time.Duration
+	RememberTTL             time.Duration
+	CredentialKey           []byte
+	GitAllow                []string
+	PublicURL               string
+	ArtifactDir             string
+	RunnerAllowHTTP         bool
+	RunnerMaintenance       bool
+	TrustedProxies          []netip.Prefix
+	RunnerHeartbeatInterval time.Duration
+	RunnerHeartbeatTTL      time.Duration
+	RunnerLeaseTTL          time.Duration
 }
 
 // Load reads configuration from environ entries in KEY=VALUE form.
@@ -78,6 +85,19 @@ func Load(environ []string) (Config, error) {
 	if cfg.AutoMigrate, err = lookupBool(env, "AFLOW_AUTO_MIGRATE", false); err != nil {
 		return Config{}, err
 	}
+	if cfg.RunnerAllowHTTP, err = lookupBool(env, "AFLOW_RUNNER_ALLOW_HTTP", false); err != nil {
+		return Config{}, err
+	}
+	if cfg.RunnerMaintenance, err = lookupBool(env, "AFLOW_RUNNER_MAINTENANCE", false); err != nil {
+		return Config{}, err
+	}
+	for _, raw := range splitList(env["AFLOW_TRUSTED_PROXIES"]) {
+		prefix, err := netip.ParsePrefix(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("AFLOW_TRUSTED_PROXIES must contain CIDR prefixes")
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, prefix.Masked())
+	}
 	if cfg.ShutdownTimeout, err = lookupDuration(env, "AFLOW_SHUTDOWN_TIMEOUT", 15*time.Second); err != nil {
 		return Config{}, err
 	}
@@ -97,6 +117,15 @@ func Load(environ []string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.ReadyTimeout, err = lookupDuration(env, "AFLOW_READY_TIMEOUT", 2*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.RunnerHeartbeatInterval, err = lookupDuration(env, "AFLOW_RUNNER_HEARTBEAT_INTERVAL", 10*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.RunnerHeartbeatTTL, err = lookupDuration(env, "AFLOW_RUNNER_HEARTBEAT_TTL", 45*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.RunnerLeaseTTL, err = lookupDuration(env, "AFLOW_RUNNER_LEASE_TTL", 120*time.Second); err != nil {
 		return Config{}, err
 	}
 	if cfg.SessionTTL, err = lookupDuration(env, "AFLOW_SESSION_TTL", 12*time.Hour); err != nil {
@@ -122,9 +151,14 @@ func (c Config) Validate() error {
 	}
 	if c.PublicURL != "" {
 		public, err := url.Parse(c.PublicURL)
-		if err != nil || public.Host == "" || (public.Scheme != "http" && public.Scheme != "https") {
+		if err != nil || public.Host == "" || public.User != nil || public.RawQuery != "" || public.ForceQuery || strings.Contains(c.PublicURL, "#") || (public.Scheme != "http" && public.Scheme != "https") {
 			return fmt.Errorf("AFLOW_PUBLIC_URL must be an http or https URL")
 		}
+	}
+	if c.RunnerHeartbeatInterval < time.Second || c.RunnerHeartbeatInterval > time.Minute || c.RunnerHeartbeatInterval%time.Second != 0 ||
+		c.RunnerHeartbeatTTL < 3*c.RunnerHeartbeatInterval || c.RunnerHeartbeatTTL > 5*time.Minute ||
+		c.RunnerLeaseTTL <= c.RunnerHeartbeatTTL || c.RunnerLeaseTTL > 10*time.Minute || c.RunnerLeaseTTL%time.Second != 0 {
+		return fmt.Errorf("runner lease TTL must exceed a heartbeat TTL of at least three whole-second heartbeat intervals")
 	}
 	parsed, err := url.Parse(c.DatabaseURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {

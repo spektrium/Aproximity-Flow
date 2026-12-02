@@ -12,14 +12,17 @@ import (
 
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/runnerauth"
 )
 
 // Store is the transactional queue and state machine.
 type Store struct {
-	Pool     *pgxpool.Pool
-	Accounts *identity.Service
-	Now      func() time.Time
-	LeaseFor time.Duration
+	Pool           *pgxpool.Pool
+	Accounts       *identity.Service
+	Now            func() time.Time
+	LeaseFor       time.Duration
+	HeartbeatFor   time.Duration
+	HeartbeatEvery time.Duration
 	// Changed runs after a committed pipeline change. It must not fail that change.
 	Changed func(ctx context.Context, pipelineID uuid.UUID)
 	// Environment supplies job variables after the lease is committed. A failure hides the grant.
@@ -37,7 +40,7 @@ func (s *Store) leaseFor() time.Duration {
 	if s.LeaseFor > 0 {
 		return s.LeaseFor
 	}
-	return 30 * time.Second
+	return 120 * time.Second
 }
 
 // Run is one immutable snapshot placed on the queue.
@@ -71,6 +74,7 @@ type Job struct {
 	CancelRequested bool      `json:"cancel_requested"`
 	Attempts        []Attempt `json:"attempts"`
 	Steps           []string  `json:"steps,omitempty"`
+	QueueReason     string    `json:"queue_reason,omitempty"`
 }
 
 // Attempt is one lease cycle. A terminal attempt is not rewritten.
@@ -87,6 +91,8 @@ type Attempt struct {
 
 // Grant is the work a runner acquired.
 type Grant struct {
+	InstanceID     uuid.UUID         `json:"instance_id"`
+	RunnerID       uuid.UUID         `json:"runner_id"`
 	AttemptID      uuid.UUID         `json:"attempt_id"`
 	LeaseID        uuid.UUID         `json:"lease_id"`
 	JobID          uuid.UUID         `json:"job_id"`
@@ -106,16 +112,18 @@ type Grant struct {
 type Renewal struct {
 	ExpiresAt       time.Time `json:"expires_at"`
 	CancelRequested bool      `json:"cancel_requested"`
+	TTLSeconds      int       `json:"ttl_seconds"`
 }
 
 // RunMeta is optional execution context stored with a run.
 type RunMeta struct {
-	SHA        string
-	Repository string
-	Protected  bool
-	Ref        string
-	Trigger    string
-	Initiator  string
+	SHA            string
+	Repository     string
+	Protected      bool
+	Ref            string
+	Trigger        string
+	Initiator      string
+	confirmUnknown bool
 }
 
 // Runner is a queue consumer for one organization. It does not execute containers.
@@ -132,6 +140,24 @@ type Runner struct {
 	Draining          bool       `json:"draining"`
 	LastHeartbeat     *time.Time `json:"last_heartbeat,omitempty"`
 	HeartbeatReceived bool       `json:"heartbeat_received"`
+	SessionID         *uuid.UUID `json:"-"`
+	SessionDraining   bool       `json:"-"`
+	ProtocolFloor     int        `json:"-"`
+	ExecutorHealthy   *bool      `json:"executor_healthy,omitempty"`
+	Connectivity      string     `json:"connectivity,omitempty"`
+	Administrative    string     `json:"administrative_state,omitempty"`
+	Capacity          string     `json:"capacity_state,omitempty"`
+	Protocol          int        `json:"protocol_version,omitempty"`
+	ActiveAttempts    *int       `json:"active_attempts,omitempty"`
+	AvailableSlots    *int       `json:"available_slots,omitempty"`
+	ServerEndpoint    string     `json:"server_endpoint,omitempty"`
+}
+
+func (r Runner) executionSlots() int {
+	if r.ProtocolFloor >= CurrentProtocolVersion {
+		return min(1, r.Concurrency)
+	}
+	return r.Concurrency
 }
 
 type jobRow struct {
@@ -152,11 +178,15 @@ type jobRow struct {
 
 // CreateRun queues the project's latest snapshot.
 func (s *Store) CreateRun(ctx context.Context, actor, projectID uuid.UUID, idempotencyKey, requestID string, meta RunMeta) (Run, bool, error) {
-	return s.createRun(ctx, actor, projectID, uuid.Nil, idempotencyKey, requestID, meta)
+	return s.createRun(ctx, actor, projectID, uuid.Nil, idempotencyKey, requestID, meta, nil)
 }
 
 // Rerun creates a new run from the exact snapshot and execution context of a finished run.
 func (s *Store) Rerun(ctx context.Context, actor, originalID uuid.UUID, idempotencyKey, requestID string) (Run, bool, error) {
+	return s.RerunConfirmed(ctx, actor, originalID, idempotencyKey, requestID, false)
+}
+
+func (s *Store) RerunConfirmed(ctx context.Context, actor, originalID uuid.UUID, idempotencyKey, requestID string, confirmUnknown bool) (Run, bool, error) {
 	var projectID uuid.UUID
 	err := s.Pool.QueryRow(ctx, `SELECT project_id FROM pipeline_runs WHERE id = $1`, originalID).Scan(&projectID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -168,10 +198,39 @@ func (s *Store) Rerun(ctx context.Context, actor, originalID uuid.UUID, idempote
 	if idempotencyKey != "" {
 		idempotencyKey = "rerun:" + originalID.String() + ":" + idempotencyKey
 	}
-	return s.createRun(ctx, actor, projectID, originalID, idempotencyKey, requestID, RunMeta{Trigger: "rerun"})
+	return s.createRun(ctx, actor, projectID, originalID, idempotencyKey, requestID, RunMeta{Trigger: "rerun", confirmUnknown: confirmUnknown}, nil)
 }
 
-func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid.UUID, idempotencyKey, requestID string, meta RunMeta) (Run, bool, error) {
+// CreateWebhookRun commits the verified delivery and its execution plan together.
+func (s *Store) CreateWebhookRun(ctx context.Context, actor, projectID, integrationID uuid.UUID, deliveryID string, meta RunMeta) (Run, error) {
+	key := "webhook:" + integrationID.String() + ":" + deliveryID
+	run, _, err := s.createRun(ctx, actor, projectID, uuid.Nil, key, "webhook", meta, func(tx pgx.Tx, runID uuid.UUID) error {
+		// Serialize against repository reassignment and integration disablement.
+		var found uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT r.id FROM repositories r JOIN git_integrations i ON i.id = r.integration_id
+			WHERE r.project_id = $1 AND r.integration_id = $2 AND r.clone_url = $3 AND i.status = 'active'
+			FOR SHARE OF r, i`, projectID, integrationID, meta.Repository).Scan(&found)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO webhook_deliveries (id, integration_id, delivery_id, event, detail, pipeline_id, created_at)
+			VALUES ($1, $2, $3, 'push', 'started', $4, $5) ON CONFLICT (integration_id, delivery_id) DO NOTHING`,
+			uuid.New(), integrationID, deliveryID, runID, s.now())
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrDeliverySeen
+		}
+		return nil
+	})
+	return run, err
+}
+
+func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid.UUID, idempotencyKey, requestID string, meta RunMeta, link func(pgx.Tx, uuid.UUID) error) (Run, bool, error) {
 	project, err := s.Accounts.GetProject(ctx, actor, projectID)
 	if err != nil {
 		return Run{}, false, err
@@ -182,12 +241,15 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 	var created bool
 	var runID uuid.UUID
 	err = s.tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR UPDATE`, projectID); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE`, projectID); err != nil {
 			return err
 		}
 		if idempotencyKey != "" {
 			err := tx.QueryRow(ctx, `SELECT id FROM pipeline_runs WHERE project_id = $1 AND idempotency_key = $2`, projectID, idempotencyKey).Scan(&runID)
 			if err == nil {
+				if link != nil {
+					return ErrDeliverySeen
+				}
 				return nil
 			}
 			if !errors.Is(err, pgx.ErrNoRows) {
@@ -201,14 +263,18 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE project_id = $1 ORDER BY created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
 		} else {
 			var finished *time.Time
+			var status string
 			err = tx.QueryRow(ctx, `
-				SELECT r.snapshot_id, s.compiled, r.sha, r.repository, r.git_ref, r.finished_at,
+				SELECT r.snapshot_id, s.compiled, r.sha, r.repository, r.git_ref, r.finished_at, r.status,
 				       EXISTS (SELECT 1 FROM job_runs j WHERE j.pipeline_id = r.id AND j.protected)
 				FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
 				WHERE r.id = $1 AND r.project_id = $2 FOR SHARE OF r`, originalID, projectID).
-				Scan(&snapshotID, &compiled, &meta.SHA, &meta.Repository, &meta.Ref, &finished, &meta.Protected)
+				Scan(&snapshotID, &compiled, &meta.SHA, &meta.Repository, &meta.Ref, &finished, &status, &meta.Protected)
 			if err == nil && finished == nil {
 				return ErrConflict
+			}
+			if err == nil && status == "unknown" && !meta.confirmUnknown {
+				return ErrConfirmUnknown
 			}
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -232,6 +298,11 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12)`,
 			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator); err != nil {
 			return err
+		}
+		if link != nil {
+			if err := link(tx, runID); err != nil {
+				return err
+			}
 		}
 		for _, job := range snapshot.Jobs {
 			status := "pending"
@@ -327,7 +398,8 @@ func (s *Store) ListRuns(ctx context.Context, actor, projectID uuid.UUID, summar
 func (s *Store) Cancel(ctx context.Context, actor, runID uuid.UUID, requestID string) error {
 	err := s.withRun(ctx, actor, runID, true, func(tx pgx.Tx, jobs []jobRow) error {
 		now := s.now()
-		if _, err := tx.Exec(ctx, `UPDATE pipeline_runs SET cancel_requested = true WHERE id = $1`, runID); err != nil {
+		tag, err := tx.Exec(ctx, `UPDATE pipeline_runs SET cancel_requested = true WHERE id = $1 AND NOT cancel_requested AND finished_at IS NULL`, runID)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		for _, job := range jobs {
@@ -380,9 +452,17 @@ func (s *Store) Play(ctx context.Context, actor, jobID uuid.UUID, requestID stri
 
 // Retry queues another attempt of the same snapshot without rewriting downstream jobs.
 func (s *Store) Retry(ctx context.Context, actor, jobID uuid.UUID, requestID string) error {
+	return s.RetryJob(ctx, actor, jobID, requestID, false)
+}
+
+func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID string, confirmUnknown bool) error {
 	return s.withJob(ctx, actor, jobID, true, func(tx pgx.Tx, job jobRow, _ []jobRow) error {
 		switch job.Status {
-		case "failed", "canceled", "unknown":
+		case "unknown":
+			if !confirmUnknown {
+				return ErrConfirmUnknown
+			}
+		case "failed", "canceled":
 		default:
 			return ErrConflict
 		}
@@ -446,17 +526,25 @@ func (s *Store) CreateRunner(ctx context.Context, actor, orgID uuid.UUID, name s
 
 // Acquire leases one queued job for the runner. A repeated call returns the unconfirmed lease.
 func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
+	return s.AcquireForRequest(ctx, token, uuid.Nil)
+}
+
+// AcquireForRequest pins a successful claim to the runner and the request UUID.
+func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID uuid.UUID) (*Grant, error) {
 	var grant *Grant
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		runner, err := s.runner(ctx, tx, token)
 		if err != nil {
 			return err
 		}
-		if runner.Status != "online" {
+		now := s.now()
+		if runner.ProtocolFloor >= CurrentProtocolVersion && requestID == uuid.Nil {
+			return ErrInvalid
+		}
+		if requestID == uuid.Nil && runner.Status != "online" {
 			return ErrForbidden
 		}
-		now := s.now()
-		existing, err := s.openGrant(ctx, tx, runner.ID, now)
+		existing, err := s.openGrant(ctx, tx, runner.ID, requestID, now, false)
 		if err != nil {
 			return err
 		}
@@ -464,14 +552,18 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 			grant = existing
 			return nil
 		}
-		if runner.Draining {
+		if runner.Status != "online" {
+			return nil
+		}
+		if runner.Draining || runner.SessionDraining || (runner.ExecutorHealthy != nil && !*runner.ExecutorHealthy) ||
+			(runner.ProtocolFloor >= CurrentProtocolVersion && (runner.LastHeartbeat == nil || !runner.LastHeartbeat.Add(s.heartbeatFor()).After(now))) {
 			return nil
 		}
 		var active int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM leases WHERE runner_id = $1 AND released_at IS NULL AND expires_at > $2`, runner.ID, now).Scan(&active); err != nil {
 			return err
 		}
-		if active >= runner.Concurrency {
+		if active >= runner.executionSlots() {
 			return nil
 		}
 		var jobID uuid.UUID
@@ -483,6 +575,7 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 			FROM pipeline_runs pr
 			JOIN projects p ON p.id = pr.project_id
 			WHERE p.organization_id = $1
+			AND NOT pr.cancel_requested
 			AND EXISTS (
 				SELECT 1 FROM job_runs j
 				WHERE j.pipeline_id = pr.id AND j.status = 'queued' AND j.cancel_requested = false
@@ -492,7 +585,7 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 					WHERE tag.value <> ALL ($2::text[])
 				)
 			)
-			ORDER BY pr.number
+			ORDER BY pr.created_at, pr.id
 			FOR UPDATE OF pr
 			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected).Scan(&pipelineID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -535,15 +628,20 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 		}
 		attemptID := uuid.New()
 		leaseID := uuid.New()
+		now = s.now()
 		expires := now.Add(s.leaseFor())
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO job_attempts (id, job_id, number, status, fencing_epoch, created_at)
 			VALUES ($1, $2, $3, 'leased', $4, $5)`, attemptID, jobID, number, epoch, now); err != nil {
 			return err
 		}
+		var claimKey *uuid.UUID
+		if requestID != uuid.Nil {
+			claimKey = &requestID
+		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO leases (id, attempt_id, runner_id, fencing_epoch, expires_at)
-			VALUES ($1, $2, $3, $4, $5)`, leaseID, attemptID, runner.ID, epoch, expires); err != nil {
+			INSERT INTO leases (id, attempt_id, runner_id, fencing_epoch, expires_at, acquire_request_id, issued_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`, leaseID, attemptID, runner.ID, epoch, expires, claimKey, now); err != nil {
 			return err
 		}
 		if err := s.outbox(ctx, tx, pipelineID, "job.leased", now); err != nil {
@@ -556,8 +654,32 @@ func (s *Store) Acquire(ctx context.Context, token string) (*Grant, error) {
 		if err != nil {
 			return err
 		}
-		grant = &Grant{AttemptID: attemptID, LeaseID: leaseID, JobID: jobID, JobName: name, PipelineID: pipelineID, FencingEpoch: epoch, ExpiresAt: expires, Image: spec.Image, Steps: spec.Steps, TimeoutSeconds: spec.TimeoutSeconds, Repository: spec.Repository, SHA: spec.SHA}
+		var instanceID uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT install_id FROM platform_meta WHERE id = 1`).Scan(&instanceID); err != nil {
+			return err
+		}
+		grant = &Grant{InstanceID: instanceID, RunnerID: runner.ID, AttemptID: attemptID, LeaseID: leaseID, JobID: jobID, JobName: name, PipelineID: pipelineID, FencingEpoch: epoch, ExpiresAt: expires, Image: spec.Image, Steps: spec.Steps, TimeoutSeconds: spec.TimeoutSeconds, Repository: spec.Repository, SHA: spec.SHA}
 		return nil
+	})
+	if err != nil || grant == nil {
+		return grant, err
+	}
+	return grant, s.attachEnv(ctx, grant)
+}
+
+// ReplayAssignment fetches an existing plan for a runner recovering persisted assignment state.
+func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUID) (*Grant, error) {
+	if key == uuid.Nil || runnerauth.Session(ctx) == uuid.Nil {
+		return nil, ErrInvalid
+	}
+	var grant *Grant
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		runner, err := s.runner(ctx, tx, token)
+		if err != nil {
+			return err
+		}
+		grant, err = s.openGrant(ctx, tx, runner.ID, key, s.now(), true)
+		return err
 	})
 	if err != nil || grant == nil {
 		return grant, err
@@ -580,6 +702,12 @@ func (s *Store) Start(ctx context.Context, token string, attemptID uuid.UUID, ep
 		if attempt.Status != "leased" {
 			return ErrStale
 		}
+		if attempt.CancelRequested {
+			if err := s.finishLocked(ctx, tx, attempt, now, "canceled"); err != nil {
+				return err
+			}
+			return commitResult{ErrStale}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE job_attempts SET status = 'running' WHERE id = $1`, attempt.ID); err != nil {
 			return err
 		}
@@ -596,12 +724,12 @@ func (s *Store) Renew(ctx context.Context, token string, leaseID uuid.UUID, epoc
 		if err != nil {
 			return err
 		}
-		now := s.now()
 		var attemptID uuid.UUID
 		var current int64
 		var old time.Time
 		var released *time.Time
 		err = tx.QueryRow(ctx, `SELECT attempt_id, fencing_epoch, expires_at, released_at FROM leases WHERE id = $1 AND runner_id = $2 FOR UPDATE`, leaseID, runner.ID).Scan(&attemptID, &current, &old, &released)
+		now := s.now()
 		if errors.Is(err, pgx.ErrNoRows) || current != epoch || released != nil || !old.After(now) {
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
@@ -609,7 +737,8 @@ func (s *Store) Renew(ctx context.Context, token string, leaseID uuid.UUID, epoc
 			return ErrStale
 		}
 		renewal.ExpiresAt = now.Add(s.leaseFor())
-		if _, err = tx.Exec(ctx, `UPDATE leases SET expires_at = $2 WHERE id = $1`, leaseID, renewal.ExpiresAt); err != nil {
+		renewal.TTLSeconds = int(s.leaseFor() / time.Second)
+		if _, err = tx.Exec(ctx, `UPDATE leases SET expires_at = $2, renewed_at = $3 WHERE id = $1`, leaseID, renewal.ExpiresAt, now); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `
@@ -641,20 +770,7 @@ func (s *Store) Finish(ctx context.Context, token string, attemptID uuid.UUID, e
 			}
 			return commitResult{ErrStale}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE job_attempts SET status = $2, result = $3, finished_at = $4 WHERE id = $1`, attempt.ID, result, result, now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE leases SET released_at = $2 WHERE attempt_id = $1`, attempt.ID, now); err != nil {
-			return err
-		}
-		jobStatus := result
-		if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = $2, finished_at = $3, version = version + 1 WHERE id = $1`, attempt.JobID, jobStatus, now); err != nil {
-			return err
-		}
-		if err := s.settle(ctx, tx, attempt.PipelineID, now); err != nil {
-			return err
-		}
-		return s.outbox(ctx, tx, attempt.PipelineID, "job.finished", now)
+		return s.finishLocked(ctx, tx, attempt, now, result)
 	})
 	if err == nil {
 		s.notifyAttempt(ctx, attemptID)
@@ -662,48 +778,62 @@ func (s *Store) Finish(ctx context.Context, token string, attemptID uuid.UUID, e
 	return err
 }
 
+func (s *Store) finishLocked(ctx context.Context, tx pgx.Tx, attempt attemptRow, now time.Time, result string) error {
+	if _, err := tx.Exec(ctx, `UPDATE job_attempts SET status = $2, result = $2, finished_at = $3 WHERE id = $1`, attempt.ID, result, now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE leases SET released_at = $2 WHERE attempt_id = $1`, attempt.ID, now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = $2, finished_at = $3, version = version + 1 WHERE id = $1`, attempt.JobID, result, now); err != nil {
+		return err
+	}
+	if err := s.settle(ctx, tx, attempt.PipelineID, now); err != nil {
+		return err
+	}
+	return s.outbox(ctx, tx, attempt.PipelineID, "job.finished", now)
+}
+
 // Recover marks expired leases lost and does not queue the job again.
 func (s *Store) Recover(ctx context.Context) (int, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT a.id FROM job_attempts a
+		JOIN leases l ON l.attempt_id = a.id
+		WHERE a.status IN ('leased', 'running') AND l.released_at IS NULL AND l.expires_at <= $1`, s.now())
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return 0, err
+	}
 	var count int
-	err := s.tx(ctx, func(tx pgx.Tx) error {
-		now := s.now()
-		rows, err := tx.Query(ctx, `
-			SELECT a.id FROM job_attempts a
-			JOIN leases l ON l.attempt_id = a.id
-			WHERE a.status IN ('leased', 'running') AND l.released_at IS NULL AND l.expires_at <= $1
-			FOR UPDATE OF a`, now)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		var ids []uuid.UUID
-		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			ids = append(ids, id)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, id := range ids {
+	for _, id := range ids {
+		var pipelineID uuid.UUID
+		err := s.tx(ctx, func(tx pgx.Tx) error {
 			attempt, err := s.attempt(ctx, tx, id)
 			if err != nil {
 				return err
 			}
-			if err := s.lose(ctx, tx, attempt, now); err != nil && !errors.Is(err, ErrStale) {
-				return err
+			now := s.now()
+			if (attempt.Status != "leased" && attempt.Status != "running") || attempt.ExpiresAt.After(now) {
+				return nil
 			}
-			count++
+			pipelineID = attempt.PipelineID
+			return s.lose(ctx, tx, attempt, now)
+		})
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return count, err
 		}
-		return nil
-	})
-	return count, err
+		if err == nil && pipelineID != uuid.Nil {
+			count++
+			s.notify(ctx, pipelineID)
+		}
+	}
+	return count, nil
 }
 
 func (s *Store) lose(ctx context.Context, tx pgx.Tx, attempt attemptRow, now time.Time) error {
-	if attempt.Status == "lost" {
+	if attempt.Status != "leased" && attempt.Status != "running" {
 		return ErrStale
 	}
 	if _, err := tx.Exec(ctx, `UPDATE job_attempts SET status = 'lost', finished_at = $2 WHERE id = $1`, attempt.ID, now); err != nil {
@@ -718,18 +848,19 @@ func (s *Store) lose(ctx context.Context, tx pgx.Tx, attempt attemptRow, now tim
 	if err := s.settle(ctx, tx, attempt.PipelineID, now); err != nil {
 		return err
 	}
-	return ErrStale
+	return s.outbox(ctx, tx, attempt.PipelineID, "job.lost", now)
 }
 
 type attemptRow struct {
-	ID         uuid.UUID
-	JobID      uuid.UUID
-	PipelineID uuid.UUID
-	Status     string
-	Epoch      int64
-	Result     string
-	ExpiresAt  time.Time
-	RunnerID   uuid.UUID
+	ID              uuid.UUID
+	JobID           uuid.UUID
+	PipelineID      uuid.UUID
+	Status          string
+	Epoch           int64
+	Result          string
+	ExpiresAt       time.Time
+	RunnerID        uuid.UUID
+	CancelRequested bool
 }
 
 func (s *Store) touchAttempt(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, fn func(pgx.Tx, attemptRow, time.Time) error) error {
@@ -751,13 +882,18 @@ func (s *Store) touchAttempt(ctx context.Context, token string, attemptID uuid.U
 
 func (s *Store) attempt(ctx context.Context, tx pgx.Tx, id uuid.UUID) (attemptRow, error) {
 	var attempt attemptRow
+	// Serialize pipeline transitions before locking individual attempts and leases.
+	if _, err := tx.Exec(ctx, `SELECT p.id FROM pipeline_runs p JOIN job_runs j ON j.pipeline_id = p.id
+		JOIN job_attempts a ON a.job_id = j.id WHERE a.id = $1 FOR UPDATE OF p`, id); err != nil {
+		return attempt, err
+	}
 	err := tx.QueryRow(ctx, `
-		SELECT a.id, a.job_id, j.pipeline_id, a.status, a.fencing_epoch, a.result, l.expires_at, l.runner_id
+		SELECT a.id, a.job_id, j.pipeline_id, a.status, a.fencing_epoch, a.result, l.expires_at, l.runner_id, j.cancel_requested
 		FROM job_attempts a
 		JOIN job_runs j ON j.id = a.job_id
 		JOIN leases l ON l.attempt_id = a.id
 		WHERE a.id = $1
-		FOR UPDATE OF a, j`, id).Scan(&attempt.ID, &attempt.JobID, &attempt.PipelineID, &attempt.Status, &attempt.Epoch, &attempt.Result, &attempt.ExpiresAt, &attempt.RunnerID)
+		FOR UPDATE OF a, j, l`, id).Scan(&attempt.ID, &attempt.JobID, &attempt.PipelineID, &attempt.Status, &attempt.Epoch, &attempt.Result, &attempt.ExpiresAt, &attempt.RunnerID, &attempt.CancelRequested)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return attemptRow{}, ErrNotFound
 	}
@@ -765,14 +901,35 @@ func (s *Store) attempt(ctx context.Context, tx pgx.Tx, id uuid.UUID) (attemptRo
 }
 
 func (s *Store) runner(ctx context.Context, tx pgx.Tx, token string) (Runner, error) {
+	runner, err := s.authenticatedRunner(ctx, tx, token)
+	if err != nil {
+		return Runner{}, err
+	}
+	if (!runnerauth.Matches(ctx, runner.SessionID)) || (runner.ProtocolFloor >= CurrentProtocolVersion && runnerauth.Session(ctx) == uuid.Nil) {
+		return Runner{}, ErrSessionBusy
+	}
+	return runner, nil
+}
+
+func (s *Store) authenticatedRunner(ctx context.Context, tx pgx.Tx, token string) (Runner, error) {
 	var runner Runner
 	var tags []byte
 	var expiresAt *time.Time
+	hash := identity.TokenHash(token)
 	err := tx.QueryRow(ctx, `
-		SELECT r.id, r.organization_id, r.name, r.tags, r.concurrency, r.status, r.protected, r.draining, r.version, r.executor, c.expires_at
+		SELECT r.id, r.organization_id, r.name, r.tags, r.concurrency, r.status, r.protected, r.draining, r.version, r.executor,
+		       r.session_id, r.session_draining, r.protocol_floor, r.last_heartbeat, r.executor_healthy
 		FROM runners r JOIN runner_credentials c ON c.runner_id = r.id
 		WHERE c.token_hash = $1
-		FOR UPDATE OF r`, identity.TokenHash(token)).Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status, &runner.Protected, &runner.Draining, &runner.Version, &runner.Executor, &expiresAt)
+		FOR UPDATE OF r`, hash).Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status, &runner.Protected, &runner.Draining, &runner.Version, &runner.Executor, &runner.SessionID, &runner.SessionDraining, &runner.ProtocolFloor, &runner.LastHeartbeat, &runner.ExecutorHealthy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Runner{}, ErrUnauthenticated
+	}
+	if err != nil {
+		return Runner{}, err
+	}
+	// The credential might have changed while this transaction waited for the runner row.
+	err = tx.QueryRow(ctx, `SELECT expires_at FROM runner_credentials WHERE runner_id = $1 AND token_hash = $2`, runner.ID, hash).Scan(&expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Runner{}, ErrUnauthenticated
 	}
@@ -788,19 +945,30 @@ func (s *Store) runner(ctx context.Context, tx pgx.Tx, token string) (Runner, er
 	return runner, nil
 }
 
-func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID uuid.UUID, now time.Time) (*Grant, error) {
+func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uuid.UUID, now time.Time, allowRunning bool) (*Grant, error) {
 	var grant Grant
 	var steps []byte
+	var status string
+	var released *time.Time
+	var claimKey *uuid.UUID
+	if requestID != uuid.Nil {
+		claimKey = &requestID
+	}
 	err := tx.QueryRow(ctx, `
-		SELECT a.id, l.id, j.id, j.name, j.pipeline_id, a.fencing_epoch, l.expires_at, j.image, j.steps, j.timeout_seconds, pr.repository, pr.sha
+		SELECT a.id, l.id, j.id, j.name, j.pipeline_id, a.fencing_epoch, l.expires_at, j.image, j.steps, j.timeout_seconds,
+		       pr.repository, pr.sha, a.status, l.released_at, (SELECT install_id FROM platform_meta WHERE id = 1)
 		FROM leases l
 		JOIN job_attempts a ON a.id = l.attempt_id
 		JOIN job_runs j ON j.id = a.job_id
 		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
-		WHERE l.runner_id = $1 AND l.released_at IS NULL AND l.expires_at > $2 AND a.status = 'leased'
+		WHERE l.runner_id = $1 AND (($3::uuid IS NULL AND l.acquire_request_id IS NULL
+			AND l.released_at IS NULL AND l.expires_at > $2 AND a.status = 'leased') OR l.acquire_request_id = $3)
 		ORDER BY l.expires_at
-		LIMIT 1`, runnerID, now).Scan(&grant.AttemptID, &grant.LeaseID, &grant.JobID, &grant.JobName, &grant.PipelineID, &grant.FencingEpoch, &grant.ExpiresAt, &grant.Image, &steps, &grant.TimeoutSeconds, &grant.Repository, &grant.SHA)
+		LIMIT 1`, runnerID, now, claimKey).Scan(&grant.AttemptID, &grant.LeaseID, &grant.JobID, &grant.JobName, &grant.PipelineID, &grant.FencingEpoch, &grant.ExpiresAt, &grant.Image, &steps, &grant.TimeoutSeconds, &grant.Repository, &grant.SHA, &status, &released, &grant.InstanceID)
 	if err == nil {
+		if (status != "leased" && !(allowRunning && status == "running")) || released != nil || !grant.ExpiresAt.After(s.now()) {
+			return nil, ErrStale
+		}
 		if err = json.Unmarshal(steps, &grant.Steps); err != nil {
 			return nil, err
 		}
@@ -811,6 +979,7 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID uuid.UUID, no
 	if err != nil {
 		return nil, err
 	}
+	grant.RunnerID = runnerID
 	return &grant, nil
 }
 
@@ -1053,11 +1222,25 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 	if err != nil {
 		return Run{}, err
 	}
+	var reasons map[uuid.UUID]string
+	for _, job := range jobs {
+		if job.Status == "queued" {
+			reasons, err = s.queueReasons(ctx, q, runID)
+			if err != nil {
+				return Run{}, err
+			}
+			break
+		}
+	}
 	run.Jobs = make([]Job, 0, len(jobs))
 	index := make(map[uuid.UUID]int, len(jobs))
 	for _, job := range jobs {
 		index[job.ID] = len(run.Jobs)
-		run.Jobs = append(run.Jobs, Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps})
+		reason := reasons[job.ID]
+		if job.Status == "pending" {
+			reason = "dependencies"
+		}
+		run.Jobs = append(run.Jobs, Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps, QueueReason: reason})
 	}
 	attempts, err := q.Query(ctx, `
 		SELECT a.job_id, a.id, a.number, a.status, a.fencing_epoch, a.result, a.created_at, a.finished_at, coalesce(r.name, '')

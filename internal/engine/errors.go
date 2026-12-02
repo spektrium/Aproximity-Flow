@@ -10,4 +10,7 @@ var (
 	ErrInvalid         = errors.New("invalid")
 	ErrUnauthenticated = errors.New("unauthenticated")
 	ErrUnsupported     = errors.New("unsupported")
+	ErrSessionBusy     = errors.New("runner session does not own this identity")
+	ErrDeliverySeen    = errors.New("webhook delivery already recorded")
+	ErrConfirmUnknown  = errors.New("previous execution has an unknown outcome")
 )

@@ -39,6 +39,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/artifacts', name: 'artifacts', component: ArtifactsView },
   { path: '/runners', name: 'runners', component: RunnersView },
   { path: '/runners/new', name: 'runner-new', component: RunnersView },
+  { path: '/runners/:id', name: 'runner-detail', component: RunnersView },
   { path: '/:pathMatch(.*)*', name: 'unavailable', component: UnavailableView },
 ]
 

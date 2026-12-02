@@ -530,6 +530,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a new attempt of an existing finished job */
+        post: operations["retryJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{id}/runners": {
         parameters: {
             query?: never;
@@ -540,7 +557,213 @@ export interface paths {
         /** List runners in a visible organization */
         get: operations["listRunners"];
         put?: never;
+        /** Create a runner and an enrollment token */
+        post: operations["createRunner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{id}/runner-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the deployment's suggested endpoint and cleartext policy */
+        get: operations["runnerConnection"];
+        put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runners/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a runner in a visible organization */
+        get: operations["getRunner"];
+        put?: never;
+        post?: never;
+        /** Remove a revoked runner from management and retain its attempt history */
+        delete: operations["archiveRunner"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{id}/runner-metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read organization-scoped queue and runner gauges */
+        get: operations["runnerMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/v1/enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange a scoped enrollment token for a runner credential */
+        post: operations["enrollRunnerProtocol"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/v1/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim or refresh the runner process incarnation */
+        post: operations["runnerHeartbeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/v1/acquire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim a job or replay an existing assignment */
+        post: operations["acquireRunnerAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/v1/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge and start the current attempt */
+        post: operations["startRunnerAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/v1/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Renew the current lease and read persistent cancellation state */
+        post: operations["renewRunnerLease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/v1/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Append or replay a sequenced log chunk */
+        post: operations["appendRunnerLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/v1/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record an immutable terminal result or replay its acknowledgement */
+        post: operations["finishRunnerAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/v1/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release the current runner session after it drains */
+        post: operations["releaseRunnerSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/v1/diagnose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify authentication and read protocol range without claiming a session */
+        post: operations["diagnoseRunnerCredential"];
         delete?: never;
         options?: never;
         head?: never;
@@ -551,6 +774,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        RunnerAttemptReference: {
+            /** Format: uuid */
+            attempt_id: string;
+            /** Format: int64 */
+            fencing_epoch: number;
+        };
+        ConfirmUnknown: {
+            /** @description Explicitly confirms a repeat after checking the previous attempt's possible side effects. */
+            confirm_unknown?: boolean;
+        };
         Runner: {
             /** Format: uuid */
             id: string;
@@ -568,6 +801,17 @@ export interface components {
             last_heartbeat?: string;
             /** @description The current credential has sent a heartbeat after enrollment. */
             heartbeat_received: boolean;
+            /** @enum {string} */
+            connectivity?: "never_connected" | "online" | "degraded" | "offline";
+            /** @enum {string} */
+            administrative_state?: "enabled" | "paused" | "draining" | "revoked";
+            /** @enum {string} */
+            capacity_state?: "idle" | "busy" | "saturated" | "unavailable";
+            protocol_version?: number;
+            executor_healthy?: boolean;
+            active_attempts?: number;
+            available_slots?: number;
+            server_endpoint?: string;
         };
         PipelineRun: {
             /** Format: uuid */
@@ -604,6 +848,7 @@ export interface components {
             allow_failure: boolean;
             needs: string[];
             cancel_requested: boolean;
+            queue_reason?: string;
             /** @description Configured step labels in execution order. */
             steps?: string[];
             attempts: components["schemas"]["PipelineAttempt"][];
@@ -839,6 +1084,8 @@ export interface components {
     };
     responses: never;
     parameters: {
+        /** @description UUID of the process incarnation. Required for protocol 2 mutations. */
+        RunnerSession: string;
         UUID: string;
         UserID: string;
         /** @description Reserved for later launch and retry operations. Current endpoints do not read it. */
@@ -1887,7 +2134,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConfirmUnknown"];
+            };
+        };
         responses: {
             /** @description The run already created with this key. */
             200: {
@@ -1921,7 +2172,52 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The original run has not finished. */
+            /** @description The original run is active or its unknown outcome requires confirmation. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConfirmUnknown"];
+            };
+        };
+        responses: {
+            /** @description The job was returned to the queue. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Project write permission and CSRF are required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The job is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The job is ineligible or its unknown outcome requires confirmation. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1961,6 +2257,519 @@ export interface operations {
             };
             /** @description The organization is outside the caller's scope. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createRunner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    tags?: string[];
+                    concurrency?: number;
+                    protected?: boolean;
+                    /** Format: uri */
+                    server_url?: string;
+                    custom_ca?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Runner, one-time token and installation instructions. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Organization administration and CSRF are required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    runnerConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Configured connection options. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        server_url: string;
+                        allow_http: boolean;
+                    };
+                };
+            };
+            /** @description The organization is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getRunner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Runner and current observed status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Runner"];
+                };
+            };
+            /** @description The runner is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    archiveRunner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runner was archived. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Organization administration and CSRF are required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The runner must be revoked and have no live leases. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    runnerMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Runner, work and stored log counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        connected_runners?: number;
+                        offline_runners?: number;
+                        active_attempts?: number;
+                        queued_jobs?: number;
+                        unknown_jobs?: number;
+                        lost_attempts?: number;
+                        /** Format: int64 */
+                        stored_log_bytes?: number;
+                    };
+                };
+            };
+            /** @description The organization is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    enrollRunnerProtocol: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    /** @enum {integer} */
+                    protocol: 1 | 2;
+                    version: string;
+                    /** Format: uuid */
+                    registration_request_id?: string;
+                    /** @description Base64url-encoded 32-byte random proof required by protocol 2. */
+                    registration_proof?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The runner, protocol, and credential. A valid protocol 2 replay returns the same credential. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The enrollment token is unknown or its runner was revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Enrollment is expired, already consumed by another request, or incompatible. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    runnerHeartbeat: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUID of the process incarnation. Required for protocol 2 mutations. */
+                "Aflow-Runner-Session"?: components["parameters"]["RunnerSession"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    protocol: number;
+                    version: string;
+                    draining?: boolean;
+                    executor_healthy?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Compatibility, intervals and maintenance state for protocol 2. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        protocol_min: number;
+                        protocol_max: number;
+                        compatible: boolean;
+                        heartbeat_seconds: number;
+                        lease_ttl_seconds: number;
+                        maintenance: boolean;
+                        server_version?: string;
+                    };
+                };
+            };
+            /** @description Legacy protocol 1 heartbeat recorded. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another process owns the session or the protocol is incompatible. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    acquireRunnerAssignment: {
+        parameters: {
+            query?: {
+                wait?: number;
+                /** @description Lookup of an existing assignment by key for protocol 2 recovery. It never allocates work. */
+                resume?: boolean;
+            };
+            header?: {
+                /** @description UUID of the process incarnation. Required for protocol 2 mutations. */
+                "Aflow-Runner-Session"?: components["parameters"]["RunnerSession"];
+                /** @description Required on protocol 2 acquire and resume requests. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An assignment and execution plan for the authenticated runner. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No work or matching assignment. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The session or the assigned lease is stale. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server is in maintenance and has paused new assignments. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    startRunnerAttempt: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUID of the process incarnation. Required for protocol 2 mutations. */
+                "Aflow-Runner-Session"?: components["parameters"]["RunnerSession"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunnerAttemptReference"];
+            };
+        };
+        responses: {
+            /** @description Start recorded, including an identical replay. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The attempt was canceled before start or the lease is stale. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    renewRunnerLease: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUID of the process incarnation. Required for protocol 2 mutations. */
+                "Aflow-Runner-Session"?: components["parameters"]["RunnerSession"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    lease_id: string;
+                    /** Format: int64 */
+                    fencing_epoch: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Renewal with server deadline, relative TTL, and cancellation state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The session or lease is stale. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    appendRunnerLog: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUID of the process incarnation. Required for protocol 2 mutations. */
+                "Aflow-Runner-Session"?: components["parameters"]["RunnerSession"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunnerAttemptReference"] & {
+                    /** Format: int64 */
+                    sequence: number;
+                    /** Format: byte */
+                    data: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Highest contiguous sequence acknowledged by the server. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The attempt is stale or the sequence has a conflicting payload. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finishRunnerAttempt: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUID of the process incarnation. Required for protocol 2 mutations. */
+                "Aflow-Runner-Session"?: components["parameters"]["RunnerSession"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunnerAttemptReference"] & {
+                    /** @enum {string} */
+                    result: "succeeded" | "failed" | "canceled";
+                };
+            };
+        };
+        responses: {
+            /** @description Terminal result recorded, including an identical replay. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The lease is stale or the already recorded result differs. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    releaseRunnerSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUID of the process incarnation. Required for protocol 2 mutations. */
+                "Aflow-Runner-Session"?: components["parameters"]["RunnerSession"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session released. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The session is stale or still has an active lease. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    diagnoseRunnerCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The credential is current and the response declares the supported protocol range. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The credential is invalid or revoked. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -163,6 +163,9 @@ watch([tab, () => props.job.id, () => props.projectId], async ([active, id, proj
         <dl class="inspector-facts">
           <div><dt>{{ t('engine.stage') }}</dt><dd>{{ job.stage }}</dd></div>
           <div><dt>{{ t('engine.needs') }}</dt><dd>{{ job.needs.join(', ') || '—' }}</dd></div>
+          <div v-if="job.queue_reason">
+            <dt>{{ t('runners.waitingReason') }}</dt><dd>{{ t(`runners.waiting.${job.queue_reason}`) }}</dd>
+          </div>
           <div v-if="attempt">
             <dt>{{ t('logs.attempt') }}</dt><dd>#{{ attempt.number }} · {{ t(`engine.state.${attempt.status}`) }}</dd>
           </div>

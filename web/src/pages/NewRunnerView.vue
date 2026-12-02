@@ -10,7 +10,7 @@ import AppModal from '../components/AppModal.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { apiCode, canManage } from '../api/identity'
-import { createRunner, listRunners, regenerateEnrollment, runnerAction, type Enrollment } from '../api/runners'
+import { createRunner, getRunner, regenerateEnrollment, runnerAction, runnerConnection, type Enrollment } from '../api/runners'
 import { useIdentityText } from '../composables/identityText'
 import { formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
@@ -35,9 +35,14 @@ const error = ref('')
 const enrollment = ref<Enrollment>()
 const confirmation = ref(false)
 const verified = ref(false)
-const step = ref<'runnerConfig' | 'installation' | 'verify'>('runnerConfig')
 const instructions = ref<keyof Enrollment['install']>('cli')
-const steps = ['runnerConfig', 'installation', 'verify'] as const
+const steps = ['runnerConfig', 'runnerConnection', 'runnerToken', 'installation', 'verify'] as const
+const step = ref<(typeof steps)[number]>('runnerConfig')
+const endpoint = ref('')
+const allowHTTP = ref(false)
+const customCA = ref(false)
+const usesHTTP = computed(() => endpoint.value.trim().startsWith('http:'))
+let connectionRequest = 0
 const installModes = [
   { key: 'cli', label: 'CLI' },
   { key: 'systemd', label: 'systemd' },
@@ -50,12 +55,28 @@ watch(manageable, items => {
   }
 }, { immediate: true })
 
+watch(organizationID, async id => {
+  const request = ++connectionRequest
+  endpoint.value = ''
+  allowHTTP.value = false
+  if (!id) return
+  try {
+    const result = await runnerConnection(id)
+    if (request !== connectionRequest || result.status !== 200) return
+    allowHTTP.value = result.body.allow_http
+    const currentURL = window.location.origin
+    endpoint.value ||= result.body.server_url || (allowHTTP.value || window.location.protocol === 'https:' ? currentURL : '')
+  } catch {
+    if (request === connectionRequest) error.value = errorText('network')
+  }
+}, { immediate: true })
+
 function close() {
   void router.replace({ name: 'runners' })
 }
 
 async function generate() {
-  if (pending.value || !manageable.value.some(item => item.id === organizationID.value) || !name.value.trim()) return
+  if (pending.value || !manageable.value.some(item => item.id === organizationID.value) || !name.value.trim() || !endpoint.value.trim()) return
   pending.value = 'generate'
   error.value = ''
   try {
@@ -64,10 +85,12 @@ async function generate() {
       tags: [...new Set(tags.value.split(',').map(tag => tag.trim()).filter(Boolean))],
       concurrency: concurrency.value,
       protected: isProtected.value,
+      server_url: endpoint.value.trim(),
+      custom_ca: !usesHTTP.value && customCA.value,
     })
     if (result.status === 201 && result.body?.enrollment_token) {
       enrollment.value = result.body
-      step.value = 'installation'
+      step.value = 'runnerToken'
       return
     }
     error.value = errorText(apiCode(result.body) || 'unknown')
@@ -85,7 +108,7 @@ async function regenerate() {
   try {
     const result = await regenerateEnrollment(session.csrf, enrollment.value.runner.id)
     if (result.status === 201 && result.body?.enrollment_token) {
-      enrollment.value = { ...enrollment.value, ...result.body }
+      enrollment.value = { ...enrollment.value, enrollment_token: result.body.enrollment_token, expires_at: result.body.expires_at }
       return
     }
     error.value = errorText(apiCode(result.body) || 'unknown')
@@ -123,17 +146,18 @@ async function verify() {
   pending.value = 'verify'
   error.value = ''
   try {
-    const result = await listRunners(enrollment.value.runner.organization_id)
+    const id = enrollment.value.runner.id
+    const result = await getRunner(id)
     if (result.status !== 200) {
       error.value = errorText(apiCode(result.body) || 'unknown')
       return
     }
-    const runner = result.body.items.find(item => item.id === enrollment.value?.runner.id)
+    const runner = result.body
     if (!runner || runner.status === 'revoked') {
       error.value = errorText('unknown')
       return
     }
-    verified.value = runner.status === 'online' && runner.heartbeat_received
+    verified.value = (runner.connectivity === 'online' || runner.status === 'online') && runner.heartbeat_received
     enrollment.value.runner = runner
   } catch {
     error.value = errorText('network')
@@ -186,7 +210,7 @@ async function copy(value: string) {
     <form
       v-else-if="step === 'runnerConfig'"
       class="runner-wizard-form"
-      @submit.prevent="generate"
+      @submit.prevent="step = 'runnerConnection'"
     >
       <div class="wizard-section">
         <h3>{{ t('redesign.runnerConfig') }}</h3><span class="badge">{{ t('redesign.executor') }} · Docker</span>
@@ -243,17 +267,66 @@ async function copy(value: string) {
       <div class="wizard-footer">
         <AppButton
           type="submit"
+        >
+          {{ t('runners.continue') }} <AppIcon name="arrow" />
+        </AppButton>
+      </div>
+    </form>
+    <form
+      v-else-if="step === 'runnerConnection'"
+      class="runner-wizard-form"
+      @submit.prevent="generate"
+    >
+      <label
+        class="field"
+        for="runner-endpoint"
+      >
+        <span>{{ t('runners.endpoint') }}</span>
+        <input
+          id="runner-endpoint"
+          v-model="endpoint"
+          type="url"
+          placeholder="https://ci.example.com"
+          maxlength="1024"
+          required
+        >
+      </label>
+      <label
+        v-if="!usesHTTP"
+        class="check"
+      >
+        <input
+          v-model="customCA"
+          type="checkbox"
+        ><span>{{ t('runners.customCA') }}</span>
+      </label>
+      <p
+        v-else
+        class="alert"
+        role="status"
+      >
+        {{ t(allowHTTP ? 'runners.httpWarning' : 'runners.httpDisabled') }}
+      </p>
+      <div class="wizard-footer">
+        <AppButton
+          variant="secondary"
+          @click="step = 'runnerConfig'"
+        >
+          {{ t('runners.back') }}
+        </AppButton>
+        <AppButton
+          type="submit"
           :pending="pending === 'generate'"
+          :disabled="usesHTTP && !allowHTTP"
         >
           <AppIcon name="key" />{{ t('runners.generate') }}
         </AppButton>
       </div>
     </form>
     <div
-      v-else-if="step === 'installation' && enrollment"
+      v-else-if="step === 'runnerToken' && enrollment"
       class="runner-install"
     >
-      <h3>{{ t('runners.install') }}</h3>
       <p class="caption">
         {{ t('runners.tokenOnce') }}
       </p>
@@ -271,6 +344,39 @@ async function copy(value: string) {
       </div>
       <p class="caption">
         {{ t('redesign.expires', { time: formatStamp(enrollment.expires_at, locale) }) }}
+      </p>
+      <div class="wizard-footer">
+        <AppButton
+          variant="secondary"
+          :disabled="pending !== ''"
+          @click="regenerate"
+        >
+          {{ t('runners.regenerate') }}
+        </AppButton>
+        <AppButton
+          variant="ghost"
+          :disabled="pending !== ''"
+          @click="confirmation = true"
+        >
+          {{ t('runners.revoke') }}
+        </AppButton>
+        <AppButton @click="step = 'installation'">
+          {{ t('runners.install') }} <AppIcon name="arrow" />
+        </AppButton>
+      </div>
+    </div>
+    <div
+      v-else-if="step === 'installation' && enrollment"
+      class="runner-install"
+    >
+      <p class="caption">
+        {{ t('runners.tokenStdin') }}
+      </p>
+      <p
+        v-if="customCA && !usesHTTP"
+        class="caption"
+      >
+        {{ t('runners.caFileHelp') }}
       </p>
       <div
         class="segmented install-options"
@@ -303,16 +409,9 @@ async function copy(value: string) {
         <AppButton
           variant="secondary"
           :disabled="pending !== ''"
-          @click="regenerate"
+          @click="step = 'runnerToken'"
         >
-          {{ t('runners.regenerate') }}
-        </AppButton>
-        <AppButton
-          variant="ghost"
-          :disabled="pending !== ''"
-          @click="confirmation = true"
-        >
-          {{ t('runners.revoke') }}
+          {{ t('runners.back') }}
         </AppButton>
         <AppButton
           :disabled="pending !== ''"

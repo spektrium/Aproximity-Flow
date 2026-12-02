@@ -200,13 +200,23 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		return 1
 	}
 	defer pool.Close()
+	checkCtx, finishCheck := context.WithTimeout(ctx, 10*time.Second)
+	var schemaVersion int64
+	err = pool.QueryRow(checkCtx, `SELECT coalesce(max(version_id), 0) FROM (
+		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
+	) latest WHERE is_applied`).Scan(&schemaVersion)
+	finishCheck()
+	if err != nil || schemaVersion < 12 {
+		log.Error("runner schema migration 00012 is required", "schema_version", schemaVersion)
+		return 1
+	}
 
 	accounts, err := identity.NewService(pool, cfg.BootstrapToken, cfg.SessionTTL, cfg.RememberTTL)
 	if err != nil {
 		log.Error("identity setup failed", "error", err.Error())
 		return 1
 	}
-	queue := &engine.Store{Pool: pool, Accounts: accounts}
+	queue := &engine.Store{Pool: pool, Accounts: accounts, LeaseFor: cfg.RunnerLeaseTTL, HeartbeatFor: cfg.RunnerHeartbeatTTL, HeartbeatEvery: cfg.RunnerHeartbeatInterval}
 	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
 	queue.Changed = connections.Publish
 	filesRoot, err := artifacts.OpenDir(cfg.ArtifactDir)
@@ -227,13 +237,28 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		}
 		return out, err
 	}}
-	if _, err := queue.Recover(ctx); err != nil {
-		log.Warn("lease recovery skipped", "error", err.Error())
-	}
-	if _, err := queue.Sweep(ctx); err != nil {
-		log.Warn("runner sweep skipped", "error", err.Error())
-	}
+	sweepExecutions(ctx, queue, log)
+	recoveryCtx, stopRecovery := context.WithCancel(ctx)
+	recoveryDone := make(chan struct{})
+	defer func() {
+		stopRecovery()
+		<-recoveryDone
+	}()
+	go func() {
+		defer close(recoveryDone)
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-recoveryCtx.Done():
+				return
+			case <-ticker.C:
+				sweepExecutions(recoveryCtx, queue, log)
+			}
+		}
+	}()
 	var draining atomic.Bool
+	draining.Store(cfg.RunnerMaintenance)
 	handler := server.NewHandler(server.Options{
 		Config:    cfg,
 		Logger:    log,
@@ -243,7 +268,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		WebRoot:   webRoot,
 		Identity:  &identity.Handler{Service: accounts, Log: log, Secure: cfg.Environment == config.EnvProduction},
 		Compiler:  &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
-		Engine:    &engine.Handler{Store: queue, Log: log, PublicURL: cfg.PublicURL},
+		Engine:    &engine.Handler{Store: queue, Log: log, PublicURL: cfg.PublicURL, Draining: &draining, AllowHTTP: cfg.RunnerAllowHTTP},
 		Logs:      &logs.Handler{Store: spool, Log: log},
 		Git:       &git.Handler{Store: connections, Log: log},
 		Variables: &variables.Handler{Store: projectVariables, Log: log},
@@ -285,6 +310,21 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	}
 	log.Info("shutdown complete")
 	return 0
+}
+
+func sweepExecutions(ctx context.Context, queue *engine.Store, log *slog.Logger) {
+	sweepCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if lost, err := queue.Recover(sweepCtx); err != nil && ctx.Err() == nil {
+		log.Warn("lease recovery failed", "error", err.Error())
+	} else if lost > 0 {
+		log.Info("expired leases settled", "count", lost)
+	}
+	if offline, err := queue.Sweep(sweepCtx); err != nil && ctx.Err() == nil {
+		log.Warn("runner sweep failed", "error", err.Error())
+	} else if offline > 0 {
+		log.Info("runner heartbeat expired", "count", offline)
+	}
 }
 
 func shutdown(ctx context.Context, httpServer *http.Server, draining *atomic.Bool) error {

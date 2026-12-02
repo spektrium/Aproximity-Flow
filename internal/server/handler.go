@@ -110,17 +110,20 @@ func NewHandler(opts Options) http.Handler {
 		api.NotFound(httpx.NotFound)
 		api.MethodNotAllowed(httpx.MethodNotAllowed)
 	})
-	if opts.Engine != nil {
-		opts.Engine.MountProtocol(r)
-	}
-	if opts.Logs != nil {
-		opts.Logs.MountProtocol(r)
-	}
+	r.Group(func(protocol chi.Router) {
+		protocol.Use(runnerProtocol(opts.Config))
+		if opts.Engine != nil {
+			opts.Engine.MountProtocol(protocol)
+		}
+		if opts.Logs != nil {
+			opts.Logs.MountProtocol(protocol)
+		}
+		if opts.Artifacts != nil {
+			opts.Artifacts.MountProtocol(protocol)
+		}
+	})
 	if opts.Git != nil {
 		opts.Git.MountProtocol(r)
-	}
-	if opts.Artifacts != nil {
-		opts.Artifacts.MountProtocol(r)
 	}
 
 	if opts.WebRoot != nil {
