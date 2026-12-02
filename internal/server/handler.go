@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"aproximity.dev/flow/internal/artifacts"
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/git"
@@ -43,6 +44,7 @@ type Options struct {
 	Logs      *logs.Handler
 	Git       *git.Handler
 	Variables *variables.Handler
+	Artifacts *artifacts.Handler
 }
 
 // NewHandler builds the public HTTP handler.
@@ -96,6 +98,9 @@ func NewHandler(opts Options) http.Handler {
 		if opts.Variables != nil {
 			opts.Variables.Mount(api)
 		}
+		if opts.Artifacts != nil {
+			opts.Artifacts.Mount(api)
+		}
 		api.Get("/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
@@ -113,6 +118,9 @@ func NewHandler(opts Options) http.Handler {
 	}
 	if opts.Git != nil {
 		opts.Git.MountProtocol(r)
+	}
+	if opts.Artifacts != nil {
+		opts.Artifacts.MountProtocol(r)
 	}
 
 	if opts.WebRoot != nil {

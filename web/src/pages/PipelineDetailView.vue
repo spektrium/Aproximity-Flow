@@ -29,7 +29,7 @@ const error = ref('')
 const missing = ref(false)
 const confirmCancel = ref(false)
 const selected = ref('')
-const tab = ref<'overview' | 'jobs' | 'logs'>('overview')
+const tab = ref<'overview' | 'jobs' | 'logs' | 'artifacts'>('overview')
 let timer = 0
 
 const stages = computed(() => orderStages(run.value?.jobs ?? []))
@@ -283,8 +283,8 @@ function orderStages(jobs: JobRun[]) {
           <button
             type="button"
             role="tab"
-            disabled
-            :title="t('shell.soon')"
+            :aria-selected="tab === 'artifacts'"
+            @click="tab = 'artifacts'"
           >
             {{ t('engine.artifacts') }}
           </button>
@@ -462,6 +462,17 @@ function orderStages(jobs: JobRun[]) {
             </tr>
           </tbody>
         </table>
+        <section
+          v-else-if="tab === 'artifacts'"
+          class="panel"
+        >
+          <p class="summary">
+            {{ t('artifacts.summary') }}
+          </p>
+          <RouterLink to="/artifacts">
+            {{ t('artifacts.title') }}
+          </RouterLink>
+        </section>
         <LogPanel
           v-else-if="selectedJob"
           :attempts="selectedJob.attempts"

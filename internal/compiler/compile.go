@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ const (
 	MaxNeeds       = 30
 	MaxTags        = 10
 	MaxPaths       = 20
+	MaxMatrix      = 16
 	MaxRunBytes    = 16 * 1024
 	DefaultTimeout = time.Hour
 	MaxTimeout     = 24 * time.Hour
@@ -95,6 +97,15 @@ func (e *Invalid) Error() string { return "invalid pipeline" }
 
 // Compile parses source and returns a snapshot. The digest covers the source bytes and the graph.
 func Compile(source []byte) (Snapshot, error) {
+	return compile(source, nil)
+}
+
+// CompileWith parses source and pins included snapshots by their digest.
+func CompileWith(source []byte, templates map[string][]byte) (Snapshot, error) {
+	return compile(source, templates)
+}
+
+func compile(source []byte, templates map[string][]byte) (Snapshot, error) {
 	if len(source) == 0 {
 		return Snapshot{}, &Invalid{Failures: []Failure{{Field: "source", Code: "required", Message: "Enter a pipeline document."}}}
 	}
@@ -113,7 +124,7 @@ func Compile(source []byte) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snapshot, err := decode(doc)
+	snapshot, err := decode(doc, templates)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -179,14 +190,14 @@ func document(root *yaml.Node) (*yaml.Node, error) {
 	return node, nil
 }
 
-func decode(node *yaml.Node) (Snapshot, error) {
+func decode(node *yaml.Node, templates map[string][]byte) (Snapshot, error) {
 	pairs, err := mapping(node, "source")
 	if err != nil {
 		return Snapshot{}, err
 	}
 	fields := index(pairs)
 	if err := unknown(pairs, "source", map[string]struct{}{
-		"version": {}, "name": {}, "stages": {}, "jobs": {}, "defaults": {},
+		"version": {}, "name": {}, "stages": {}, "jobs": {}, "defaults": {}, "include": {},
 	}); err != nil {
 		return Snapshot{}, err
 	}
@@ -222,12 +233,25 @@ func decode(node *yaml.Node) (Snapshot, error) {
 	if len(stages) == 0 {
 		return Snapshot{}, fail("stages", stageNode.node.Line, "required", "List at least one stage.")
 	}
+	included, stages, err := includedJobs(fields["include"], stages, templates)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	jobNode, ok := fields["jobs"]
 	if !ok {
 		return Snapshot{}, fail("jobs", node.Line, "required", "Add at least one job.")
 	}
 	jobs, err := decodeJobs(jobNode.node, stages, inherited)
 	if err != nil {
+		return Snapshot{}, err
+	}
+	for name, job := range included {
+		if _, exists := jobs[name]; exists {
+			return Snapshot{}, fail("jobs."+name, job.line, "duplicate", "An included job uses the same name.")
+		}
+		jobs[name] = job
+	}
+	if err := requireStages(jobs, stages, jobNode.node.Line); err != nil {
 		return Snapshot{}, err
 	}
 	if err := resolveNeeds(jobs, stages); err != nil {
@@ -267,7 +291,13 @@ type rawJob struct {
 	allowFailure bool
 	steps        []Step
 	artifacts    []string
+	matrix       []axis
 	line         int
+}
+
+type axis struct {
+	key    string
+	values []string
 }
 
 func decodeDefaults(node *yaml.Node) (defaults, error) {
@@ -328,16 +358,194 @@ func decodeJobs(node *yaml.Node, stages []string, inherited defaults) (map[strin
 		}
 		jobs[pair.key] = job
 	}
+	if err := expandMatrix(jobs); err != nil {
+		return nil, err
+	}
+	if len(jobs) > MaxJobs {
+		return nil, fail("jobs", node.Line, "limit", "Too many jobs.")
+	}
+	return jobs, nil
+}
+
+func expandMatrix(jobs map[string]*rawJob) error {
+	type expansion struct {
+		from  string
+		names []string
+	}
+	var expansions []expansion
+	for name, job := range jobs {
+		if len(job.matrix) == 0 {
+			continue
+		}
+		combos := [][]string{{}}
+		for _, axis := range job.matrix {
+			next := make([][]string, 0, len(combos)*len(axis.values))
+			for _, prefix := range combos {
+				for _, value := range axis.values {
+					row := append(append([]string{}, prefix...), value)
+					next = append(next, row)
+				}
+			}
+			combos = next
+		}
+		if len(combos) == 0 || len(combos) > MaxMatrix {
+			return fail("jobs."+name+".matrix", job.line, "limit", "A matrix expands to at most 16 jobs.")
+		}
+		names := make([]string, 0, len(combos))
+		for _, combo := range combos {
+			expanded := name + "-" + strings.Join(combo, "-")
+			if !namePattern.MatchString(expanded) {
+				return fail("jobs."+name+".matrix", job.line, "invalid", "The expanded job name is too long.")
+			}
+			if _, exists := jobs[expanded]; exists {
+				return fail("jobs."+expanded, job.line, "duplicate", "The expanded job name is already used.")
+			}
+			clone := *job
+			clone.matrix = nil
+			clone.needs = append([]string{}, job.needs...)
+			clone.tags = append([]string{}, job.tags...)
+			clone.steps = append([]Step{}, job.steps...)
+			clone.artifacts = append([]string{}, job.artifacts...)
+			jobs[expanded] = &clone
+			names = append(names, expanded)
+		}
+		delete(jobs, name)
+		expansions = append(expansions, expansion{from: name, names: names})
+	}
+	if len(expansions) == 0 {
+		return nil
+	}
+	for _, job := range jobs {
+		needs := make([]string, 0, len(job.needs))
+		for _, need := range job.needs {
+			replaced := false
+			for _, item := range expansions {
+				if item.from != need {
+					continue
+				}
+				needs = append(needs, item.names...)
+				replaced = true
+			}
+			if !replaced {
+				needs = append(needs, need)
+			}
+		}
+		job.needs = needs
+	}
+	return nil
+}
+
+func includedJobs(item pair, stages []string, templates map[string][]byte) (map[string]*rawJob, []string, error) {
+	if item.node == nil {
+		return map[string]*rawJob{}, stages, nil
+	}
+	values, err := stringList(item.node, "include", 8)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(values) == 0 {
+		return nil, nil, fail("include", item.line, "required", "List at least one pinned snapshot.")
+	}
+	merged := make([]string, 0, len(stages))
+	seenStage := map[string]struct{}{}
+	jobs := map[string]*rawJob{}
+	seenDigest := map[string]struct{}{}
+	for _, digest := range values {
+		if len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" {
+			return nil, nil, fail("include", item.line, "invalid", "Include a 64-character snapshot digest, not a branch.")
+		}
+		if _, ok := seenDigest[digest]; ok {
+			return nil, nil, fail("include", item.line, "duplicate", "The snapshot is included twice.")
+		}
+		seenDigest[digest] = struct{}{}
+		source, ok := templates[digest]
+		if !ok {
+			return nil, nil, fail("include", item.line, "unknown", "That snapshot is not in this project.")
+		}
+		snapshot, err := compile(source, nil)
+		if err != nil || snapshot.Digest != digest {
+			return nil, nil, fail("include", item.line, "invalid", "The included snapshot does not match its digest.")
+		}
+		for _, stage := range snapshot.Stages {
+			if _, ok := seenStage[stage]; ok {
+				continue
+			}
+			seenStage[stage] = struct{}{}
+			merged = append(merged, stage)
+		}
+		for _, job := range snapshot.Jobs {
+			if _, exists := jobs[job.Name]; exists {
+				return nil, nil, fail("jobs."+job.Name, item.line, "duplicate", "Included snapshots use the same job name.")
+			}
+			jobs[job.Name] = adopt(job)
+		}
+	}
+	for _, stage := range stages {
+		if _, ok := seenStage[stage]; ok {
+			continue
+		}
+		seenStage[stage] = struct{}{}
+		merged = append(merged, stage)
+	}
+	if len(merged) > MaxStages {
+		return nil, nil, fail("stages", item.line, "limit", "Too many stages.")
+	}
+	return jobs, merged, nil
+}
+
+// IncludeDigests returns pinned snapshot digests. A branch name is rejected.
+func IncludeDigests(source []byte) ([]string, error) {
+	if len(source) == 0 {
+		return nil, nil
+	}
+	var root yaml.Node
+	if err := yaml.Unmarshal(source, &root); err != nil {
+		return nil, nil
+	}
+	doc, err := document(&root)
+	if err != nil {
+		return nil, nil
+	}
+	pairs, err := mapping(doc, "source")
+	if err != nil {
+		return nil, nil
+	}
+	item, ok := index(pairs)["include"]
+	if !ok {
+		return nil, nil
+	}
+	values, err := stringList(item.node, "include", 8)
+	if err != nil {
+		return nil, err
+	}
+	for _, digest := range values {
+		if len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" {
+			return nil, fail("include", item.line, "invalid", "Include a 64-character snapshot digest, not a branch.")
+		}
+	}
+	return values, nil
+}
+
+func adopt(job Job) *rawJob {
+	return &rawJob{
+		name: job.Name, stage: job.Stage, image: job.Image, tags: append([]string{}, job.Tags...),
+		timeout: time.Duration(job.TimeoutSeconds) * time.Second, needs: append([]string{}, job.Needs...), needsSet: true,
+		manual: job.Manual, optional: job.Optional, allowFailure: job.AllowFailure,
+		steps: append([]Step{}, job.Steps...), artifacts: append([]string{}, job.Artifacts...),
+	}
+}
+
+func requireStages(jobs map[string]*rawJob, stages []string, line int) error {
 	used := map[string]struct{}{}
 	for _, job := range jobs {
 		used[job.stage] = struct{}{}
 	}
 	for _, stage := range stages {
 		if _, ok := used[stage]; !ok {
-			return nil, fail("stages", node.Line, "empty", "Stage "+stage+" has no jobs.")
+			return fail("stages", line, "empty", "Stage "+stage+" has no jobs.")
 		}
 	}
-	return jobs, nil
+	return nil
 }
 
 func decodeJob(name string, node *yaml.Node, stages map[string]struct{}, inherited defaults) (*rawJob, error) {
@@ -347,7 +555,7 @@ func decodeJob(name string, node *yaml.Node, stages map[string]struct{}, inherit
 		return nil, err
 	}
 	if err := unknown(pairs, path, map[string]struct{}{
-		"stage": {}, "image": {}, "tags": {}, "timeout": {}, "needs": {}, "when": {}, "optional": {}, "allow_failure": {}, "steps": {}, "artifacts": {},
+		"stage": {}, "image": {}, "tags": {}, "timeout": {}, "needs": {}, "when": {}, "optional": {}, "allow_failure": {}, "steps": {}, "artifacts": {}, "matrix": {},
 	}); err != nil {
 		return nil, err
 	}
@@ -442,11 +650,56 @@ func decodeJob(name string, node *yaml.Node, stages map[string]struct{}, inherit
 			return nil, err
 		}
 	}
+	var matrix []axis
+	if item, ok := fields["matrix"]; ok {
+		matrix, err = decodeMatrix(item.node, path+".matrix")
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &rawJob{
 		name: name, stage: stage, image: image, tags: nonNil(tags), timeout: timeout,
 		needs: nonNil(needs), needsSet: needsSet, manual: manual, optional: optional, allowFailure: allow,
-		steps: steps, artifacts: nonNil(artifacts), line: node.Line,
+		steps: steps, artifacts: nonNil(artifacts), matrix: matrix, line: node.Line,
 	}, nil
+}
+
+var matrixValue = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,15}$`)
+
+func decodeMatrix(node *yaml.Node, path string) ([]axis, error) {
+	pairs, err := mapping(node, path)
+	if err != nil {
+		return nil, err
+	}
+	if len(pairs) == 0 || len(pairs) > 4 {
+		return nil, fail(path, node.Line, "limit", "A matrix needs one to four axes.")
+	}
+	axes := make([]axis, 0, len(pairs))
+	for _, pair := range pairs {
+		if !matrixValue.MatchString(pair.key) {
+			return nil, fail(path+"."+pair.key, pair.line, "invalid", "Matrix axes use lowercase letters, digits, or hyphens.")
+		}
+		values, err := stringList(pair.node, path+"."+pair.key, MaxMatrix)
+		if err != nil {
+			return nil, err
+		}
+		if len(values) == 0 {
+			return nil, fail(path+"."+pair.key, pair.line, "required", "List at least one matrix value.")
+		}
+		seen := map[string]struct{}{}
+		for _, value := range values {
+			if !matrixValue.MatchString(value) {
+				return nil, fail(path+"."+pair.key, pair.line, "invalid", "Matrix values use lowercase letters, digits, or hyphens.")
+			}
+			if _, ok := seen[value]; ok {
+				return nil, fail(path+"."+pair.key, pair.line, "duplicate", "Matrix values are duplicated.")
+			}
+			seen[value] = struct{}{}
+		}
+		axes = append(axes, axis{key: pair.key, values: values})
+	}
+	sort.Slice(axes, func(i, j int) bool { return axes[i].key < axes[j].key })
+	return axes, nil
 }
 
 func decodeSteps(node *yaml.Node, path string) ([]Step, error) {

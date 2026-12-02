@@ -109,9 +109,9 @@ describe('system status', () => {
 
   it('keeps a direct product URL unavailable', async () => {
     vi.stubGlobal('fetch', healthy())
-    const wrapper = await mountApp('/artifacts')
+    const wrapper = await mountApp('/schedules')
     expect(wrapper.get('h1').text()).toBe('Not in this build')
-    expect(wrapper.text()).toContain('artifacts')
+    expect(wrapper.text()).toContain('schedules')
     expect(wrapper.find('button.button').exists()).toBe(false)
     await wrapper.get('a.back').trigger('click')
     await flushPromises()

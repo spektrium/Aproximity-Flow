@@ -15,3 +15,5 @@ Phase 03 needs a strict pipeline document and an immutable compiled graph. The e
 
 ## Consequences
 Schema phase stays `00`. One rollback drops `pipeline_snapshots` and leaves identity in place. The configuration screen can validate and store a document. It does not enqueue work, and the pipelines capability stays disabled.
+
+Phase 09 adds `include` and `matrix` in ADR 0011. Every other unknown key stays rejected.

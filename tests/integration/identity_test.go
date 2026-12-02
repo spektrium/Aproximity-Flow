@@ -183,7 +183,10 @@ func TestIdentityBootstrapSessionAndScope(t *testing.T) {
 		t.Fatalf("expired %d", expired.Code)
 	}
 
-	fresh := call(t, handler, http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "ada", "password": "correct horse battery"}, []http.Cookie{csrfCookie}, csrf)
+	fresh := call(t, handler, http.MethodPost, "/api/v1/auth/login", map[string]string{"username": adminName, "password": "correct horse battery"}, []http.Cookie{csrfCookie}, csrf)
+	if fresh.Code != http.StatusOK {
+		t.Fatalf("login %d %s", fresh.Code, fresh.Body.String())
+	}
 	freshSession := cookieNamed(t, fresh, "aflow_session")
 	sessions := call(t, handler, http.MethodGet, "/api/v1/auth/sessions", nil, []http.Cookie{freshSession})
 	var listed struct {

@@ -38,6 +38,7 @@ type Config struct {
 	CredentialKey     []byte
 	GitAllow          []string
 	PublicURL         string
+	ArtifactDir       string
 }
 
 // Load reads configuration from environ entries in KEY=VALUE form.
@@ -63,6 +64,7 @@ func Load(environ []string) (Config, error) {
 		BootstrapToken: lookup(env, "AFLOW_BOOTSTRAP_TOKEN", ""),
 		PublicURL:      strings.TrimRight(lookup(env, "AFLOW_PUBLIC_URL", ""), "/"),
 		GitAllow:       splitList(lookup(env, "AFLOW_GIT_ALLOWLIST", "")),
+		ArtifactDir:    lookup(env, "AFLOW_ARTIFACT_DIR", "data/artifacts"),
 	}
 	if raw := lookup(env, "AFLOW_CREDENTIAL_KEY", ""); raw != "" {
 		key, err := base64.StdEncoding.DecodeString(raw)

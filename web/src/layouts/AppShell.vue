@@ -39,7 +39,7 @@ const groups = computed(() => {
         { to: '/configuration', label: t('nav.configuration'), disabled: !user.value },
         { to: '', label: t('shell.items.jobs'), disabled: true },
         { to: '', label: t('shell.items.schedules'), disabled: true },
-        { to: '', label: t('shell.items.artifacts'), disabled: true },
+        { to: '/artifacts', label: t('shell.items.artifacts'), disabled: !user.value },
       ],
     },
     {

@@ -20,10 +20,11 @@ describe('production routes', () => {
       '/pipelines',
       '/pipelines/:id',
       '/jobs/:id',
+      '/artifacts',
       '/runners',
       '/runners/new',
       '/:pathMatch(.*)*',
     ])
-    expect(routes.map((route) => route.path)).not.toContain('/artifacts')
+    expect(routes.map((route) => route.path)).not.toContain('/schedules')
   })
 })

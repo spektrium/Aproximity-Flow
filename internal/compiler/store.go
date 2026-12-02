@@ -41,7 +41,7 @@ func (s *Store) Lint(ctx context.Context, actor, projectID uuid.UUID, source str
 	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
 		return Snapshot{}, err
 	}
-	return Compile([]byte(source))
+	return s.compileSource(ctx, projectID, source)
 }
 
 // Save stores a new snapshot when the caller can maintain the project.
@@ -53,7 +53,7 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 	if !canMaintain(project.Role) {
 		return Record{}, identity.ErrForbidden
 	}
-	snapshot, err := Compile([]byte(source))
+	snapshot, err := s.compileSource(ctx, projectID, source)
 	if err != nil {
 		return Record{}, err
 	}
@@ -101,6 +101,25 @@ func (s *Store) Latest(ctx context.Context, actor, projectID uuid.UUID) (Record,
 		return Record{}, identity.ErrNotFound
 	}
 	return record, err
+}
+
+func (s *Store) compileSource(ctx context.Context, projectID uuid.UUID, source string) (Snapshot, error) {
+	digests, err := IncludeDigests([]byte(source))
+	if err != nil {
+		return Snapshot{}, err
+	}
+	templates := map[string][]byte{}
+	for _, digest := range digests {
+		record, err := s.byDigest(ctx, projectID, digest)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Snapshot{}, &Invalid{Failures: []Failure{{Field: "include", Code: "unknown", Message: "That snapshot is not in this project."}}}
+		}
+		if err != nil {
+			return Snapshot{}, err
+		}
+		templates[digest] = []byte(record.Source)
+	}
+	return CompileWith([]byte(source), templates)
 }
 
 func (s *Store) byDigest(ctx context.Context, projectID uuid.UUID, digest string) (Record, error) {

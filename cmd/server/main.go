@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"aproximity.dev/flow/internal/artifacts"
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/git"
@@ -208,6 +209,15 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	queue := &engine.Store{Pool: pool, Accounts: accounts}
 	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
 	queue.Changed = connections.Publish
+	filesRoot, err := artifacts.OpenDir(cfg.ArtifactDir)
+	if err != nil {
+		log.Error("artifact directory failed", "error", err.Error())
+		return 1
+	}
+	blobs := &artifacts.Store{Pool: pool, Accounts: accounts, Root: filesRoot}
+	if err := blobs.Sweep(ctx); err != nil {
+		log.Warn("artifact sweep skipped", "error", err.Error())
+	}
 	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey}
 	queue.Environment = projectVariables.ForJob
 	spool := &logs.Store{Pool: pool, Accounts: accounts, Redact: func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
@@ -237,6 +247,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Logs:      &logs.Handler{Store: spool, Log: log},
 		Git:       &git.Handler{Store: connections, Log: log},
 		Variables: &variables.Handler{Store: projectVariables, Log: log},
+		Artifacts: &artifacts.Handler{Store: blobs, Log: log},
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

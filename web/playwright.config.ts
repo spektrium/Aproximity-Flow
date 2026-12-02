@@ -55,6 +55,11 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], baseURL: statusURL },
     },
     {
+      name: 'artifacts',
+      testMatch: /artifacts\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: statusURL, viewport: { width: 1440, height: 900 } },
+    },
+    {
       name: 'redesign',
       testMatch: /redesign\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], baseURL: statusURL, viewport: { width: 1440, height: 900 } },
