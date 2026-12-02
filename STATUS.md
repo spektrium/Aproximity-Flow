@@ -1,6 +1,6 @@
 # Состояние
 
-Фазы 00–09 выполнены. Фазы 10–11 не начаты.
+Фазы 00–09 выполнены. Фазы 10–11 не начаты. Как поднять сервер, прогнать пайплайн и проверить Git: [README.md](README.md). Синтаксис документа: [docs/pipeline.md](docs/pipeline.md).
 
 Модуль: `aproximity.dev/flow`. Версии и отложенный реестр возможностей зафиксированы в [ADR 0002](docs/adr/0002-bootstrap.md). Изоляция preview — в [ADR 0003](docs/adr/0003-preview-build.md). Локальный вход — в [ADR 0004](docs/adr/0004-local-identity.md). Компилятор — в [ADR 0005](docs/adr/0005-compiler.md). Очередь выполнения — в [ADR 0006](docs/adr/0006-engine.md). Раннер — в [ADR 0007](docs/adr/0007-runner.md). Журналы — в [ADR 0008](docs/adr/0008-logs.md). Git — в [ADR 0009](docs/adr/0009-git.md). Переменные — в [ADR 0010](docs/adr/0010-variables.md). Артефакты — в [ADR 0011](docs/adr/0011-artifacts.md). OpenAPI дополнен путями идентификации; пробы и каталог возможностей сохранили прежний смысл.
 

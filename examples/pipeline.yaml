@@ -1,4 +1,5 @@
 # Example accepted by compiler version 1.
+# The field list and more examples are in docs/pipeline.md.
 version: 1
 name: Example
 stages: [build, test, deploy]
