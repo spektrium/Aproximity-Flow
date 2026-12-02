@@ -134,6 +134,7 @@ type RunMeta struct {
 	Ref                string
 	Trigger            string
 	Initiator          string
+	SnapshotID         uuid.UUID
 	Inputs             map[string]json.RawMessage
 	confirmUnknown     bool
 	webhookIntegration uuid.UUID
@@ -278,7 +279,9 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		var snapshotID uuid.UUID
 		var compiled []byte
 		var err error
-		if originalID == uuid.Nil {
+		if meta.SnapshotID != uuid.Nil {
+			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE id = $1 AND project_id = $2`, meta.SnapshotID, projectID).Scan(&snapshotID, &compiled)
+		} else if originalID == uuid.Nil {
 			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE project_id = $1 ORDER BY created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
 		} else {
 			var finished *time.Time
@@ -618,6 +621,9 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			return err
 		}
 		if existing != nil {
+			if err := s.fillGrant(ctx, tx, existing, runner); err != nil {
+				return err
+			}
 			grant = existing
 			return nil
 		}
@@ -649,10 +655,7 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 				SELECT 1 FROM job_runs j
 				WHERE j.pipeline_id = pr.id AND j.status = 'queued' AND j.cancel_requested = false
 				AND j.protected = $3
-				AND NOT EXISTS (
-					SELECT 1 FROM jsonb_array_elements_text(j.tags) AS tag(value)
-					WHERE tag.value <> ALL ($2::text[])
-				)
+				`+runnerJobMatch("j", "pr")+`
 			)
 			ORDER BY pr.created_at, pr.id
 			FOR UPDATE OF pr
@@ -664,18 +667,33 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			return err
 		}
 		err = tx.QueryRow(ctx, `
-			SELECT id, name, version FROM job_runs
-			WHERE pipeline_id = $1 AND status = 'queued' AND cancel_requested = false
-			AND protected = $3
-			AND NOT EXISTS (
-				SELECT 1 FROM jsonb_array_elements_text(tags) AS tag(value)
-				WHERE tag.value <> ALL ($2::text[])
-			)
-			ORDER BY created_at, name
-			FOR UPDATE
+			SELECT j.id, j.name, j.version FROM job_runs j
+			JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+			WHERE j.pipeline_id = $1 AND j.status = 'queued' AND j.cancel_requested = false
+			AND j.protected = $3
+			`+runnerJobMatch("j", "pr")+`
+			ORDER BY j.created_at, j.name
+			FOR UPDATE OF j
 			LIMIT 1`, pipelineID, runner.Tags, runner.Protected).Scan(&jobID, &name, &version)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
+		}
+		if err != nil {
+			return err
+		}
+		spec, err := s.jobSpec(ctx, tx, jobID, runner)
+		if errors.Is(err, ErrArtifactCollision) {
+			now = s.now()
+			if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', finished_at = $2, version = version + 1 WHERE id = $1 AND version = $3 AND status = 'queued'`, jobID, now, version); err != nil {
+				return err
+			}
+			if err := s.settle(ctx, tx, pipelineID, now); err != nil {
+				return err
+			}
+			if err := s.outbox(ctx, tx, pipelineID, "job.finished", now); err != nil {
+				return err
+			}
+			return commitResult{err: errCollisionConsumed}
 		}
 		if err != nil {
 			return err
@@ -719,17 +737,16 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		if err := s.refresh(ctx, tx, pipelineID, now); err != nil {
 			return err
 		}
-		spec, err := s.jobSpec(ctx, tx, jobID)
-		if err != nil {
-			return err
-		}
 		var instanceID uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT install_id FROM platform_meta WHERE id = 1`).Scan(&instanceID); err != nil {
 			return err
 		}
-		grant = &Grant{InstanceID: instanceID, RunnerID: runner.ID, AttemptID: attemptID, LeaseID: leaseID, JobID: jobID, JobName: name, PipelineID: pipelineID, FencingEpoch: epoch, ExpiresAt: expires, Image: spec.Image, Steps: spec.Steps, TimeoutSeconds: spec.TimeoutSeconds, Repository: spec.Repository, SHA: spec.SHA}
+		grant = &Grant{InstanceID: instanceID, RunnerID: runner.ID, AttemptID: attemptID, LeaseID: leaseID, JobID: jobID, JobName: name, PipelineID: pipelineID, FencingEpoch: epoch, ExpiresAt: expires, Image: spec.Image, Steps: spec.Steps, TimeoutSeconds: spec.TimeoutSeconds, Repository: spec.Repository, SHA: spec.SHA, Artifacts: spec.Artifacts, Files: spec.Files, UseDocker: spec.UseDocker}
 		return nil
 	})
+	if errors.Is(err, errCollisionConsumed) {
+		return nil, nil
+	}
 	if err != nil || grant == nil {
 		return grant, err
 	}
@@ -748,7 +765,10 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 			return err
 		}
 		grant, err = s.openGrant(ctx, tx, runner.ID, key, s.now(), true)
-		return err
+		if err != nil || grant == nil {
+			return err
+		}
+		return s.fillGrant(ctx, tx, grant, runner)
 	})
 	if err != nil || grant == nil {
 		return grant, err
@@ -848,6 +868,11 @@ func (s *Store) Finish(ctx context.Context, token string, attemptID uuid.UUID, e
 }
 
 func (s *Store) finishLocked(ctx context.Context, tx pgx.Tx, attempt attemptRow, now time.Time, result string) error {
+	if result == "succeeded" {
+		if err := s.requireArtifacts(ctx, tx, attempt); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, `UPDATE job_attempts SET status = $2, result = $2, finished_at = $3 WHERE id = $1`, attempt.ID, result, now); err != nil {
 		return err
 	}
@@ -1064,9 +1089,10 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 	if env == nil {
 		env = map[string]string{}
 	}
+	// The job environment is stored on the first step. Later steps do not add variables.
 	// Project variables, including protected ones, stay ahead of the plan.
-	for _, step := range grant.Steps {
-		for key, value := range step.Env {
+	if len(grant.Steps) > 0 {
+		for key, value := range grant.Steps[0].Env {
 			if _, exists := env[key]; exists {
 				continue
 			}
@@ -1079,17 +1105,29 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 	return nil
 }
 
-func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (Grant, error) {
+func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner Runner) error {
+	spec, err := s.jobSpec(ctx, tx, grant.JobID, runner)
+	if err != nil {
+		return err
+	}
+	grant.Artifacts = spec.Artifacts
+	grant.Files = spec.Files
+	grant.UseDocker = spec.UseDocker
+	return nil
+}
+
+func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner Runner) (Grant, error) {
 	var spec Grant
 	var steps, tags, needs, compiled []byte
 	var pipelineID uuid.UUID
-	var name string
+	var name, trigger, ref string
+	var jobProtected bool
 	err := tx.QueryRow(ctx, `
-		SELECT j.image, j.steps, j.timeout_seconds, j.tags, j.needs, j.name, pr.id, pr.repository, pr.sha, s.compiled
+		SELECT j.image, j.steps, j.timeout_seconds, j.tags, j.needs, j.name, j.protected, pr.id, pr.repository, pr.sha, pr.trigger_source, pr.git_ref, s.compiled
 		FROM job_runs j
 		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
 		JOIN pipeline_snapshots s ON s.id = pr.snapshot_id
-		WHERE j.id = $1`, jobID).Scan(&spec.Image, &steps, &spec.TimeoutSeconds, &tags, &needs, &name, &pipelineID, &spec.Repository, &spec.SHA, &compiled)
+		WHERE j.id = $1`, jobID).Scan(&spec.Image, &steps, &spec.TimeoutSeconds, &tags, &needs, &name, &jobProtected, &pipelineID, &spec.Repository, &spec.SHA, &trigger, &ref, &compiled)
 	if err != nil {
 		return Grant{}, err
 	}
@@ -1101,10 +1139,8 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (Grant,
 	}
 	var tagList []string
 	_ = json.Unmarshal(tags, &tagList)
-	for _, tag := range tagList {
-		if tag == "docker-socket" {
-			spec.UseDocker = true
-		}
+	if containsTag(tagList, dockerSocketTag) && socketAllowed(jobProtected, runner.Protected, runner.Tags, trigger, ref) {
+		spec.UseDocker = true
 	}
 	var dependencies []string
 	_ = json.Unmarshal(needs, &dependencies)
@@ -1125,16 +1161,57 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (Grant,
 	return spec, nil
 }
 
+func (s *Store) requireArtifacts(ctx context.Context, tx pgx.Tx, attempt attemptRow) error {
+	var name string
+	var compiled []byte
+	if err := tx.QueryRow(ctx, `
+		SELECT j.name, s.compiled
+		FROM job_runs j
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		JOIN pipeline_snapshots s ON s.id = pr.snapshot_id
+		WHERE j.id = $1`, attempt.JobID).Scan(&name, &compiled); err != nil {
+		return err
+	}
+	var snapshot compiler.Snapshot
+	if json.Unmarshal(compiled, &snapshot) != nil {
+		return ErrInvalid
+	}
+	var paths []string
+	for _, job := range snapshot.Jobs {
+		if job.Name == name {
+			paths = append(paths, job.Artifacts...)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM artifacts WHERE attempt_id = $1 AND path = ANY($2::text[])`, attempt.ID, paths).Scan(&count); err != nil {
+		return err
+	}
+	if count != len(paths) {
+		return ErrInvalid
+	}
+	return nil
+}
+
 func (s *Store) dependencyFiles(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, needs []string, dotenv []string) ([]GrantFile, error) {
 	if len(needs) == 0 {
 		return nil, nil
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT DISTINCT ON (j.name, a.path) j.name, a.id, a.path, a.sha256
+		SELECT j.name, a.id, a.path, a.sha256
 		FROM artifacts a
 		JOIN job_runs j ON j.id = a.job_id
-		WHERE j.pipeline_id = $1 AND j.name = ANY($2) AND j.status = 'succeeded' AND a.expires_at > $3
-		ORDER BY j.name, a.path, a.created_at DESC`, pipelineID, needs, s.now())
+		JOIN job_attempts att ON att.id = a.attempt_id
+		WHERE j.pipeline_id = $1 AND j.name = ANY($2) AND j.status = 'succeeded'
+		AND att.status = 'succeeded' AND att.result = 'succeeded'
+		AND att.number = (
+			SELECT max(number) FROM job_attempts
+			WHERE job_id = j.id AND status = 'succeeded' AND result = 'succeeded'
+		)
+		AND a.expires_at > $3
+		ORDER BY j.name, a.path`, pipelineID, needs, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -1161,9 +1238,10 @@ func (s *Store) dependencyFiles(ctx context.Context, tx pgx.Tx, pipelineID uuid.
 			if item.name != name {
 				continue
 			}
-			if _, ok := byPath[item.file.Path]; !ok {
-				order = append(order, item.file.Path)
+			if _, ok := byPath[item.file.Path]; ok {
+				return nil, ErrArtifactCollision
 			}
+			order = append(order, item.file.Path)
 			item.file.Dotenv = containsValue(dotenv, item.file.Path)
 			byPath[item.file.Path] = item.file
 		}

@@ -189,6 +189,9 @@ func compileV2(doc *yaml.Node, source []byte, overrides map[string]json.RawMessa
 	if err := bindNeeds(jobs, stages); err != nil {
 		return Snapshot{}, err
 	}
+	if err := artifactCollisions(jobs); err != nil {
+		return Snapshot{}, err
+	}
 	raw := map[string]*rawJob{}
 	for name, job := range jobs {
 		needs := make([]string, len(job.needs))
@@ -436,7 +439,7 @@ func decodeSchedule(node *yaml.Node) ([]Schedule, error) {
 			return nil, err
 		}
 		if err := rejectKeys(pairs, path, map[string]struct{}{"cron": {}, "timezone": {}}, map[string]string{
-			"misfire": "Misfire policy is not configurable in this build. A schedule is not armed.",
+			"misfire": "Missed minutes are skipped. This build does not replay them and does not accept another policy.",
 		}); err != nil {
 			return nil, err
 		}
@@ -460,6 +463,11 @@ func decodeSchedule(node *yaml.Node) ([]Schedule, error) {
 			}
 			if _, err := time.LoadLocation(timezone); err != nil {
 				return nil, fail(path+".timezone", zone.line, "invalid", "The timezone is not recognized.")
+			}
+		}
+		for _, earlier := range out {
+			if earlier.Cron == cron && earlier.Timezone == timezone {
+				return nil, fail(path, item.Line, "duplicate", "That cron and timezone are already scheduled.")
 			}
 		}
 		out = append(out, Schedule{Cron: cron, Timezone: timezone})
@@ -1179,6 +1187,7 @@ func decodeV2Steps(node *yaml.Node, path string) ([]Step, error) {
 			"uses":   "Components are not executed in this build. Use run.",
 			"script": "Use run.",
 			"if":     "Step conditions are not evaluated in this build. Put the condition on the job.",
+			"env":    "Environment belongs to the job. A step does not get its own environment in this build.",
 		}); err != nil {
 			return nil, err
 		}
@@ -1238,7 +1247,7 @@ func decodeNeedRefs(node *yaml.Node, path string) ([]needRef, error) {
 				return nil, err
 			}
 			if err := rejectKeys(pairs, itemPath, map[string]struct{}{"job": {}, "optional": {}}, map[string]string{
-				"artifacts": "Artifact download between jobs is not performed in this build.",
+				"artifacts": "List artifacts.paths on the producer job. A dependency downloads those files.",
 				"outputs":   "Job outputs are not transferred in this build.",
 			}); err != nil {
 				return nil, err
@@ -1557,6 +1566,25 @@ func bindNeeds(jobs map[string]*draft, stages []string) error {
 			other := jobs[need.job]
 			if other.manual && !other.blocking {
 				return fail("jobs."+name+".needs", job.line, "optional_manual", "A required job cannot depend on optional manual job "+need.job+".")
+			}
+		}
+	}
+	return artifactCollisions(jobs)
+}
+
+func artifactCollisions(jobs map[string]*draft) error {
+	for name, job := range jobs {
+		seen := map[string]string{}
+		for _, need := range job.needs {
+			other := jobs[need.job]
+			if other == nil || other.skip {
+				continue
+			}
+			for _, path := range other.artifacts {
+				if prev, ok := seen[path]; ok && prev != other.name {
+					return fail("jobs."+name+".needs", job.line, "artifact_collision", "Jobs "+prev+" and "+other.name+" both produce "+path+".")
+				}
+				seen[path] = other.name
 			}
 		}
 	}

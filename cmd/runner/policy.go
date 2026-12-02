@@ -14,8 +14,9 @@ var (
 )
 
 // runnerPolicy reads the operator limits. An unset network is bridge so a job can reach a registry.
-// AFLOW_JOB_NETWORK=none restores a network-free container. The Docker socket is mounted only when
-// AFLOW_DOCKER_SOCKET is set and the job carries the docker-socket tag.
+// AFLOW_JOB_NETWORK=none restores a network-free container. The Docker socket is mounted into a job
+// only when an administrator set AFLOW_TRUSTED_DOCKER=true and AFLOW_DOCKER_SOCKET. The server still
+// has to grant the job. Dropping capabilities does not contain a process that can use the socket.
 func runnerPolicy() executor.Policy {
 	policy := executor.Policy{Network: "bridge", CPUs: "2", Memory: "1g", Pids: "512", BuildMemory: "2g", BuildPids: "1024"}
 	switch os.Getenv("AFLOW_JOB_NETWORK") {
@@ -37,8 +38,10 @@ func runnerPolicy() executor.Policy {
 	if value := os.Getenv("AFLOW_JOB_BUILD_MEMORY"); resourcePattern.MatchString(value) {
 		policy.BuildMemory = value
 	}
-	if socket := os.Getenv("AFLOW_DOCKER_SOCKET"); socketPattern.MatchString(socket) && !containsDotDot(socket) {
-		policy.Socket = socket
+	if os.Getenv("AFLOW_TRUSTED_DOCKER") == "true" {
+		if socket := os.Getenv("AFLOW_DOCKER_SOCKET"); socketPattern.MatchString(socket) && !containsDotDot(socket) {
+			policy.Socket = socket
+		}
 	}
 	return policy
 }

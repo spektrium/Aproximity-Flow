@@ -21,3 +21,17 @@ func TestPlanEnvDoesNotOverrideProjectVariables(t *testing.T) {
 		t.Fatalf("%v", grant.Env)
 	}
 }
+
+func TestStepEnvDoesNotJoinTheJobEnvironment(t *testing.T) {
+	store := &Store{}
+	grant := &Grant{Steps: []compiler.Step{
+		{Env: map[string]string{"COLOR": "blue"}},
+		{Env: map[string]string{"COLOR": "red", "EXTRA": "no"}},
+	}}
+	if err := store.attachEnv(context.Background(), grant); err != nil {
+		t.Fatal(err)
+	}
+	if grant.Env["COLOR"] != "blue" || grant.Env["EXTRA"] != "" {
+		t.Fatalf("%v", grant.Env)
+	}
+}

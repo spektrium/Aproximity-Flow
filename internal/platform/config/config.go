@@ -40,6 +40,8 @@ type Config struct {
 	GitAllow                []string
 	PublicURL               string
 	ArtifactDir             string
+	ArtifactMaxBytes        int64
+	ArtifactQuota           int64
 	RunnerAllowHTTP         bool
 	RunnerMaintenance       bool
 	TrustedProxies          []netip.Prefix
@@ -126,6 +128,12 @@ func Load(environ []string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.RunnerLeaseTTL, err = lookupDuration(env, "AFLOW_RUNNER_LEASE_TTL", 120*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.ArtifactMaxBytes, err = lookupBytes(env, "AFLOW_ARTIFACT_MAX_BYTES"); err != nil {
+		return Config{}, err
+	}
+	if cfg.ArtifactQuota, err = lookupBytes(env, "AFLOW_ARTIFACT_QUOTA"); err != nil {
 		return Config{}, err
 	}
 	if cfg.SessionTTL, err = lookupDuration(env, "AFLOW_SESSION_TTL", 12*time.Hour); err != nil {
@@ -249,6 +257,18 @@ func lookupBool(env map[string]string, key string, fallback bool) (bool, error) 
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {
 		return false, fmt.Errorf("%s must be a boolean", key)
+	}
+	return parsed, nil
+}
+
+func lookupBytes(env map[string]string, key string) (int64, error) {
+	value, ok := env[key]
+	if !ok || value == "" {
+		return 0, nil
+	}
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || parsed < 1 || parsed > 8<<30 {
+		return 0, fmt.Errorf("%s must be a byte count", key)
 	}
 	return parsed, nil
 }

@@ -1,6 +1,6 @@
 # ADR 0013 — pipeline language version 2
 
-Status: accepted
+Status: accepted. Schedule identity, the Docker socket grant, artifact provenance, and step environment are refined by ADR 0014.
 
 ## Context
 

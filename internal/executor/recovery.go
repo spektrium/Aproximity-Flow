@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -94,6 +95,18 @@ func (d Docker) Launch(ctx context.Context, owner Ownership, spec Spec) (possibl
 		}
 	}
 	for _, file := range spec.Files {
+		if file.From != "" {
+			source, err := os.Open(file.From)
+			if err != nil {
+				return false, err
+			}
+			err = d.WriteFileFrom(ctx, owner, file.Path, source, file.Size)
+			source.Close()
+			if err != nil {
+				return false, err
+			}
+			continue
+		}
 		if err := d.WriteFile(ctx, owner, file.Path, file.Body); err != nil {
 			return false, err
 		}

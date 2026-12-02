@@ -14,4 +14,9 @@ var (
 	ErrDeliverySeen    = errors.New("webhook delivery already recorded")
 	ErrConfirmUnknown  = errors.New("previous execution has an unknown outcome")
 	ErrTriggerIgnored  = errors.New("trigger does not start this pipeline")
+	// ErrArtifactCollision means two producer jobs in one run published the same relative path.
+	ErrArtifactCollision = errors.New("artifact paths collide")
 )
+
+// errCollisionConsumed commits the failed consumer and tells Acquire to poll again.
+var errCollisionConsumed = errors.New("artifact collision recorded")

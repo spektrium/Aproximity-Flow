@@ -2,24 +2,23 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-
-	"aproximity.dev/flow/internal/compiler"
 )
 
-// TickSchedules starts due version 2 schedules from the latest snapshot of each project.
-// A missed minute is not replayed. The idempotency key stops a second start in the same minute.
+// TickSchedules starts due active schedules. Identity is the schedule row, not whichever
+// snapshot was saved last. A missed minute is not replayed (misfire skip). The occurrence
+// key includes the schedule id, so two schedules in the same minute do not share a run.
 func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT DISTINCT ON (project_id) project_id, created_by, compiled
-		FROM pipeline_snapshots
-		ORDER BY project_id, created_at DESC`)
+		SELECT id, project_id, snapshot_id, cron, timezone, actor_id
+		FROM pipeline_schedules
+		WHERE active`)
 	if err != nil {
 		if log != nil && ctx.Err() == nil {
 			log.Error("schedule", "error", err.Error())
@@ -28,14 +27,17 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 	}
 	defer rows.Close()
 	type saved struct {
-		project uuid.UUID
-		actor   uuid.UUID
-		raw     []byte
+		id       uuid.UUID
+		project  uuid.UUID
+		snapshot uuid.UUID
+		cron     string
+		timezone string
+		actor    uuid.UUID
 	}
 	var items []saved
 	for rows.Next() {
 		var item saved
-		if err := rows.Scan(&item.project, &item.actor, &item.raw); err != nil {
+		if err := rows.Scan(&item.id, &item.project, &item.snapshot, &item.cron, &item.timezone, &item.actor); err != nil {
 			if log != nil {
 				log.Error("schedule", "error", err.Error())
 			}
@@ -51,25 +53,55 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 	}
 	now := s.now()
 	for _, item := range items {
-		var snapshot compiler.Snapshot
-		if json.Unmarshal(item.raw, &snapshot) != nil || snapshot.Triggers == nil {
+		due, err := cronDue(item.cron, item.timezone, now)
+		if err != nil || !due {
 			continue
 		}
-		for _, schedule := range snapshot.Triggers.Schedule {
-			due, err := cronDue(schedule.Cron, schedule.Timezone, now)
-			if err != nil || !due {
-				continue
+		location, err := time.LoadLocation(item.timezone)
+		if err != nil {
+			continue
+		}
+		minute := now.In(location).Truncate(time.Minute)
+		var nextAt any
+		if next, err := nextCron(item.cron, item.timezone, minute); err == nil {
+			nextAt = next
+		}
+		tag, err := s.Pool.Exec(ctx, `
+			UPDATE pipeline_schedules
+			SET last_occurrence = $2, next_occurrence = $3
+			WHERE id = $1 AND active AND snapshot_id = $4
+			AND (last_occurrence IS NULL OR last_occurrence < $2)`,
+			item.id, minute.UTC(), nextAt, item.snapshot)
+		if err != nil || tag.RowsAffected() != 1 {
+			if err != nil && log != nil && ctx.Err() == nil {
+				log.Error("schedule", "schedule_id", item.id.String(), "error", err.Error())
 			}
-			zone := now
-			if location, err := time.LoadLocation(schedule.Timezone); err == nil {
-				zone = now.In(location)
-			}
-			key := "schedule:" + item.project.String() + ":" + strings.ReplaceAll(schedule.Cron, " ", "_") + ":" + zone.Format("2006-01-02T15:04")
-			if _, _, err := s.CreateRun(ctx, item.actor, item.project, key, "schedule", RunMeta{Trigger: "schedule"}); err != nil && log != nil && ctx.Err() == nil {
-				log.Error("schedule", "project_id", item.project.String(), "error", err.Error())
-			}
+			continue
+		}
+		key := "schedule:" + item.id.String() + ":" + minute.Format("2006-01-02T15:04")
+		if _, _, err := s.CreateRun(ctx, item.actor, item.project, key, "schedule", RunMeta{Trigger: "schedule", SnapshotID: item.snapshot}); err != nil && log != nil && ctx.Err() == nil {
+			log.Error("schedule", "project_id", item.project.String(), "schedule_id", item.id.String(), "error", err.Error())
 		}
 	}
+}
+
+func nextCron(expr, timezone string, after time.Time) (time.Time, error) {
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		return time.Time{}, err
+	}
+	start := after.In(location).Truncate(time.Minute).Add(time.Minute)
+	for i := 0; i < 48*60; i++ {
+		candidate := start.Add(time.Duration(i) * time.Minute)
+		due, err := cronDue(expr, timezone, candidate)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if due {
+			return candidate.UTC(), nil
+		}
+	}
+	return time.Time{}, errors.New("no occurrence within 48 hours")
 }
 
 func cronDue(expr, timezone string, now time.Time) (bool, error) {

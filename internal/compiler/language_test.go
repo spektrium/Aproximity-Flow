@@ -357,6 +357,60 @@ jobs:
 	}
 }
 
+func TestStepEnvAndArtifactCollisionsAreRejected(t *testing.T) {
+	_, err := Compile([]byte(`
+version: 2
+jobs:
+  build:
+    image: alpine:3.22
+    steps:
+      - run: echo build
+        env:
+          COLOR: red
+`))
+	invalid, ok := err.(*Invalid)
+	if !ok || invalid.Failures[0].Field != "jobs.build.steps[0].env" {
+		t.Fatalf("%v", err)
+	}
+	_, err = Compile([]byte(`
+version: 2
+jobs:
+  one:
+    image: alpine:3.22
+    artifacts:
+      paths: [out/file]
+    run: echo one
+  two:
+    image: alpine:3.22
+    artifacts:
+      paths: [out/file]
+    run: echo two
+  pack:
+    image: alpine:3.22
+    needs: [one, two]
+    run: echo pack
+`))
+	invalid, ok = err.(*Invalid)
+	if !ok || invalid.Failures[0].Code != "artifact_collision" {
+		t.Fatalf("%v", err)
+	}
+	_, err = Compile([]byte(`
+version: 2
+on:
+  schedule:
+    - cron: "15 3 * * *"
+    - cron: "15 3 * * *"
+jobs:
+  tick:
+    image: alpine:3.22
+    run: echo tick
+`))
+	invalid, ok = err.(*Invalid)
+	if !ok || invalid.Failures[0].Code != "duplicate" {
+		t.Fatalf("%v", err)
+	}
+}
+
 func TestRunAndStepsAreAmbiguous(t *testing.T) {
 	_, err := Compile([]byte(`
 version: 2

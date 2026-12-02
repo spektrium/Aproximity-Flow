@@ -36,7 +36,8 @@ type TagFilter struct {
 	Patterns []string `json:"patterns,omitempty"`
 }
 
-// Schedule is a validated cron entry. This build does not arm it.
+// Schedule is one cron entry. The server arms it when the snapshot is saved.
+// Missed minutes are not replayed.
 type Schedule struct {
 	Cron     string `json:"cron"`
 	Timezone string `json:"timezone,omitempty"`

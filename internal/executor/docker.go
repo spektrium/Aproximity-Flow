@@ -28,6 +28,8 @@ type Step struct {
 type WorkspaceFile struct {
 	Path string
 	Body []byte
+	From string
+	Size int64
 }
 
 // Spec is the work for one attempt. The container does not see the host filesystem

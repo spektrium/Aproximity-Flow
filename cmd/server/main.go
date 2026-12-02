@@ -206,8 +206,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 12 {
-		log.Error("runner schema migration 00012 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 13 {
+		log.Error("runner schema migration 00013 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -224,7 +224,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		log.Error("artifact directory failed", "error", err.Error())
 		return 1
 	}
-	blobs := &artifacts.Store{Pool: pool, Accounts: accounts, Root: filesRoot}
+	blobs := &artifacts.Store{Pool: pool, Accounts: accounts, Root: filesRoot, MaxStream: cfg.ArtifactMaxBytes, MaxProject: cfg.ArtifactQuota}
 	if err := blobs.Sweep(ctx); err != nil {
 		log.Warn("artifact sweep skipped", "error", err.Error())
 	}

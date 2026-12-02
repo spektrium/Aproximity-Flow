@@ -50,6 +50,7 @@ func (d Docker) ReadFile(ctx context.Context, owner Ownership, path string) ([]b
 	script := `set -eu
 dest="/workspace/$AFLOW_PATH"
 test -f "$dest"
+test ! -L "$dest"
 cat "$dest"`
 	body, err := d.runIO(ctx, nil, "run", "--rm", "--network", "none", "--memory", "64m", "--pids-limit", "32",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -63,6 +64,36 @@ cat "$dest"`
 	return body, nil
 }
 
+// CopyFile streams one regular file out of the workspace. Symlinks are refused.
+func (d Docker) CopyFile(ctx context.Context, owner Ownership, path string, dst io.Writer, limit int64) error {
+	if err := WorkspacePath(path); err != nil || limit < 1 {
+		return errors.New("invalid workspace file")
+	}
+	script := `set -eu
+dest="/workspace/$AFLOW_PATH"
+test -f "$dest"
+test ! -L "$dest"
+cat "$dest"`
+	return d.runTo(ctx, nil, dst, limit, "run", "--rm", "--network", "none", "--memory", "64m", "--pids-limit", "32",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", "alpine:3.22", "sh", "-c", script)
+}
+
+// WriteFileFrom streams bytes into the owned workspace.
+func (d Docker) WriteFileFrom(ctx context.Context, owner Ownership, path string, src io.Reader, limit int64) error {
+	if err := WorkspacePath(path); err != nil || limit < 1 {
+		return errors.New("invalid workspace file")
+	}
+	script := `set -eu
+dest="/workspace/$AFLOW_PATH"
+mkdir -p "$(dirname "$dest")"
+cat > "$dest"
+chmod a+r "$dest"`
+	return d.runTo(ctx, &io.LimitedReader{R: src, N: limit}, nil, 0, "run", "--rm", "-i", "--network", "none", "--memory", "64m", "--pids-limit", "32",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", "alpine:3.22", "sh", "-c", script)
+}
+
 func (d Docker) runIO(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, d.bin(), args...)
 	cmd.Stdin = stdin
@@ -72,4 +103,45 @@ func (d Docker) runIO(ctx context.Context, stdin io.Reader, args ...string) ([]b
 		return nil, errors.New("workspace file is too large")
 	}
 	return out, err
+}
+
+func (d Docker) runTo(ctx context.Context, stdin io.Reader, stdout io.Writer, limit int64, args ...string) error {
+	cmd := exec.CommandContext(ctx, d.bin(), args...)
+	cmd.Stdin = stdin
+	cmd.WaitDelay = 2 * time.Second
+	var sink limitedWriter
+	if stdout != nil {
+		sink = limitedWriter{w: stdout, left: limit}
+		cmd.Stdout = &sink
+	}
+	err := cmd.Run()
+	if sink.tooBig {
+		return errors.New("workspace file is too large")
+	}
+	return err
+}
+
+type limitedWriter struct {
+	w      io.Writer
+	left   int64
+	tooBig bool
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	if l.left <= 0 {
+		l.tooBig = true
+		return 0, errors.New("workspace file is too large")
+	}
+	if int64(len(p)) > l.left {
+		n, err := l.w.Write(p[:l.left])
+		l.left -= int64(n)
+		l.tooBig = true
+		if err != nil {
+			return n, err
+		}
+		return n, errors.New("workspace file is too large")
+	}
+	n, err := l.w.Write(p)
+	l.left -= int64(n)
+	return n, err
 }
