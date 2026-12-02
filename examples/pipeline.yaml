@@ -1,0 +1,23 @@
+# Проектный пример, parser ещё не реализован
+version: 1
+name: Example
+stages: [build, test, deploy]
+jobs:
+  build:
+    stage: build
+    image: alpine:3.22
+    steps:
+      - run: echo build
+  test:
+    stage: test
+    needs: [build]
+    image: alpine:3.22
+    steps:
+      - run: echo test
+  deploy:
+    stage: deploy
+    needs: [test]
+    when: manual
+    image: alpine:3.22
+    steps:
+      - run: echo deploy-demo

@@ -1,0 +1,274 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"aproximity.dev/flow/internal/platform/buildinfo"
+	"aproximity.dev/flow/internal/platform/config"
+	"aproximity.dev/flow/internal/platform/db"
+	"aproximity.dev/flow/internal/platform/health"
+	"aproximity.dev/flow/internal/server"
+)
+
+const helpText = `Aproximity Flow server
+
+Usage:
+  aproximity-server
+  aproximity-server migrate up
+  aproximity-server migrate status
+  aproximity-server migrate down --yes
+  aproximity-server --version
+  aproximity-server --help
+
+The process listens on AFLOW_HTTP_ADDR and connects with AFLOW_DATABASE_URL.
+migrate down rolls back exactly one migration and requires --yes.
+Authentication and product APIs are not part of this command set.
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Environ()))
+}
+
+func run(args []string, stdout, stderr io.Writer, environ []string) int {
+	if len(args) == 0 {
+		return serve(stdout, stderr, environ)
+	}
+	switch args[0] {
+	case "--help", "-h", "help":
+		fmt.Fprint(stdout, helpText)
+		return 0
+	case "--version", "version":
+		fmt.Fprintln(stdout, buildinfo.Version)
+		return 0
+	case "migrate":
+		return migrateCommand(args[1:], stdout, stderr, environ)
+	default:
+		fmt.Fprintf(stderr, "unknown command %q\n%s", args[0], helpText)
+		return 2
+	}
+}
+
+func migrateCommand(args []string, stdout, stderr io.Writer, environ []string) int {
+	direction, yes, err := parseMigrateArgs(args)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
+		fmt.Fprint(stderr, helpText)
+		return 2
+	}
+	cfg, err := config.Load(environ)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+	files, err := db.MigrationFS(cfg.MigrationsDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	switch direction {
+	case "up":
+		if err := db.Up(ctx, cfg.DatabaseURL, files); err != nil {
+			fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+		fmt.Fprintln(stdout, "migrations applied")
+	case "down":
+		if !yes {
+			fmt.Fprintln(stderr, "migrate down rolls back one migration; repeat with --yes")
+			return 2
+		}
+		if err := db.Down(ctx, cfg.DatabaseURL, files); err != nil {
+			fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+		fmt.Fprintln(stdout, "rolled back one migration")
+	case "status":
+		rows, err := db.List(ctx, cfg.DatabaseURL, files)
+		if err != nil {
+			fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+		if len(rows) == 0 {
+			fmt.Fprintln(stdout, "no migrations")
+			return 0
+		}
+		for _, row := range rows {
+			state := "pending"
+			if row.Applied {
+				state = "applied"
+			}
+			fmt.Fprintf(stdout, "%d %s %s\n", row.Version, state, row.Name)
+		}
+	default:
+		fmt.Fprintf(stderr, "unknown migrate command %q\n", direction)
+		return 2
+	}
+	return 0
+}
+
+func parseMigrateArgs(args []string) (string, bool, error) {
+	if len(args) == 0 {
+		return "", false, errors.New("migrate requires up, down, or status")
+	}
+	direction := args[0]
+	switch direction {
+	case "up", "down", "status":
+	default:
+		return "", false, fmt.Errorf("unknown migrate command %q", direction)
+	}
+	yes := false
+	for _, arg := range args[1:] {
+		switch arg {
+		case "--yes":
+			yes = true
+		default:
+			return "", false, fmt.Errorf("unknown argument %q", arg)
+		}
+	}
+	if direction != "down" && yes {
+		return "", false, errors.New("--yes is only valid for migrate down")
+	}
+	return direction, yes, nil
+}
+
+func serve(stdout, stderr io.Writer, environ []string) int {
+	cfg, err := config.Load(environ)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+	log := newLogger(cfg.LogLevel, stdout)
+	files, err := db.MigrationFS(cfg.MigrationsDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+	webRoot, err := server.OpenWebRoot(cfg.WebDir)
+	if err != nil {
+		fmt.Fprintln(stderr, "AFLOW_WEB_DIR is not a directory")
+		return 1
+	}
+	if webRoot != nil {
+		defer webRoot.Close()
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if cfg.AutoMigrate {
+		migrateCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err = retry(migrateCtx, time.Second, func() error {
+			return db.Up(migrateCtx, cfg.DatabaseURL, files)
+		})
+		cancel()
+		if err != nil {
+			log.Error("automatic migration failed", "database", config.RedactDatabaseURL(cfg.DatabaseURL), "error", err.Error())
+			return 1
+		}
+		log.Info("migrations applied", "database", config.RedactDatabaseURL(cfg.DatabaseURL))
+	}
+
+	pool, err := db.OpenPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Error("database pool failed", "database", config.RedactDatabaseURL(cfg.DatabaseURL), "error", err.Error())
+		return 1
+	}
+	defer pool.Close()
+
+	var draining atomic.Bool
+	handler := server.NewHandler(server.Options{
+		Config:   cfg,
+		Logger:   log,
+		Store:    health.NewPGStore(pool),
+		Version:  buildinfo.Version,
+		Draining: &draining,
+		WebRoot:  webRoot,
+	})
+	httpServer := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
+		ReadTimeout:       cfg.ReadTimeout,
+		WriteTimeout:      cfg.WriteTimeout,
+		IdleTimeout:       cfg.IdleTimeout,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelError),
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("listening", "addr", cfg.HTTPAddr, "env", cfg.Environment, "version", buildinfo.Version, "web", cfg.WebDir != "")
+		err := httpServer.ListenAndServe()
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		log.Error("server stopped", "error", err.Error())
+		return 1
+	case <-ctx.Done():
+		log.Info("shutdown requested")
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer cancel()
+	if err := shutdown(shutdownCtx, httpServer, &draining); err != nil {
+		log.Error("shutdown failed", "error", err.Error())
+		return 1
+	}
+	log.Info("shutdown complete")
+	return 0
+}
+
+func shutdown(ctx context.Context, httpServer *http.Server, draining *atomic.Bool) error {
+	draining.Store(true)
+	return httpServer.Shutdown(ctx)
+}
+
+func retry(ctx context.Context, every time.Duration, fn func() error) error {
+	var err error
+	for {
+		err = fn()
+		if err == nil {
+			return nil
+		}
+		timer := time.NewTimer(every)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return err
+		case <-timer.C:
+		}
+	}
+}
+
+func newLogger(level string, w io.Writer) *slog.Logger {
+	var lvl slog.Level
+	switch strings.ToLower(level) {
+	case "debug":
+		lvl = slog.LevelDebug
+	case "warn":
+		lvl = slog.LevelWarn
+	case "error":
+		lvl = slog.LevelError
+	default:
+		lvl = slog.LevelInfo
+	}
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: lvl}))
+}

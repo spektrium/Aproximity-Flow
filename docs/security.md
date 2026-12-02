@@ -1,0 +1,8 @@
+# Threat model и обязательные контроли
+Границы доверия: браузер, API, Git providers, runner, job container, storage. Job code недоверенный; runner host доверенный только для назначенного scope. Docker не абсолютная sandbox; для враждебных multi-tenant jobs отдельные VM/изоляция. Не запускать untrusted jobs на инфраструктурных раннерах.
+
+Bootstrap одноразовый секрет из локальной конфигурации, атомарное создание admin, отключение endpoint. Argon2id, secure HttpOnly SameSite cookies, CSRF для mutations, session rotation/revocation, rate limits, generic login errors. Recovery через защищённый CLI с аудитом. RBAC deny by default, object-level scope. Integration credentials envelope encryption с ключом вне DB, rotation, backup ключей; enrollment/API tokens hash at rest, show once. Secrets выдавать только authorized attempt, не возвращать в DTO. Маскирование best effort, не гарантия против злонамеренного job.
+
+Webhook HMAC/secret согласно provider, raw body verification, replay/dedup, limits. SSRF: admin-managed allowlist для внутренних Git hosts, DNS/IP validation на connect и redirect, запрет metadata/link-local по умолчанию, TLS/custom CA. Clone URLs проверять отдельно. Log output plain text, ANSI allowlist, CSP. Artifacts: path traversal/symlink/zip bomb limits, scoped downloads, quotas. Не передавать PAT в командной строке/логах; временный credential helper. Audit actor/action/target/result/request ID без секретов. Protected branches, explicit trust policy для fork PR. Feature flags не заменяют permissions.
+
+Release gate: тесты IDOR, CSRF, SSRF, token replay, webhook forgery, runner impersonation, race acquire, log XSS, artifact traversal, cross-org secrets. Документировать residual risks и модель доверия.

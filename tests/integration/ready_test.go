@@ -1,0 +1,147 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"aproximity.dev/flow/internal/platform/config"
+	"aproximity.dev/flow/internal/platform/db"
+	"aproximity.dev/flow/internal/platform/health"
+	"aproximity.dev/flow/internal/server"
+)
+
+func TestMigrationReadinessRollback(t *testing.T) {
+	dsn := disposableDatabase(t)
+	ctx := context.Background()
+	files, err := db.MigrationFS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pool, err := db.OpenPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	store := health.NewPGStore(pool)
+	handler := server.NewHandler(server.Options{
+		Config:  config.Config{Environment: config.EnvDevelopment, ReadyTimeout: 2 * time.Second},
+		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store:   store,
+		Version: "integration",
+	})
+
+	before := getReady(t, handler)
+	if before.Checks.Database.Status != health.CheckUp || before.Checks.Schema.Status != health.CheckDown || before.Ready {
+		t.Fatalf("before migrate: %+v", before)
+	}
+
+	if err := db.Up(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Up(ctx, dsn, files); err != nil {
+		t.Fatalf("second up: %v", err)
+	}
+	applied := getReady(t, handler)
+	if !applied.Ready || applied.Checks.Schema.Phase != "00" {
+		t.Fatalf("after up: %+v", applied)
+	}
+	if applied.Checks.Database.LatencyMS == nil {
+		t.Fatal("missing latency")
+	}
+
+	rows, err := db.List(ctx, dsn, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || !rows[0].Applied || rows[0].Version != 1 {
+		t.Fatalf("status %+v", rows)
+	}
+
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	rolled := getReady(t, handler)
+	if rolled.Ready || rolled.Checks.Schema.Status != health.CheckDown || rolled.Checks.Database.Status != health.CheckUp {
+		t.Fatalf("after down: %+v", rolled)
+	}
+
+	if err := db.Up(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	restored := getReady(t, handler)
+	if !restored.Ready || restored.Checks.Schema.Phase != "00" {
+		t.Fatalf("after restore: %+v", restored)
+	}
+}
+
+func getReady(t *testing.T, handler http.Handler) health.Readiness {
+	t.Helper()
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	var body health.Readiness
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+func disposableDatabase(t *testing.T) string {
+	t.Helper()
+	admin := os.Getenv("AFLOW_TEST_DATABASE_URL")
+	if admin == "" {
+		t.Fatal("AFLOW_TEST_DATABASE_URL is required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	name := fmt.Sprintf("flow_it_%d", time.Now().UnixNano())
+	if _, err := pool.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		dropCtx, dropCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer dropCancel()
+		_, _ = pool.Exec(dropCtx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`, name)
+		if _, err := pool.Exec(dropCtx, "DROP DATABASE IF EXISTS "+quoteIdent(name)); err != nil {
+			t.Errorf("drop database: %v", err)
+		}
+	})
+
+	dsn, err := replaceDatabase(admin, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dsn
+}
+
+func quoteIdent(name string) string {
+	return `"` + name + `"`
+}
+
+func replaceDatabase(raw, name string) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "", fmt.Errorf("AFLOW_TEST_DATABASE_URL is invalid")
+	}
+	parsed.Path = "/" + name
+	return parsed.String(), nil
+}

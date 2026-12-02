@@ -1,0 +1,43 @@
+name: aproximity-flow
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: flow
+      POSTGRES_PASSWORD: flow
+      POSTGRES_DB: flow
+    ports:
+      - "5432:5432"
+    # PostgreSQL 18 stores data under /var/lib/postgresql/<major>/docker.
+    # Mount the parent directory, not the pre-18 /var/lib/postgresql/data path.
+    volumes:
+      - flow-pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flow -d flow"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  server:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+      target: server
+    environment:
+      AFLOW_HTTP_ADDR: ":8080"
+      AFLOW_DATABASE_URL: postgres://flow:flow@postgres:5432/flow?sslmode=disable
+      AFLOW_AUTO_MIGRATE: "true"
+      AFLOW_ENV: development
+      AFLOW_WEB_DIR: /app/web
+      AFLOW_LOG_LEVEL: info
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  flow-pg:

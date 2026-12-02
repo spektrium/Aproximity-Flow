@@ -1,0 +1,184 @@
+// Package config loads process configuration from the environment.
+package config
+
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	EnvDevelopment = "development"
+	EnvProduction  = "production"
+)
+
+// Config is the server process configuration.
+type Config struct {
+	HTTPAddr          string
+	DatabaseURL       string
+	MigrationsDir     string
+	AutoMigrate       bool
+	ShutdownTimeout   time.Duration
+	RequestTimeout    time.Duration
+	ReadHeaderTimeout time.Duration
+	ReadTimeout       time.Duration
+	WriteTimeout      time.Duration
+	IdleTimeout       time.Duration
+	ReadyTimeout      time.Duration
+	WebDir            string
+	Environment       string
+	LogLevel          string
+}
+
+// Load reads configuration from environ entries in KEY=VALUE form.
+// An empty or missing value falls back to the default. Invalid values
+// return an error that does not include the database URL.
+func Load(environ []string) (Config, error) {
+	env := make(map[string]string, len(environ))
+	for _, entry := range environ {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		env[key] = value
+	}
+
+	cfg := Config{
+		HTTPAddr:      lookup(env, "AFLOW_HTTP_ADDR", ":8080"),
+		DatabaseURL:   lookup(env, "AFLOW_DATABASE_URL", ""),
+		MigrationsDir: lookup(env, "AFLOW_MIGRATIONS_DIR", ""),
+		WebDir:        lookup(env, "AFLOW_WEB_DIR", ""),
+		Environment:   lookup(env, "AFLOW_ENV", EnvDevelopment),
+		LogLevel:      strings.ToLower(lookup(env, "AFLOW_LOG_LEVEL", "info")),
+	}
+
+	var err error
+	if cfg.AutoMigrate, err = lookupBool(env, "AFLOW_AUTO_MIGRATE", false); err != nil {
+		return Config{}, err
+	}
+	if cfg.ShutdownTimeout, err = lookupDuration(env, "AFLOW_SHUTDOWN_TIMEOUT", 15*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.RequestTimeout, err = lookupDuration(env, "AFLOW_REQUEST_TIMEOUT", 10*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.ReadHeaderTimeout, err = lookupDuration(env, "AFLOW_READ_HEADER_TIMEOUT", 5*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.ReadTimeout, err = lookupDuration(env, "AFLOW_READ_TIMEOUT", 15*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.WriteTimeout, err = lookupDuration(env, "AFLOW_WRITE_TIMEOUT", 30*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.IdleTimeout, err = lookupDuration(env, "AFLOW_IDLE_TIMEOUT", 60*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.ReadyTimeout, err = lookupDuration(env, "AFLOW_READY_TIMEOUT", 2*time.Second); err != nil {
+		return Config{}, err
+	}
+
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// Validate checks the configuration. It never includes the database URL in an error.
+func (c Config) Validate() error {
+	if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
+		return fmt.Errorf("AFLOW_HTTP_ADDR must be host:port")
+	}
+	if c.DatabaseURL == "" {
+		return fmt.Errorf("AFLOW_DATABASE_URL is required")
+	}
+	parsed, err := url.Parse(c.DatabaseURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
+		return fmt.Errorf("AFLOW_DATABASE_URL must be a postgres URL")
+	}
+	switch c.Environment {
+	case EnvDevelopment, EnvProduction:
+	default:
+		return fmt.Errorf("AFLOW_ENV must be development or production")
+	}
+	if c.Environment == EnvProduction && !productionSSL(parsed) {
+		return fmt.Errorf("AFLOW_DATABASE_URL in production must set sslmode to require, verify-ca, or verify-full")
+	}
+	switch c.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("AFLOW_LOG_LEVEL must be debug, info, warn, or error")
+	}
+	for _, item := range []struct {
+		name string
+		d    time.Duration
+	}{
+		{"AFLOW_SHUTDOWN_TIMEOUT", c.ShutdownTimeout},
+		{"AFLOW_REQUEST_TIMEOUT", c.RequestTimeout},
+		{"AFLOW_READ_HEADER_TIMEOUT", c.ReadHeaderTimeout},
+		{"AFLOW_READ_TIMEOUT", c.ReadTimeout},
+		{"AFLOW_WRITE_TIMEOUT", c.WriteTimeout},
+		{"AFLOW_IDLE_TIMEOUT", c.IdleTimeout},
+		{"AFLOW_READY_TIMEOUT", c.ReadyTimeout},
+	} {
+		if item.d <= 0 {
+			return fmt.Errorf("%s must be greater than zero", item.name)
+		}
+	}
+	return nil
+}
+
+// RedactDatabaseURL returns the database URL with userinfo removed.
+func RedactDatabaseURL(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "invalid-database-url"
+	}
+	parsed.User = nil
+	return parsed.String()
+}
+
+func productionSSL(u *url.URL) bool {
+	mode := strings.ToLower(u.Query().Get("sslmode"))
+	switch mode {
+	case "require", "verify-ca", "verify-full":
+		return true
+	default:
+		return false
+	}
+}
+
+func lookup(env map[string]string, key, fallback string) string {
+	value, ok := env[key]
+	if !ok || value == "" {
+		return fallback
+	}
+	return value
+}
+
+func lookupBool(env map[string]string, key string, fallback bool) (bool, error) {
+	value, ok := env[key]
+	if !ok || value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("%s must be a boolean", key)
+	}
+	return parsed, nil
+}
+
+func lookupDuration(env map[string]string, key string, fallback time.Duration) (time.Duration, error) {
+	value, ok := env[key]
+	if !ok || value == "" {
+		return fallback, nil
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a duration", key)
+	}
+	return parsed, nil
+}

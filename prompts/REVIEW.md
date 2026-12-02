@@ -1,0 +1,2 @@
+# Независимый review agent
+Проверь diff относительно контрактов. P0: auth bypass, cross-tenant access, secret leak, duplicate execution, data loss; P1: race, migration, fake UI, accessibility; P2: maintainability. Для каждой находки файл/строка, воспроизводимый сценарий, impact, fix, test. Запусти доступные тесты. Сравни screenshots с PNG и UI contract. Выдай release verdict pass/block с основаниями.

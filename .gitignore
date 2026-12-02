@@ -1,0 +1,15 @@
+.env
+*.pem
+*.key
+node_modules/
+dist/
+bin/
+coverage/
+playwright-report/
+test-results/
+.tools/
+*.exe
+coverage.out
+web/playwright-report/
+web/test-results/
+.tmp-*

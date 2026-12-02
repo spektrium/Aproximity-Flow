@@ -1,0 +1,122 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
+import { createI18n } from 'vue-i18n'
+import App from './App.vue'
+import { messages } from './i18n/messages'
+import { createAppRouter } from './router'
+
+function json(status: number, body: unknown, requestID = 'req-test') {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'X-Request-ID': requestID },
+  })
+}
+
+function healthy() {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/v1/features')) {
+      return json(200, {
+        items: [
+          { id: 'platform.health', status: 'implemented', enabled: true, dependencies: [] },
+          { id: 'projects', status: 'planned', enabled: false, dependencies: ['organizations'] },
+        ],
+      })
+    }
+    if (url.includes('/readyz')) {
+      return json(200, {
+        status: 'ok',
+        ready: true,
+        version: 'test',
+        time: '2026-12-02T09:00:00Z',
+        checks: {
+          database: { status: 'up', latency_ms: 4 },
+          schema: { status: 'up', phase: '00' },
+        },
+      })
+    }
+    return json(200, { status: 'ok', live: true, version: 'test', time: '2026-12-02T09:00:00Z' })
+  })
+}
+
+async function mountApp(path = '/') {
+  localStorage.clear()
+  const router = createAppRouter(createMemoryHistory())
+  await router.push(path)
+  const wrapper = mount(App, {
+    global: {
+      plugins: [
+        createPinia(),
+        router,
+        createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages }),
+      ],
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+describe('system status', () => {
+  it('renders live checks and does not offer planned actions', async () => {
+    vi.stubGlobal('fetch', healthy())
+    const wrapper = await mountApp()
+    expect(wrapper.get('h1').text()).toBe('System status')
+    expect(wrapper.get('[data-testid="check-database"]').text()).toContain('Up')
+    expect(wrapper.get('[data-testid="check-schema"]').text()).toContain('00')
+    expect(wrapper.text()).toContain('Projects')
+    expect(wrapper.text()).toContain('Not in this build')
+    expect(wrapper.findAll('button').map((button) => button.text())).not.toContain('Import project')
+    expect(wrapper.text()).not.toContain('Run pipeline')
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows an error and ignores a second refresh while one is running', async () => {
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      await gate
+      return healthy()(input)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = await mountApp()
+    const button = wrapper.get('button.button')
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    release?.()
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('System status')
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('switches theme and language from the header', async () => {
+    vi.stubGlobal('fetch', healthy())
+    const wrapper = await mountApp()
+    await wrapper.get('[aria-label="Theme"] button:last-child').trigger('click')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    await wrapper.get('[aria-label="Language"] button:last-child').trigger('click')
+    expect(document.documentElement.lang).toBe('ru')
+    expect(wrapper.get('h1').text()).toBe('Состояние системы')
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps a direct product URL unavailable', async () => {
+    vi.stubGlobal('fetch', healthy())
+    const wrapper = await mountApp('/projects')
+    expect(wrapper.get('h1').text()).toBe('Not in this build')
+    expect(wrapper.text()).toContain('projects')
+    expect(wrapper.find('button.button').exists()).toBe(false)
+    await wrapper.get('a.back').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('System status')
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+})

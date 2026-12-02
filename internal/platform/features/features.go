@@ -1,0 +1,70 @@
+// Package features is the in-memory capability catalog for this build.
+// Persistent feature administration belongs to a later phase. This catalog
+// is the server-side gate: a capability that is not enabled here is not available.
+package features
+
+// Status is the implementation state of a capability.
+type Status string
+
+const (
+	StatusImplemented Status = "implemented"
+	StatusPlanned     Status = "planned"
+)
+
+// Feature is one capability exposed to the client.
+type Feature struct {
+	ID           string   `json:"id"`
+	Status       Status   `json:"status"`
+	Enabled      bool     `json:"enabled"`
+	Dependencies []string `json:"dependencies"`
+}
+
+// List is the catalog response.
+type List struct {
+	Items []Feature `json:"items"`
+}
+
+// Catalog returns a copy of the capabilities in this build.
+func Catalog() []Feature {
+	out := make([]Feature, len(catalog))
+	for i, feature := range catalog {
+		out[i] = feature
+		if len(feature.Dependencies) == 0 {
+			out[i].Dependencies = []string{}
+			continue
+		}
+		out[i].Dependencies = append([]string(nil), feature.Dependencies...)
+	}
+	return out
+}
+
+// Enabled reports whether a capability may be used.
+func Enabled(id string) bool {
+	for _, feature := range catalog {
+		if feature.ID == id {
+			return feature.Enabled && feature.Status == StatusImplemented
+		}
+	}
+	return false
+}
+
+var catalog = []Feature{
+	{ID: "platform.health", Status: StatusImplemented, Enabled: true, Dependencies: []string{}},
+	{ID: "platform.database", Status: StatusImplemented, Enabled: true, Dependencies: []string{"platform.health"}},
+	{ID: "platform.features", Status: StatusImplemented, Enabled: true, Dependencies: []string{"platform.health"}},
+	{ID: "identity", Status: StatusPlanned, Enabled: false, Dependencies: []string{"platform.database"}},
+	{ID: "organizations", Status: StatusPlanned, Enabled: false, Dependencies: []string{"identity"}},
+	{ID: "projects", Status: StatusPlanned, Enabled: false, Dependencies: []string{"organizations"}},
+	{ID: "pipelines", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
+	{ID: "jobs", Status: StatusPlanned, Enabled: false, Dependencies: []string{"pipelines"}},
+	{ID: "logs", Status: StatusPlanned, Enabled: false, Dependencies: []string{"jobs"}},
+	{ID: "runners", Status: StatusPlanned, Enabled: false, Dependencies: []string{"identity"}},
+	{ID: "integrations", Status: StatusPlanned, Enabled: false, Dependencies: []string{"organizations"}},
+	{ID: "artifacts", Status: StatusPlanned, Enabled: false, Dependencies: []string{"jobs"}},
+	{ID: "deployments", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
+	{ID: "schedules", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
+	{ID: "queue", Status: StatusPlanned, Enabled: false, Dependencies: []string{"jobs"}},
+	{ID: "configuration", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
+	{ID: "audit", Status: StatusPlanned, Enabled: false, Dependencies: []string{"identity"}},
+	{ID: "analytics", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
+}
