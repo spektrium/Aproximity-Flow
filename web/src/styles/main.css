@@ -570,6 +570,13 @@ th {
   background: var(--af-surface);
   color: var(--af-text);
 }
+.modal-content[data-variant="panel"] {
+  top: 24px;
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  transform: translateX(-50%);
+}
 .modal-content[data-variant="drawer"] {
   top: 0;
   right: 0;

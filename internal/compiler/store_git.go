@@ -1,0 +1,127 @@
+package compiler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"aproximity.dev/flow/internal/identity"
+)
+
+// PipelineFile is one document read from a commit. Discovery does not start it.
+type PipelineFile struct {
+	Path   string
+	Source string
+}
+
+// Discovery is the result of reading a commit. Failures do not delete older runs.
+type Discovery struct {
+	Definitions []Definition `json:"definitions"`
+	Failures    []Failure    `json:"failures"`
+}
+
+// SaveGitSource stores the YAML from one commit as that path's git definition.
+// The snapshot is the file at sha, not whichever configuration was saved last.
+func (s *Store) SaveGitSource(ctx context.Context, actor, projectID uuid.UUID, filePath, source, sha, requestID string) (Definition, Record, error) {
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
+		return Definition{}, Record{}, err
+	}
+	if !canMaintain(project.Role) {
+		return Definition{}, Record{}, identity.ErrForbidden
+	}
+	if !ValidPipelinePath(filePath) {
+		return Definition{}, Record{}, ErrInvalidPath
+	}
+	snapshot, err := s.compileSource(ctx, projectID, source)
+	if err != nil {
+		return Definition{}, Record{}, err
+	}
+	record, err := s.insertSnapshot(ctx, actor, projectID, source, snapshot)
+	if err != nil {
+		return Definition{}, Record{}, err
+	}
+	id, err := s.ensureDefinition(ctx, actor, projectID, filePath, "git", snapshot.Name, record.ID, sha, false)
+	if err != nil {
+		return Definition{}, Record{}, err
+	}
+	if err := s.syncSchedules(ctx, actor, projectID, record.ID, snapshot, canProtect(project.Role), id, false); err != nil {
+		return Definition{}, Record{}, err
+	}
+	_, _ = s.Pool.Exec(ctx, `
+		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
+		VALUES ($1, $2, 'compiler.definition', $3, 'ok', $4, $5)`,
+		uuid.New(), actor, id.String(), requestID, s.now())
+	item, err := s.GetDefinition(ctx, actor, projectID, id)
+	return item, record, err
+}
+
+// ApplyGitFiles updates git definitions to the files of one commit and marks
+// removed paths missing. It does not create a run.
+func (s *Store) ApplyGitFiles(ctx context.Context, actor, projectID uuid.UUID, sha string, files []PipelineFile, requestID string) (Discovery, error) {
+	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+		return Discovery{}, err
+	}
+	found := Discovery{Definitions: []Definition{}, Failures: []Failure{}}
+	present := make([]string, 0, len(files))
+	for _, file := range files {
+		if !ValidPipelinePath(file.Path) {
+			continue
+		}
+		item, _, err := s.SaveGitSource(ctx, actor, projectID, file.Path, file.Source, sha, requestID)
+		if err != nil {
+			var invalid *Invalid
+			if errors.As(err, &invalid) {
+				for _, failure := range invalid.Failures {
+					failure.File = file.Path
+					found.Failures = append(found.Failures, failure)
+				}
+				continue
+			}
+			return Discovery{}, err
+		}
+		present = append(present, file.Path)
+		found.Definitions = append(found.Definitions, item)
+	}
+	if err := s.markMissingGit(ctx, projectID, present); err != nil {
+		return Discovery{}, err
+	}
+	return found, nil
+}
+
+func (s *Store) insertSnapshot(ctx context.Context, actor, projectID uuid.UUID, source string, snapshot Snapshot) (Record, error) {
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		return Record{}, err
+	}
+	record := Record{ID: uuid.New(), ProjectID: projectID, Source: source, Snapshot: snapshot, CreatedAt: s.now()}
+	err = s.Pool.QueryRow(ctx, `
+		INSERT INTO pipeline_snapshots (id, project_id, source_yaml, compiled, compiler_version, digest, created_by, created_at)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+		ON CONFLICT (project_id, digest) DO NOTHING
+		RETURNING id, created_at`,
+		record.ID, projectID, source, string(encoded), snapshot.CompilerVersion, snapshot.Digest, actor, record.CreatedAt,
+	).Scan(&record.ID, &record.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		existing, err := s.byDigest(ctx, projectID, snapshot.Digest)
+		if err != nil {
+			return Record{}, err
+		}
+		var role string
+		if err := s.Pool.QueryRow(ctx, `SELECT role FROM pipeline_snapshots WHERE id = $1`, existing.ID).Scan(&role); err != nil {
+			return Record{}, err
+		}
+		if role == "execution" {
+			now := s.now()
+			if _, err := s.Pool.Exec(ctx, `UPDATE pipeline_snapshots SET role = 'configuration', created_at = $2 WHERE id = $1 AND role = 'execution'`, existing.ID, now); err != nil {
+				return Record{}, err
+			}
+			existing.CreatedAt = now
+		}
+		return existing, nil
+	}
+	return record, err
+}

@@ -2,6 +2,33 @@
 
 Фазы 00–09 выполнены. Фазы 10–11 не начаты. Git-подключения и дистрибуция раннеров добавлены поверх текущего движка. Как поднять сервер: [README.md](README.md). Имена и границы — [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md).
 
+## Документы пайплайна и окно запуска — 2026-12-03
+
+Решение — [ADR 0018](docs/adr/0018-pipeline-definitions.md). Компилятор языка, протокол раннера и вход не переписывались.
+
+Сделано:
+
+- Таблица `pipeline_definitions`. Источник `git` или `managed`. Пути `.flow.yaml`, `.flow/pipeline.yaml` и один файл непосредственно в `.flow/pipelines/`.
+- `GET /api/v1/projects/{id}/definitions`, `POST .../definitions/discover`, `POST .../definitions/{id}` для enabled. Discover разрешает ref, читает файлы этого SHA и не создаёт запуск. Отсутствующий путь становится missing, его расписания выключаются, запуски остаются.
+- `POST .../pipelines` принимает `definition_id`. Git-документ без подтверждённого ref не запускается и не подменяет последний снимок. Файл читается с разрешённого SHA.
+- `POST .../launch-preview` возвращает commit, trust, inputs, метки раннера, короткое превью и имена защищённых переменных. Значения не возвращаются. Preview запуск не создаёт.
+- Push с файлами пайплайна обновляет определения и стартует только те, чей триггер допускает ref. Ошибка чтения не откатывается на последний снимок. Коммит без таких файлов сохраняет прежний один запуск.
+- Расписание Git-документа с ref перед минутой читает файл commit. Недоступный файл минуту не резервирует.
+- Страница Pipelines показывает документы и окно запуска. Типы inputs: boolean, string, integer, number, choice, multi_choice.
+
+Миграция `00018_pipeline_definitions.sql`. Откат удаляет таблицу и ссылки. Сервер требует схему 18.
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| `go test ./...` и `go vet ./...` | PASS. Тег integration не входит |
+| `AFLOW_TEST_DATABASE_URL=postgres://flow:flow@127.0.0.1:5432/flow?sslmode=disable go test -tags=integration -count=1 -timeout 300s -skip 'TestRunnerEnrollsAndRunsAContainer\|TestGitTalksToLocalGiteaAndForgejo\|TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart\|TestTrustedDockerBuildPushAndRun\|TestServerProcessRestartPreservesRunningDockerAttempt\|TestRunnerProcessRecoversDockerWithoutRepeatingCommand\|TestRunnerSoak'` | PASS на PostgreSQL 16. В том числе `TestGitDefinitionLaunchUsesTheCommit`: два файла обнаружены без запуска, запуск взял YAML commit `01234567…`, а не более новый managed-снимок, inputs записаны, повтор webhook не создал второй запуск, удаление файла пометило документ missing и сохранило историю |
+| `TestRunnerEnrollsAndRunsAContainer`, `TestGitTalksToLocalGiteaAndForgejo`, `TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart`, `TestTrustedDockerBuildPushAndRun`, `TestServerProcessRestartPreservesRunningDockerAttempt`, `TestRunnerProcessRecoversDockerWithoutRepeatingCommand`, `TestRunnerSoak` | BLOCKED: `docker` нет в PATH |
+| `npm run typecheck`, `npm run lint`, `npm test` в `web/` | PASS. Node 22.23.5. Vitest: 8 файлов, 15 тестов. `npm run build` тоже прошёл |
+| Chromium 1440×900 | PASS для этого окна. Светлая тема: список документов, resolve managed-документа без ref (`manual_without_ref`, inputs, метка `linux`, превью), запуск открыл Run #1 со статусом Queued и подписью Protected resources withheld. Тёмная тема: то же окно. Живой Forgejo и чтение YAML из настоящего Git в браузере не выполнялись |
+| Живой Forgejo и JFrog | NOT RUN |
+
 ## Доверенный ручной запуск и расписание — 2026-12-03
 
 Решение — [ADR 0017](docs/adr/0017-trusted-manual-and-scheduled-runs.md). Аудит — [docs/audit/daily-usage-2026-12-03.md](docs/audit/daily-usage-2026-12-03.md). Компилятор, протокол раннера и вход не переписывались.

@@ -1,0 +1,103 @@
+package compiler
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"aproximity.dev/flow/internal/platform/httpx"
+)
+
+// FileSource reads pipeline documents from the linked Git host.
+type FileSource interface {
+	Resolve(ctx context.Context, projectID uuid.UUID, ref string) (sha, repository string, err error)
+	Files(ctx context.Context, projectID uuid.UUID, sha string) ([]PipelineFile, error)
+	File(ctx context.Context, projectID uuid.UUID, sha, path string) (string, error)
+}
+
+func (h *Handler) definitions(w http.ResponseWriter, r *http.Request) {
+	actor, ok := actorFrom(r)
+	if !ok {
+		return
+	}
+	projectID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	items, err := h.Store.ListDefinitions(r.Context(), actor, projectID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) discover(w http.ResponseWriter, r *http.Request) {
+	actor, ok := actorFrom(r)
+	if !ok {
+		return
+	}
+	projectID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Ref string `json:"ref"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || h.Git == nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+		return
+	}
+	sha, _, err := h.Git.Resolve(r.Context(), projectID, body.Ref)
+	if err != nil || sha == "" {
+		httpx.WriteError(w, r, http.StatusConflict, "ref_unresolved", "The Git host did not confirm that ref.")
+		return
+	}
+	files, err := h.Git.Files(r.Context(), projectID, sha)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusConflict, "ref_unresolved", "The pipeline files could not be read from that commit.")
+		return
+	}
+	found, err := h.Store.ApplyGitFiles(r.Context(), actor, projectID, sha, files, httpx.RequestID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"sha": sha, "definitions": found.Definitions, "failures": found.Failures})
+}
+
+func (h *Handler) enableDefinition(w http.ResponseWriter, r *http.Request) {
+	actor, ok := actorFrom(r)
+	if !ok {
+		return
+	}
+	projectID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	definitionID, err := uuid.Parse(chi.URLParam(r, "definitionID"))
+	if err != nil {
+		httpx.NotFound(w, r)
+		return
+	}
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+		return
+	}
+	item, err := h.Store.SetDefinitionEnabled(r.Context(), actor, projectID, definitionID, body.Enabled, httpx.RequestID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
+}

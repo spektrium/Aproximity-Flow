@@ -1,0 +1,320 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/git"
+	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/platform/config"
+	"aproximity.dev/flow/internal/platform/db"
+	"aproximity.dev/flow/internal/platform/health"
+	"aproximity.dev/flow/internal/server"
+	"aproximity.dev/flow/internal/variables"
+)
+
+func TestGitDefinitionLaunchUsesTheCommit(t *testing.T) {
+	const shaA = "0123456789abcdef0123456789abcdef01234567"
+	const shaB = "abcdef0123456789abcdef0123456789abcdef01"
+	commitYAML := `version: 2
+name: from-commit
+on:
+  push:
+    branches: [main]
+inputs:
+  publish:
+    type: boolean
+    default: false
+  image_tag:
+    type: string
+    default: dev
+  replicas:
+    type: integer
+    default: 1
+  ratio:
+    type: number
+    default: 1.5
+  channel:
+    type: choice
+    options: [stable, edge]
+    default: stable
+  flags:
+    type: multi_choice
+    options: [a, b]
+    default: [a]
+jobs:
+  build:
+    image: alpine:3.22
+    runner:
+      tags: [linux]
+    run: echo from-commit
+`
+	releaseYAML := `version: 2
+name: release
+on:
+  manual: true
+jobs:
+  publish:
+    image: alpine:3.22
+    run: echo release
+`
+	newerYAML := `version: 2
+name: newer
+on:
+  manual: true
+jobs:
+  build:
+    image: alpine:3.22
+    run: echo newer-commit
+`
+	files := map[string]string{
+		shaA + ":.flow.yaml":                   commitYAML,
+		shaA + ":.flow/pipelines/release.yaml": releaseYAML,
+		shaB + ":.flow/pipelines/release.yaml": releaseYAML,
+		shaB + ":.flow.yaml":                   newerYAML,
+	}
+	var gitServer *httptest.Server
+	gitServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "token gitea-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/version":
+			_, _ = w.Write([]byte(`{"version":"test"}`))
+		case "/api/v1/user":
+			_, _ = w.Write([]byte(`{"login":"ada"}`))
+		case "/api/v1/user/repos":
+			_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + gitServer.URL + `/ada/flow.git","default_branch":"main"}]`))
+		case "/api/v1/repos/ada/flow/branches/main":
+			_, _ = w.Write([]byte(`{"commit":{"id":"` + shaA + `"}}`))
+		case "/api/v1/repos/ada/flow/branches/other":
+			_, _ = w.Write([]byte(`{"commit":{"id":"` + shaB + `"}}`))
+		case "/api/v1/repos/ada/flow/contents/.flow/pipelines":
+			ref := r.URL.Query().Get("ref")
+			if _, ok := files[ref+":.flow/pipelines/release.yaml"]; !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`[{"type":"file","name":"release.yaml","path":".flow/pipelines/release.yaml"}]`))
+		default:
+			const prefix = "/api/v1/repos/ada/flow/contents/"
+			if !strings.HasPrefix(r.URL.Path, prefix) {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			source, ok := files[r.URL.Query().Get("ref")+":"+strings.TrimPrefix(r.URL.Path, prefix)]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`{"type":"file","encoding":"base64","content":"` + base64.StdEncoding.EncodeToString([]byte(source)) + `"}`))
+		}
+	}))
+	defer gitServer.Close()
+
+	dsn := disposableDatabase(t)
+	ctx := context.Background()
+	migrations, err := db.MigrationFS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Up(ctx, dsn, migrations); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.OpenPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	accounts, err := identity.NewService(pool, "local-bootstrap-token-1", time.Hour, 2*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	key := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}
+	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: key}
+	queue := &engine.Store{Pool: pool, Accounts: accounts, Environment: projectVariables.ForJob}
+	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: key, Allow: []string{"127.0.0.1"}}
+	documents := &compiler.Store{Pool: pool, Accounts: accounts}
+	connections.Documents = documents
+	queue.Documents = documents
+	queue.Resolve = connections.ResolveRef
+	queue.ReadFile = connections.ReadPipelineFile
+	handler := server.NewHandler(server.Options{
+		Config:    config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second},
+		Logger:    log,
+		Store:     health.NewPGStore(pool),
+		Identity:  &identity.Handler{Service: accounts, Log: log},
+		Compiler:  &compiler.Handler{Store: documents, Log: log, Git: definitionFiles{connections}},
+		Engine:    &engine.Handler{Store: queue, Log: log},
+		Git:       &git.Handler{Store: connections, Log: log},
+		Variables: &variables.Handler{Store: projectVariables, Log: log},
+	})
+	csrf, csrfCookie := csrfToken(t, handler)
+	session := bootstrapAdmin(t, handler, csrf, csrfCookie)
+	cookies := []http.Cookie{session, csrfCookie}
+	org := decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations", map[string]string{"name": "Platform"}, cookies, csrf))
+	project := decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/projects", map[string]string{"name": "flow"}, cookies, csrf))
+	created := call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/integrations", map[string]string{
+		"provider": "gitea", "name": "origin", "base_url": gitServer.URL, "token": "gitea-token",
+	}, cookies, csrf)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("integration %d %s", created.Code, created.Body.String())
+	}
+	var conn struct {
+		ID            string `json:"id"`
+		WebhookSecret string `json:"webhook_secret"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &conn); err != nil {
+		t.Fatal(err)
+	}
+	if imported := call(t, handler, http.MethodPost, "/api/v1/integrations/"+conn.ID+"/import", map[string]string{"external_id": "1", "project_id": project}, cookies, csrf); imported.Code != http.StatusNoContent {
+		t.Fatalf("import %d %s", imported.Code, imported.Body.String())
+	}
+	if set := call(t, handler, http.MethodPut, "/api/v1/projects/"+project+"/protected-refs", map[string]any{"refs": []string{"refs/heads/main"}}, cookies, csrf); set.Code != http.StatusOK {
+		t.Fatalf("refs %d %s", set.Code, set.Body.String())
+	}
+	if secret := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/variables", map[string]any{"name": "TOKEN", "value": "supersecretvalue", "protected": true}, cookies, csrf); secret.Code != http.StatusCreated {
+		t.Fatalf("secret %d %s", secret.Code, secret.Body.String())
+	}
+
+	found := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/definitions/discover", map[string]string{"ref": "refs/heads/main"}, cookies, csrf)
+	if found.Code != http.StatusOK {
+		t.Fatalf("discover %d %s", found.Code, found.Body.String())
+	}
+	var discovery struct {
+		SHA         string                `json:"sha"`
+		Definitions []compiler.Definition `json:"definitions"`
+	}
+	if err := json.Unmarshal(found.Body.Bytes(), &discovery); err != nil || discovery.SHA != shaA || len(discovery.Definitions) != 2 {
+		t.Fatalf("discovery %+v %s", discovery, found.Body.String())
+	}
+	var runs int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1`, project).Scan(&runs); err != nil || runs != 0 {
+		t.Fatalf("discover started %d runs", runs)
+	}
+	var gitID string
+	for _, item := range discovery.Definitions {
+		if item.Path == ".flow.yaml" && item.Source == "git" {
+			gitID = item.ID.String()
+		}
+	}
+	if gitID == "" {
+		t.Fatal("git definition missing")
+	}
+	managed := "version: 2\nname: managed\non:\n  manual: true\njobs:\n  build:\n    image: alpine:3.22\n    run: echo managed\n"
+	if saved := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipeline", map[string]string{"source": managed}, cookies, csrf); saved.Code != http.StatusCreated {
+		t.Fatalf("managed %d %s", saved.Code, saved.Body.String())
+	}
+
+	preview := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/launch-preview", map[string]string{"definition_id": gitID, "ref": "refs/heads/main"}, cookies, csrf)
+	if preview.Code != http.StatusOK || !strings.Contains(preview.Body.String(), "echo from-commit") || strings.Contains(preview.Body.String(), "echo managed") || strings.Contains(preview.Body.String(), "supersecretvalue") {
+		t.Fatalf("preview %d %s", preview.Code, preview.Body.String())
+	}
+	if !strings.Contains(preview.Body.String(), `"protected":true`) || !strings.Contains(preview.Body.String(), `"name":"TOKEN"`) {
+		t.Fatalf("trust preview %s", preview.Body.String())
+	}
+	if bare := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{"definition_id": gitID}, cookies, csrf); bare.Code != http.StatusConflict {
+		t.Fatalf("git without ref %d %s", bare.Code, bare.Body.String())
+	}
+	launched := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{
+		"definition_id": gitID,
+		"ref":           "refs/heads/main",
+		"inputs": map[string]any{
+			"publish": true, "image_tag": "rc", "replicas": 3, "ratio": 2.5, "channel": "edge", "flags": []string{"b"},
+		},
+	}, cookies, csrf)
+	if launched.Code != http.StatusCreated {
+		t.Fatalf("launch %d %s", launched.Code, launched.Body.String())
+	}
+	var run engine.Run
+	if err := json.Unmarshal(launched.Body.Bytes(), &run); err != nil || run.SHA != shaA || !run.Protected || run.TrustReason != "manual_protected_ref" {
+		t.Fatalf("run %+v %v", run, err)
+	}
+	var source string
+	var compiled []byte
+	if err := pool.QueryRow(ctx, `
+		SELECT s.source_yaml, s.compiled
+		FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
+		WHERE r.id = $1`, run.ID).Scan(&source, &compiled); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(source, "echo from-commit") || strings.Contains(source, "echo managed") || strings.Contains(string(compiled), "supersecretvalue") {
+		t.Fatalf("snapshot used the wrong document: %s", source)
+	}
+	if !strings.Contains(string(compiled), `"value": "rc"`) || !strings.Contains(string(compiled), `"value": true`) || !strings.Contains(string(compiled), `"value": 3`) {
+		t.Fatalf("inputs %s", compiled)
+	}
+	var latest string
+	if err := pool.QueryRow(ctx, `SELECT source_yaml FROM pipeline_snapshots WHERE project_id = $1 AND role = 'configuration' ORDER BY created_at DESC LIMIT 1`, project).Scan(&latest); err != nil || !strings.Contains(latest, "echo managed") {
+		t.Fatalf("latest configuration changed: %s %v", latest, err)
+	}
+
+	body := []byte(`{"after":"` + shaA + `","ref":"refs/heads/main","sender":{"login":"maintainer"},"repository":{"id":1}}`)
+	if hooked := postHook(t, handler, conn.ID, conn.WebhookSecret, "delivery-defs", body); hooked.Code != http.StatusAccepted {
+		t.Fatalf("hook %d %s", hooked.Code, hooked.Body.String())
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1`, project).Scan(&runs); err != nil || runs != 2 {
+		t.Fatalf("webhook runs %d %v", runs, err)
+	}
+	if again := postHook(t, handler, conn.ID, conn.WebhookSecret, "delivery-defs", body); again.Code != http.StatusOK {
+		t.Fatalf("replay %d %s", again.Code, again.Body.String())
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1`, project).Scan(&runs); err != nil || runs != 2 {
+		t.Fatalf("replay runs %d", runs)
+	}
+
+	delete(files, shaB+":.flow.yaml")
+	removed := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/definitions/discover", map[string]string{"ref": "refs/heads/other"}, cookies, csrf)
+	if removed.Code != http.StatusOK {
+		t.Fatalf("rediscover %d %s", removed.Code, removed.Body.String())
+	}
+	listed := call(t, handler, http.MethodGet, "/api/v1/projects/"+project+"/definitions", nil, cookies)
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"missing":true`) {
+		t.Fatalf("missing %d %s", listed.Code, listed.Body.String())
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1`, project).Scan(&runs); err != nil || runs != 2 {
+		t.Fatalf("history %d", runs)
+	}
+	if gone := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{"definition_id": gitID, "ref": "refs/heads/other"}, cookies, csrf); gone.Code != http.StatusConflict {
+		t.Fatalf("missing launch %d %s", gone.Code, gone.Body.String())
+	}
+}
+
+type definitionFiles struct{ *git.Store }
+
+func (f definitionFiles) Resolve(ctx context.Context, projectID uuid.UUID, ref string) (string, string, error) {
+	return f.ResolveRef(ctx, projectID, ref)
+}
+
+func (f definitionFiles) Files(ctx context.Context, projectID uuid.UUID, sha string) ([]compiler.PipelineFile, error) {
+	files, err := f.ListPipelineFiles(ctx, projectID, sha)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]compiler.PipelineFile, len(files))
+	for i, file := range files {
+		out[i] = compiler.PipelineFile{Path: file.Path, Source: file.Source}
+	}
+	return out, nil
+}
+
+func (f definitionFiles) File(ctx context.Context, projectID uuid.UUID, sha, path string) (string, error) {
+	return f.ReadPipelineFile(ctx, projectID, sha, path)
+}

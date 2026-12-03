@@ -1090,8 +1090,11 @@ export interface components {
         /**
          * @description sha, repository, and protected are not properties of this request.
          *     ref asks the server to resolve a branch or tag. It does not grant protection.
+         *     definition_id selects one pipeline document. A git document is read at the resolved commit.
          */
         PipelineRunRequest: {
+            /** Format: uuid */
+            definition_id?: string;
             /** @description Branch or tag ref to resolve, for example refs/heads/main. Omit it to start without a Git identity. */
             ref?: string;
             /** @description Typed version 2 inputs. Omitted keys use defaults. Null is rejected. The active configuration is unchanged. */

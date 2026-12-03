@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
 )
@@ -26,6 +27,7 @@ type Store struct {
 	Pool      *pgxpool.Pool
 	Accounts  *identity.Service
 	Engine    *engine.Store
+	Documents *compiler.Store
 	Key       []byte
 	Allow     []string
 	PublicURL string
@@ -444,11 +446,81 @@ func (s *Store) Receive(ctx context.Context, id uuid.UUID, event, deliveryID, si
 		}
 		return err
 	}
-	_, err = s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, *projectID, id, deliveryID, meta)
+	err = s.dispatchPush(ctx, conn, *projectID, deliveryID, meta)
 	if errors.Is(err, engine.ErrDeliverySeen) {
 		return ErrDuplicate
 	}
 	return err
+}
+
+func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uuid.UUID, deliveryID string, meta engine.RunMeta) error {
+	if s.Documents == nil || !exactSHA(meta.SHA) {
+		_, err := s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, meta)
+		return err
+	}
+	files, err := s.ListPipelineFiles(ctx, projectID, meta.SHA)
+	if err != nil {
+		_, recErr := s.record(ctx, conn.ID, deliveryID, "push", "files_unavailable", nil)
+		if recErr != nil {
+			return recErr
+		}
+		return err
+	}
+	if len(files) == 0 {
+		_, err = s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, meta)
+		return err
+	}
+	converted := make([]compiler.PipelineFile, len(files))
+	for i, file := range files {
+		converted[i] = compiler.PipelineFile{Path: file.Path, Source: file.Source}
+	}
+	found, err := s.Documents.ApplyGitFiles(ctx, conn.CreatedBy, projectID, meta.SHA, converted, deliveryID)
+	if err != nil {
+		return err
+	}
+	var starts []engine.RunMeta
+	for _, item := range found.Definitions {
+		if !item.Enabled || item.Missing || item.SnapshotID == nil {
+			continue
+		}
+		snapshot, err := s.Documents.StoredSnapshot(ctx, *item.SnapshotID)
+		if err != nil || compiler.AdmitWebhook(snapshot, meta.Ref) != "" {
+			continue
+		}
+		next := meta
+		next.SnapshotID = *item.SnapshotID
+		next.DefinitionID = item.ID
+		starts = append(starts, next)
+	}
+	if len(starts) == 0 {
+		detail := "manual_only"
+		if len(found.Failures) > 0 {
+			detail = "invalid_document"
+		}
+		inserted, err := s.record(ctx, conn.ID, deliveryID, "push", detail, nil)
+		if err == nil && !inserted {
+			return engine.ErrDeliverySeen
+		}
+		return err
+	}
+	_, err = s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, starts[0])
+	seen := errors.Is(err, engine.ErrDeliverySeen)
+	if err != nil && !seen {
+		return err
+	}
+	createdExtra := false
+	for _, extra := range starts[1:] {
+		key := "webhook:" + conn.ID.String() + ":" + deliveryID + ":" + extra.DefinitionID.String()
+		_, created, err := s.Engine.CreateRun(ctx, conn.CreatedBy, projectID, key, "webhook", extra)
+		if err != nil {
+			return err
+		}
+		createdExtra = createdExtra || created
+	}
+	if seen && !createdExtra {
+		return engine.ErrDeliverySeen
+	}
+	return nil
 }
 
 // Publish posts the pipeline state to the linked commit. A missing link is ignored.

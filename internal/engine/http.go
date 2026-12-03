@@ -44,6 +44,7 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
 			write.Post("/projects/{id}/pipelines", h.create)
+			write.Post("/projects/{id}/launch-preview", h.preview)
 			write.Post("/pipelines/{id}/cancel", h.cancel)
 			write.Post("/pipelines/{id}/rerun", h.rerun)
 			write.Post("/jobs/{id}/retry", h.retry)
@@ -86,13 +87,15 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	meta := RunMeta{Trigger: "manual", serverTrust: true}
 	if r.ContentLength != 0 {
 		var body struct {
-			Inputs map[string]json.RawMessage `json:"inputs"`
-			Ref    string                     `json:"ref"`
+			Inputs       map[string]json.RawMessage `json:"inputs"`
+			Ref          string                     `json:"ref"`
+			DefinitionID uuid.UUID                  `json:"definition_id"`
 		}
 		if !readJSON(w, r, &body) {
 			return
 		}
 		meta.Inputs = body.Inputs
+		meta.DefinitionID = body.DefinitionID
 		if body.Ref != "" {
 			if !validRequestedRef(body.Ref) {
 				h.fail(w, r, ErrInvalid)
@@ -111,6 +114,39 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 			meta.SHA = sha
 			meta.Repository = repository
 			meta.Verified = true
+		}
+	}
+	if meta.DefinitionID != uuid.Nil {
+		if h.Store.Documents == nil {
+			h.fail(w, r, ErrInvalid)
+			return
+		}
+		def, err := h.Store.Documents.GetDefinition(r.Context(), actor, projectID, meta.DefinitionID)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if !def.Enabled || def.Missing {
+			h.fail(w, r, ErrConflict)
+			return
+		}
+		if def.Source == "git" {
+			if !meta.Verified || h.Store.ReadFile == nil {
+				h.fail(w, r, ErrRefUnresolved)
+				return
+			}
+			source, err := h.Store.ReadFile(r.Context(), projectID, meta.SHA, def.Path)
+			if err != nil {
+				h.fail(w, r, ErrRefUnresolved)
+				return
+			}
+			saved, record, err := h.Store.Documents.SaveGitSource(r.Context(), actor, projectID, def.Path, source, meta.SHA, httpx.RequestID(r.Context()))
+			if err != nil {
+				h.fail(w, r, err)
+				return
+			}
+			meta.DefinitionID = saved.ID
+			meta.SnapshotID = record.ID
 		}
 	}
 	key := r.Header.Get("Idempotency-Key")

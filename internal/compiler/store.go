@@ -85,7 +85,7 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 			}
 			existing.CreatedAt = now
 		}
-		if err := s.syncSchedules(ctx, actor, projectID, existing.ID, existing.Snapshot, canProtect(project.Role)); err != nil {
+		if err := s.bindManaged(ctx, actor, projectID, existing.ID, existing.Snapshot, canProtect(project.Role)); err != nil {
 			return Record{}, err
 		}
 		return existing, nil
@@ -99,10 +99,43 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 		uuid.New(), actor, record.ID.String(), requestID, record.CreatedAt); err != nil {
 		return Record{}, err
 	}
-	if err := s.syncSchedules(ctx, actor, projectID, record.ID, snapshot, canProtect(project.Role)); err != nil {
+	if err := s.bindManaged(ctx, actor, projectID, record.ID, snapshot, canProtect(project.Role)); err != nil {
 		return Record{}, err
 	}
 	return record, nil
+}
+
+func (s *Store) bindManaged(ctx context.Context, actor, projectID, snapshotID uuid.UUID, snapshot Snapshot, authorized bool) error {
+	id, err := s.ensureDefinition(ctx, actor, projectID, ".flow.yaml", "managed", snapshot.Name, snapshotID, "", false)
+	if err != nil {
+		return err
+	}
+	return s.syncSchedules(ctx, actor, projectID, snapshotID, snapshot, authorized, id, true)
+}
+
+// StoredSnapshot loads a compiled plan by id. It does not check the caller.
+func (s *Store) StoredSnapshot(ctx context.Context, id uuid.UUID) (Snapshot, error) {
+	var raw []byte
+	err := s.Pool.QueryRow(ctx, `SELECT compiled FROM pipeline_snapshots WHERE id = $1`, id).Scan(&raw)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	var snapshot Snapshot
+	err = json.Unmarshal(raw, &snapshot)
+	return snapshot, err
+}
+
+// SnapshotSource returns the YAML stored for one snapshot in the project.
+func (s *Store) SnapshotSource(ctx context.Context, actor, projectID, snapshotID uuid.UUID) (string, error) {
+	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+		return "", err
+	}
+	var source string
+	err := s.Pool.QueryRow(ctx, `SELECT source_yaml FROM pipeline_snapshots WHERE id = $1 AND project_id = $2`, snapshotID, projectID).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", identity.ErrNotFound
+	}
+	return source, err
 }
 
 // Latest returns the newest snapshot in the caller's scope.

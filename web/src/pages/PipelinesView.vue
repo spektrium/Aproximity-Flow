@@ -7,7 +7,9 @@ import AppIcon from '../components/AppIcon.vue'
 import AuthGate from '../components/AuthGate.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
-import { createRun, listRuns, type PipelineRun } from '../api/engine'
+import { discoverDefinitions, listDefinitions, setDefinitionEnabled, type PipelineDefinition } from '../api/definitions'
+import { listRuns, type PipelineRun } from '../api/engine'
+import LaunchDialog from '../components/LaunchDialog.vue'
 import { apiCode, canManage, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
@@ -23,6 +25,10 @@ const router = useRouter()
 const allProjects = ref<Project[]>([])
 const runs = ref<PipelineRun[]>([])
 const pending = ref(false)
+const launchOpen = ref(false)
+const definitions = ref<PipelineDefinition[]>([])
+const definitionError = ref('')
+const discoverName = ref('main')
 const ready = ref(false)
 const loading = ref(false)
 const projectError = ref('')
@@ -71,7 +77,9 @@ async function refresh() {
   const current = ++revision
   const id = project.value?.id
   runs.value = []
+  definitions.value = []
   error.value = ''
+  definitionError.value = ''
   loading.value = Boolean(id)
   if (!id) return
   try {
@@ -79,6 +87,10 @@ async function refresh() {
     if (current !== revision) return
     if (result.status === 200) runs.value = result.body.items
     else error.value = errorText(apiCode(result.body) || 'unknown')
+    const documents = await listDefinitions(id)
+    if (current !== revision) return
+    if (documents.status === 200) definitions.value = documents.body.items
+    else definitionError.value = errorText(apiCode(documents.body) || 'unknown')
   } catch {
     if (current === revision) error.value = errorText('network')
   } finally {
@@ -90,24 +102,46 @@ function changeFilter(key: 'project' | 'status' | 'q', value: string) {
   void router.replace({ query: { ...route.query, [key]: value || undefined } })
 }
 
-async function startRun() {
-  if (pending.value || !project.value || !writable.value) return
+function startRun() {
+  if (!project.value || !writable.value) return
+  launchOpen.value = true
+}
+
+async function discover() {
+  if (pending.value || !project.value || !discoverName.value.trim()) return
   const id = project.value.id
   pending.value = true
-  error.value = ''
+  definitionError.value = ''
   try {
-    const result = await createRun(session.csrf, id)
+    const result = await discoverDefinitions(session.csrf, id, `refs/heads/${discoverName.value.trim()}`)
     if (project.value?.id !== id) return
-    if ((result.status === 201 || result.status === 200) && result.body?.id) {
-      await router.push({ name: 'pipeline', params: { id: result.body.id } })
-      return
-    }
-    error.value = errorText(result.status === 404 ? 'no_snapshot' : apiCode(result.body) || 'unknown')
+    if (result.status === 200) await refresh()
+    else definitionError.value = errorText(apiCode(result.body) || 'unknown')
   } catch {
-    if (project.value?.id === id) error.value = errorText('network')
+    if (project.value?.id === id) definitionError.value = errorText('network')
   } finally {
     pending.value = false
   }
+}
+
+async function toggleDefinition(item: PipelineDefinition) {
+  if (pending.value || !project.value) return
+  const id = project.value.id
+  pending.value = true
+  definitionError.value = ''
+  try {
+    const result = await setDefinitionEnabled(session.csrf, id, item.id, !item.enabled)
+    if (result.status === 200) await refresh()
+    else definitionError.value = errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    definitionError.value = errorText('network')
+  } finally {
+    pending.value = false
+  }
+}
+
+async function started(id: string) {
+  await router.push({ name: 'pipeline', params: { id } })
 }
 </script>
 
@@ -198,6 +232,91 @@ async function startRun() {
             </option>
           </select>
         </div>
+        <section class="card">
+          <header class="page-head">
+            <div>
+              <h2>{{ t('engine.launch.definitions') }}</h2>
+              <p class="summary">
+                {{ t('engine.launch.definitionsSummary') }}
+              </p>
+            </div>
+            <form
+              v-if="writable"
+              class="row-actions"
+              @submit.prevent="discover"
+            >
+              <input
+                v-model="discoverName"
+                class="app-control"
+                :aria-label="t('engine.launch.branch')"
+              >
+              <AppButton
+                type="submit"
+                variant="secondary"
+                :pending="pending"
+              >
+                {{ t('engine.launch.discover') }}
+              </AppButton>
+            </form>
+          </header>
+          <p
+            v-if="definitionError"
+            class="alert"
+            role="alert"
+          >
+            {{ definitionError }}
+          </p>
+          <p
+            v-if="!loading && !definitions.length && !definitionError"
+            class="dashboard-empty"
+          >
+            {{ t('engine.launch.noDefinitions') }}
+          </p>
+          <table
+            v-else-if="definitions.length"
+            class="runner-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">
+                  {{ t('engine.launch.definition') }}
+                </th>
+                <th scope="col">
+                  {{ t('engine.launch.source') }}
+                </th>
+                <th scope="col">
+                  {{ t('engine.status') }}
+                </th>
+                <th scope="col">
+                  {{ t('engine.launch.commit') }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in definitions"
+                :key="item.id"
+              >
+                <td>{{ item.name }}<span class="summary"> {{ item.path }}</span></td>
+                <td>{{ item.source }}</td>
+                <td>
+                  <AppButton
+                    v-if="writable"
+                    variant="ghost"
+                    :disabled="pending"
+                    @click="toggleDefinition(item)"
+                  >
+                    {{ item.missing ? t('engine.launch.missing') : item.enabled ? t('engine.launch.enabled') : t('engine.launch.disabled') }}
+                  </AppButton>
+                  <span v-else>{{ item.missing ? t('engine.launch.missing') : item.enabled ? t('engine.launch.enabled') : t('engine.launch.disabled') }}</span>
+                </td>
+                <td class="mono">
+                  {{ item.commit_sha?.slice(0, 8) || '—' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
         <SkeletonBlock v-if="loading" />
         <div
           v-else
@@ -255,6 +374,14 @@ async function startRun() {
             {{ t(runs.length ? 'redesign.noFiltered' : 'engine.empty') }}
           </p>
         </div>
+        <LaunchDialog
+          v-if="project"
+          :open="launchOpen"
+          :project-id="project.id"
+          :definitions="definitions"
+          @update:open="launchOpen = $event"
+          @started="started"
+        />
       </template>
     </section>
   </AuthGate>

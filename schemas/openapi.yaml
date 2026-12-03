@@ -681,6 +681,100 @@ paths:
           description: Organization administration and CSRF are required.
         "404":
           description: The project has no linked repository.
+  /api/v1/projects/{id}/definitions:
+    get:
+      operationId: listPipelineDefinitions
+      summary: List pipeline documents in a project
+      description: Discovery and deletion update these rows. Run history stays.
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: The project's documents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PipelineDefinition"
+        "404":
+          description: The project is outside the caller's scope.
+  /api/v1/projects/{id}/definitions/discover:
+    post:
+      operationId: discoverPipelineDefinitions
+      summary: Read pipeline documents from one resolved commit
+      description: |
+        Does not create a run. Paths are .flow.yaml, .flow/pipeline.yaml, and .flow/pipelines/*.yaml.
+        A path that is no longer in the commit is marked missing. Its runs stay.
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ref]
+              properties:
+                ref:
+                  type: string
+      responses:
+        "200":
+          description: The documents found at the commit.
+        "409":
+          description: The Git host did not confirm the ref or the files could not be read.
+  /api/v1/projects/{id}/definitions/{definitionID}:
+    post:
+      operationId: setPipelineDefinitionEnabled
+      summary: Enable or disable one pipeline document
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - name: definitionID
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: The updated document.
+        "403":
+          description: The caller cannot maintain the project.
+  /api/v1/projects/{id}/launch-preview:
+    post:
+      operationId: previewPipelineLaunch
+      summary: Resolve a launch without creating a run
+      description: |
+        Returns the commit, trust decision, input schema, runner tags, a short source preview,
+        and the names of protected variables. Values are not included.
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [definition_id]
+              properties:
+                definition_id: { type: string, format: uuid }
+                ref: { type: string }
+      responses:
+        "200":
+          description: The resolved launch.
+        "409":
+          description: The ref or the Git file could not be confirmed.
   /api/v1/projects/{id}/pipelines:
     get:
       operationId: listPipelineRuns
@@ -1650,12 +1744,32 @@ components:
         role:
           type: string
           enum: [admin, write, read]
+    PipelineDefinition:
+      type: object
+      required: [id, project_id, path, name, source, enabled, missing, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        path: { type: string }
+        name: { type: string }
+        description: { type: string }
+        source: { type: string, enum: [git, managed] }
+        enabled: { type: boolean }
+        missing: { type: boolean }
+        snapshot_id: { type: string, format: uuid }
+        commit_sha: { type: string }
+        updated_at: { type: string, format: date-time }
     PipelineRunRequest:
       type: object
       description: |
         sha, repository, and protected are not properties of this request.
         ref asks the server to resolve a branch or tag. It does not grant protection.
+        definition_id selects one pipeline document. A git document is read at the resolved commit.
       properties:
+        definition_id:
+          type: string
+          format: uuid
+          description: Pipeline document to launch. Omit it to use the latest configuration snapshot.
         ref:
           type: string
           description: Branch or tag ref to resolve, for example refs/heads/main. Omit it to start without a Git identity.

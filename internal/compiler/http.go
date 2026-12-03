@@ -18,6 +18,7 @@ import (
 type Handler struct {
 	Store *Store
 	Log   *slog.Logger
+	Git   FileSource
 }
 
 // Mount registers compiler routes.
@@ -25,10 +26,13 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Group(func(protected chi.Router) {
 		protected.Use(h.requireSession)
 		protected.Get("/projects/{id}/pipeline", h.latest)
+		protected.Get("/projects/{id}/definitions", h.definitions)
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
 			write.Post("/projects/{id}/pipeline/lint", h.lint)
 			write.Post("/projects/{id}/pipeline", h.save)
+			write.Post("/projects/{id}/definitions/discover", h.discover)
+			write.Post("/projects/{id}/definitions/{definitionID}", h.enableDefinition)
 		})
 	})
 }
@@ -146,6 +150,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.NotFound(w, r)
 	case errors.Is(err, identity.ErrForbidden):
 		httpx.WriteError(w, r, http.StatusForbidden, "forbidden", "You do not have permission for this action.")
+	case errors.Is(err, ErrInvalidPath):
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "That pipeline path is not one Flow discovers.")
 	default:
 		if h.Log != nil {
 			h.Log.Error("compiler", "request_id", httpx.RequestID(r.Context()), "error", err.Error())
