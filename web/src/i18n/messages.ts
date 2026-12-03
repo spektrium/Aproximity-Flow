@@ -504,7 +504,7 @@ export const messages = {
       unprotectedRun: 'Protected resources withheld',
       launch: {
         title: 'Run pipeline',
-        summary: 'Choose a document and a branch or tag. The server resolves the commit and checks inputs. This form cannot grant protection.',
+        summary: 'Choose a document. A saved document launches from its snapshot. A Git document also needs a branch or tag. The server resolves that commit and checks inputs. This form cannot grant protection.',
         definitions: 'Pipeline documents',
         definitionsSummary: 'A project can keep several documents. Discovery reads them from a commit and does not start a run.',
         definition: 'Document',
@@ -1067,7 +1067,7 @@ export const messages = {
       unprotectedRun: 'Защищённые ресурсы не выданы',
       launch: {
         title: 'Запуск пайплайна',
-        summary: 'Выберите документ и ветку или тег. Сервер определит коммит и проверит inputs. Форма не выдаёт защиту.',
+        summary: 'Выберите документ. Сохранённый документ запускается из своего снимка. Документу из Git нужны ветка или тег. Сервер определит коммит и проверит inputs. Форма не выдаёт защиту.',
         definitions: 'Документы пайплайна',
         definitionsSummary: 'В проекте может быть несколько документов. Обнаружение читает их из коммита и не создаёт запуск.',
         definition: 'Документ',

@@ -27,6 +27,7 @@
 | SSH в процессе: ключ, неверный host key, SFTP upload, вложенный `run`, quoting, обрыв без повтора, секрет вне workspace, symlink | PASS. Настоящий docker, Ansible, Terraform, OpenTofu, Compose и registry в этой среде не запускались |
 | Docker, Compose, Ansible, Terraform, OpenTofu, внешний plugin на живом раннере | NOT RUN |
 | `go test ./cmd/runner/ -count=1` | PASS после исправления. `TestRecoveryDoesNotReadAMissingGrant` |
+| `npx playwright test --project=engine` | PASS. Сохранённый документ открывает окно запуска, Resolve читает снимок без Git ref, Run создаёт Run #1, отмена и повтор проходят. Тот же тест падал в CI на `105965e` и на `main` `307ea43`: окно отправляло ветку для сохранённого документа |
 | `go test -tags=integration` | FAIL в CI на `ba00b9a`: `TestRunnerProcessRecoversDockerWithoutRepeatingCommand` падал с nil pointer в `observeAssignment`, потому что восстановление после запуска контейнера не получает grant. Пустой grant больше не входит в план версии 3. Повторный прогон integration в этой среде NOT RUN: docker нет |
 | `npm run typecheck`, `npm run lint`, `npm test` в `web/` | PASS. Vitest: 8 файлов, 15 тестов. Страница Modules в браузере не открывалась |
 | Редактор YAML с подсказками модулей и дерево шагов в инспекторе | NOT RUN. Каталог модулей добавлен, автодополнение редактора нет |
