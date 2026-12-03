@@ -41,7 +41,10 @@ AND (
 	NOT EXISTS (
 		SELECT 1 FROM job_gates g
 		WHERE g.job_id = ` + job + `.id
-		AND (g.services <> '[]'::jsonb OR g.network_enforced = 'internal')
+		AND (
+			(jsonb_typeof(g.services) = 'array' AND g.services <> '[]'::jsonb)
+			OR g.network_enforced = 'internal'
+		)
 	)
 	OR $5::int >= 1
 )`

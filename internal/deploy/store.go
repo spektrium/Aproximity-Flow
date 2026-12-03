@@ -69,12 +69,13 @@ type gateRow struct {
 }
 
 // Bind records the plan for a job. A second call keeps the first plan.
+// A nil service list marshals as JSON null. That is not a service request.
 func (s *Service) Bind(ctx context.Context, tx pgx.Tx, plan Plan) error {
-	if plan.Environment == "" && plan.Concurrency == "" && plan.Network == "" && len(plan.Services) == 0 && plan.Changes == nil && plan.Trigger != "pull_request" {
+	if plan.Environment == "" && plan.Concurrency == "" && plan.Network == "" && servicesAbsent(plan.Services) && plan.Changes == nil && plan.Trigger != "pull_request" {
 		return nil
 	}
 	services := plan.Services
-	if len(services) == 0 {
+	if servicesAbsent(services) {
 		services = []byte("[]")
 	}
 	var changes []byte
@@ -651,6 +652,15 @@ func loadGate(ctx context.Context, tx rowQuery, jobID uuid.UUID) (gateRow, error
 		row.EnvironmentID = *envID
 	}
 	return row, err
+}
+
+func servicesAbsent(raw []byte) bool {
+	switch string(raw) {
+	case "", "null", "[]":
+		return true
+	default:
+		return false
+	}
 }
 
 func nullableUUID(id uuid.UUID) any {
