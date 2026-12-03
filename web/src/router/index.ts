@@ -3,6 +3,9 @@ import ArtifactsView from '../pages/ArtifactsView.vue'
 import ConfigurationView from '../pages/ConfigurationView.vue'
 import DeliveriesView from '../pages/DeliveriesView.vue'
 import HomeView from '../pages/HomeView.vue'
+import DistributionView from '../pages/DistributionView.vue'
+import ImportProjectView from '../pages/ImportProjectView.vue'
+import IntegrationDetailView from '../pages/IntegrationDetailView.vue'
 import IntegrationsView from '../pages/IntegrationsView.vue'
 import NewIntegrationView from '../pages/NewIntegrationView.vue'
 import LoginView from '../pages/LoginView.vue'
@@ -28,9 +31,12 @@ export const routes: RouteRecordRaw[] = [
   { path: '/admin/integrations', name: 'integrations', component: IntegrationsView },
   { path: '/admin/integrations/new', name: 'integration-new', component: NewIntegrationView },
   { path: '/admin/integrations/:id/deliveries', name: 'deliveries', component: DeliveriesView },
+  { path: '/admin/integrations/:id', name: 'integration-detail', component: IntegrationDetailView },
+  { path: '/admin/distribution', name: 'distribution', component: DistributionView },
   { path: '/organizations', name: 'organizations', component: OrganizationsView },
   { path: '/organizations/:id', name: 'organization', component: OrganizationView },
   { path: '/projects', name: 'projects', component: ProjectsView },
+  { path: '/projects/import', name: 'project-import', component: ImportProjectView },
   { path: '/projects/:id/settings', name: 'project-settings', component: ProjectSettingsView },
   { path: '/configuration', name: 'configuration', component: ConfigurationView },
   { path: '/pipelines', name: 'pipelines', component: PipelinesView },

@@ -10,6 +10,7 @@ import AppModal from '../components/AppModal.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { apiCode, canManage } from '../api/identity'
+import { createDownloadGrant } from '../api/distribution'
 import { createRunner, getRunner, regenerateEnrollment, runnerAction, runnerConnection, type Enrollment } from '../api/runners'
 import { useIdentityText } from '../composables/identityText'
 import { formatStamp } from '../composables/runTime'
@@ -36,6 +37,28 @@ const enrollment = ref<Enrollment>()
 const confirmation = ref(false)
 const verified = ref(false)
 const instructions = ref<keyof Enrollment['install']>('cli')
+const runnerArch = ref('amd64')
+const downloadCommand = ref('')
+const downloadError = ref('')
+
+async function downloadInstructions() {
+  downloadError.value = ''
+  downloadCommand.value = ''
+  pending.value = 'download'
+  try {
+    const result = await createDownloadGrant(session.csrf, 'linux', runnerArch.value)
+    if (result.status !== 201 || !result.body?.command) {
+      downloadError.value = errorText(apiCode(result.body) || 'unknown')
+      return
+    }
+    downloadCommand.value = result.body.command
+  } catch {
+    downloadError.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+
 const steps = ['runnerConfig', 'runnerConnection', 'runnerToken', 'installation', 'verify'] as const
 const step = ref<(typeof steps)[number]>('runnerConfig')
 const endpoint = ref('')
@@ -372,6 +395,48 @@ async function copy(value: string) {
       <p class="caption">
         {{ t('runners.tokenStdin') }}
       </p>
+      <label
+        class="field"
+        for="runner-arch"
+      >
+        <span>{{ t('distribution.arch') }}</span>
+        <select
+          id="runner-arch"
+          v-model="runnerArch"
+        >
+          <option value="amd64">amd64</option>
+          <option value="arm64">arm64</option>
+        </select>
+      </label>
+      <AppButton
+        variant="secondary"
+        :pending="pending === 'download'"
+        :disabled="pending !== ''"
+        @click="downloadInstructions"
+      >
+        {{ t('distribution.command') }}
+      </AppButton>
+      <p
+        v-if="downloadError"
+        class="alert"
+        role="alert"
+      >
+        {{ downloadError }}
+      </p>
+      <div
+        v-if="downloadCommand"
+        class="code-copy"
+      >
+        <pre>{{ downloadCommand }}</pre>
+        <button
+          type="button"
+          class="icon-button"
+          :aria-label="t('redesign.copy')"
+          @click="copy(downloadCommand)"
+        >
+          {{ t('redesign.copy') }}
+        </button>
+      </div>
       <p
         v-if="customCA && !usesHTTP"
         class="caption"

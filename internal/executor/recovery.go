@@ -89,7 +89,7 @@ func (d Docker) Launch(ctx context.Context, owner Ownership, spec Spec) (possibl
 	}
 	if spec.Repository != "" {
 		checkout := append([]string{"run", "--name", owner.checkout()}, owner.flags("checkout")...)
-		checkout = append(checkout, checkoutArgs(owner.volume(), spec.Repository, spec.SHA)[1:]...)
+		checkout = append(checkout, checkoutArgs(owner.volume(), spec.Repository, spec.SHA, spec.CheckoutUser, spec.CheckoutSecret)[1:]...)
 		if err := d.exec(ctx, checkout...); err != nil {
 			return false, err
 		}

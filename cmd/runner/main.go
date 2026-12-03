@@ -30,13 +30,22 @@ Jobs use bridge networking unless AFLOW_JOB_NETWORK=none. AFLOW_DOCKER_SOCKET is
 
 Usage:
   aproximity-runner --help
-  aproximity-runner --version
+  aproximity-runner version
   aproximity-runner enroll --server URL --token-stdin --config runner.json
+  aproximity-runner register --server URL --token-stdin --config runner.json
   aproximity-runner run --config runner.json
+  aproximity-runner verify --config runner.json
   aproximity-runner doctor --config runner.json [--json]
+  aproximity-runner service install [--root DIR] [--print]
+  aproximity-runner service start|stop|restart|status|uninstall
+  aproximity-runner update --file FILE --sha256 HEX [--target PATH]
+  aproximity-runner update --rollback --target PATH
+  aproximity-runner unregister --config runner.json
 
+register is enroll. With no flags on a terminal it asks for the server URL and enrollment token.
 Options: --allow-insecure-http, --ca-file FILE, --data-dir DIR
 The existing --token option or AFLOW_RUNNER_ENROLLMENT_TOKEN also works.
+A persistent credential is not accepted as a process argument.
 `
 
 type configFile struct {
@@ -105,17 +114,52 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 	}
-	if len(args) == 0 || (args[0] != "enroll" && args[0] != "run" && args[0] != "doctor") {
+	if len(args) == 0 {
 		fmt.Fprint(stderr, helpText)
-		return 2
-	}
-	opts, err := parseOptions(args[0], args[1:])
-	if err != nil {
-		fmt.Fprintln(stderr, err)
 		return 2
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	switch args[0] {
+	case "service":
+		return serviceCommand(args[1:], stdout, stderr)
+	case "update":
+		return updateCommand(ctx, args[1:], stdout, stderr)
+	case "register":
+		if len(args) == 1 {
+			if !stdinTerminal() {
+				fmt.Fprintln(stderr, "register needs --server and --token-stdin when stdin is not a terminal")
+				return 2
+			}
+			serverURL, token, err := promptRegistration(os.Stdin, stderr)
+			if err != nil || serverURL == "" || token == "" {
+				fmt.Fprintln(stderr, "registration was not completed")
+				return 2
+			}
+			err = enroll(ctx, options{path: "runner.json", server: serverURL, token: token}, os.Stdin, stdout)
+			if err != nil {
+				fmt.Fprintln(stderr, err.Error())
+				return 1
+			}
+			return 0
+		}
+		args[0] = "enroll"
+	case "unregister":
+		return unregisterCommand(ctx, args[1:], stdout, stderr)
+	}
+	if args[0] != "enroll" && args[0] != "run" && args[0] != "doctor" && args[0] != "verify" {
+		fmt.Fprint(stderr, helpText)
+		return 2
+	}
+	command := args[0]
+	if command == "verify" {
+		command = "doctor"
+	}
+	opts, err := parseOptions(command, args[1:])
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
 	if args[0] == "enroll" {
 		err = enroll(ctx, opts, os.Stdin, stdout)
 	} else {
@@ -127,12 +171,43 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if args[0] == "doctor" {
 			return doctor(ctx, cfg, opts.jsonOutput, stdout)
 		}
+		if args[0] == "verify" {
+			return verifyRunner(ctx, cfg, stdout)
+		}
 		err = runAgent(ctx, cfg, stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	return 0
+}
+
+func unregisterCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	opts, err := parseOptions("doctor", args)
+	if err != nil {
+		fmt.Fprintln(stderr, "unregister needs --config")
+		return 2
+	}
+	cfg, err := loadConfig(opts)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+	p, err := newProtocol(cfg)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+	defer p.http.CloseIdleConnections()
+	requestCtx, stop := context.WithTimeout(ctx, 20*time.Second)
+	err = p.call(requestCtx, "unregister", nil, map[string]any{}, true, cfg.RunnerID, nil)
+	stop()
+	if err != nil && !errors.Is(err, errEmpty) {
+		fmt.Fprintln(stderr, diagnostic(err))
+		return 1
+	}
+	fmt.Fprintln(stdout, "unregistered")
 	return 0
 }
 

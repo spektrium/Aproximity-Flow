@@ -8,6 +8,7 @@ import AppDrawer from '../components/AppDrawer.vue'
 import AppModal from '../components/AppModal.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import { apiCode, canManage } from '../api/identity'
+import { getDistribution } from '../api/distribution'
 import { archiveRunner, getRunner, regenerateEnrollment, type Enrollment, type RunnerRecord } from '../api/runners'
 import { useIdentityText } from '../composables/identityText'
 import { formatStamp } from '../composables/runTime'
@@ -30,6 +31,7 @@ const pending = ref(false)
 const confirm = ref<'rotate' | 'archive'>()
 const enrollment = ref<Pick<Enrollment, 'enrollment_token' | 'expires_at' | 'install'>>()
 const doctorCommand = 'aproximity-runner doctor --config runner.json --json'
+const availableVersion = ref('')
 const manageable = computed(() => canManage(workspace.organizations.find(item => item.id === runner.value?.organization_id)?.role ?? ''))
 const tabs = ['overview', 'jobs', 'configuration', 'connection', 'activity', 'diagnostics'] as const
 const statusText = computed(() => {
@@ -62,7 +64,12 @@ watch(() => props.id, () => {
   actionError.value = ''
   void refresh()
 }, { immediate: true })
-onMounted(() => { timer = window.setInterval(() => { if (!pending.value && !loading.value) void refresh() }, 10000) })
+onMounted(() => {
+  timer = window.setInterval(() => { if (!pending.value && !loading.value) void refresh() }, 10000)
+  void getDistribution().then((result) => {
+    if (result.status === 200 && result.body?.manifest?.version) availableVersion.value = result.body.manifest.version
+  })
+})
 onUnmounted(() => { revision++; window.clearInterval(timer) })
 
 async function rotate() {
@@ -211,6 +218,7 @@ async function copy(value: string) {
           <dt>{{ t('runners.endpoint') }}</dt><dd>{{ runner.server_endpoint || '—' }}</dd>
           <dt>{{ t('runners.protocol') }}</dt><dd>{{ runner.protocol_version ?? '—' }}</dd>
           <dt>{{ t('status.version') }}</dt><dd>{{ runner.version || '—' }}</dd>
+          <dt>{{ t('distribution.availableVersion') }}</dt><dd>{{ availableVersion || '—' }}</dd>
           <dt>{{ t('redesign.lastSeen') }}</dt><dd>{{ formatStamp(runner.last_heartbeat, locale) }}</dd>
         </dl>
         <p

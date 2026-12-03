@@ -34,22 +34,29 @@ type Store struct {
 
 // Integration is a public connection. The token is never included.
 type Integration struct {
-	ID             uuid.UUID `json:"id"`
-	OrganizationID uuid.UUID `json:"organization_id"`
-	Provider       string    `json:"provider"`
-	Name           string    `json:"name"`
-	BaseURL        string    `json:"base_url"`
-	Status         string    `json:"status"`
-	Capabilities   []string  `json:"capabilities"`
-	RepoCount      int       `json:"repo_count"`
-	CreatedAt      time.Time `json:"created_at"`
-	WebhookURL     string    `json:"webhook_url,omitempty"`
-	WebhookSecret  string    `json:"webhook_secret,omitempty"`
+	ID              uuid.UUID  `json:"id"`
+	OrganizationID  uuid.UUID  `json:"organization_id"`
+	Provider        string     `json:"provider"`
+	Name            string     `json:"name"`
+	BaseURL         string     `json:"base_url"`
+	Status          string     `json:"status"`
+	AuthType        string     `json:"auth_type"`
+	Capabilities    []string   `json:"capabilities"`
+	RepoCount       int        `json:"repo_count"`
+	CreatedAt       time.Time  `json:"created_at"`
+	LastSyncAt      *time.Time `json:"last_sync_at,omitempty"`
+	LastSuccessAt   *time.Time `json:"last_success_at,omitempty"`
+	LastError       string     `json:"last_error,omitempty"`
+	ProviderVersion string     `json:"provider_version,omitempty"`
+	Identity        string     `json:"identity,omitempty"`
+	WebhookURL      string     `json:"webhook_url,omitempty"`
+	WebhookSecret   string     `json:"webhook_secret,omitempty"`
 }
 
 // Connect is the secret material for a new connection.
 type Connect struct {
 	Provider string
+	AuthType string
 	Name     string
 	BaseURL  string
 	Token    string
@@ -94,7 +101,7 @@ func (s *Store) Create(ctx context.Context, actor, orgID uuid.UUID, in Connect, 
 	if err := s.requireAdmin(ctx, actor, orgID); err != nil {
 		return Integration{}, err
 	}
-	if !providerOK(in.Provider) || !nameOK(in.Name) || in.Token == "" || len(in.CAPEM) > 16<<10 {
+	if !providerOK(in.Provider) || !authTypeOK(in.AuthType) || !nameOK(in.Name) || in.Token == "" || len(in.CAPEM) > 16<<10 {
 		return Integration{}, ErrInvalid
 	}
 	base, err := authorizeURL(ctx, in.BaseURL, s.Allow)
@@ -105,10 +112,11 @@ func (s *Store) Create(ctx context.Context, actor, orgID uuid.UUID, in Connect, 
 	if err != nil {
 		return Integration{}, err
 	}
-	caps, err := probe(ctx, client, base, in.Token)
+	info, err := probeProvider(ctx, client, in.Provider, base, in.Token)
 	if err != nil {
 		return Integration{}, err
 	}
+	caps := info.Capabilities
 	secret, err := randomSecret()
 	if err != nil {
 		return Integration{}, err
@@ -122,17 +130,18 @@ func (s *Store) Create(ctx context.Context, actor, orgID uuid.UUID, in Connect, 
 		return Integration{}, err
 	}
 	encoded, _ := json.Marshal(caps)
+	now := s.now()
 	item := Integration{
 		ID: uuid.New(), OrganizationID: orgID, Provider: in.Provider, Name: in.Name,
-		BaseURL: base.String(), Status: "active", Capabilities: caps, WebhookSecret: secret,
+		BaseURL: base.String(), Status: "active", AuthType: normalizeAuth(in.AuthType), Capabilities: caps, WebhookSecret: secret,
+		ProviderVersion: info.Version, Identity: info.Login, LastSuccessAt: &now,
 	}
-	now := s.now()
 	item.CreatedAt = now
 	err = s.tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO git_integrations (id, organization_id, created_by, provider, name, base_url, ca_pem, status, capabilities, webhook_secret, key_id, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8::jsonb, $9, $10, $11, $11)`,
-			item.ID, orgID, actor, in.Provider, in.Name, item.BaseURL, in.CAPEM, string(encoded), sealedSecret, keyID(s.Key), now); err != nil {
+			INSERT INTO git_integrations (id, organization_id, created_by, provider, name, base_url, ca_pem, status, capabilities, webhook_secret, key_id, created_at, updated_at, auth_type, provider_version, identity_login, last_success_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8::jsonb, $9, $10, $11, $11, $12, $13, $14, $11)`,
+			item.ID, orgID, actor, in.Provider, in.Name, item.BaseURL, in.CAPEM, string(encoded), sealedSecret, keyID(s.Key), now, item.AuthType, info.Version, info.Login); err != nil {
 			if strings.Contains(err.Error(), "unique") {
 				return ErrConflict
 			}
@@ -153,7 +162,8 @@ func (s *Store) List(ctx context.Context, actor, orgID uuid.UUID) ([]Integration
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT i.id, i.organization_id, i.provider, i.name, i.base_url, i.status, i.capabilities, i.created_at,
-		       (SELECT count(*) FROM repositories r WHERE r.integration_id = i.id)
+		       (SELECT count(*) FROM repositories r WHERE r.integration_id = i.id AND r.project_id IS NOT NULL),
+		       i.auth_type, i.last_sync_at, i.last_success_at, i.last_error, i.provider_version, i.identity_login
 		FROM git_integrations i
 		WHERE i.organization_id = $1
 		ORDER BY i.created_at`, orgID)
@@ -230,8 +240,9 @@ func (s *Store) Disable(ctx context.Context, actor, id uuid.UUID, requestID stri
 }
 
 // Repos lists the provider's repositories without importing them.
+// The catalog uses the integration credential, so only an organization admin can read it.
 func (s *Store) Repos(ctx context.Context, actor, id uuid.UUID) ([]Repo, error) {
-	conn, token, err := s.credential(ctx, actor, id, false)
+	conn, token, err := s.credential(ctx, actor, id, true)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +254,12 @@ func (s *Store) Repos(ctx context.Context, actor, id uuid.UUID) ([]Repo, error) 
 	if err != nil {
 		return nil, err
 	}
-	return listRepos(ctx, client, base, string(token))
+	repos, err := listProviderRepos(ctx, client, conn.Provider, base, string(token))
+	if err != nil {
+		_ = s.noteError(ctx, id, "repository_list")
+		return nil, err
+	}
+	return s.markImported(ctx, id, repos)
 }
 
 // Sync updates clone addresses of repositories that are already imported.
@@ -252,32 +268,45 @@ func (s *Store) Sync(ctx context.Context, actor, id uuid.UUID) ([]Repo, error) {
 	if err != nil {
 		return nil, err
 	}
+	seen := map[string]Repo{}
+	now := s.now()
 	for _, repo := range repos {
+		seen[repo.ExternalID] = repo
 		_, _ = s.Pool.Exec(ctx, `
-			UPDATE repositories SET clone_url = $3, default_branch = $4
-			WHERE integration_id = $1 AND external_id = $2`, id, repo.ExternalID, repo.CloneURL, repo.DefaultBranch)
+			UPDATE repositories
+			SET clone_url = $3, default_branch = $4, owner = $5, name = $6, full_name = $7, private = $8, archived = $9, html_url = $10, removed_at = NULL, updated_at = $11
+			WHERE integration_id = $1 AND external_id = $2`,
+			id, repo.ExternalID, repo.CloneURL, repo.DefaultBranch, repo.Owner, repo.Name, repo.FullName, repo.Private, repo.Archived, repo.HTMLURL, now)
 	}
+	rows, err := s.Pool.Query(ctx, `SELECT external_id FROM repositories WHERE integration_id = $1 AND project_id IS NOT NULL AND removed_at IS NULL`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var external string
+		if err := rows.Scan(&external); err != nil {
+			return nil, err
+		}
+		if _, ok := seen[external]; !ok {
+			_, _ = s.Pool.Exec(ctx, `UPDATE repositories SET removed_at = $3, updated_at = $3 WHERE integration_id = $1 AND external_id = $2`, id, external, now)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_, _ = s.Pool.Exec(ctx, `UPDATE git_integrations SET last_sync_at = $2, last_error = '', updated_at = $2 WHERE id = $1`, id, now)
 	return repos, nil
 }
 
-// Import attaches one remote repository to a project in the same organization.
-func (s *Store) Import(ctx context.Context, actor, id, projectID uuid.UUID, externalID, requestID string) error {
-	conn, err := s.visible(ctx, actor, id, false)
+// Import binds one remote repository to a project. Repeating the same pair updates metadata and does not create a second row.
+func (s *Store) Import(ctx context.Context, actor, id, projectID uuid.UUID, externalID, requestID string, createProject bool) error {
+	conn, err := s.visible(ctx, actor, id, true)
 	if err != nil {
 		return err
 	}
 	if conn.Status != "active" {
 		return ErrUnauthenticated
-	}
-	project, err := s.Accounts.GetProject(ctx, actor, projectID)
-	if err != nil {
-		return err
-	}
-	if project.OrganizationID != conn.OrganizationID || !identity.CanWriteProject(project.Role, project.Role) {
-		if project.OrganizationID != conn.OrganizationID {
-			return ErrNotFound
-		}
-		return identity.ErrForbidden
 	}
 	repos, err := s.Repos(ctx, actor, id)
 	if err != nil {
@@ -296,20 +325,66 @@ func (s *Store) Import(ctx context.Context, actor, id, projectID uuid.UUID, exte
 	if _, err := authorizeURL(ctx, match.CloneURL, s.Allow); err != nil {
 		return err
 	}
-	now := s.now()
-	return s.tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			INSERT INTO repositories (id, integration_id, project_id, external_id, owner, name, clone_url, default_branch, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			uuid.New(), id, projectID, match.ExternalID, match.Owner, match.Name, match.CloneURL, match.DefaultBranch, now)
+	if createProject {
+		projectID, err = s.projectForRepo(ctx, actor, conn.OrganizationID, match.Name, requestID)
 		if err != nil {
-			if strings.Contains(err.Error(), "unique") {
-				return ErrConflict
-			}
 			return err
 		}
+	}
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
+		return err
+	}
+	if project.OrganizationID != conn.OrganizationID || !identity.CanWriteProject(project.Role, project.Role) {
+		if project.OrganizationID != conn.OrganizationID {
+			return ErrNotFound
+		}
+		return identity.ErrForbidden
+	}
+	now := s.now()
+	if err := s.tx(ctx, func(tx pgx.Tx) error {
+		var existingProject *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT project_id FROM repositories WHERE integration_id = $1 AND external_id = $2`, id, match.ExternalID).Scan(&existingProject)
+		if errors.Is(err, pgx.ErrNoRows) {
+			var taken uuid.UUID
+			err = tx.QueryRow(ctx, `SELECT id FROM repositories WHERE project_id = $1`, projectID).Scan(&taken)
+			if err == nil {
+				return ErrConflict
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			_, err = tx.Exec(ctx, `
+				INSERT INTO repositories (id, integration_id, project_id, external_id, owner, name, clone_url, default_branch, created_at, private, archived, html_url, full_name, binding, updated_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'integration', $9)`,
+				uuid.New(), id, projectID, match.ExternalID, match.Owner, match.Name, match.CloneURL, match.DefaultBranch, now, match.Private, match.Archived, match.HTMLURL, match.FullName)
+			if err != nil {
+				if strings.Contains(err.Error(), "unique") {
+					return ErrConflict
+				}
+				return err
+			}
+		} else if err != nil {
+			return err
+		} else if existingProject != nil && *existingProject != projectID {
+			return ErrConflict
+		} else {
+			_, err = tx.Exec(ctx, `
+				UPDATE repositories
+				SET project_id = $3, owner = $4, name = $5, clone_url = $6, default_branch = $7, private = $8, archived = $9, html_url = $10, full_name = $11, removed_at = NULL, updated_at = $12
+				WHERE integration_id = $1 AND external_id = $2`,
+				id, match.ExternalID, projectID, match.Owner, match.Name, match.CloneURL, match.DefaultBranch, match.Private, match.Archived, match.HTMLURL, match.FullName, now)
+			if err != nil {
+				return err
+			}
+		}
 		return s.audit(ctx, tx, actor, "git.repository.import", projectID.String(), requestID, now)
-	})
+	}); err != nil {
+		return err
+	}
+	s.notePipeline(ctx, actor, id, match)
+	s.ensureHook(ctx, id, match)
+	return nil
 }
 
 // Deliveries lists accepted webhook receipts for one connection.
@@ -388,14 +463,14 @@ func (s *Store) Publish(ctx context.Context, pipelineID uuid.UUID) {
 	if err := s.Pool.QueryRow(ctx, `SELECT project_id, sha, status FROM pipeline_runs WHERE id = $1`, pipelineID).Scan(&projectID, &sha, &status); err != nil || !exactSHA(sha) {
 		return
 	}
-	var owner, name, base, ca string
+	var owner, name, base, ca, provider string
 	var ciphertext []byte
 	err := s.Pool.QueryRow(ctx, `
-		SELECT r.owner, r.name, i.base_url, i.ca_pem, c.ciphertext
+		SELECT r.owner, r.name, i.base_url, i.ca_pem, i.provider, c.ciphertext
 		FROM repositories r
 		JOIN git_integrations i ON i.id = r.integration_id
 		JOIN git_credentials c ON c.integration_id = i.id
-		WHERE r.project_id = $1 AND i.status = 'active'`, projectID).Scan(&owner, &name, &base, &ca, &ciphertext)
+		WHERE r.project_id = $1 AND i.status = 'active' AND r.removed_at IS NULL`, projectID).Scan(&owner, &name, &base, &ca, &provider, &ciphertext)
 	if err != nil {
 		return
 	}
@@ -416,7 +491,7 @@ func (s *Store) Publish(ctx context.Context, pipelineID uuid.UUID) {
 	if s.PublicURL != "" {
 		target = strings.TrimRight(s.PublicURL, "/") + "/pipelines/" + pipelineID.String()
 	}
-	_ = postStatus(ctx, client, parsed, string(token), owner, name, sha, statusState(status), target, "pipeline "+status)
+	_ = postProviderStatus(ctx, client, provider, parsed, string(token), owner, name, sha, statusState(status), target, "pipeline "+status)
 }
 
 func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string, *uuid.UUID, engine.RunMeta, error) {
@@ -441,10 +516,19 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 	}
 	var projectID uuid.UUID
 	var cloneURL string
+	var archived bool
+	var removed *time.Time
 	err := s.Pool.QueryRow(ctx, `
-		SELECT project_id, clone_url FROM repositories
+		SELECT project_id, clone_url, archived, removed_at FROM repositories
 		WHERE integration_id = $1 AND external_id = $2 AND project_id IS NOT NULL`,
-		conn.ID, strconv.FormatInt(payload.Repository.ID, 10)).Scan(&projectID, &cloneURL)
+		conn.ID, strconv.FormatInt(payload.Repository.ID, 10)).Scan(&projectID, &cloneURL, &archived, &removed)
+	if err == nil && (archived || removed != nil) {
+		detail := "archived"
+		if removed != nil {
+			detail = "removed"
+		}
+		return detail, nil, engine.RunMeta{}, nil
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "unlinked", nil, engine.RunMeta{}, nil
 	}
@@ -500,18 +584,33 @@ func deliveryOK(id string) bool {
 func (s *Store) refresh(ctx context.Context, conn connection, token string) (Integration, error) {
 	base, client, err := s.remote(ctx, conn)
 	if err != nil {
+		_ = s.noteError(ctx, conn.ID, "connection")
 		return Integration{}, err
 	}
-	caps, err := probe(ctx, client, base, token)
+	info, err := probeProvider(ctx, client, conn.Provider, base, token)
 	if err != nil {
+		_ = s.noteError(ctx, conn.ID, "authentication")
 		return Integration{}, err
 	}
-	encoded, _ := json.Marshal(caps)
-	if _, err := s.Pool.Exec(ctx, `UPDATE git_integrations SET capabilities = $2::jsonb, updated_at = $3 WHERE id = $1`, conn.ID, string(encoded), s.now()); err != nil {
+	encoded, _ := json.Marshal(info.Capabilities)
+	now := s.now()
+	if _, err := s.Pool.Exec(ctx, `
+		UPDATE git_integrations
+		SET capabilities = $2::jsonb, provider_version = $3, identity_login = $4, last_success_at = $5, last_error = '', updated_at = $5
+		WHERE id = $1`, conn.ID, string(encoded), info.Version, info.Login, now); err != nil {
 		return Integration{}, err
 	}
-	conn.Capabilities = caps
+	conn.Capabilities = info.Capabilities
+	conn.ProviderVersion = info.Version
+	conn.Identity = info.Login
+	conn.LastSuccessAt = &now
+	conn.LastError = ""
 	return conn.Integration, nil
+}
+
+func (s *Store) noteError(ctx context.Context, id uuid.UUID, detail string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE git_integrations SET last_error = $2, updated_at = $3 WHERE id = $1`, id, detail, s.now())
+	return err
 }
 
 func (s *Store) remote(ctx context.Context, conn connection) (*url.URL, *http.Client, error) {
@@ -625,7 +724,8 @@ func (s *Store) role(ctx context.Context, actor, orgID uuid.UUID) (string, error
 func scanIntegration(row pgx.Row) (Integration, error) {
 	var item Integration
 	var capabilities []byte
-	err := row.Scan(&item.ID, &item.OrganizationID, &item.Provider, &item.Name, &item.BaseURL, &item.Status, &capabilities, &item.CreatedAt, &item.RepoCount)
+	err := row.Scan(&item.ID, &item.OrganizationID, &item.Provider, &item.Name, &item.BaseURL, &item.Status, &capabilities, &item.CreatedAt, &item.RepoCount,
+		&item.AuthType, &item.LastSyncAt, &item.LastSuccessAt, &item.LastError, &item.ProviderVersion, &item.Identity)
 	item.Capabilities = decodeCaps(capabilities)
 	return item, err
 }

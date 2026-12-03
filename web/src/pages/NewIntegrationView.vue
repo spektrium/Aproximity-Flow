@@ -19,6 +19,7 @@ const projects = ref<Project[]>([])
 const organizationID = ref('')
 const projectID = ref('')
 const provider = ref('gitea')
+const authType = ref('personal_access_token')
 const name = ref('')
 const baseURL = ref('')
 const token = ref('')
@@ -62,7 +63,7 @@ async function save() {
   pending.value = 'save'
   error.value = ''
   try {
-    const result = await createIntegration(csrf.value, organizationID.value, { provider: provider.value, name: name.value, base_url: baseURL.value, token: token.value })
+    const result = await createIntegration(csrf.value, organizationID.value, { provider: provider.value, auth_type: authType.value, name: name.value, base_url: baseURL.value, token: token.value })
     if (result.status !== 201 || !result.body?.id) {
       error.value = errorText(apiCode(result.body) || 'unknown')
       return
@@ -154,6 +155,22 @@ async function attach(repo: GitRepo) {
             <option value="forgejo">
               Forgejo
             </option>
+            <option value="github">
+              GitHub
+            </option>
+          </select>
+        </label>
+        <label
+          class="field"
+          for="git-auth"
+        >
+          <span>{{ t('git.authType') }}</span>
+          <select
+            id="git-auth"
+            v-model="authType"
+          >
+            <option value="personal_access_token">{{ t('git.personalToken') }}</option>
+            <option value="service_account">{{ t('git.serviceAccount') }}</option>
           </select>
         </label>
         <label

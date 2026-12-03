@@ -62,6 +62,7 @@ func (h *Handler) Mount(r chi.Router) {
 // MountProtocol registers the outbound runner protocol on the server root.
 func (h *Handler) MountProtocol(r chi.Router) {
 	r.Post("/runner/v1/enroll", h.enroll)
+	r.Post("/runner/v1/unregister", h.unregister)
 	r.Post("/runner/v1/heartbeat", h.heartbeat)
 	r.Post("/runner/v1/diagnose", h.diagnose)
 	r.Post("/runner/v1/release", h.release)
@@ -411,6 +412,18 @@ func (h *Handler) enroll(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"token": credential, "runner": runner, "protocol": body.Protocol})
+}
+
+func (h *Handler) unregister(w http.ResponseWriter, r *http.Request) {
+	token, ok := bearer(w, r)
+	if !ok {
+		return
+	}
+	if err := h.Store.Unregister(r.Context(), token); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {

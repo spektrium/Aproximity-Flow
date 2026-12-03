@@ -57,9 +57,18 @@ func TestCheckoutRequiresAnExactRevision(t *testing.T) {
 	if err := Validate(Spec{AttemptID: "1", Image: "alpine:3.22", Repository: "file:///tmp/repo", SHA: "0123456789abcdef0123456789abcdef01234567"}); err == nil {
 		t.Fatal("file repository accepted")
 	}
-	args := checkoutArgs("aflow-1", "https://example.test/repo.git", "0123456789abcdef0123456789abcdef01234567")
+	args := checkoutArgs("aflow-1", "https://example.test/repo.git", "0123456789abcdef0123456789abcdef01234567", "", "")
 	if !strings.Contains(strings.Join(args, " "), "checkout --detach") {
 		t.Fatal(args)
+	}
+	secret := "token-value"
+	authed := checkoutArgs("aflow-1", "https://example.test/repo.git", "0123456789abcdef0123456789abcdef01234567", "aflow", secret)
+	if !strings.Contains(strings.Join(authed, " "), "AFLOW_CHECKOUT_SECRET="+secret) {
+		t.Fatal(authed)
+	}
+	job := jobArgs("job", "vol", Spec{Image: "alpine:3.22", Env: map[string]string{"AFLOW_EXAMPLE": "1"}, CheckoutSecret: secret})
+	if strings.Contains(strings.Join(job, " "), secret) {
+		t.Fatal("checkout secret was copied into the job container")
 	}
 	_ = time.Second
 }

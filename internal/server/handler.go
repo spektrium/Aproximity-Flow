@@ -15,6 +15,7 @@ import (
 
 	"aproximity.dev/flow/internal/artifacts"
 	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/distribution"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/git"
 	"aproximity.dev/flow/internal/identity"
@@ -30,21 +31,22 @@ import (
 
 // Options configures the HTTP application.
 type Options struct {
-	Config    config.Config
-	Logger    *slog.Logger
-	Store     health.Store
-	Version   string
-	Now       func() time.Time
-	Draining  *atomic.Bool
-	OpenAPI   []byte
-	WebRoot   *os.Root
-	Identity  *identity.Handler
-	Compiler  *compiler.Handler
-	Engine    *engine.Handler
-	Logs      *logs.Handler
-	Git       *git.Handler
-	Variables *variables.Handler
-	Artifacts *artifacts.Handler
+	Config       config.Config
+	Logger       *slog.Logger
+	Store        health.Store
+	Version      string
+	Now          func() time.Time
+	Draining     *atomic.Bool
+	OpenAPI      []byte
+	WebRoot      *os.Root
+	Identity     *identity.Handler
+	Compiler     *compiler.Handler
+	Engine       *engine.Handler
+	Logs         *logs.Handler
+	Git          *git.Handler
+	Variables    *variables.Handler
+	Artifacts    *artifacts.Handler
+	Distribution *distribution.Handler
 }
 
 // NewHandler builds the public HTTP handler.
@@ -101,6 +103,9 @@ func NewHandler(opts Options) http.Handler {
 		if opts.Artifacts != nil {
 			opts.Artifacts.Mount(api)
 		}
+		if opts.Distribution != nil {
+			opts.Distribution.Mount(api)
+		}
 		api.Get("/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
@@ -120,6 +125,9 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Artifacts != nil {
 			opts.Artifacts.MountProtocol(protocol)
+		}
+		if opts.Distribution != nil {
+			opts.Distribution.MountProtocol(protocol)
 		}
 	})
 	if opts.Git != nil {

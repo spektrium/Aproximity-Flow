@@ -1,6 +1,44 @@
 # Состояние
 
-Фазы 00–09 выполнены. Фазы 10–11 не начаты. Как поднять сервер, прогнать пайплайн и проверить Git: [README.md](README.md). Синтаксис документа версии 1: [docs/pipeline.md](docs/pipeline.md). Версия 2: [docs/pipeline/specification.md](docs/pipeline/specification.md).
+Фазы 00–09 выполнены. Фазы 10–11 не начаты. Git-подключения и дистрибуция раннеров добавлены поверх текущего движка. Как поднять сервер: [README.md](README.md). Имена и границы — [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md).
+
+## Git-подключения и дистрибуция раннеров — 2026-12-03
+
+Движок выполнения, протокол раннера, аренды, fencing, попытки и язык пайплайна не переписывались. Новые миграции аддитивные и идут после `00014_trust_and_snapshots.sql`: `00015_git_providers.sql` и `00016_runner_distribution.sql`. Сервер требует схему 16. Откат `00016` удаляет настройки дистрибуции и допуски скачивания. Откат `00015` удаляет регистрации вебхуков и добавленные колонки репозитория.
+
+Сделано:
+
+- Несколько подключений Forgejo, Gitea и GitHub. Токен шифруется и не возвращается. Каталог репозиториев постраничный. Импорт по `integration_id` и внешнему id идемпотентен и пайплайн не запускает. Повторный импорт того же репозитория не создаёт второй проект.
+- Вебхук регистрируется на `{AFLOW_PUBLIC_URL}/hooks/{id}`. Пустой публичный адрес не подменяется заголовком Host. Удаление подключения снимает только вебхук, который создал Flow.
+- Секрет checkout приватного репозитория передаётся только контейнеру checkout.
+- Подписанный манифест релиза, настройка источника на экземпляр и прокси скачивания. Постоянный токен репозитория артефактов в команду не входит.
+- Команды `register`, `verify`, `doctor`, `service`, `update`, `unregister` у `aproximity-runner`. Обновление сверяет подпись и SHA-256, не создаёт новую identity и умеет откатить файл. Службу оно само не перезапускает.
+- Страницы списка подключений, мастера, карточки, импорта, дистрибуции и команды установки. Реестр `registries` остаётся выключенным.
+
+Не подтверждено этой средой и не считается готовым:
+
+- Живые GitHub, Forgejo, Gitea и JFrog Artifactory. Локальная проверка Git шла через HTTP-заглушку на `127.0.0.1` и через интеграционный тест с поддельным API.
+- Установка systemd на чистую виртуальную машину, Docker Compose раннера и обновление образа.
+- Интерактивная регистрация на настоящем терминале. Покрыт путь без флагов, когда stdin не терминал.
+- Сценарии с Docker из `tests/integration` не запускались: Docker в этой среде нет.
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| `go test -count=1 ./...` | Прошёл. Тег integration не входит |
+| `go vet ./...` | Замечаний нет |
+| `go test -race -count=1` для изменённых пакетов runner, server, git, distribution, engine, executor, compiler, identity, server, agent, platform | Прошёл |
+| `go test -tags=integration -count=1 -run 'TestGitConnections\|TestIdentity\|TestMigration\|TestCompiler\|TestProtected\|TestEngine\|TestConcurrent\|TestRerun\|TestSchedule\|TestArtifactsStay\|TestLogs\|TestAssignment\|TestHeartbeat\|TestCancel\|TestRunnerEnrollment\|TestUnknown\|TestRunnerQueue'` | Прошёл на PostgreSQL 16. База `AFLOW_TEST_DATABASE_URL` |
+| `TestGitTalksToLocalGiteaAndForgejo` и тесты Docker | BLOCKED: `docker` нет в PATH |
+| `flow lint examples/release/artifactory.yaml` | Код 0, digest `379a53ff7f485b791092f4b652bdb8bcd4fea743c4c46ea9c3380db7ff50e6b9` |
+| Frontend `vue-tsc`, Vitest, `eslint --quiet`, `vite build` | Прошли. Vitest: 8 файлов, 15 тестов |
+| CI `browser` на `c0a8b8d` | Упал: `getByLabel('Токен')` совпал и с полем пароля, и с пунктом «Персональный токен». Спека теперь берёт textbox с точным именем |
+| Интерфейс в браузере | Светлая и тёмная темы: список подключений, карточка, импорт `lab/flow` без дубля проекта, дистрибуция 1.4.0 и команда с `$AFLOW_DOWNLOAD_TOKEN`. Запись: `aproximity-flow-ui-walkthrough.webm` |
+
+Следующий шаг — прогон тех же сценариев на настоящих Forgejo или Gitea и на generic-репозитории Artifactory, плюс установка раннера на чистую Linux VM. Фазы 10 и 11 не начаты.
+
+Фазы 00–09 и укрепление pipeline v2 остаются ниже. Синтаксис документа версии 1: [docs/pipeline.md](docs/pipeline.md). Версия 2: [docs/pipeline/specification.md](docs/pipeline/specification.md).
 
 ## Приёмка runtime — 2026-12-03
 

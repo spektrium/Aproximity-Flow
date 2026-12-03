@@ -72,7 +72,8 @@ const groups = computed(() => {
   return [
     items('workspace', [
       path('dashboard', t('dashboard.title'), 'dashboard', '/'),
-      path('projects', t('nav.projects'), 'folder', '/projects', route.path.startsWith('/projects')),
+      path('projects', t('nav.projects'), 'folder', '/projects', route.path === '/projects' || route.name === 'project-settings'),
+      ...(workspace.organizations.some(org => canManage(org.role)) ? [path('import', t('git.importTitle'), 'plus', '/projects/import', route.name === 'project-import')] : []),
     ]),
     items('cicd', [
       section('pipelines', t('nav.pipelines'), 'pipeline', pipelines),
@@ -87,8 +88,9 @@ const groups = computed(() => {
     ]),
     items('administration', [
       section('integrations', t('polish.integrations'), 'plug', [
-        path('git', t('git.title'), 'plug', '/admin/integrations', route.name === 'integrations' || route.name === 'deliveries'),
+        path('git', t('git.title'), 'plug', '/admin/integrations', route.name === 'integrations' || route.name === 'deliveries' || route.name === 'integration-detail'),
         ...(workspace.organizations.some(org => canManage(org.role)) ? [path('git-new', t('git.add'), 'plus', '/admin/integrations/new')] : []),
+        ...(admin ? [path('distribution', t('distribution.title'), 'box', '/admin/distribution', route.name === 'distribution')] : []),
       ]),
       section('access', t('polish.access'), 'users', [
         path('organizations', t('nav.organizations'), 'workspace', '/organizations', route.path.startsWith('/organizations')),

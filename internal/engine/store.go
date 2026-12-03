@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,6 +28,8 @@ type Store struct {
 	Changed func(ctx context.Context, pipelineID uuid.UUID)
 	// Environment supplies job variables after the lease is committed. A failure hides the grant.
 	Environment func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
+	// Checkout supplies a private-repository credential for the checkout container only.
+	Checkout func(ctx context.Context, pipelineID uuid.UUID) (user, secret string)
 	// ScheduleFault runs inside the schedule transaction after the occurrence is reserved
 	// and before the run is inserted. A returned error rolls the reservation back.
 	ScheduleFault func(context.Context) error
@@ -112,6 +115,8 @@ type Grant struct {
 	Artifacts      []string          `json:"artifacts,omitempty"`
 	Files          []GrantFile       `json:"files,omitempty"`
 	UseDocker      bool              `json:"use_docker,omitempty"`
+	CheckoutUser   string            `json:"checkout_user,omitempty"`
+	CheckoutSecret string            `json:"checkout_secret,omitempty"`
 }
 
 // GrantFile is one artifact from a needed job. Dotenv marks a KEY=VALUE file.
@@ -780,7 +785,11 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 	if err != nil || grant == nil {
 		return grant, err
 	}
-	return grant, s.attachEnv(ctx, grant)
+	if err := s.attachEnv(ctx, grant); err != nil {
+		return grant, err
+	}
+	s.attachCheckout(ctx, grant)
+	return grant, nil
 }
 
 // ReplayAssignment fetches an existing plan for a runner recovering persisted assignment state.
@@ -803,7 +812,11 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 	if err != nil || grant == nil {
 		return grant, err
 	}
-	return grant, s.attachEnv(ctx, grant)
+	if err := s.attachEnv(ctx, grant); err != nil {
+		return grant, err
+	}
+	s.attachCheckout(ctx, grant)
+	return grant, nil
 }
 
 // Start confirms that the runner began the leased attempt.
@@ -1133,6 +1146,18 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 		grant.Env = env
 	}
 	return nil
+}
+
+func (s *Store) attachCheckout(ctx context.Context, grant *Grant) {
+	if s.Checkout == nil || grant == nil || grant.Repository == "" {
+		return
+	}
+	user, secret := s.Checkout(ctx, grant.PipelineID)
+	if secret == "" || strings.ContainsAny(secret, "\r\n") || strings.ContainsAny(user, "\r\n") {
+		return
+	}
+	grant.CheckoutUser = user
+	grant.CheckoutSecret = secret
 }
 
 func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner Runner) error {

@@ -368,7 +368,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 	defer file.file.Close()
 	if !rec.LaunchIntent {
 		rec.Deadline = time.Now().Add(time.Duration(grant.TimeoutSeconds) * time.Second)
-		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker}
+		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret}
 		for _, step := range grant.Steps {
 			spec.Steps = append(spec.Steps, executor.Step{Name: step.Name, Run: step.Run})
 		}

@@ -1,0 +1,31 @@
+# Publish runner artifacts to a generic Artifactory repository.
+# Protected project variables ARTIFACTORY_URL and ARTIFACTORY_TOKEN are not stored in this file.
+# RELEASE_VERSION and RELEASE_CHANNEL are ordinary project variables.
+# dist/linux-amd64/aproximity-runner, dist/linux-arm64/aproximity-runner and dist/manifest.json
+# must already be in the workspace. An existing object is not replaced.
+version: 2
+name: Runner release
+on:
+  manual: true
+jobs:
+  publish:
+    image: alpine:3.22
+    run: |
+      set -eu
+      apk add --no-cache curl
+      test -n "${ARTIFACTORY_URL}"
+      test -n "${ARTIFACTORY_TOKEN}"
+      test -n "${RELEASE_VERSION}"
+      channel="${RELEASE_CHANNEL:-stable}"
+      base="${ARTIFACTORY_URL%/}/${channel}/${RELEASE_VERSION}"
+      for arch in amd64 arm64; do
+        file="dist/linux-${arch}/aproximity-runner"
+        test -f "${file}"
+        target="${base}/linux-${arch}/aproximity-runner"
+        code=$(curl -s -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer ${ARTIFACTORY_TOKEN}" "${target}")
+        test "${code}" = "404"
+        curl --fail --silent --show-error -T "${file}" -H "Authorization: Bearer ${ARTIFACTORY_TOKEN}" "${target}"
+      done
+      code=$(curl -s -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer ${ARTIFACTORY_TOKEN}" "${base}/manifest.json")
+      test "${code}" = "404"
+      curl --fail --silent --show-error -T dist/manifest.json -H "Authorization: Bearer ${ARTIFACTORY_TOKEN}" "${base}/manifest.json"

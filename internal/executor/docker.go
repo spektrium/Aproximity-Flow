@@ -35,15 +35,17 @@ type WorkspaceFile struct {
 // Spec is the work for one attempt. The container does not see the host filesystem
 // except for a Docker socket the runner itself was configured to offer.
 type Spec struct {
-	AttemptID  string
-	Image      string
-	Steps      []Step
-	Timeout    time.Duration
-	Repository string
-	SHA        string
-	Env        map[string]string
-	Files      []WorkspaceFile
-	UseDocker  bool
+	AttemptID      string
+	Image          string
+	Steps          []Step
+	Timeout        time.Duration
+	Repository     string
+	SHA            string
+	Env            map[string]string
+	Files          []WorkspaceFile
+	UseDocker      bool
+	CheckoutUser   string
+	CheckoutSecret string
 }
 
 // Policy is the operator's limit for every job on this runner.
@@ -91,7 +93,7 @@ func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, erro
 	}
 	defer d.Cleanup(context.Background(), spec.AttemptID)
 	if spec.Repository != "" {
-		if err := d.exec(ctx, checkoutArgs(volume, spec.Repository, spec.SHA)...); err != nil {
+		if err := d.exec(ctx, checkoutArgs(volume, spec.Repository, spec.SHA, spec.CheckoutUser, spec.CheckoutSecret)...); err != nil {
 			return 1, err
 		}
 	}
@@ -238,13 +240,17 @@ func configuredJobArgs(name, volume string, spec Spec, labels []string, command 
 	return args
 }
 
-func checkoutArgs(volume, repository, sha string) []string {
-	script := `apk add --no-cache git >/dev/null && git clone "$AFLOW_REPO" /workspace && git -C /workspace checkout --detach "$AFLOW_SHA" && chmod -R a+rwX /workspace`
-	return []string{
+func checkoutArgs(volume, repository, sha, user, secret string) []string {
+	script := `apk add --no-cache git >/dev/null && if [ -n "$AFLOW_CHECKOUT_SECRET" ]; then auth=$(printf '%s:%s' "$AFLOW_CHECKOUT_USER" "$AFLOW_CHECKOUT_SECRET" | base64 | tr -d '\n'); git -c "http.extraHeader=Authorization: Basic $auth" clone "$AFLOW_REPO" /workspace; else git clone "$AFLOW_REPO" /workspace; fi && git -C /workspace checkout --detach "$AFLOW_SHA" && chmod -R a+rwX /workspace`
+	args := []string{
 		"run", "--rm", "--network", "bridge", "--memory", "512m",
 		"-e", "AFLOW_REPO=" + repository, "-e", "AFLOW_SHA=" + sha,
-		"-v", volume + ":/workspace", "alpine:3.22", "sh", "-c", script,
 	}
+	if secret != "" {
+		args = append(args, "-e", "AFLOW_CHECKOUT_USER="+user, "-e", "AFLOW_CHECKOUT_SECRET="+secret)
+	}
+	args = append(args, "-v", volume+":/workspace", "alpine:3.22", "sh", "-c", script)
+	return args
 }
 
 func script(steps []Step) string {

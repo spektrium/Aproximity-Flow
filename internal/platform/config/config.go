@@ -7,9 +7,12 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"aproximity.dev/flow/internal/distribution"
 )
 
 const (
@@ -19,36 +22,45 @@ const (
 
 // Config is the server process configuration.
 type Config struct {
-	HTTPAddr                string
-	DatabaseURL             string
-	MigrationsDir           string
-	AutoMigrate             bool
-	ShutdownTimeout         time.Duration
-	RequestTimeout          time.Duration
-	ReadHeaderTimeout       time.Duration
-	ReadTimeout             time.Duration
-	WriteTimeout            time.Duration
-	StreamTimeout           time.Duration
-	IdleTimeout             time.Duration
-	ReadyTimeout            time.Duration
-	WebDir                  string
-	Environment             string
-	LogLevel                string
-	BootstrapToken          string
-	SessionTTL              time.Duration
-	RememberTTL             time.Duration
-	CredentialKey           []byte
-	GitAllow                []string
-	PublicURL               string
-	ArtifactDir             string
-	ArtifactMaxBytes        int64
-	ArtifactQuota           int64
-	RunnerAllowHTTP         bool
-	RunnerMaintenance       bool
-	TrustedProxies          []netip.Prefix
-	RunnerHeartbeatInterval time.Duration
-	RunnerHeartbeatTTL      time.Duration
-	RunnerLeaseTTL          time.Duration
+	HTTPAddr                  string
+	DatabaseURL               string
+	MigrationsDir             string
+	AutoMigrate               bool
+	ShutdownTimeout           time.Duration
+	RequestTimeout            time.Duration
+	ReadHeaderTimeout         time.Duration
+	ReadTimeout               time.Duration
+	WriteTimeout              time.Duration
+	StreamTimeout             time.Duration
+	IdleTimeout               time.Duration
+	ReadyTimeout              time.Duration
+	WebDir                    string
+	Environment               string
+	LogLevel                  string
+	BootstrapToken            string
+	SessionTTL                time.Duration
+	RememberTTL               time.Duration
+	CredentialKey             []byte
+	GitAllow                  []string
+	PublicURL                 string
+	ArtifactDir               string
+	ArtifactMaxBytes          int64
+	ArtifactQuota             int64
+	RunnerAllowHTTP           bool
+	RunnerMaintenance         bool
+	TrustedProxies            []netip.Prefix
+	RunnerHeartbeatInterval   time.Duration
+	RunnerHeartbeatTTL        time.Duration
+	RunnerLeaseTTL            time.Duration
+	RunnerDistributionURL     string
+	RunnerManifestURL         string
+	RunnerReleaseChannel      string
+	RunnerImage               string
+	RunnerDistributionCA      string
+	RunnerDistributionToken   string
+	RunnerDistributionHTTP    bool
+	RunnerDistributionHTTPSet bool
+	RunnerSigningKey          []byte
 }
 
 // Load reads configuration from environ entries in KEY=VALUE form.
@@ -133,6 +145,32 @@ func Load(environ []string) (Config, error) {
 	}
 	if cfg.RunnerLeaseTTL, err = lookupDuration(env, "AFLOW_RUNNER_LEASE_TTL", 120*time.Second); err != nil {
 		return Config{}, err
+	}
+	cfg.RunnerDistributionURL = lookup(env, "AFLOW_RUNNER_DISTRIBUTION_URL", "")
+	cfg.RunnerManifestURL = lookup(env, "AFLOW_RUNNER_MANIFEST_URL", "")
+	cfg.RunnerReleaseChannel = lookup(env, "AFLOW_RUNNER_RELEASE_CHANNEL", "")
+	cfg.RunnerImage = lookup(env, "AFLOW_RUNNER_IMAGE", "")
+	cfg.RunnerDistributionCA = lookup(env, "AFLOW_RUNNER_DISTRIBUTION_CA_FILE", "")
+	cfg.RunnerDistributionToken = lookup(env, "AFLOW_RUNNER_DISTRIBUTION_TOKEN", "")
+	if raw, ok := env["AFLOW_RUNNER_DISTRIBUTION_INSECURE"]; ok && raw != "" {
+		cfg.RunnerDistributionHTTP, err = strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("AFLOW_RUNNER_DISTRIBUTION_INSECURE must be a boolean")
+		}
+		cfg.RunnerDistributionHTTPSet = true
+	}
+	if raw := lookup(env, "AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE", ""); raw != "" {
+		payload, err := os.ReadFile(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE could not be read")
+		}
+		cfg.RunnerSigningKey, err = distribution.ParsePublicKey(payload)
+		if err != nil {
+			return Config{}, fmt.Errorf("AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE is not an ed25519 public key")
+		}
+	}
+	if cfg.RunnerReleaseChannel != "" && cfg.RunnerReleaseChannel != "stable" && cfg.RunnerReleaseChannel != "beta" {
+		return Config{}, fmt.Errorf("AFLOW_RUNNER_RELEASE_CHANNEL must be stable or beta")
 	}
 	if cfg.ArtifactMaxBytes, err = lookupBytes(env, "AFLOW_ARTIFACT_MAX_BYTES"); err != nil {
 		return Config{}, err
