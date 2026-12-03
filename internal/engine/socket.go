@@ -33,6 +33,20 @@ AND (
 )`
 }
 
+// runnerServiceMatch keeps service containers and internal networks on a runner
+// that advertised service ABI 1. A job without those requirements still matches.
+func runnerServiceMatch(job string) string {
+	return `
+AND (
+	NOT EXISTS (
+		SELECT 1 FROM job_gates g
+		WHERE g.job_id = ` + job + `.id
+		AND (g.services <> '[]'::jsonb OR g.network_enforced = 'internal')
+	)
+	OR $5::int >= 1
+)`
+}
+
 func containsTag(tags []string, want string) bool {
 	for _, tag := range tags {
 		if tag == want {

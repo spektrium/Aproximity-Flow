@@ -1,0 +1,23 @@
+# The environment name is a request. Flow resolves it to the project record.
+# This file cannot mark the run or the environment protected.
+version: 3
+name: deploy
+on:
+  push:
+    branches: [main]
+    paths:
+      include: ["deploy/**", "services/**"]
+      exclude: ["**.md"]
+jobs:
+  ship:
+    image: alpine:3.22
+    environment: production
+    concurrency: production
+    network: deployment
+    services:
+      - name: api
+        image: alpine:3.22
+        command: ["sleep", "30"]
+    steps:
+      - name: record
+        run: printf 'deploy %s\n' "$AFLOW_SHA"

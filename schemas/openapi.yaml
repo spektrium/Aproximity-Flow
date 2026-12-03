@@ -15,6 +15,8 @@ tags:
     description: Read-only capability catalog for this build.
   - name: contract
     description: This OpenAPI document.
+  - name: deployments
+    description: Environments, approvals, locks, network profiles, and trust bundles.
   - name: identity
     description: Local accounts, sessions, organizations, and project permissions.
 paths:
@@ -1232,6 +1234,111 @@ paths:
           description: The credential is current and the response declares the supported protocol range.
         "401":
           description: The credential is invalid or revoked.
+  /projects/{id}/environments:
+    get:
+      operationId: listEnvironments
+      tags: [deployments]
+      summary: List project environments
+      responses:
+        "200":
+          description: Environments visible to the caller.
+    post:
+      operationId: createEnvironment
+      tags: [deployments]
+      summary: Create an environment
+      description: The caller must be allowed to manage environments. Protected is stored only from this request, never from pipeline YAML.
+      responses:
+        "201":
+          description: Environment created.
+  /environments/{id}:
+    get:
+      operationId: getEnvironment
+      tags: [deployments]
+      summary: Read one environment
+      responses:
+        "200":
+          description: Environment.
+  /environments/{id}/deployments:
+    get:
+      operationId: listDeployments
+      tags: [deployments]
+      summary: Deployment history
+      responses:
+        "200":
+          description: Durable deployment records. Job success does not set health.
+  /environments/{id}/rollback:
+    post:
+      operationId: rollbackDeployment
+      tags: [deployments]
+      summary: Start a new deployment from a recorded one
+      responses:
+        "202":
+          description: A new pipeline run was queued.
+  /projects/{id}/approvals:
+    get:
+      operationId: listApprovals
+      tags: [deployments]
+      summary: Approvals in a project
+      responses:
+        "200":
+          description: Approval gates.
+  /approvals/{id}:
+    post:
+      operationId: decideApproval
+      tags: [deployments]
+      summary: Approve, reject, or revoke
+      responses:
+        "204":
+          description: Decision recorded.
+  /projects/{id}/locks:
+    get:
+      operationId: listResourceLocks
+      tags: [deployments]
+      summary: Environment and concurrency locks
+      responses:
+        "200":
+          description: Locks.
+  /jobs/{id}/context:
+    get:
+      operationId: getJobContext
+      tags: [deployments]
+      summary: Environment, approval, network, and service context for a job
+      responses:
+        "200":
+          description: Job context.
+  /organizations/{id}/network-profiles:
+    get:
+      operationId: listNetworkProfiles
+      tags: [deployments]
+      summary: Network profiles and whether this build enforces them
+      responses:
+        "200":
+          description: Profiles. restricted is visible and not enforced.
+  /instance/trust:
+    get:
+      operationId: getTrustBundle
+      tags: [deployments]
+      summary: Instance trust bundle
+      responses:
+        "200":
+          description: CA, proxy, and known hosts. Proxy credentials are not accepted.
+  /instance/storage:
+    get:
+      operationId: getArtifactStorage
+      tags: [artifacts]
+      summary: Active artifact backend
+      responses:
+        "200":
+          description: local or s3. Credentials are not returned.
+  /instance/storage/migrate:
+    post:
+      operationId: migrateArtifactStorage
+      tags: [artifacts]
+      summary: Copy local artifacts to S3
+      description: Metadata changes after the copied checksum matches. The source object is not deleted.
+      responses:
+        "200":
+          description: Migration report.
 components:
   securitySchemes:
     RunnerCredential:

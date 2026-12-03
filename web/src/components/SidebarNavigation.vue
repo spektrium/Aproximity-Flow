@@ -82,6 +82,7 @@ const groups = computed(() => {
         path('modules', t('polish.modules.title'), 'box', '/modules', route.name === 'modules'),
       ]),
       path('artifacts', t('shell.items.artifacts'), 'box', '/artifacts'),
+      path('environments', t('shell.items.environments'), 'box', '/environments', route.name === 'environments'),
     ]),
     items('infrastructure', [
       section('runners', t('nav.runners'), 'runners', [
@@ -94,6 +95,7 @@ const groups = computed(() => {
         path('git', t('git.title'), 'plug', '/admin/integrations', route.name === 'integrations' || route.name === 'deliveries' || route.name === 'integration-detail'),
         ...(workspace.organizations.some(org => canManage(org.role)) ? [path('git-new', t('git.add'), 'plus', '/admin/integrations/new')] : []),
         ...(admin ? [path('distribution', t('distribution.title'), 'box', '/admin/distribution', route.name === 'distribution')] : []),
+        ...(admin ? [path('infrastructure', t('deployments.network'), 'settings', '/admin/infrastructure', route.name === 'infrastructure')] : []),
       ]),
       section('access', t('polish.access'), 'users', [
         path('organizations', t('nav.organizations'), 'workspace', '/organizations', route.path.startsWith('/organizations')),

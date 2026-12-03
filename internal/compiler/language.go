@@ -91,6 +91,11 @@ type draft struct {
 	finallyTimeout time.Duration
 	outputs        []JobOutput
 	capabilities   []string
+	environment    string
+	concurrency    string
+	network        string
+	services       []Service
+	changes        *PathFilter
 }
 
 type v2defaults struct {
@@ -112,11 +117,10 @@ func compileV2(doc *yaml.Node, source []byte, overrides map[string]json.RawMessa
 	if err := rejectKeys(pairs, "source", map[string]struct{}{
 		"version": {}, "id": {}, "name": {}, "on": {}, "inputs": {}, "defaults": {}, "stages": {}, "jobs": {},
 	}, map[string]string{
-		"include":     "File and snapshot includes are not resolved for version 2 in this build.",
-		"templates":   "Templates are not resolved in this build.",
-		"secrets":     "Secret values are not accepted in the pipeline file. Use protected project variables on a protected run.",
-		"concurrency": "Resource locks are not enforced in this build. Do not describe a lock that the server would ignore.",
-		"variables":   "Use inputs for typed parameters and env for the job environment.",
+		"include":   "File and snapshot includes are not resolved for version 2 in this build.",
+		"templates": "Templates are not resolved in this build.",
+		"secrets":   "Secret values are not accepted in the pipeline file. Use protected project variables on a protected run.",
+		"variables": "Use inputs for typed parameters and env for the job environment.",
 	}); err != nil {
 		return Snapshot{}, err
 	}
@@ -292,15 +296,19 @@ func decodeTriggers(item pair) (*Triggers, []Warning, error) {
 		out.Push = decoded
 		if decoded.Paths != nil {
 			out.Paths = true
-			warnings = append(warnings, Warning{Code: "path_filter_not_evaluated", Message: "Path filters do not start a pipeline in this build because the server does not have the diff."})
+			warnings = append(warnings, Warning{Code: "path_filter_runtime", Message: "Path filters are evaluated when the push arrives. A missing diff starts ordinary CI and does not start a deployment."})
 		}
 	}
 	if pr, ok := fields["pull_request"]; ok {
-		branches, err := decodeBranches(pr.node, "on.pull_request")
+		branches, paths, err := decodePullRequest(pr.node)
 		if err != nil {
 			return nil, nil, err
 		}
-		out.PullRequest = &RefFilter{Branches: branches}
+		out.PullRequest = &RefFilter{Branches: branches, Paths: paths}
+		if paths != nil {
+			out.Paths = true
+			warnings = append(warnings, Warning{Code: "path_filter_runtime", Message: "Path filters are evaluated when the event arrives. A missing diff starts ordinary CI and does not start a deployment."})
+		}
 		warnings = append(warnings, Warning{Code: "pull_request_not_delivered", Message: "Pull request events are not delivered in this build. A push will not start this pipeline for that trigger."})
 	}
 	if tag, ok := fields["tag"]; ok {
@@ -349,6 +357,28 @@ func decodePush(node *yaml.Node) (*PushTrigger, error) {
 	return &PushTrigger{Branches: branches, Paths: paths}, nil
 }
 
+func decodePullRequest(node *yaml.Node) ([]string, *PathFilter, error) {
+	pairs, err := mapping(node, "on.pull_request")
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := rejectKeys(pairs, "on.pull_request", map[string]struct{}{"branches": {}, "paths": {}}, nil); err != nil {
+		return nil, nil, err
+	}
+	branches, err := decodeBranches(node, "on.pull_request")
+	if err != nil {
+		return nil, nil, err
+	}
+	var paths *PathFilter
+	if item, ok := index(pairs)["paths"]; ok {
+		paths, err = decodePathFilter(item.node, "on.pull_request.paths")
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return branches, paths, nil
+}
+
 func decodeBranches(node *yaml.Node, path string) ([]string, error) {
 	pairs, err := mapping(node, path)
 	if err != nil {
@@ -379,29 +409,33 @@ func decodeBranches(node *yaml.Node, path string) ([]string, error) {
 }
 
 func decodePaths(node *yaml.Node) (*PathFilter, error) {
-	pairs, err := mapping(node, "on.push.paths")
+	return decodePathFilter(node, "on.push.paths")
+}
+
+func decodePathFilter(node *yaml.Node, path string) (*PathFilter, error) {
+	pairs, err := mapping(node, path)
 	if err != nil {
 		return nil, err
 	}
-	if err := rejectKeys(pairs, "on.push.paths", map[string]struct{}{"include": {}, "exclude": {}}, nil); err != nil {
+	if err := rejectKeys(pairs, path, map[string]struct{}{"include": {}, "exclude": {}}, nil); err != nil {
 		return nil, err
 	}
 	fields := index(pairs)
 	out := &PathFilter{}
 	if item, ok := fields["include"]; ok {
-		out.Include, err = stringList(item.node, "on.push.paths.include", 64)
+		out.Include, err = stringList(item.node, path+".include", 64)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if item, ok := fields["exclude"]; ok {
-		out.Exclude, err = stringList(item.node, "on.push.paths.exclude", 64)
+		out.Exclude, err = stringList(item.node, path+".exclude", 64)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if len(out.Include) == 0 && len(out.Exclude) == 0 {
-		return nil, fail("on.push.paths", node.Line, "required", "Add an include or exclude list.")
+		return nil, fail(path, node.Line, "required", "Add an include or exclude list.")
 	}
 	return out, nil
 }
@@ -978,22 +1012,20 @@ func decodeDraft(name string, node *yaml.Node, stages map[string]struct{}, stage
 	if err := rejectKeys(pairs, path, map[string]struct{}{
 		"name": {}, "description": {}, "stage": {}, "image": {}, "runner": {}, "timeout": {}, "needs": {},
 		"if": {}, "manual": {}, "allow_failure": {}, "run": {}, "steps": {}, "env": {}, "artifacts": {}, "dotenv": {}, "matrix": {},
+		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {},
 	}, map[string]string{
-		"when":        "Use manual instead of when.",
-		"script":      "Use run or steps.",
-		"commands":    "Use run or steps.",
-		"secrets":     "Secret values are not accepted in the pipeline file. Use protected project variables on a protected run.",
-		"services":    "Service containers are not started in this build.",
-		"cache":       "Cache is not a substitute for artifacts and is not mounted in this build.",
-		"environment": "Deployment environments are not created from the pipeline file in this build.",
-		"concurrency": "Resource locks are not enforced in this build.",
-		"retry":       "Automatic retry is not armed in this build.",
-		"outputs":     "Job outputs are not transferred in this build.",
-		"uses":        "Components are not executed in this build. Use run.",
-		"extends":     "Templates are not resolved in this build.",
-		"rules":       "Use if for a condition that can be decided when the plan is built.",
-		"tags":        "Put runner tags under runner.tags.",
-		"optional":    "Use needs.optional or manual.blocking.",
+		"when":     "Use manual instead of when.",
+		"script":   "Use run or steps.",
+		"commands": "Use run or steps.",
+		"secrets":  "Secret values are not accepted in the pipeline file. Use protected project variables on a protected run.",
+		"cache":    "Cache is not a substitute for artifacts and is not mounted in this build.",
+		"retry":    "Automatic retry is not armed in this build.",
+		"outputs":  "Job outputs are not transferred in this build.",
+		"uses":     "Components are not executed in this build. Use run.",
+		"extends":  "Templates are not resolved in this build.",
+		"rules":    "Use if for a condition that can be decided when the plan is built.",
+		"tags":     "Put runner tags under runner.tags.",
+		"optional": "Use needs.optional or manual.blocking.",
 	}); err != nil {
 		return nil, err
 	}
@@ -1143,6 +1175,9 @@ func decodeDraft(name string, node *yaml.Node, stages map[string]struct{}, stage
 		if err != nil {
 			return nil, err
 		}
+	}
+	if err := applyDeployment(job, fields, path); err != nil {
+		return nil, err
 	}
 	if item, ok := fields["matrix"]; ok {
 		job.axes, err = decodeV2Matrix(item.node, path+".matrix")
@@ -1642,6 +1677,15 @@ func draftWarnings(jobs map[string]*draft) []Warning {
 				warnings = append(warnings, Warning{Code: "allow_failure_satisfies", Job: name, Message: "A failure of " + need.job + " still satisfies " + name + "."})
 			}
 		}
+		if jobs[name].environment != "" {
+			warnings = append(warnings, Warning{Code: "environment_resolved_by_server", Job: name, Message: "The environment name is resolved by the server. This file does not grant protection or create the environment."})
+		}
+		if jobs[name].concurrency != "" {
+			warnings = append(warnings, Warning{Code: "concurrency_enforced_by_server", Job: name, Message: "The server serializes this concurrency group. The file does not acquire the lock."})
+		}
+		if jobs[name].network != "" {
+			warnings = append(warnings, Warning{Code: "network_requested", Job: name, Message: "The network profile is a request. The server decides whether this run may use it."})
+		}
 	}
 	return warnings
 }
@@ -1681,6 +1725,11 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 				orderedJob.Outputs = append([]JobOutput{}, job.outputs...)
 				orderedJob.Capabilities = append([]string{}, job.capabilities...)
 			}
+			orderedJob.Environment = job.environment
+			orderedJob.Concurrency = job.concurrency
+			orderedJob.Network = job.network
+			orderedJob.Services = append([]Service{}, job.services...)
+			orderedJob.Changes = job.changes
 			ordered = append(ordered, orderedJob)
 		}
 	}

@@ -46,6 +46,16 @@ type Config struct {
 	ArtifactDir               string
 	ArtifactMaxBytes          int64
 	ArtifactQuota             int64
+	StorageBackend            string
+	S3Endpoint                string
+	S3Bucket                  string
+	S3Region                  string
+	S3Prefix                  string
+	S3AccessKey               string
+	S3SecretKey               string
+	S3CAFile                  string
+	S3PathStyle               bool
+	S3AllowHTTP               bool
 	RunnerAllowHTTP           bool
 	RunnerMaintenance         bool
 	TrustedProxies            []netip.Prefix
@@ -94,6 +104,14 @@ func Load(environ []string) (Config, error) {
 		PublicURL:      strings.TrimRight(lookup(env, "AFLOW_PUBLIC_URL", ""), "/"),
 		GitAllow:       splitList(lookup(env, "AFLOW_GIT_ALLOWLIST", "")),
 		ArtifactDir:    lookup(env, "AFLOW_ARTIFACT_DIR", "data/artifacts"),
+		StorageBackend: lookup(env, "AFLOW_STORAGE_BACKEND", "local"),
+		S3Endpoint:     lookup(env, "AFLOW_S3_ENDPOINT", ""),
+		S3Bucket:       lookup(env, "AFLOW_S3_BUCKET", ""),
+		S3Region:       lookup(env, "AFLOW_S3_REGION", "us-east-1"),
+		S3Prefix:       lookup(env, "AFLOW_S3_PREFIX", ""),
+		S3AccessKey:    lookup(env, "AFLOW_S3_ACCESS_KEY", ""),
+		S3SecretKey:    lookup(env, "AFLOW_S3_SECRET_KEY", ""),
+		S3CAFile:       lookup(env, "AFLOW_S3_CA_FILE", ""),
 	}
 	if raw := lookup(env, "AFLOW_CREDENTIAL_KEY", ""); raw != "" {
 		key, err := base64.StdEncoding.DecodeString(raw)
@@ -112,6 +130,21 @@ func Load(environ []string) (Config, error) {
 	}
 	if cfg.RunnerMaintenance, err = lookupBool(env, "AFLOW_RUNNER_MAINTENANCE", false); err != nil {
 		return Config{}, err
+	}
+	if cfg.S3PathStyle, err = lookupBool(env, "AFLOW_S3_PATH_STYLE", true); err != nil {
+		return Config{}, err
+	}
+	if cfg.S3AllowHTTP, err = lookupBool(env, "AFLOW_S3_ALLOW_HTTP", false); err != nil {
+		return Config{}, err
+	}
+	if cfg.StorageBackend != "local" && cfg.StorageBackend != "s3" {
+		return Config{}, fmt.Errorf("AFLOW_STORAGE_BACKEND must be local or s3")
+	}
+	if cfg.StorageBackend == "s3" && (cfg.S3Endpoint == "" || cfg.S3Bucket == "" || cfg.S3AccessKey == "" || cfg.S3SecretKey == "") {
+		return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT, AFLOW_S3_BUCKET, AFLOW_S3_ACCESS_KEY, and AFLOW_S3_SECRET_KEY are required")
+	}
+	if cfg.StorageBackend == "s3" && !cfg.S3AllowHTTP && !strings.HasPrefix(cfg.S3Endpoint, "https://") {
+		return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT must use https")
 	}
 	for _, raw := range splitList(env["AFLOW_TRUSTED_PROXIES"]) {
 		prefix, err := netip.ParsePrefix(raw)

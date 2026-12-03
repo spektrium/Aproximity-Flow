@@ -1,0 +1,422 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useI18n } from 'vue-i18n'
+import AppButton from '../components/AppButton.vue'
+import AuthGate from '../components/AuthGate.vue'
+import {
+  archiveEnvironment, createEnvironment, decideApproval, listApprovals, listDeployments, listEnvironments, listLocks, releaseLock, rollbackDeployment,
+  type ApprovalRecord, type DeploymentRecord, type Environment, type LockRecord,
+} from '../api/deployments'
+import { apiCode, canManage, listProjects, type Project } from '../api/identity'
+import { useIdentityText } from '../composables/identityText'
+import { useSessionStore } from '../stores/session'
+
+const { t } = useI18n()
+const { errorText } = useIdentityText()
+const session = useSessionStore()
+const { csrf } = storeToRefs(session)
+const projects = ref<Project[]>([])
+const projectID = ref('')
+const items = ref<Environment[]>([])
+const selected = ref('')
+const deployments = ref<DeploymentRecord[]>([])
+const approvals = ref<ApprovalRecord[]>([])
+const locks = ref<LockRecord[]>([])
+const ready = ref(false)
+const error = ref('')
+const pending = ref('')
+const name = ref('')
+const kind = ref('production')
+const description = ref('')
+const url = ref('')
+const protectedEnv = ref(false)
+const comment = ref('')
+const project = computed(() => projects.value.find(item => item.id === projectID.value))
+const manager = computed(() => project.value ? canManage(project.value.role) : false)
+const kinds = ['development', 'testing', 'staging', 'production', 'custom']
+
+onMounted(() => { void load() })
+
+async function load() {
+  error.value = ''
+  try {
+    const listed = await listProjects()
+    if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
+      error.value = errorText(apiCode(listed.body) || 'unknown')
+      return
+    }
+    projects.value = listed.body.items
+    projectID.value ||= projects.value[0]?.id ?? ''
+    await refresh()
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    ready.value = true
+  }
+}
+
+async function refresh() {
+  const id = projectID.value
+  items.value = []
+  deployments.value = []
+  approvals.value = []
+  locks.value = []
+  selected.value = ''
+  if (!id) return
+  error.value = ''
+  try {
+    const [envs, gates, held] = await Promise.all([listEnvironments(id), listApprovals(id), listLocks(id)])
+    if (envs.status === 200 && Array.isArray(envs.body?.items)) items.value = envs.body.items
+    else error.value = errorText(apiCode(envs.body) || 'unknown')
+    if (gates.status === 200 && Array.isArray(gates.body?.items)) approvals.value = gates.body.items
+    if (held.status === 200 && Array.isArray(held.body?.items)) locks.value = held.body.items
+    selected.value = items.value[0]?.id ?? ''
+    if (selected.value) await history()
+  } catch {
+    error.value = errorText('network')
+  }
+}
+
+async function history() {
+  if (!selected.value) {
+    deployments.value = []
+    return
+  }
+  const result = await listDeployments(selected.value)
+  deployments.value = result.status === 200 && Array.isArray(result.body?.items) ? result.body.items : []
+}
+
+async function create() {
+  if (pending.value || !manager.value || !name.value) return
+  pending.value = 'create'
+  error.value = ''
+  try {
+    const result = await createEnvironment(csrf.value, projectID.value, {
+      name: name.value, kind: kind.value, description: description.value, url: url.value, protected: protectedEnv.value, network_profile: 'standard',
+      approval_policy: protectedEnv.value ? { required_count: 1, prevent_self: true } : { required_count: 0, prevent_self: false },
+    })
+    if (result.status !== 201) error.value = errorText(apiCode(result.body) || 'unknown')
+    else {
+      name.value = ''
+      description.value = ''
+      url.value = ''
+      protectedEnv.value = false
+    }
+    await refresh()
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+
+async function archive(id: string) {
+  if (pending.value || !manager.value) return
+  pending.value = id
+  error.value = ''
+  try {
+    const result = await archiveEnvironment(csrf.value, id)
+    if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
+    await refresh()
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+
+async function decide(id: string, decision: 'approve' | 'reject') {
+  if (pending.value) return
+  pending.value = id
+  error.value = ''
+  try {
+    const result = await decideApproval(csrf.value, id, decision, comment.value)
+    if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
+    comment.value = ''
+    await refresh()
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+
+async function unlock(id: string) {
+  if (pending.value || !manager.value) return
+  pending.value = id
+  error.value = ''
+  try {
+    const result = await releaseLock(csrf.value, id)
+    if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
+    await refresh()
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+
+async function rollback(deploymentID: string) {
+  if (pending.value || !manager.value || !selected.value) return
+  pending.value = deploymentID
+  error.value = ''
+  try {
+    const result = await rollbackDeployment(csrf.value, selected.value, deploymentID)
+    if (result.status !== 202) error.value = errorText(apiCode(result.body) || 'unknown')
+    await refresh()
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+</script>
+
+<template>
+  <AuthGate>
+    <section
+      class="admin-page"
+      :aria-busy="!ready || pending !== ''"
+    >
+      <header class="page-head">
+        <div>
+          <h1>{{ t('deployments.title') }}</h1>
+          <p class="summary">
+            {{ t('deployments.summary') }}
+          </p>
+        </div>
+      </header>
+      <p
+        v-if="error"
+        class="caption"
+        role="alert"
+      >
+        {{ error }}
+      </p>
+      <p
+        v-if="ready && !projects.length"
+        class="summary"
+      >
+        {{ t('deployments.empty') }}
+      </p>
+      <form
+        v-if="projects.length"
+        class="page-head"
+        @submit.prevent="refresh"
+      >
+        <label>
+          <span class="caption">{{ t('nav.projects') }}</span>
+          <select
+            v-model="projectID"
+            class="app-control"
+            @change="refresh"
+          >
+            <option
+              v-for="item in projects"
+              :key="item.id"
+              :value="item.id"
+            >{{ item.name }}</option>
+          </select>
+        </label>
+      </form>
+      <form
+        v-if="manager"
+        class="panel"
+        @submit.prevent="create"
+      >
+        <h2>{{ t('deployments.create') }}</h2>
+        <label>{{ t('deployments.name') }} <input
+          v-model="name"
+          class="app-control"
+          required
+          pattern="[a-z][a-z0-9-]{0,40}"
+        ></label>
+        <label>{{ t('deployments.kind') }}
+          <select
+            v-model="kind"
+            class="app-control"
+          >
+            <option
+              v-for="item in kinds"
+              :key="item"
+              :value="item"
+            >{{ item }}</option>
+          </select>
+        </label>
+        <label>{{ t('deployments.url') }} <input
+          v-model="url"
+          class="app-control"
+          type="url"
+        ></label>
+        <label><input
+          v-model="protectedEnv"
+          type="checkbox"
+        > {{ t('deployments.protected') }}</label>
+        <AppButton
+          type="submit"
+          :disabled="pending !== ''"
+        >
+          {{ pending === 'create' ? t('deployments.pending') : t('deployments.create') }}
+        </AppButton>
+      </form>
+      <p
+        v-if="ready && projectID && !items.length"
+        class="summary"
+      >
+        {{ t('deployments.empty') }}
+      </p>
+      <div
+        v-if="items.length"
+        class="table-wrap panel"
+      >
+        <table>
+          <thead>
+            <tr>
+              <th>{{ t('deployments.name') }}</th>
+              <th>{{ t('deployments.kind') }}</th>
+              <th>{{ t('deployments.protected') }}</th>
+              <th>{{ t('deployments.url') }}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="item in items"
+              :key="item.id"
+              :class="{ selected: item.id === selected }"
+            >
+              <td>
+                <button
+                  type="button"
+                  class="link-button"
+                  @click="selected = item.id; history()"
+                >
+                  {{ item.name }}
+                </button>
+              </td>
+              <td>{{ item.kind }}</td>
+              <td>{{ item.protected ? t('status.yes') : t('status.no') }}</td>
+              <td>{{ item.url }}</td>
+              <td>
+                <AppButton
+                  v-if="manager && !item.archived"
+                  type="button"
+                  :disabled="pending !== ''"
+                  @click="archive(item.id)"
+                >
+                  {{ pending === item.id ? t('deployments.pending') : t('deployments.archive') }}
+                </AppButton>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <section
+        v-if="selected"
+        class="panel"
+      >
+        <h2>{{ t('deployments.history') }}</h2>
+        <p
+          v-if="!deployments.length"
+          class="summary"
+        >
+          {{ t('deployments.empty') }}
+        </p>
+        <table v-else>
+          <thead>
+            <tr>
+              <th>{{ t('deployments.result') }}</th>
+              <th>{{ t('deployments.health') }}</th>
+              <th>SHA</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="item in deployments"
+              :key="item.id"
+            >
+              <td>{{ item.result }}</td>
+              <td>{{ item.health }}</td>
+              <td><code>{{ item.commit_sha ? item.commit_sha.slice(0, 12) : '' }}</code></td>
+              <td>
+                <AppButton
+                  v-if="manager && item.result === 'succeeded'"
+                  type="button"
+                  :disabled="pending !== ''"
+                  @click="rollback(item.id)"
+                >
+                  {{ pending === item.id ? t('deployments.pending') : t('deployments.rollback') }}
+                </AppButton>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="panel">
+        <h2>{{ t('deployments.approvals') }}</h2>
+        <label>{{ t('deployments.comment') }} <input
+          v-model="comment"
+          class="app-control"
+          maxlength="500"
+        ></label>
+        <p
+          v-if="!approvals.length"
+          class="summary"
+        >
+          {{ t('deployments.empty') }}
+        </p>
+        <ul v-else>
+          <li
+            v-for="item in approvals"
+            :key="item.id"
+          >
+            {{ item.status }} · {{ item.commit_sha ? item.commit_sha.slice(0, 12) : '' }}
+            <AppButton
+              v-if="item.status === 'pending'"
+              type="button"
+              :disabled="pending !== ''"
+              @click="decide(item.id, 'approve')"
+            >
+              {{ t('deployments.approve') }}
+            </AppButton>
+            <AppButton
+              v-if="item.status === 'pending'"
+              type="button"
+              :disabled="pending !== ''"
+              @click="decide(item.id, 'reject')"
+            >
+              {{ t('deployments.reject') }}
+            </AppButton>
+          </li>
+        </ul>
+      </section>
+      <section class="panel">
+        <h2>{{ t('deployments.locks') }}</h2>
+        <p
+          v-if="!locks.length"
+          class="summary"
+        >
+          {{ t('deployments.empty') }}
+        </p>
+        <ul v-else>
+          <li
+            v-for="item in locks"
+            :key="item.id"
+          >
+            {{ item.lock_key }} · {{ item.state }}
+            <AppButton
+              v-if="manager"
+              type="button"
+              :disabled="pending !== ''"
+              @click="unlock(item.id)"
+            >
+              {{ t('deployments.release') }}
+            </AppButton>
+          </li>
+        </ul>
+      </section>
+    </section>
+  </AuthGate>
+</template>

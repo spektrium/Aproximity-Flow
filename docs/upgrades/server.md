@@ -6,7 +6,7 @@
 2. Снимите копию базы и каталога `/app/data/artifacts`. Сохраните `AFLOW_CREDENTIAL_KEY` отдельно от образа. Без ключа Git-токены и защищённые секреты не прочитать.
 3. Включите `AFLOW_RUNNER_MAINTENANCE=true` и дождитесь, пока новые назначения остановятся. Уже арендованная задача остаётся за своим lease.
 4. `docker compose pull` и `docker compose up -d`.
-5. Для `0.2.0` нужна схема 19. Миграции применяет `AFLOW_AUTO_MIGRATE=true` либо `aproximity-server migrate up`.
+5. Для этой сборки нужна схема 20. Миграции применяет `AFLOW_AUTO_MIGRATE=true` либо `aproximity-server migrate up`.
 6. Дождитесь healthy и `/readyz`.
 7. Снимите maintenance. Раннеры присылают heartbeat и продолжают известные попытки. Повторный pipeline из-за перезапуска не создаётся.
 

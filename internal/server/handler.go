@@ -15,6 +15,7 @@ import (
 
 	"aproximity.dev/flow/internal/artifacts"
 	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/deploy"
 	"aproximity.dev/flow/internal/distribution"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/git"
@@ -47,6 +48,7 @@ type Options struct {
 	Variables    *variables.Handler
 	Artifacts    *artifacts.Handler
 	Distribution *distribution.Handler
+	Deployments  *deploy.Handler
 }
 
 // NewHandler builds the public HTTP handler.
@@ -107,6 +109,9 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Distribution != nil {
 			opts.Distribution.Mount(api)
+		}
+		if opts.Deployments != nil {
+			opts.Deployments.Mount(api)
 		}
 		api.Get("/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/yaml; charset=utf-8")

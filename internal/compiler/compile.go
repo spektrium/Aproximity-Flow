@@ -119,6 +119,28 @@ type Job struct {
 	FinallyTimeoutSeconds int               `json:"finally_timeout_seconds,omitempty"`
 	Outputs               []JobOutput       `json:"outputs,omitempty"`
 	Capabilities          []string          `json:"capabilities,omitempty"`
+	Environment           string            `json:"environment,omitempty"`
+	Concurrency           string            `json:"concurrency,omitempty"`
+	Network               string            `json:"network,omitempty"`
+	Services              []Service         `json:"services,omitempty"`
+	Changes               *PathFilter       `json:"changes,omitempty"`
+}
+
+// Service is one container started for a single job attempt.
+// Secret values are not stored. Secrets names a project or environment secret.
+type Service struct {
+	Name           string            `json:"name"`
+	Image          string            `json:"image"`
+	Env            map[string]string `json:"env,omitempty"`
+	Secrets        []string          `json:"secrets,omitempty"`
+	Command        []string          `json:"command,omitempty"`
+	Entrypoint     []string          `json:"entrypoint,omitempty"`
+	HealthCommand  []string          `json:"health_command,omitempty"`
+	StartupTimeout int               `json:"startup_timeout_seconds,omitempty"`
+	CPUs           string            `json:"cpus,omitempty"`
+	Memory         string            `json:"memory,omitempty"`
+	Pids           int               `json:"pids,omitempty"`
+	Aliases        []string          `json:"aliases,omitempty"`
 }
 
 // Step is one command inside a job. Steps share that job's container.

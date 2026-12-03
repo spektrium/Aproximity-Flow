@@ -9,6 +9,16 @@ import (
 	"io"
 )
 
+// Seal, OpenBox, and KeyID protect values for tables outside this package.
+// The ciphertext format is the same as project variables.
+func Seal(key, plaintext []byte) ([]byte, error) { return seal(key, plaintext) }
+
+// OpenBox decrypts a value sealed by Seal.
+func OpenBox(key, blob []byte) ([]byte, error) { return open(key, blob) }
+
+// KeyID is the non-secret identifier stored beside ciphertext.
+func KeyID(key []byte) string { return keyID(key) }
+
 func keyID(key []byte) string {
 	sum := sha256.Sum256(key)
 	return hex.EncodeToString(sum[:8])

@@ -30,6 +30,9 @@ type Store struct {
 	Keep       time.Duration
 	MaxStream  int64
 	MaxProject int64
+	// Remote stores new objects when Backend is s3. Existing local objects stay readable.
+	Remote  *S3
+	Backend string
 }
 
 type fileRoot interface {
@@ -49,6 +52,8 @@ type File struct {
 	Bytes     int64     `json:"bytes"`
 	SHA256    string    `json:"sha256"`
 	ExpiresAt time.Time `json:"expires_at"`
+	Backend   string    `json:"backend,omitempty"`
+	ObjectKey string    `json:"-"`
 }
 
 // Cache is one project-scoped cache object.
@@ -165,27 +170,34 @@ func (s *Store) PutStream(ctx context.Context, token string, attemptID uuid.UUID
 	}
 	item := File{
 		ID: uuid.New(), ProjectID: projectID, JobID: jobID, AttemptID: attemptID,
-		Path: path, SHA256: sum,
+		Path: path, SHA256: sum, Backend: s.backend(),
 	}
-	size, digest, err := s.writeLimited(ctx, item.ID.String(), body, limit, cappedByStream)
+	item.ObjectKey = item.ID.String()
+	var size int64
+	var digest string
+	if item.Backend == "s3" {
+		size, digest, err = s.writeRemote(ctx, item.ObjectKey, body, limit, cappedByStream)
+	} else {
+		size, digest, err = s.writeLimited(ctx, item.ID.String(), body, limit, cappedByStream)
+	}
 	if err != nil {
-		_ = s.Root.Remove(item.ID.String())
+		_ = s.removeObject(ctx, item)
 		return File{}, err
 	}
 	if digest != sum {
-		_ = s.Root.Remove(item.ID.String())
+		_ = s.removeObject(ctx, item)
 		return File{}, ErrInvalid
 	}
 	if strings.HasSuffix(strings.ToLower(path), ".zip") {
-		if err := s.rejectZip(item.ID.String()); err != nil {
-			_ = s.Root.Remove(item.ID.String())
+		if err := s.rejectStoredZip(ctx, item); err != nil {
+			_ = s.removeObject(ctx, item)
 			return File{}, err
 		}
 	}
 	item.Bytes = size
 	stored, err := s.commitStream(ctx, token, attemptID, epoch, item)
 	if err != nil || stored.ID != item.ID {
-		_ = s.Root.Remove(item.ID.String())
+		_ = s.removeObject(ctx, item)
 	}
 	return stored, err
 }
@@ -237,10 +249,18 @@ func (s *Store) commitStream(ctx context.Context, token string, attemptID uuid.U
 		return File{}, ErrInvalid
 	}
 	item.ExpiresAt = s.now().Add(s.keep())
+	backend := item.Backend
+	if backend == "" {
+		backend = "local"
+	}
+	key := item.ObjectKey
+	if key == "" {
+		key = item.ID.String()
+	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO artifacts (id, project_id, job_id, attempt_id, path, bytes, sha256, created_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		item.ID, item.ProjectID, item.JobID, attemptID, item.Path, item.Bytes, item.SHA256, s.now(), item.ExpiresAt)
+		INSERT INTO artifacts (id, project_id, job_id, attempt_id, path, bytes, sha256, created_at, expires_at, backend, object_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		item.ID, item.ProjectID, item.JobID, attemptID, item.Path, item.Bytes, item.SHA256, s.now(), item.ExpiresAt, backend, key)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -299,7 +319,7 @@ func (s *Store) streamAllowed(ctx context.Context, tx pgx.Tx, token string, atte
 
 // OpenForRunner returns an artifact produced by the latest successful attempt of a needed job in this run.
 func (s *Store) OpenForRunner(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, fileID uuid.UUID) (File, io.ReadCloser, error) {
-	if s.Root == nil {
+	if s.Root == nil && s.Remote == nil {
 		return File{}, nil, ErrUnavailable
 	}
 	tx, err := s.Pool.Begin(ctx)
@@ -336,7 +356,7 @@ func (s *Store) OpenForRunner(ctx context.Context, token string, attemptID uuid.
 	var item File
 	var producer string
 	err = tx.QueryRow(ctx, `
-		SELECT a.id, a.project_id, a.job_id, a.attempt_id, a.path, a.bytes, a.sha256, a.expires_at, j.name
+		SELECT a.id, a.project_id, a.job_id, a.attempt_id, a.path, a.bytes, a.sha256, a.expires_at, a.backend, a.object_key, j.name
 		FROM artifacts a
 		JOIN job_runs j ON j.id = a.job_id
 		JOIN job_attempts att ON att.id = a.attempt_id
@@ -347,7 +367,7 @@ func (s *Store) OpenForRunner(ctx context.Context, token string, attemptID uuid.
 			SELECT max(number) FROM job_attempts
 			WHERE job_id = j.id AND status = 'succeeded' AND result = 'succeeded'
 		)`, fileID, projectID, pipelineID, s.now()).Scan(
-		&item.ID, &item.ProjectID, &item.JobID, &item.AttemptID, &item.Path, &item.Bytes, &item.SHA256, &item.ExpiresAt, &producer)
+		&item.ID, &item.ProjectID, &item.JobID, &item.AttemptID, &item.Path, &item.Bytes, &item.SHA256, &item.ExpiresAt, &item.Backend, &item.ObjectKey, &producer)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return File{}, nil, ErrNotFound
 	}
@@ -361,7 +381,7 @@ func (s *Store) OpenForRunner(ctx context.Context, token string, attemptID uuid.
 	if err := tx.Commit(ctx); err != nil {
 		return File{}, nil, err
 	}
-	file, err := s.Root.Open(item.ID.String())
+	file, err := s.openObject(ctx, item)
 	if err != nil {
 		return File{}, nil, ErrNotFound
 	}
@@ -375,8 +395,7 @@ func (s *Store) OpenForRunner(ctx context.Context, token string, attemptID uuid.
 func verifyStored(file io.ReadCloser, item File) (io.ReadCloser, error) {
 	seeker, ok := file.(io.ReadSeeker)
 	if !ok {
-		file.Close()
-		return nil, ErrUnavailable
+		return &checkingReader{r: file, h: sha256.New(), want: item.SHA256, size: item.Bytes}, nil
 	}
 	sum := sha256.New()
 	n, err := io.Copy(sum, seeker)
@@ -432,14 +451,15 @@ func (s *Store) Open(ctx context.Context, actor, id uuid.UUID) (File, io.ReadClo
 	if _, err := s.Accounts.GetProject(ctx, actor, item.ProjectID); err != nil {
 		return File{}, nil, err
 	}
-	if s.Root == nil {
-		return File{}, nil, ErrUnavailable
-	}
-	file, err := s.Root.Open(item.ID.String())
+	file, err := s.openObject(ctx, item)
 	if err != nil {
 		return File{}, nil, ErrNotFound
 	}
-	return item, file, nil
+	checked, err := verifyStored(file, item)
+	if err != nil {
+		return File{}, nil, err
+	}
+	return item, checked, nil
 }
 
 // Delete removes an artifact when the caller can write the project.
@@ -462,9 +482,7 @@ func (s *Store) Delete(ctx context.Context, actor, id uuid.UUID, requestID strin
 	if tag.RowsAffected() != 1 {
 		return ErrNotFound
 	}
-	if s.Root != nil {
-		_ = s.Root.Remove(item.ID.String())
-	}
+	_ = s.removeObject(ctx, item)
 	_, _ = s.Pool.Exec(ctx, `
 		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
 		VALUES ($1, $2, 'artifacts.delete', $3, 'ok', $4, $5)`,
@@ -548,19 +566,17 @@ func (s *Store) OpenCache(ctx context.Context, actor, projectID uuid.UUID, name 
 
 // Sweep removes expired artifact rows and their files.
 func (s *Store) Sweep(ctx context.Context) error {
-	rows, err := s.Pool.Query(ctx, `DELETE FROM artifacts WHERE expires_at <= $1 RETURNING id`, s.now())
+	rows, err := s.Pool.Query(ctx, `DELETE FROM artifacts WHERE expires_at <= $1 RETURNING id, backend, object_key`, s.now())
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var item File
+		if err := rows.Scan(&item.ID, &item.Backend, &item.ObjectKey); err != nil {
 			return err
 		}
-		if s.Root != nil {
-			_ = s.Root.Remove(id.String())
-		}
+		_ = s.removeObject(ctx, item)
 	}
 	return rows.Err()
 }
@@ -698,12 +714,114 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+func (s *Store) backend() string {
+	if s.Backend == "s3" && s.Remote != nil {
+		return "s3"
+	}
+	return "local"
+}
+
+func (s *Store) writeRemote(ctx context.Context, key string, r io.Reader, limit int64, cappedByStream bool) (int64, string, error) {
+	if s.Remote == nil {
+		return 0, "", ErrUnavailable
+	}
+	size, sum, err := s.Remote.Put(ctx, key, &limitedReader{ctx: ctx, r: r, left: limit + 1})
+	if err != nil {
+		return 0, "", err
+	}
+	if size > limit || size == 0 {
+		_ = s.Remote.Delete(ctx, key)
+		if size > limit && cappedByStream {
+			return 0, "", ErrTooLarge
+		}
+		return 0, "", ErrInvalid
+	}
+	return size, sum, nil
+}
+
+func (s *Store) openObject(ctx context.Context, item File) (io.ReadCloser, error) {
+	if item.Backend == "s3" {
+		if s.Remote == nil {
+			return nil, ErrUnavailable
+		}
+		key := item.ObjectKey
+		if key == "" {
+			key = item.ID.String()
+		}
+		return s.Remote.Open(ctx, key)
+	}
+	if s.Root == nil {
+		return nil, ErrUnavailable
+	}
+	return s.Root.Open(item.ID.String())
+}
+
+func (s *Store) removeObject(ctx context.Context, item File) error {
+	if item.Backend == "s3" && s.Remote != nil {
+		key := item.ObjectKey
+		if key == "" {
+			key = item.ID.String()
+		}
+		return s.Remote.Delete(ctx, key)
+	}
+	if s.Root == nil {
+		return nil
+	}
+	return s.Root.Remove(item.ID.String())
+}
+
+func (s *Store) rejectStoredZip(ctx context.Context, item File) error {
+	if item.Backend != "s3" {
+		return s.rejectZip(item.ID.String())
+	}
+	file, err := s.openObject(ctx, item)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	body, err := io.ReadAll(io.LimitReader(file, MaxZipSize+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(body)) > MaxZipSize {
+		return ErrInvalid
+	}
+	return safeZip(body)
+}
+
+type checkingReader struct {
+	r    io.ReadCloser
+	h    hashHash
+	n    int64
+	want string
+	size int64
+}
+
+type hashHash interface {
+	io.Writer
+	Sum([]byte) []byte
+}
+
+func (c *checkingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if n > 0 {
+		_, _ = c.h.Write(p[:n])
+		c.n += int64(n)
+	}
+	if err == io.EOF && (c.n != c.size || hex.EncodeToString(c.h.Sum(nil)) != c.want) {
+		return n, ErrConflict
+	}
+	return n, err
+}
+
+func (c *checkingReader) Close() error { return c.r.Close() }
+
 func (s *Store) lookup(ctx context.Context, id uuid.UUID) (File, error) {
 	var item File
 	err := s.Pool.QueryRow(ctx, `
-		SELECT id, project_id, job_id, attempt_id, path, bytes, sha256, expires_at
+		SELECT id, project_id, job_id, attempt_id, path, bytes, sha256, expires_at, backend, object_key
 		FROM artifacts WHERE id = $1 AND expires_at > $2`, id, s.now()).Scan(
-		&item.ID, &item.ProjectID, &item.JobID, &item.AttemptID, &item.Path, &item.Bytes, &item.SHA256, &item.ExpiresAt)
+		&item.ID, &item.ProjectID, &item.JobID, &item.AttemptID, &item.Path, &item.Bytes, &item.SHA256, &item.ExpiresAt, &item.Backend, &item.ObjectKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return File{}, ErrNotFound
 	}

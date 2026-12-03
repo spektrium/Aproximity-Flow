@@ -60,12 +60,12 @@ func compileV3(doc *yaml.Node, source []byte, opts CompileOptions) (Snapshot, er
 	if err := rejectKeys(pairs, "source", map[string]struct{}{
 		"version": {}, "id": {}, "name": {}, "on": {}, "inputs": {}, "defaults": {}, "stages": {}, "jobs": {}, "components": {},
 	}, map[string]string{
-		"secrets":     "Secret values are not written in the pipeline file. Reference protected project secrets with ${{ secrets.NAME }}.",
-		"include":     "Version 3 does not include another snapshot. Define a component in this file or pin a file digest.",
-		"templates":   "Use components.",
-		"concurrency": "Resource locks are not enforced by the pipeline file.",
-		"services":    "Service containers are not part of version 3.",
-		"cache":       "Cache restore is not available in this build.",
+		"secrets":   "Secret values are not written in the pipeline file. Reference protected project secrets with ${{ secrets.NAME }}.",
+		"include":   "Version 3 does not include another snapshot. Define a component in this file or pin a file digest.",
+		"templates": "Use components.",
+		"variables": "Use inputs and env. A concurrency group is a job field.",
+		"services":  "Service containers belong on a job, not on the document.",
+		"cache":     "Cache restore is not available in this build.",
 	}); err != nil {
 		return Snapshot{}, err
 	}
@@ -322,13 +322,12 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 		"name": {}, "description": {}, "stage": {}, "image": {}, "runner": {}, "timeout": {}, "needs": {},
 		"manual": {}, "allow_failure": {}, "env": {}, "steps": {}, "before": {}, "after": {}, "finally": {},
 		"artifacts": {}, "dotenv": {}, "matrix": {}, "if": {}, "shell": {}, "workdir": {}, "outputs": {},
+		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {},
 	}, map[string]string{
-		"run":         "Put the command in steps as a run step. A job does not have a second command form.",
-		"secrets":     "Reference secrets from a step. The job does not receive every project secret.",
-		"services":    "Service containers are not part of version 3.",
-		"cache":       "Cache restore is not available in this build.",
-		"retry":       "Retry belongs on a step, and only when the module is safe to repeat.",
-		"environment": "Environment protection is not granted by YAML.",
+		"run":     "Put the command in steps as a run step. A job does not have a second command form.",
+		"secrets": "Reference secrets from a step. The job does not receive every project secret.",
+		"cache":   "Cache restore is not available in this build.",
+		"retry":   "Retry belongs on a step, and only when the module is safe to repeat.",
 	}); err != nil {
 		return nil, err
 	}
@@ -509,6 +508,9 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 		}
 	}
 	_ = inputs
+	if err := applyDeployment(job, fields, path); err != nil {
+		return nil, err
+	}
 	return job, nil
 }
 

@@ -101,7 +101,15 @@ function connect(id: string) {
   const connection = new EventSource(`/api/v1/attempts/${id}/logs/stream?after=${cursor}`)
   stream = connection
   connection.onopen = () => { if (stream === connection) error.value = '' }
-  connection.onerror = () => { if (stream === connection) error.value = 'logs.reconnect' }
+  connection.onerror = () => {
+    if (stream !== connection) return
+    connection.close()
+    stream = null
+    error.value = 'logs.reconnect'
+    window.setTimeout(() => {
+      if (active.value && attemptID.value === id) connect(id)
+    }, 1000)
+  }
   connection.addEventListener('gap', event => {
     if (stream === connection) gapBefore = (JSON.parse((event as MessageEvent).data) as { before: number }).before
   })

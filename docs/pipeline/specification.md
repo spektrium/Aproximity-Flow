@@ -108,6 +108,6 @@ if: contains(inputs.components, "server")
 
 ## Эта сборка не выполняет
 
-Следующие ключи дают `unsupported`, а не тихий пропуск: `secrets`, `services`, `cache`, `concurrency`, `retry`, `environment`, `outputs`, `uses`, `extends`, `rules`, `include`, `templates`.
+Следующие ключи дают `unsupported`, а не тихий пропуск: `secrets`, `cache`, `retry`, `outputs`, `extends`, `rules`, `include`, `templates`.
 
-Не вооружены: pull request, path-фильтр, сервисные контейнеры, согласования и блокировки ресурсов. Docker socket и сеть появляются только из конфигурации раннера, не из произвольного YAML. Раннер не перечитывает ветку после того, как план сохранён. Шаги одной задачи по-прежнему склеиваются в один `sh -c`.
+`environment`, `services`, `concurrency`, `network` и `changes` — заявки. Сервер сопоставляет имя окружения с записью проекта, проверяет права и не создаёт окружение из YAML. Защищённость запуска YAML не задаёт. Path-фильтр `on.push.paths` оценивается по diff push. Если diff неполный, обычная проверка запускается с предупреждением `path_filter_unresolved`, а задача с `environment` получает `path_filter_unavailable`. Pull request по-прежнему не доставляется. Сервисные контейнеры принадлежат попытке. Сеть `restricted` в этой сборке не принудительно применяется, и задача с таким запросом не стартует.

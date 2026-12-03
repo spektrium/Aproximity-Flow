@@ -132,8 +132,9 @@ jobs:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if AdmitWebhook(snapshot, "refs/heads/main") != "path_filter_unavailable" {
-		t.Fatalf("reason missing, triggers %+v", snapshot.Triggers)
+	admission := AdmitDelivery(snapshot, "refs/heads/main", Diff{})
+	if admission.Reason != "" || admission.Warning != "path_filter_unresolved" {
+		t.Fatalf("admission %+v triggers %+v", admission, snapshot.Triggers)
 	}
 }
 
