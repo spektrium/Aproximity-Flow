@@ -108,8 +108,7 @@ const verifyLabel = computed(() => {
   if (enrollment.value && Date.parse(enrollment.value.expires_at) < Date.now() && !runner.heartbeat_received) return 'runners.verifyExpired'
   if (verified.value) return 'redesign.connected'
   if ((runner.protocol_version ?? 0) > 2) return 'runners.verifyIncompatible'
-  if (runner.connectivity === 'never_connected') return 'runners.verifyWaiting'
-  return 'runners.verifyConnecting'
+  return 'redesign.waitingRunner'
 })
 
 watch(manageable, items => {

@@ -36,7 +36,7 @@
 | `go run ./cmd/flow lint examples/release/check.yaml` и `examples/release/artifactory.yaml` | PASS |
 | `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` в `web/` | PASS. Node v22.23.5. ESLint без замечаний после правки разметки. Vitest: 8 файлов, 15 тестов |
 | Сборка и публикация образов, `docker compose pull`, чистая Debian/Ubuntu, установка пакета, systemd, регистрация на живом сервере, Artifactory, приватный APT, свой CA, обновление занятого раннера, перезапуск во время задачи, закрытая сеть | NOT RUN. `docker` отсутствует |
-| Браузер: мастер установки и страница дистрибуции | NOT RUN в этой среде. Сервер и PostgreSQL здесь не поднимались. GitHub Actions `browser` на `cc46448` остановился до Playwright: новый Makefile не содержал цель `web-install`, которую вызывает `.github/workflows/ci.yml`. Цель возвращена |
+| Браузер: мастер установки и страница дистрибуции | NOT RUN в этой среде. GitHub Actions `browser` на `eb6f723` дошёл до Playwright: 10 прошло, 2 упали. Мастер показывал «Waiting for registration» вместо «Waiting for the first runner heartbeat». Запуск пайплайна не нажимал Resolve в окне запуска. Оба места приведены к прежним текстам и шагам |
 
 Собранный DEB не считается установленным. Описанный образ не считается запущенным production.
 
