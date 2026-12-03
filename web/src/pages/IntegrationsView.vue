@@ -149,6 +149,7 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
             <th>{{ t('git.url') }}</th>
             <th>{{ t('git.repos') }}</th>
             <th>{{ t('git.status') }}</th>
+            <th>{{ t('git.lastError') }}</th>
             <th>{{ t('git.actions') }}</th>
           </tr>
         </thead>
@@ -157,13 +158,19 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
             v-for="item in items"
             :key="item.id"
           >
-            <td>{{ item.name }}</td>
+            <td><RouterLink :to="{ name: 'integration-detail', params: { id: item.id } }">{{ item.name }}</RouterLink></td>
             <td>{{ item.provider }}</td>
             <td class="mono">
               {{ item.base_url }}
             </td>
             <td>{{ item.repo_count }}</td>
-            <td>{{ item.status === 'active' ? t('git.active') : t('git.disabled') }}</td>
+            <td>
+              <span
+                class="badge"
+                :data-tone="item.status === 'active' ? 'success' : 'canceled'"
+              >{{ item.status === 'active' ? t('git.active') : t('git.disabled') }}</span>
+            </td>
+            <td>{{ item.last_error || '—' }}</td>
             <td class="row-actions">
               <AppButton
                 v-if="manageable()"

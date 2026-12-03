@@ -7,9 +7,15 @@ export interface GitIntegration {
   name: string
   base_url: string
   status: string
+  auth_type?: string
   capabilities: string[]
   repo_count: number
   created_at: string
+  last_sync_at?: string
+  last_success_at?: string
+  last_error?: string
+  provider_version?: string
+  identity?: string
   webhook_url?: string
   webhook_secret?: string
 }
@@ -18,8 +24,38 @@ export interface GitRepo {
   external_id: string
   owner: string
   name: string
+  full_name?: string
   clone_url: string
   default_branch: string
+  private?: boolean
+  archived?: boolean
+  html_url?: string
+  imported?: boolean
+}
+
+export interface GitBinding {
+  id: string
+  project_id?: string
+  external_id: string
+  owner: string
+  name: string
+  full_name?: string
+  clone_url: string
+  default_branch: string
+  private: boolean
+  archived: boolean
+  binding: string
+  pipeline_path?: string
+  hook_status?: string
+  hook_error?: string
+  removed_at?: string
+}
+
+export interface RepoPage {
+  items: GitRepo[]
+  page: number
+  per_page: number
+  total: number
 }
 
 export interface GitDelivery {
@@ -35,8 +71,27 @@ export function listIntegrations(organizationID: string) {
   return getJSON<{ items: GitIntegration[] }>(`/api/v1/organizations/${organizationID}/integrations`)
 }
 
-export function createIntegration(csrf: string, organizationID: string, body: { provider: string; name: string; base_url: string; token: string }) {
+export function createIntegration(csrf: string, organizationID: string, body: { provider: string; auth_type?: string; name: string; base_url: string; token: string; ca_pem?: string }) {
   return sendJSON<GitIntegration>(`/api/v1/organizations/${organizationID}/integrations`, 'POST', body, csrf)
+}
+
+export function getIntegration(id: string) {
+  return getJSON<GitIntegration>(`/api/v1/integrations/${id}`)
+}
+
+export function searchRepos(id: string, query: { q?: string; page?: number; org?: string; visibility?: string; archived?: string }) {
+  const params = new URLSearchParams()
+  if (query.q) params.set('q', query.q)
+  if (query.page) params.set('page', String(query.page))
+  if (query.org) params.set('org', query.org)
+  if (query.visibility) params.set('visibility', query.visibility)
+  if (query.archived) params.set('archived', query.archived)
+  const suffix = params.toString() ? `?${params}` : ''
+  return getJSON<RepoPage>(`/api/v1/integrations/${id}/repos${suffix}`)
+}
+
+export function listBindings(id: string) {
+  return getJSON<{ items: GitBinding[] }>(`/api/v1/integrations/${id}/bindings`)
 }
 
 export function probeIntegration(csrf: string, organizationID: string, body: { provider: string; base_url: string; token: string }) {
@@ -55,8 +110,28 @@ export function disableIntegration(csrf: string, id: string) {
   return sendJSON<unknown>(`/api/v1/integrations/${id}/disable`, 'POST', {}, csrf)
 }
 
-export function importRepository(csrf: string, id: string, body: { external_id: string; project_id: string }) {
+export function importRepository(csrf: string, id: string, body: { external_id: string; project_id?: string; create_project?: boolean }) {
   return sendJSON<unknown>(`/api/v1/integrations/${id}/import`, 'POST', body, csrf)
+}
+
+export function importRepositories(csrf: string, id: string, items: { external_id: string; project_id?: string; create_project?: boolean }[]) {
+  return sendJSON<{ items: { external_id: string; status: string }[] }>(`/api/v1/integrations/${id}/import`, 'POST', { items }, csrf)
+}
+
+export function deleteIntegration(csrf: string, id: string, webhooks: boolean) {
+  return sendJSON<unknown>(`/api/v1/integrations/${id}/delete`, 'POST', { webhooks }, csrf)
+}
+
+export function rotateWebhook(csrf: string, id: string) {
+  return sendJSON<{ webhook_secret: string }>(`/api/v1/integrations/${id}/webhook/rotate`, 'POST', {}, csrf)
+}
+
+export function repairWebhook(csrf: string, id: string) {
+  return sendJSON<unknown>(`/api/v1/integrations/${id}/webhook/repair`, 'POST', {}, csrf)
+}
+
+export function connectManual(csrf: string, organizationID: string, body: { project_id: string; clone_url: string; name: string }) {
+  return sendJSON<{ binding: GitBinding; limitations: string[] }>(`/api/v1/organizations/${organizationID}/repositories`, 'POST', body, csrf)
 }
 
 export function listDeliveries(id: string) {

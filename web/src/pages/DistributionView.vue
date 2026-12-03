@@ -1,0 +1,296 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useI18n } from 'vue-i18n'
+import AppButton from '../components/AppButton.vue'
+import AuthGate from '../components/AuthGate.vue'
+import { apiCode } from '../api/identity'
+import { createDownloadGrant, getDistribution, saveDistribution, type DistributionView } from '../api/distribution'
+import { useIdentityText } from '../composables/identityText'
+import { useSessionStore } from '../stores/session'
+
+const { t } = useI18n()
+const { errorText } = useIdentityText()
+const session = useSessionStore()
+const { csrf } = storeToRefs(session)
+const view = ref<DistributionView | null>(null)
+const error = ref('')
+const notice = ref('')
+const loaded = ref(false)
+const pending = ref('')
+const distributionURL = ref('')
+const manifestURL = ref('')
+const channel = ref('stable')
+const image = ref('')
+const token = ref('')
+const osName = ref('linux')
+const arch = ref('amd64')
+const command = ref('')
+const downloadToken = ref('')
+
+onMounted(() => { void load() })
+
+async function load() {
+  error.value = ''
+  const result = await getDistribution()
+  loaded.value = true
+  if (result.status !== 200 || !result.body) {
+    error.value = errorText(apiCode(result.body) || 'unknown')
+    return
+  }
+  view.value = result.body
+  distributionURL.value = result.body.distribution_url || ''
+  manifestURL.value = result.body.manifest_url || ''
+  channel.value = result.body.channel || 'stable'
+  image.value = result.body.image || ''
+}
+
+async function save() {
+  if (pending.value || !view.value) return
+  pending.value = 'save'
+  error.value = ''
+  notice.value = ''
+  const body: Record<string, unknown> = {}
+  if (!view.value.managed.distribution_url) body.distribution_url = distributionURL.value
+  if (!view.value.managed.manifest_url) body.manifest_url = manifestURL.value
+  if (!view.value.managed.channel) body.channel = channel.value
+  if (!view.value.managed.image) body.image = image.value
+  if (!view.value.managed.token && token.value) body.token = token.value
+  try {
+    const result = await saveDistribution(csrf.value, body)
+    token.value = ''
+    if (result.status !== 204) {
+      error.value = errorText(apiCode(result.body) || 'unknown')
+      return
+    }
+    notice.value = t('distribution.saved')
+    await load()
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+
+async function grant() {
+  if (pending.value) return
+  pending.value = 'grant'
+  error.value = ''
+  command.value = ''
+  downloadToken.value = ''
+  try {
+    const result = await createDownloadGrant(csrf.value, osName.value, arch.value)
+    if (result.status !== 201 || !result.body?.command) {
+      error.value = errorText(apiCode(result.body) || 'unknown')
+      return
+    }
+    command.value = result.body.command
+    downloadToken.value = result.body.download_token
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+
+async function copy(value: string) {
+  try { await navigator.clipboard.writeText(value) } catch { error.value = t('redesign.copyError') }
+}
+</script>
+
+<template>
+  <AuthGate admin>
+    <section :aria-busy="pending !== ''">
+      <header class="page-head">
+        <div>
+          <h1>{{ t('distribution.title') }}</h1>
+          <p class="summary">
+            {{ t('distribution.summary') }}
+          </p>
+        </div>
+        <span
+          v-if="view"
+          class="badge"
+          :data-tone="view.available ? 'success' : 'failure'"
+        >{{ view.available ? t('distribution.available') : t('distribution.unavailable') }}</span>
+      </header>
+      <p
+        v-if="error"
+        class="alert"
+        role="alert"
+      >
+        {{ error }}
+      </p>
+      <p
+        v-if="notice"
+        class="alert"
+        role="status"
+      >
+        {{ notice }}
+      </p>
+      <p v-if="!loaded">
+        {{ t('distribution.loading') }}
+      </p>
+      <template v-else-if="view">
+        <p
+          v-if="view.detail"
+          class="alert"
+          role="status"
+        >
+          {{ t(`distribution.detail.${view.detail}`) }}
+        </p>
+        <div class="cards">
+          <article class="card">
+            <h2>{{ t('distribution.settings') }}</h2>
+            <label
+              class="field"
+              for="dist-url"
+            ><span>{{ t('distribution.url') }}</span>
+              <input
+                id="dist-url"
+                v-model="distributionURL"
+                :disabled="view.managed.distribution_url"
+              >
+            </label>
+            <p
+              v-if="view.managed.distribution_url"
+              class="caption"
+            >
+              {{ t('distribution.managed') }}
+            </p>
+            <label
+              class="field"
+              for="dist-manifest"
+            ><span>{{ t('distribution.manifest') }}</span>
+              <input
+                id="dist-manifest"
+                v-model="manifestURL"
+                :disabled="view.managed.manifest_url"
+              >
+            </label>
+            <label
+              class="field"
+              for="dist-channel"
+            ><span>{{ t('distribution.channel') }}</span>
+              <select
+                id="dist-channel"
+                v-model="channel"
+                :disabled="view.managed.channel"
+              >
+                <option value="stable">stable</option>
+                <option value="beta">beta</option>
+              </select>
+            </label>
+            <label
+              class="field"
+              for="dist-image"
+            ><span>{{ t('distribution.image') }}</span>
+              <input
+                id="dist-image"
+                v-model="image"
+                :disabled="view.managed.image"
+              >
+            </label>
+            <label
+              class="field"
+              for="dist-token"
+            ><span>{{ t('distribution.credential') }}</span>
+              <input
+                id="dist-token"
+                v-model="token"
+                type="password"
+                autocomplete="off"
+                :disabled="view.managed.token"
+                :placeholder="view.credential_configured ? t('distribution.credentialSet') : ''"
+              >
+            </label>
+            <p class="caption">
+              {{ t('distribution.credentialHelp') }}
+            </p>
+            <AppButton
+              :pending="pending === 'save'"
+              @click="save"
+            >
+              {{ t('distribution.save') }}
+            </AppButton>
+          </article>
+          <article
+            v-if="view.manifest"
+            class="card"
+          >
+            <h2>{{ view.manifest.version }} · {{ view.manifest.channel }}</h2>
+            <p>{{ t('distribution.protocol') }} {{ view.manifest.protocol_version }}</p>
+            <p>{{ t('distribution.released') }} {{ view.manifest.released_at }}</p>
+            <ul>
+              <li
+                v-for="artifact in view.manifest.artifacts"
+                :key="artifact.os + artifact.arch + artifact.kind"
+              >
+                {{ artifact.os }}/{{ artifact.arch }} {{ artifact.kind }} · {{ artifact.sha256.slice(0, 12) }}
+              </li>
+            </ul>
+            <p
+              v-for="imageRef in view.manifest.images"
+              :key="imageRef.digest"
+              class="mono"
+            >
+              {{ imageRef.reference }} {{ imageRef.digest }}
+            </p>
+          </article>
+        </div>
+        <article class="card">
+          <h2>{{ t('distribution.install') }}</h2>
+          <p class="summary">
+            {{ t('distribution.installHelp') }}
+          </p>
+          <label
+            class="field"
+            for="dist-os"
+          ><span>{{ t('distribution.os') }}</span>
+            <select
+              id="dist-os"
+              v-model="osName"
+            ><option value="linux">Linux</option></select>
+          </label>
+          <label
+            class="field"
+            for="dist-arch"
+          ><span>{{ t('distribution.arch') }}</span>
+            <select
+              id="dist-arch"
+              v-model="arch"
+            ><option value="amd64">amd64</option><option value="arm64">arm64</option></select>
+          </label>
+          <AppButton
+            variant="secondary"
+            :pending="pending === 'grant'"
+            @click="grant"
+          >
+            {{ t('distribution.command') }}
+          </AppButton>
+          <div
+            v-if="command"
+            class="code-copy"
+          >
+            <pre>{{ command }}</pre>
+            <button
+              type="button"
+              class="icon-button"
+              :aria-label="t('redesign.copy')"
+              @click="copy(command)"
+            >
+              {{ t('redesign.copy') }}
+            </button>
+          </div>
+          <p
+            v-if="downloadToken"
+            class="alert"
+            role="status"
+          >
+            AFLOW_DOWNLOAD_TOKEN={{ downloadToken }}
+          </p>
+        </article>
+      </template>
+    </section>
+  </AuthGate>
+</template>
