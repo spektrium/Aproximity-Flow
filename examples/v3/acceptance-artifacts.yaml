@@ -1,0 +1,21 @@
+# Artifact bytes travel through artifacts.paths.
+# The server stores them locally or in S3. The pipeline does not name the backend.
+# artifact.upload is a catalog descriptor. The standard runner does not attach a transport to it.
+# This file compiles. No object was uploaded.
+version: 3
+name: artifacts
+jobs:
+  pack:
+    image: alpine:3.22
+    steps:
+      - name: Write
+        run: printf 'report\n' > report.txt
+    artifacts:
+      paths:
+        - report.txt
+  fetch:
+    image: alpine:3.22
+    needs: [pack]
+    steps:
+      - name: Present
+        run: test -f report.txt

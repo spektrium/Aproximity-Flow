@@ -16,7 +16,7 @@ The server stores that request on the job and resolves the name when the job bec
 
 Approval is required only when `approval_policy.required_count` is greater than zero. The gate is a row in `approvals`, linked to the run, job, environment, snapshot, commit, payload digest, and policy revision. The job stays `awaiting_approval` and is not leased. Reject, expiry, and a changed payload or policy stop the deployment. Revocation is accepted until the attempt is leased.
 
-The deployment row is created at lease time. `health` remains `unknown` until a configured `deployment_policy.healthcheck_url` returns a completed HTTP GET. A successful job does not mark the environment healthy.
+The deployment row is created at lease time. `health` remains `unknown` until a configured `deployment_policy.healthcheck_url` completes. A successful job does not mark the environment healthy. The server performs that GET itself. It refuses a metadata name, a link-local address, and a loopback address, does not follow redirects, and does not use the process proxy. A public address and a private address such as `10.0.0.0/8` are still fetched: the check is aimed at the deployment and is not an isolation boundary. `image_digest` and `artifact_refs` on the deployment row stay empty in this build.
 
 Rollback is `POST /api/v1/environments/{id}/rollback` with `deployment_id`. Flow starts a new run of that snapshot. It does not invent an undo for Terraform, OpenTofu, database migrations, or Ansible.
 
@@ -24,13 +24,26 @@ Resource locks use the environment id and the optional concurrency group. The ne
 
 ## Network profiles
 
+`isolated`, `services-only`, and `internal` are the same Docker network flag. They are not a connection to a corporate or home LAN, and they are not a firewall in front of the runner.
+
 | Name | What this build does |
 |---|---|
-| isolated, services-only, internal | One attempt network with Docker `--internal`. Requires a runner advertising service ABI 1. |
-| standard, deployment | The runner policy remains. Bridge when the runner allows it, none when it does not. |
-| restricted | Stored and shown. Not enforced. A job that requests it fails. |
+| isolated, services-only, internal | One network per attempt, created with Docker `--internal`, named `aflow-net-<attempt>`. Requires a runner advertising service ABI 1. |
+| standard, deployment | No attempt network unless the job also has service containers. The job then uses the runner policy: `bridge` when the runner allows it, `none` when it does not. |
+| restricted | Stored and shown. Not enforced. A job that requests it fails with `network_profile_not_enforced`. |
 
-The runner-to-server connection, checkout, job, service network, Docker daemon, BuildKit, and SSH are different paths. An internal job network does not disable the runner's own connection to Flow. Checkout still uses the helper image network. A trusted Docker socket is a separate grant and is not an isolation boundary.
+What an internal attempt network does and does not reach:
+
+| Target | On the attempt network | Outside it |
+|---|---|---|
+| Service containers | DNS aliases on that network resolve. Host ports are not published. Another attempt has its own network and container names. | A service is not placed on the runner bridge. |
+| Private DNS | Docker's embedded DNS resolves aliases on the network. `--dns` is passed through when the address is an IP. `--internal` has no route to a DNS server outside the network, so that IP is not reached from the job or the service. | The runner process keeps the host resolver. |
+| Private Git | The job container has no route. | Checkout runs a helper container on `bridge` and can reach the Git host. |
+| Artifactory, Proxmox API, other private HTTP | The job container has no route. | A trusted Docker socket, when granted, talks to the daemon on the host. The daemon is not inside the attempt network. |
+| SSH managed hosts | A command inside the job container has no route. | `ssh.session` is dialed by the runner process on the host network. The profile does not close that dial. |
+| Internet | The job container and service containers have no default route. | Checkout, the runner heartbeat, and an SSH session from the runner still use their own paths. |
+
+A trusted Docker socket is a separate grant. `--cap-drop ALL` does not isolate a process that already has that socket. Live reachability of these paths was not executed in the acceptance run: this table is the code path, not a packet capture.
 
 ## Trust and storage
 

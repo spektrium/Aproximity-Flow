@@ -1,0 +1,36 @@
+# Service containers are per attempt. ports is rejected.
+# secrets names environment variables, which the server injects at lease time.
+# The runner does not log in to a registry for the service pull.
+# network: services-only is Docker --internal. It is not a private LAN.
+# This file compiles. PostgreSQL and Redis were not started.
+version: 3
+name: services
+jobs:
+  check:
+    image: alpine:3.22
+    network: services-only
+    services:
+      - name: postgres
+        image: postgres:16-alpine
+        aliases:
+          - db
+        secrets:
+          - POSTGRES_PASSWORD
+        healthcheck:
+          command:
+            - pg_isready
+            - -U
+            - postgres
+        startup_timeout: 60s
+      - name: redis
+        image: redis:7-alpine
+        aliases:
+          - cache
+        healthcheck:
+          command:
+            - redis-cli
+            - ping
+        startup_timeout: 30s
+    steps:
+      - name: Wait
+        run: getent hosts db && getent hosts cache

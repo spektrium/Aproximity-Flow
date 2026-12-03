@@ -1,0 +1,27 @@
+# docker.login, docker.build, and docker.push use the supported module inputs.
+# The registry host is an input. Artifactory is not a separate keyword.
+# A trusted Docker socket is a runner grant. This file does not grant it.
+# This file compiles. It was not executed against a registry.
+version: 3
+name: image
+jobs:
+  build:
+    image: alpine:3.22
+    environment: production
+    steps:
+      - name: Login
+        uses: docker.login@1
+        with:
+          registry: artifactory.example.com
+          username: bot
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+      - name: Build
+        uses: docker.build@1
+        with:
+          context: .
+          tags:
+            - artifactory.example.com/app:1
+      - name: Push
+        uses: docker.push@1
+        with:
+          image: artifactory.example.com/app:1

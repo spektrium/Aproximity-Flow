@@ -1,0 +1,27 @@
+# environment, concurrency, network, and changes are requests.
+# protected, approval counts, and healthcheck_url are not YAML keys.
+# A missing diff fails a job that names an environment. It does not deploy.
+# This file compiles. No protected environment was deployed.
+version: 3
+name: protected
+on:
+  push:
+    branches:
+      - main
+    paths:
+      include:
+        - deploy/**
+      exclude:
+        - "**.md"
+jobs:
+  ship:
+    image: alpine:3.22
+    environment: production
+    concurrency: production
+    network: deployment
+    changes:
+      include:
+        - deploy/**
+    steps:
+      - name: Record
+        run: printf 'deploy\n'

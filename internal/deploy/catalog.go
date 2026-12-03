@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -727,21 +726,18 @@ func (s *Service) ObserveHealth(ctx context.Context, jobID uuid.UUID) {
 	if json.Unmarshal(raw, &policy) != nil || strings.TrimSpace(policy.URL) == "" {
 		return
 	}
-	parsed, err := url.Parse(policy.URL)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-		_, _ = s.Pool.Exec(ctx, `UPDATE deployments SET health = 'unhealthy', health_detail = 'invalid_check' WHERE id = $1 AND health = 'unknown'`, deploymentID)
-		return
-	}
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(checkCtx, http.MethodGet, parsed.String(), nil)
-	if err != nil {
-		return
-	}
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
+	res, err := healthGET(checkCtx, policy.URL)
 	health := "unhealthy"
 	detail := "check_failed"
+	if errors.Is(err, errHealthURL) {
+		detail = "invalid_check"
+		err = errHealthURL
+	}
+	if errors.Is(err, errHealthBlocked) {
+		detail = "blocked_address"
+	}
 	if err == nil {
 		defer res.Body.Close()
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))

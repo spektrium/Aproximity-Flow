@@ -1,0 +1,34 @@
+# ssh.session opens one remote context. compose.up is nested there.
+# A nested SSH session is rejected. Host keys are not learned from the network.
+# Closing the channel does not prove the remote Compose project stopped.
+# This file compiles. It was not executed against an SSH host.
+version: 3
+name: remote-compose
+jobs:
+  deploy:
+    image: alpine:3.22
+    environment: production
+    concurrency: production
+    steps:
+      - name: Remote
+        uses: ssh.session@1
+        with:
+          host: server.example.com
+          user: deploy
+          pinned_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          auth:
+            private_key: ${{ secrets.SSH_KEY }}
+        steps:
+          - name: Validate
+            uses: compose.validate@1
+            with:
+              files:
+                - compose.yaml
+              project: app
+          - name: Up
+            uses: compose.up@1
+            with:
+              files:
+                - compose.yaml
+              project: app
+              detach: true
