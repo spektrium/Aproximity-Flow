@@ -76,6 +76,13 @@ func doctor(ctx context.Context, cfg configFile, asJSON bool, out io.Writer) int
 			checks = append(checks, check{"protocol", ok, fmt.Sprintf("Server supports %d–%d; runner uses %d", rangeInfo.Min, rangeInfo.Max, engine.CurrentProtocolVersion)})
 		}
 	}
+	if free, err := diskFree(cfg.DataDir); err != nil {
+		record("disk", err, "", "Disk space could not be read")
+	} else if free < 256<<20 {
+		checks = append(checks, check{"disk", false, "Less than 256 MiB available"})
+	} else {
+		checks = append(checks, check{"disk", true, "Workspace disk has free space"})
+	}
 	if dir, err := os.Stat(cfg.DataDir); err == nil && dir.IsDir() {
 		probeFile, err := os.CreateTemp(cfg.DataDir, ".doctor-*")
 		record("data_directory", err, "Data directory writable", "Data directory cannot be written")

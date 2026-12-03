@@ -384,6 +384,43 @@ func (s *Store) Drain(ctx context.Context, actor, runnerID uuid.UUID, requestID 
 	return s.setRunner(ctx, actor, runnerID, requestID, "runner.drain", `UPDATE runners SET draining = true WHERE id = $1 AND status = 'online'`)
 }
 
+// AuthenticateRunner checks a persistent runner credential without taking a job.
+func (s *Store) AuthenticateRunner(ctx context.Context, token string) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		_, err := s.authenticatedRunner(ctx, tx, token)
+		return err
+	})
+}
+
+// Unregister revokes the calling runner when it has no live lease. It does not start a pipeline.
+func (s *Store) Unregister(ctx context.Context, token string) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		runner, err := s.authenticatedRunner(ctx, tx, token)
+		if err != nil {
+			return err
+		}
+		var active int
+		now := s.now()
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM leases WHERE runner_id = $1 AND released_at IS NULL AND expires_at > $2`, runner.ID, now).Scan(&active); err != nil {
+			return err
+		}
+		if active > 0 {
+			return ErrConflict
+		}
+		if _, err := tx.Exec(ctx, `UPDATE runners SET status = 'revoked', draining = false, session_id = NULL, session_draining = false WHERE id = $1`, runner.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM runner_credentials WHERE runner_id = $1`, runner.ID); err != nil {
+			return err
+		}
+		var actor uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT user_id FROM memberships WHERE organization_id = $1 AND role = 'owner' ORDER BY created_at LIMIT 1`, runner.Organization).Scan(&actor); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, actor, "runner.unregister", runner.ID.String(), "runner", now)
+	})
+}
+
 // Revoke removes the credential and loses active leases.
 func (s *Store) Revoke(ctx context.Context, actor, runnerID uuid.UUID, requestID string) error {
 	var orgID uuid.UUID

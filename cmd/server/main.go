@@ -18,6 +18,7 @@ import (
 
 	"aproximity.dev/flow/internal/artifacts"
 	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/distribution"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/git"
 	"aproximity.dev/flow/internal/identity"
@@ -206,8 +207,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 13 {
-		log.Error("runner schema migration 00013 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 15 {
+		log.Error("schema migration 00015 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -219,6 +220,16 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	queue := &engine.Store{Pool: pool, Accounts: accounts, LeaseFor: cfg.RunnerLeaseTTL, HeartbeatFor: cfg.RunnerHeartbeatTTL, HeartbeatEvery: cfg.RunnerHeartbeatInterval}
 	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
 	queue.Changed = connections.Publish
+	queue.Checkout = connections.CheckoutMaterial
+	catalog := &distribution.Service{
+		Pool: pool, Env: distribution.Env{
+			DistributionURL: cfg.RunnerDistributionURL, ManifestURL: cfg.RunnerManifestURL, Channel: cfg.RunnerReleaseChannel,
+			Image: cfg.RunnerImage, Insecure: cfg.RunnerDistributionHTTP, InsecureSet: cfg.RunnerDistributionHTTPSet,
+			Token: cfg.RunnerDistributionToken, CAFile: cfg.RunnerDistributionCA,
+		},
+		Key: cfg.CredentialKey, PublicKey: cfg.RunnerSigningKey, PublicURL: cfg.PublicURL,
+		ServerVersion: buildinfo.Version, Protocol: engine.CurrentProtocolVersion,
+	}
 	filesRoot, err := artifacts.OpenDir(cfg.ArtifactDir)
 	if err != nil {
 		log.Error("artifact directory failed", "error", err.Error())
@@ -278,6 +289,13 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Git:       &git.Handler{Store: connections, Log: log},
 		Variables: &variables.Handler{Store: projectVariables, Log: log},
 		Artifacts: &artifacts.Handler{Store: blobs, Log: log},
+		Distribution: &distribution.Handler{Service: catalog, Accounts: accounts, Log: log, Authenticate: func(r *http.Request) error {
+			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !ok || strings.TrimSpace(token) == "" {
+				return errors.New("unauthenticated")
+			}
+			return queue.AuthenticateRunner(r.Context(), strings.TrimSpace(token))
+		}},
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

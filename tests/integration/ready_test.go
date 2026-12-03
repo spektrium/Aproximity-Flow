@@ -67,10 +67,24 @@ func TestMigrationReadinessRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 13 || rows[0].Version != 1 || rows[8].Version != 9 || rows[9].Version != 10 || rows[10].Version != 11 || rows[11].Version != 12 || rows[12].Version != 13 || !rows[12].Applied {
+	if len(rows) != 15 || rows[0].Version != 1 || rows[8].Version != 9 || rows[12].Version != 13 || rows[13].Version != 14 || rows[14].Version != 15 || !rows[14].Applied {
 		t.Fatalf("status %+v", rows)
 	}
 
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	afterDistribution := getReady(t, handler)
+	if !afterDistribution.Ready || afterDistribution.Checks.Schema.Phase != "00" {
+		t.Fatalf("after distribution rollback: %+v", afterDistribution)
+	}
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	afterGitProviders := getReady(t, handler)
+	if !afterGitProviders.Ready || afterGitProviders.Checks.Schema.Phase != "00" {
+		t.Fatalf("after git provider rollback: %+v", afterGitProviders)
+	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
