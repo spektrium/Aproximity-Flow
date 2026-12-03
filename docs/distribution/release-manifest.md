@@ -1,0 +1,35 @@
+# Манифест релиза
+
+Схема 1. Подпись ed25519 находится в поле `signature`. Необязательные поля `commit`, `protocol_min`, `protocol_max`, `supported_languages` и `requirements` не меняют подпись старых манифестов: пустые значения в канонический JSON не входят.
+
+## Адрес
+
+Неизменяемая копия:
+
+```text
+https://artifacts.example/artifactory/flow-generic/releases/0.3.0/manifest.json
+```
+
+Указатель канала, который читает сервер, если отдельный адрес манифеста не задан:
+
+```text
+https://artifacts.example/artifactory/flow-generic/stable/manifest.json
+```
+
+`AFLOW_RUNNER_DISTRIBUTION_URL` — каталог generic-репозитория. `AFLOW_RUNNER_MANIFEST_URL` перекрывает вычисленный адрес. Канал: `stable`, `beta` или `testing`.
+
+## Содержимое
+
+Версия, канал, SHA коммита, дата, протокол раннера, версии сервера, языки пайплайна 1 и 2, бинарники, пакеты DEB, образы с digest, SHA-256 и требования. Учётных данных в манифесте нет. Ссылки есть только на файлы, которые собрала эта команда.
+
+## Проверка
+
+Контрольная сумма из того же каталога не заменяет подпись. Сервер принимает манифест, только если подпись совпадает с `AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE`.
+
+Статус в интерфейсе:
+
+- Verified — подпись проверена и релиз совместим.
+- Configured — адрес задан, манифест ещё не подтверждён.
+- Unreachable, Invalid signature, Missing artifact, Incompatible release — результат реальной проверки.
+
+Пока статус не Verified, мастер не показывает команды скачивания.

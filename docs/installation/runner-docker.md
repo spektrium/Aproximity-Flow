@@ -1,0 +1,39 @@
+# Раннер в Docker
+
+Нужен опубликованный образ и Docker на хосте. Сокет хоста монтируется в процесс раннера, чтобы он создавал контейнеры задач. В сами задачи сокет не попадает, пока не использован `compose.trusted.yaml` и сервер не выдал грант.
+
+## Файлы
+
+```sh
+cd deploy/runner
+cp .env.example .env
+chmod 0600 .env
+```
+
+`AFLOW_RUNNER_IMAGE` включает реестр и тег версии. Тег `latest` для production не используйте.
+
+## Регистрация и запуск
+
+Токен в Compose не записывается.
+
+```sh
+printf '%s' "$TOKEN" | docker compose run --rm runner register \
+  --server https://flow.example --token-stdin \
+  --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
+docker compose up -d
+docker compose logs --tail=80 runner
+```
+
+Повторный `up` использует том `runner-config`. Новая регистрация при перезапуске не выполняется.
+
+Образ checkout по умолчанию — `alpine:3.22`. Для зеркала задайте `AFLOW_CHECKOUT_IMAGE`.
+
+## Варианты
+
+- `compose.yaml` — обычный раннер. Сокет есть у процесса, не у задачи.
+- `compose.trusted.yaml` — дополнительно разрешает выдать сокет задаче. Раннер должен быть защищённым и иметь метку `trusted-docker`.
+- `compose.nosocket.yaml` — сокета нет. Текущий исполнитель без Docker задачу не выполнит. Файл годится только чтобы проверить регистрацию.
+
+`privileged: true` не задаётся. Группа Docker на хосте — это полный доступ к демону, не изоляция.
+
+Процесс в образе выполняется от root, потому что сокет хоста обычно принадлежит root. Учётная запись `runner` (uid 65532) в образе есть. Rootless Docker этой сборкой не проверялся.

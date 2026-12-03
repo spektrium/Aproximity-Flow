@@ -22,10 +22,14 @@
 Соберите CLI из `./cmd/runner` или возьмите проверенный бинарник. Создайте раннер в интерфейсе Flow, затем выполните команды из корня репозитория и передайте токен регистрации через stdin.
 
 ```sh
-aproximity-runner register --server https://ci.example.com --token-stdin --config ./runner.json
-docker compose -f deploy/runner/compose.yaml up --build -d
+printf '%s' "$TOKEN" | docker compose -f deploy/runner/compose.yaml run --rm runner register \
+  --server https://ci.example.com --token-stdin \
+  --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
+docker compose -f deploy/runner/compose.yaml up -d
 docker compose -f deploy/runner/compose.yaml logs --tail=80 runner
 ```
+
+Production-файл берёт готовый образ из `AFLOW_RUNNER_IMAGE`. Сборка из исходников — `deploy/runner/compose.dev.yaml`. [Раннер в Docker](../installation/runner-docker.md)
 
 Запишите origin, доступный из контейнера. `127.0.0.1` внутри контейнера указывает на сам контейнер. Для контролируемой локальной сети включите `AFLOW_RUNNER_ALLOW_HTTP` на сервере и передайте `--allow-insecure-http` при регистрации. Сохраняйте `runner.json` с режимом `0600` и том `runner-state`. В контейнере файл доступен по `/etc/aflow/runner.json`, а рабочее состояние — по `/var/lib/aflow/state`. Для своего CA примонтируйте сертификат отдельным томом только для чтения и задайте `AFLOW_RUNNER_CA_FILE` с путём внутри контейнера. [Конфигурация раннера](configuration.md)
 
@@ -55,11 +59,15 @@ sudo journalctl -u aproximity-runner -n 80 --no-pager
 [Unit]
 Description=Aproximity Flow runner
 After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathExists=/etc/aflow/runner.json
 StartLimitIntervalSec=360
 StartLimitBurst=5
 
 [Service]
+WorkingDirectory=/var/lib/aflow
 ExecStart=/usr/local/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow
+KillSignal=SIGTERM
 StateDirectory=aflow
 StateDirectoryMode=0700
 Restart=on-failure
@@ -70,6 +78,8 @@ User=aflow
 [Install]
 WantedBy=multi-user.target
 ```
+
+Пакет `aproximity-runner` ставит тот же юнит с `ExecStart=/usr/bin/aproximity-runner`. Пока `/etc/aflow/runner.json` нет, условие не даёт службе запускаться. [Пакет APT](../installation/runner-apt.md)
 
 Посмотреть текст без записи в систему: `aproximity-runner service install --print`.
 

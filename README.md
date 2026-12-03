@@ -51,15 +51,31 @@
 
 Пароль `flow` и `sslmode=disable` в Compose только для локальной базы. В `AFLOW_ENV=production` адрес базы принимает только `sslmode=require`, `verify-ca` или `verify-full`.
 
-## Установка через Compose
+## Установка сервера без исходников
+
+На машине, где уже есть образ:
+
+```sh
+cd deploy/server
+cp .env.example .env
+chmod 0600 .env
+docker compose pull
+docker compose up -d
+```
+
+Файл использует `image`, не `build`. Порт PostgreSQL наружу не публикуется. Сервер слушает `127.0.0.1:8080`. В production адрес базы не принимает `sslmode=disable`. Образ `postgres:18.7` сам TLS не включает, поэтому для базы без сертификатов используйте [внешнюю базу](docs/installation/server-docker.md).
+
+Сборка артефактов на отдельной машине: `make help` и [локальная сборка](docs/development/local-build.md).
+
+## Установка для разработки
 
 Из корня репозитория:
 
 ```text
-docker compose -f deployments/compose/compose.yaml up --build
+docker compose -f deploy/development/compose.yaml up --build
 ```
 
-Локальный адрес сервера — `http://127.0.0.1:8080`. Compose публикует порты 8080 и 5432 на интерфейсах хоста, включает тестовые учётные данные и сам применяет миграции. Держите эту установку в тестовой сети. Для развёртывания с HTTPS, отдельной базой и резервными копиями используйте [инструкцию по развёртыванию](docs/operations/server-deployment.md).
+Прежний файл `deployments/compose/compose.yaml` тоже собирает сервер из исходников. Локальный адрес сервера — `http://127.0.0.1:8080`. Этот Compose публикует порты 8080 и 5432 на интерфейсах хоста, включает тестовые учётные данные и сам применяет миграции. Держите эту установку в тестовой сети. Для развёртывания с HTTPS, отдельной базой и резервными копиями используйте [инструкцию по развёртыванию](docs/operations/server-deployment.md).
 
 Этот Compose не задаёт ключ шифрования и список Git-хостов. Без них вход и пайплайны работают, а сохранение Git-токена и защищённого секрета — нет. Для Git и секретов задайте переменные из раздела ниже в окружении Compose или в файле `.env`.
 
@@ -171,15 +187,15 @@ aproximity-runner doctor --config runner.json --json
 
 Передайте токен через stdin и закройте ввод. CLI сохраняет `runner.json` с правами `0600`. Для локального HTTP установите `AFLOW_RUNNER_ALLOW_HTTP=true` на сервере и передайте `--allow-insecure-http` при регистрации. Для собственной CA задайте `--ca-file`.
 
-Раннеру нужен Docker. Образ из [`deploy/runner/Dockerfile`](deploy/runner/Dockerfile) собирает Linux-бинарник и включает `docker-cli`. Для Compose положите private `runner.json` в корень репозитория и укажите при регистрации адрес, доступный из контейнера.
+Раннеру нужен Docker. Production-файл [`deploy/runner/compose.yaml`](deploy/runner/compose.yaml) берёт готовый образ из `AFLOW_RUNNER_IMAGE`. Токен в этот файл не записывается: регистрация — отдельная команда `compose run`. Перезапуск использует том `runner-config` и новую identity не создаёт.
 
 ```sh
-docker compose -f deploy/runner/compose.yaml up --build -d
+docker compose -f deploy/runner/compose.yaml up -d
 ```
 
-Compose сохраняет локальное состояние в томе `runner-state`. Команда обновления переиспользует этот том. Раннер берёт подходящую по тегам и уровню защиты задачу только при доступной ёмкости. Один экземпляр протокола 2 выделяет один execution slot.
+Сборка из исходников — `deploy/runner/compose.dev.yaml`. Сокет хоста есть у процесса раннера. В задачу он попадает только через `compose.trusted.yaml` и грант сервера. Пакет Debian ставит `/usr/bin/aproximity-runner` и не регистрирует службу до появления `/etc/aflow/runner.json`.
 
-См. [установку Compose и systemd](docs/runners/installation.md), [конфигурацию](docs/runners/configuration.md), [обновление](docs/runners/upgrades.md) и [HTTPS и proxy](docs/operations/reverse-proxy.md).
+См. [APT](docs/installation/runner-apt.md), [Docker](docs/installation/runner-docker.md), [регистрацию](docs/installation/runner-registration.md), [конфигурацию](docs/runners/configuration.md), [обновление](docs/upgrades/runner.md) и [HTTPS и proxy](docs/operations/reverse-proxy.md).
 
 ## Как проверить связь с Git
 

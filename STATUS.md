@@ -1,6 +1,44 @@
 # Состояние
 
-Фазы 00–09 выполнены. Фазы 10–11 не начаты. Git-подключения и дистрибуция раннеров добавлены поверх текущего движка. Как поднять сервер: [README.md](README.md). Имена и границы — [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md).
+Фазы 00–09 выполнены. Фазы 10–11 не начаты. Упаковка и установка описаны в [ADR 0019](docs/adr/0019-release-packaging.md). Git-подключения и дистрибуция раннеров — в [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md). Как поднять сервер: [README.md](README.md).
+
+## Упаковка и установка — 2026-12-03
+
+Новой миграции нет. Сервер по-прежнему требует схему 18. Второй CLI и второй каталог состояния не добавлялись: пакет ставит `/usr/bin/aproximity-runner`, identity остаётся `/etc/aflow/runner.json`, журнал — `/var/lib/aflow`.
+
+### Что уже было
+
+| Возможность | Состояние до этой работы |
+|---|---|
+| Подписанный манифест, каналы stable и beta, прокси скачивания | Implemented |
+| `enroll`, `register`, `doctor`, `service`, `update`, `unregister` | Implemented |
+| Development Compose со сборкой из исходников | Implemented |
+| Production-образ сервера и Compose без `build` | Missing |
+| Пакет Debian, APT и указатель канала | Missing |
+| Версия, ревизия и канал в одном источнике | Partial: была только версия |
+
+### Что сделано
+
+- `make release` собирает linux/amd64, linux/arm64, оба DEB, SPDX из `go list -m` и npm lock, контрольные суммы и манифест схемы 1. Каталог `releases/<version>/` не перезаписывается. Указатели `stable`, `beta` и `testing` можно сменить. Тег `latest` не публикуется.
+- Образы `deploy/server/Dockerfile` и `deploy/runner/Dockerfile` многоступенчатые. Сервер работает от uid 65532. Раннер остаётся root из-за сокета Docker. Rootless не заявляется.
+- `deploy/server/compose.yaml` и `deploy/runner/compose.yaml` используют `image`. Сборка из исходников — `deploy/development/compose.yaml` и `deploy/runner/compose.dev.yaml`.
+- Пакет зависит от `adduser` и `ca-certificates`. Docker не ставит. `postinst` не регистрирует раннер и не включает службу. Юнит ждёт `/etc/aflow/runner.json`. `apt purge` не удаляет журнал, если есть `execution.json` или spool.
+- Повторный `enroll` сохраняет identity. Токен читается из stdin или файла. `drain` и `resume` пишут локальный файл и сообщают его следующим heartbeat. Права администратора они не обходят.
+- Мастер показывает APT, DEB, Compose и бинарник только после проверки подписи. Непроверенный релиз команды скачивания не получает.
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| `gofmt`, `go test ./...`, `go vet ./...` | PASS. Тег integration не входил |
+| `VERSION=0.3.0 RELEASE_CHANNEL=stable RELEASE_BASE_URL=https://artifacts.example/artifactory/flow-generic make release` и `make verify-release` | PASS. Подпись ed25519 принята. `sha256sum -c` принял оба бинарника и оба пакета. `aproximity-runner version --json` на linux/amd64: version 0.3.0, revision `307ea4320fb2`, channel stable, protocol 2. ARM64 — ELF aarch64, не запускался |
+| `dpkg-deb -I` и `dpkg-deb -c` | PASS. Пакет `aproximity-runner` 0.3.0, amd64 и arm64, Depends `adduser, ca-certificates`, юнит и пример конфигурации на месте. `lintian` в среде нет |
+| `go run ./cmd/flow lint examples/release/check.yaml` и `examples/release/artifactory.yaml` | PASS |
+| `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` в `web/` | PASS. Node v22.23.5. ESLint без замечаний после правки разметки. Vitest: 8 файлов, 15 тестов |
+| Сборка и публикация образов, `docker compose pull`, чистая Debian/Ubuntu, установка пакета, systemd, регистрация на живом сервере, Artifactory, приватный APT, свой CA, обновление занятого раннера, перезапуск во время задачи, закрытая сеть | NOT RUN. `docker` отсутствует |
+| Браузер: мастер установки и страница дистрибуции | NOT RUN. Сервер и PostgreSQL в этой среде не поднимались |
+
+Собранный DEB не считается установленным. Описанный образ не считается запущенным production.
 
 ## Документы пайплайна и окно запуска — 2026-12-03
 
