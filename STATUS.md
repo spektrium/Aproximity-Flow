@@ -15,6 +15,8 @@
 | GitHub Actions `go` и `web` на `82d77ee` | PASS |
 | GitHub Actions `browser` на `82d77ee` | FAIL: `logs.spec.ts` получил 204 на первом `POST /runner/v1/acquire`. Пустой список сервисов сериализовался как JSON `null`, и обычная задача требовала service ABI 1 |
 | `AFLOW_TEST_DATABASE_URL=postgres://flow:flow@127.0.0.1:5432/flow?sslmode=disable go test -tags=integration -count=1 -run 'TestMigrationReadinessRollback\|TestOrdinaryJobsStayQueuedWhenDeploymentsAreAttached\|TestEngineQueueAndLeases\|TestLogsAreChunked' ./tests/integration` | PASS, 0.810s, PostgreSQL 16. Обычные alpha и beta берутся раннером с protocol 1 |
+| GitHub Actions `go` на `77b49ba` | Один прогон FAIL: `TestConcurrentAcquireTakesDistinctJobs`. `SKIP LOCKED` на строке запуска пропускал второй `acquire`, пока первый держал блокировку. Второй прогон того же коммита и `browser` прошли |
+| `go test -tags=integration -count=20 -run 'TestConcurrentAcquireTakesDistinctJobs\|TestEngineQueueAndLeases\|TestOrdinaryJobsStayQueuedWhenDeploymentsAreAttached' ./tests/integration` | PASS, 13.1s, PostgreSQL 16. Свободный запуск берётся через `SKIP LOCKED`; если все подходящие запуски заняты, claim ждёт и берёт соседнюю задачу |
 | Интеграция PostgreSQL, Redis, Docker, живой Git, Artifactory, SSH, Ansible, OpenTofu, private network, restart раннера с сервисами, multipart и миграция на живой S3 | NOT RUN в этой среде, если ниже не сказано иное |
 | Сценарии 1–28 из задания | NOT RUN, кроме модульных проверок path-фильтров, политики допуска, S3-клиента на httptest и существующих тестов компилятора и очереди |
 | Браузерные снимки новых экранов | NOT RUN: сервер с PostgreSQL в этой сессии не поднимался |

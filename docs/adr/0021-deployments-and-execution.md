@@ -21,7 +21,7 @@ Protected refs, protected project variables, the PostgreSQL queue, leases, fenci
 - Trust material is an instance setting: CA bundles, proxy URLs without userinfo, private DNS addresses, and SSH known hosts. The job container receives the job CA file and the usual environment variables. Java and other runtimes that ignore those variables are not configured automatically. TLS verification is not disabled.
 - Artifact metadata stays in PostgreSQL. Bytes go to the local directory or to S3 through the server. Runners do not receive S3 credentials. A copied object updates its backend only after the checksum matches. The source is not deleted by migration.
 - Path filters use the push payload when it contains every commit, and the provider compare API otherwise. A missing diff starts ordinary CI with a warning and blocks a job that names an environment.
-- `LISTEN/NOTIFY` on `aflow_queue` wakes the sweeper. The queue table remains the source of truth. `FOR UPDATE ... SKIP LOCKED` lets a second server claim a different queued job. That is not a high-availability claim: the local artifact directory is not shared, and sessions are valid on any server only when they share the database and the credential key.
+- `LISTEN/NOTIFY` on `aflow_queue` wakes the sweeper. The queue table remains the source of truth. `FOR UPDATE ... SKIP LOCKED` lets a second server claim a job from a run that is not already locked. If every matching run is locked, the claim waits and can take another queued job from that run. That is not a high-availability claim: the local artifact directory is not shared, and sessions are valid on any server only when they share the database and the credential key.
 
 ## Consequences
 

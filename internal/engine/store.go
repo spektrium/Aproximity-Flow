@@ -849,7 +849,14 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		var pipelineID uuid.UUID
 		var name string
 		var version int
-		err = tx.QueryRow(ctx, `
+		// Skip a pipeline another claim already holds so a second server can take a different run.
+		// If every matching run is locked, wait: that run can still contain another queued job.
+		claimPipeline := func(skipLocked bool) error {
+			lock := "FOR UPDATE OF pr"
+			if skipLocked {
+				lock += " SKIP LOCKED"
+			}
+			return tx.QueryRow(ctx, `
 			SELECT pr.id
 			FROM pipeline_runs pr
 			JOIN projects p ON p.id = pr.project_id
@@ -864,8 +871,13 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 				`+runnerServiceMatch("j")+`
 			)
 			ORDER BY pr.created_at, pr.id
-			FOR UPDATE OF pr SKIP LOCKED
+			`+lock+`
 			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI).Scan(&pipelineID)
+		}
+		err = claimPipeline(true)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = claimPipeline(false)
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

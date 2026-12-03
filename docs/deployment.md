@@ -40,4 +40,4 @@ The runner-to-server connection, checkout, job, service network, Docker daemon, 
 
 ## Queue
 
-Assignment uses `FOR UPDATE ... SKIP LOCKED`. A lost `pg_notify('aflow_queue')` does not drop work: the sweeper still runs every five seconds. An expired lease marks the attempt unknown and does not retry a side effect. The environment lock stays unknown with it.
+Assignment uses `FOR UPDATE ... SKIP LOCKED` to take a run that no other claim holds. If every matching run is locked, the claim waits, so a second job in that run is not skipped. A lost `pg_notify('aflow_queue')` does not drop work: the sweeper still runs every five seconds. An expired lease marks the attempt unknown and does not retry a side effect. The environment lock stays unknown with it.
