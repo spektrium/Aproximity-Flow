@@ -33,6 +33,7 @@
 | `TestGitTalksToLocalGiteaAndForgejo` и тесты Docker | BLOCKED: `docker` нет в PATH |
 | `flow lint examples/release/artifactory.yaml` | Код 0, digest `379a53ff7f485b791092f4b652bdb8bcd4fea743c4c46ea9c3380db7ff50e6b9` |
 | Frontend `vue-tsc`, Vitest, `eslint --quiet`, `vite build` | Прошли. Vitest: 8 файлов, 15 тестов |
+| CI `browser` на `c0a8b8d` | Упал: `getByLabel('Токен')` совпал и с полем пароля, и с пунктом «Персональный токен». Спека теперь берёт textbox с точным именем |
 | Интерфейс в браузере | Светлая и тёмная темы: список подключений, карточка, импорт `lab/flow` без дубля проекта, дистрибуция 1.4.0 и команда с `$AFLOW_DOWNLOAD_TOKEN`. Запись: `aproximity-flow-ui-walkthrough.webm` |
 
 Следующий шаг — прогон тех же сценариев на настоящих Forgejo или Gitea и на generic-репозитории Artifactory, плюс установка раннера на чистую Linux VM. Фазы 10 и 11 не начаты.
