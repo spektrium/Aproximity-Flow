@@ -479,6 +479,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/protected-refs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the protected ref policy for the project's linked repository */
+        get: operations["getProtectedRefs"];
+        /**
+         * Replace the protected ref policy
+         * @description Organization owners and admins set this. A project writer cannot.
+         *     A pipeline file and a run request cannot grant protected status.
+         */
+        put: operations["setProtectedRefs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/pipelines": {
         parameters: {
             query?: never;
@@ -489,7 +511,15 @@ export interface paths {
         /** List runs for a visible project, newest first */
         get: operations["listPipelineRuns"];
         put?: never;
-        post?: never;
+        /**
+         * Queue the latest snapshot, or a version 2 plan specialized with inputs
+         * @description A version 2 document that is manual-only does not start from a Git push.
+         *     Inputs are validated with the same rules as CI Lint and apply only to this run.
+         *     Secret values are not inputs. sha, repository, ref, and protected are rejected:
+         *     protected status is computed from the linked repository policy.
+         *     The same Idempotency-Key returns the existing run.
+         */
+        post: operations["createPipelineRun"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1052,6 +1082,16 @@ export interface components {
             username: string;
             /** @enum {string} */
             role: "admin" | "write" | "read";
+        };
+        /**
+         * @description sha, repository, ref, and protected are not properties of this request.
+         *     A client cannot grant protected status or choose the Git identity.
+         */
+        PipelineRunRequest: {
+            /** @description Typed version 2 inputs. Omitted keys use defaults. Null is rejected. The active configuration is unchanged. */
+            inputs?: {
+                [key: string]: unknown;
+            };
         };
         PipelineSource: {
             source: string;
@@ -2037,6 +2077,84 @@ export interface operations {
             };
         };
     };
+    getProtectedRefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exact refs that make a verified run protected. An empty list protects nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        refs: string[];
+                    };
+                };
+            };
+            /** @description The project has no linked repository or is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setProtectedRefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refs: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description The stored policy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A ref is not an exact branch or tag. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Organization administration and CSRF are required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The project has no linked repository. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listPipelineRuns: {
         parameters: {
             query?: {
@@ -2080,6 +2198,46 @@ export interface operations {
             };
             /** @description The project is outside the caller's scope. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createPipelineRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PipelineRunRequest"];
+            };
+        };
+        responses: {
+            /** @description The idempotency key already had a run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The run was queued. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The inputs do not match the pipeline. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
