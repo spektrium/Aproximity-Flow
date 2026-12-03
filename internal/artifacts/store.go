@@ -142,7 +142,9 @@ func (s *Store) Put(ctx context.Context, token string, attemptID uuid.UUID, epoc
 }
 
 // PutStream stores a declared artifact without holding the bytes in memory.
-// The same attempt, path, and checksum returns the existing row and does not write another object.
+// The database lock is not held while the body is copied, so cancel and a lost
+// connection can still reject the object. The same attempt, path, and checksum
+// returns the existing row and does not write another object.
 func (s *Store) PutStream(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, path, sum string, body io.Reader) (File, error) {
 	if s.Root == nil || !declaredPath(path) || len(sum) != 64 {
 		if s.Root == nil {
@@ -150,64 +152,20 @@ func (s *Store) PutStream(ctx context.Context, token string, attemptID uuid.UUID
 		}
 		return File{}, ErrInvalid
 	}
-	tx, err := s.Pool.Begin(ctx)
+	projectID, jobID, limit, cappedByStream, err := s.prepareStream(ctx, token, attemptID, epoch, path)
 	if err != nil {
 		return File{}, err
 	}
-	defer tx.Rollback(ctx)
-	runnerID, err := runnerauth.Lock(ctx, tx, identity.TokenHash(token), s.now)
-	if errors.Is(err, runnerauth.ErrUnauthorized) {
-		return File{}, ErrNotFound
-	}
-	if err != nil {
-		return File{}, err
-	}
-	var projectID, jobID uuid.UUID
-	var name, status string
-	var compiled []byte
-	var expires time.Time
-	err = tx.QueryRow(ctx, `
-		SELECT pr.project_id, j.id, j.name, a.status, s.compiled, l.expires_at
-		FROM job_attempts a
-		JOIN leases l ON l.attempt_id = a.id
-		JOIN job_runs j ON j.id = a.job_id
-		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
-		JOIN pipeline_snapshots s ON s.id = pr.snapshot_id
-		WHERE a.id = $1 AND l.runner_id = $2 AND l.fencing_epoch = $3 FOR UPDATE OF a`,
-		attemptID, runnerID, epoch).Scan(&projectID, &jobID, &name, &status, &compiled, &expires)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return File{}, ErrNotFound
-	}
-	if err != nil {
-		return File{}, err
-	}
-	if status == "lost" || !expires.After(s.now()) || !declared(compiled, name, path) {
-		return File{}, ErrInvalid
-	}
-	existing, err := s.sameArtifact(ctx, tx, attemptID, path, sum)
+	existing, err := s.sameArtifact(ctx, s.Pool, attemptID, path, sum)
 	if err == nil {
-		return existing, tx.Commit(ctx)
+		return existing, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return File{}, err
 	}
-	var used int64
-	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(bytes), 0) FROM artifacts WHERE project_id = $1 AND expires_at > $2`, projectID, s.now()).Scan(&used); err != nil {
-		return File{}, err
-	}
-	remaining := s.maxProject() - used
-	if remaining < 1 {
-		return File{}, ErrInvalid
-	}
-	limit := s.maxStream()
-	cappedByStream := true
-	if remaining < limit {
-		limit = remaining
-		cappedByStream = false
-	}
 	item := File{
 		ID: uuid.New(), ProjectID: projectID, JobID: jobID, AttemptID: attemptID,
-		Path: path, SHA256: sum, ExpiresAt: s.now().Add(s.keep()),
+		Path: path, SHA256: sum,
 	}
 	size, digest, err := s.writeLimited(ctx, item.ID.String(), body, limit, cappedByStream)
 	if err != nil {
@@ -225,22 +183,118 @@ func (s *Store) PutStream(ctx context.Context, token string, attemptID uuid.UUID
 		}
 	}
 	item.Bytes = size
-	if _, err := tx.Exec(ctx, `
+	stored, err := s.commitStream(ctx, token, attemptID, epoch, item)
+	if err != nil || stored.ID != item.ID {
+		_ = s.Root.Remove(item.ID.String())
+	}
+	return stored, err
+}
+
+func (s *Store) prepareStream(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, path string) (uuid.UUID, uuid.UUID, int64, bool, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, 0, false, err
+	}
+	defer tx.Rollback(ctx)
+	projectID, jobID, err := s.streamAllowed(ctx, tx, token, attemptID, epoch, path)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, 0, false, err
+	}
+	var used int64
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(bytes), 0) FROM artifacts WHERE project_id = $1 AND expires_at > $2`, projectID, s.now()).Scan(&used); err != nil {
+		return uuid.Nil, uuid.Nil, 0, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return uuid.Nil, uuid.Nil, 0, false, err
+	}
+	remaining := s.maxProject() - used
+	if remaining < 1 {
+		return uuid.Nil, uuid.Nil, 0, false, ErrInvalid
+	}
+	limit := s.maxStream()
+	cappedByStream := true
+	if remaining < limit {
+		limit = remaining
+		cappedByStream = false
+	}
+	return projectID, jobID, limit, cappedByStream, nil
+}
+
+func (s *Store) commitStream(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, item File) (File, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return File{}, err
+	}
+	defer tx.Rollback(ctx)
+	if _, _, err := s.streamAllowed(ctx, tx, token, attemptID, epoch, item.Path); err != nil {
+		return File{}, err
+	}
+	var used int64
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(bytes), 0) FROM artifacts WHERE project_id = $1 AND expires_at > $2`, item.ProjectID, s.now()).Scan(&used); err != nil {
+		return File{}, err
+	}
+	if used+item.Bytes > s.maxProject() {
+		return File{}, ErrInvalid
+	}
+	item.ExpiresAt = s.now().Add(s.keep())
+	_, err = tx.Exec(ctx, `
 		INSERT INTO artifacts (id, project_id, job_id, attempt_id, path, bytes, sha256, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		item.ID, projectID, jobID, attemptID, path, item.Bytes, sum, s.now(), item.ExpiresAt); err != nil {
-		_ = s.Root.Remove(item.ID.String())
+		item.ID, item.ProjectID, item.JobID, attemptID, item.Path, item.Bytes, item.SHA256, s.now(), item.ExpiresAt)
+	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			existing, err = s.sameArtifact(ctx, tx, attemptID, path, sum)
-			if err != nil {
+			existing, lookupErr := s.sameArtifact(ctx, tx, attemptID, item.Path, item.SHA256)
+			if lookupErr != nil {
+				return File{}, lookupErr
+			}
+			if err := tx.Commit(ctx); err != nil {
 				return File{}, err
 			}
-			return existing, tx.Commit(ctx)
+			return existing, nil
 		}
 		return File{}, err
 	}
-	return item, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return File{}, err
+	}
+	return item, nil
+}
+
+func (s *Store) streamAllowed(ctx context.Context, tx pgx.Tx, token string, attemptID uuid.UUID, epoch int64, path string) (uuid.UUID, uuid.UUID, error) {
+	runnerID, err := runnerauth.Lock(ctx, tx, identity.TokenHash(token), s.now)
+	if errors.Is(err, runnerauth.ErrUnauthorized) {
+		return uuid.Nil, uuid.Nil, ErrNotFound
+	}
+	if err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	var projectID, jobID uuid.UUID
+	var name, status string
+	var compiled []byte
+	var expires time.Time
+	var canceled bool
+	err = tx.QueryRow(ctx, `
+		SELECT pr.project_id, j.id, j.name, a.status, s.compiled, l.expires_at,
+		       j.cancel_requested OR pr.cancel_requested
+		FROM job_attempts a
+		JOIN leases l ON l.attempt_id = a.id
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		JOIN pipeline_snapshots s ON s.id = pr.snapshot_id
+		WHERE a.id = $1 AND l.runner_id = $2 AND l.fencing_epoch = $3
+		FOR UPDATE OF a`,
+		attemptID, runnerID, epoch).Scan(&projectID, &jobID, &name, &status, &compiled, &expires, &canceled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, uuid.Nil, ErrNotFound
+	}
+	if err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	if status == "lost" || status == "canceled" || canceled || !expires.After(s.now()) || !declared(compiled, name, path) {
+		return uuid.Nil, uuid.Nil, ErrInvalid
+	}
+	return projectID, jobID, nil
 }
 
 // OpenForRunner returns an artifact produced by the latest successful attempt of a needed job in this run.
@@ -555,9 +609,13 @@ func (s *Store) insert(ctx context.Context, tx pgx.Tx, projectID, jobID, attempt
 	return item, nil
 }
 
-func (s *Store) sameArtifact(ctx context.Context, tx pgx.Tx, attemptID uuid.UUID, path, sum string) (File, error) {
+type rowQuery interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (s *Store) sameArtifact(ctx context.Context, q rowQuery, attemptID uuid.UUID, path, sum string) (File, error) {
 	var existing File
-	err := tx.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT id, project_id, job_id, attempt_id, path, bytes, sha256, expires_at
 		FROM artifacts WHERE attempt_id = $1 AND path = $2`, attemptID, path).Scan(
 		&existing.ID, &existing.ProjectID, &existing.JobID, &existing.AttemptID, &existing.Path, &existing.Bytes, &existing.SHA256, &existing.ExpiresAt)

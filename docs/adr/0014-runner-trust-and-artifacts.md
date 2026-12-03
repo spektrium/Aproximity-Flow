@@ -1,6 +1,6 @@
 # ADR 0014 — runner trust, artifact provenance, and schedule identity
 
-Status: accepted. Supersedes the product size limits in ADR 0011 and the schedule, socket, and executor sentences in ADR 0013.
+Status: accepted. Supersedes the product size limits in ADR 0011 and the schedule, socket, and executor sentences in ADR 0013. The schedule idempotency key below is superseded by [ADR 0015](0015-runtime-acceptance-trust.md).
 
 ## Context
 

@@ -632,6 +632,55 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/protected-refs:
+    get:
+      operationId: getProtectedRefs
+      summary: Read the protected ref policy for the project's linked repository
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: Exact refs that make a verified run protected. An empty list protects nothing.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [refs]
+                properties:
+                  refs:
+                    type: array
+                    items: { type: string }
+        "404":
+          description: The project has no linked repository or is outside the caller's scope.
+    put:
+      operationId: setProtectedRefs
+      summary: Replace the protected ref policy
+      description: |
+        Organization owners and admins set this. A project writer cannot.
+        A pipeline file and a run request cannot grant protected status.
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              properties:
+                refs:
+                  type: array
+                  maxItems: 32
+                  items: { type: string }
+      responses:
+        "200":
+          description: The stored policy.
+        "400":
+          description: A ref is not an exact branch or tag.
+        "403":
+          description: Organization administration and CSRF are required.
+        "404":
+          description: The project has no linked repository.
   /api/v1/projects/{id}/pipelines:
     get:
       operationId: listPipelineRuns
@@ -674,7 +723,9 @@ paths:
       summary: Queue the latest snapshot, or a version 2 plan specialized with inputs
       description: |
         A version 2 document that is manual-only does not start from a Git push.
-        Inputs are validated with the same rules as CI Lint. Secret values are not inputs.
+        Inputs are validated with the same rules as CI Lint and apply only to this run.
+        Secret values are not inputs. sha, repository, ref, and protected are rejected:
+        protected status is computed from the linked repository policy.
         The same Idempotency-Key returns the existing run.
       parameters:
         - $ref: "#/components/parameters/UUID"
@@ -1593,17 +1644,14 @@ components:
           enum: [admin, write, read]
     PipelineRunRequest:
       type: object
+      description: |
+        sha, repository, ref, and protected are not properties of this request.
+        A client cannot grant protected status or choose the Git identity.
       properties:
-        sha:
-          type: string
-        repository:
-          type: string
-        protected:
-          type: boolean
         inputs:
           type: object
           additionalProperties: true
-          description: Typed version 2 inputs. Omitted keys use defaults. Null is rejected.
+          description: Typed version 2 inputs. Omitted keys use defaults. Null is rejected. The active configuration is unchanged.
     PipelineSource:
       type: object
       required: [source]

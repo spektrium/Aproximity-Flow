@@ -79,7 +79,7 @@ jobs:
 	ready.Done()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		if err := queue.Pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1 AND idempotency_key LIKE '%2026-01-01T00:00'`, project).Scan(&runs); err != nil {
+		if err := queue.Pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1 AND idempotency_key LIKE '%2026-01-01T00:00:00Z'`, project).Scan(&runs); err != nil {
 			t.Fatal(err)
 		}
 		if runs == 1 {

@@ -28,6 +28,7 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Get("/organizations/{id}/integrations", h.list)
 		protected.Get("/integrations/{id}/deliveries", h.deliveries)
 		protected.Get("/integrations/{id}/repos", h.repos)
+		protected.Get("/projects/{id}/protected-refs", h.protectedRefs)
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
 			write.Post("/organizations/{id}/integrations", h.create)
@@ -37,6 +38,7 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/integrations/{id}/disable", h.disable)
 			write.Post("/integrations/{id}/sync", h.sync)
 			write.Post("/integrations/{id}/import", h.importRepo)
+			write.Put("/projects/{id}/protected-refs", h.setProtectedRefs)
 		})
 	})
 }
@@ -189,6 +191,56 @@ func (h *Handler) repos(w http.ResponseWriter, r *http.Request) {
 		repos, err := h.Store.Repos(r.Context(), actor, id)
 		return map[string]any{"items": repos}, http.StatusOK, err
 	})
+}
+
+func (h *Handler) protectedRefs(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	projectID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	refs, err := h.Store.ProtectedRefs(r.Context(), actor, projectID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"refs": refs})
+}
+
+func (h *Handler) setProtectedRefs(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	projectID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var body struct {
+		Refs []string `json:"refs"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := h.Store.SetProtectedRefs(r.Context(), actor, projectID, body.Refs, httpx.RequestID(r.Context())); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	refs, err := h.Store.ProtectedRefs(r.Context(), actor, projectID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"refs": refs})
 }
 
 func (h *Handler) importRepo(w http.ResponseWriter, r *http.Request) {

@@ -80,18 +80,17 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	meta := RunMeta{Trigger: "manual"}
+	// Protected, repository, SHA, and ref are not accepted from the client.
+	// Unknown fields are rejected by readJSON, so a spoofed identity is a 400.
+	meta := RunMeta{Trigger: "manual", serverTrust: true}
 	if r.ContentLength != 0 {
 		var body struct {
-			SHA        string                     `json:"sha"`
-			Repository string                     `json:"repository"`
-			Protected  bool                       `json:"protected"`
-			Inputs     map[string]json.RawMessage `json:"inputs"`
+			Inputs map[string]json.RawMessage `json:"inputs"`
 		}
 		if !readJSON(w, r, &body) {
 			return
 		}
-		meta = RunMeta{SHA: body.SHA, Repository: body.Repository, Protected: body.Protected, Inputs: body.Inputs, Trigger: "manual"}
+		meta.Inputs = body.Inputs
 	}
 	key := r.Header.Get("Idempotency-Key")
 	if len(key) > 256 || strings.HasPrefix(key, "webhook:") || strings.HasPrefix(key, "rerun:") {

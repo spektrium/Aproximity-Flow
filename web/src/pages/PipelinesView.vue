@@ -22,7 +22,6 @@ const route = useRoute()
 const router = useRouter()
 const allProjects = ref<Project[]>([])
 const runs = ref<PipelineRun[]>([])
-const protectedRun = ref(false)
 const pending = ref(false)
 const ready = ref(false)
 const loading = ref(false)
@@ -97,7 +96,7 @@ async function startRun() {
   pending.value = true
   error.value = ''
   try {
-    const result = await createRun(session.csrf, id, protectedRun.value)
+    const result = await createRun(session.csrf, id)
     if (project.value?.id !== id) return
     if ((result.status === 201 || result.status === 200) && result.body?.id) {
       await router.push({ name: 'pipeline', params: { id: result.body.id } })
@@ -125,11 +124,6 @@ async function startRun() {
           v-if="writable"
           class="row-actions"
         >
-          <label class="check"><input
-            v-model="protectedRun"
-            type="checkbox"
-            :disabled="pending"
-          ><span>{{ t('engine.protectedRun') }}</span></label>
           <AppButton
             :pending="pending"
             @click="startRun"

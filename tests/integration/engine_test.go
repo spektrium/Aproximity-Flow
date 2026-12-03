@@ -240,8 +240,8 @@ func TestRerunUsesTheOriginalSnapshot(t *testing.T) {
 		t.Fatalf("rerun: %+v, created %v, error %v", repeated, created, err)
 	}
 	var protected bool
-	if err := queue.Pool.QueryRow(ctx, `SELECT protected FROM job_runs WHERE pipeline_id = $1`, repeated.ID).Scan(&protected); err != nil || !protected {
-		t.Fatalf("rerun lost protection: %v", err)
+	if err := queue.Pool.QueryRow(ctx, `SELECT protected FROM job_runs WHERE pipeline_id = $1`, repeated.ID).Scan(&protected); err != nil || protected {
+		t.Fatalf("rerun kept a protected flag that no repository policy granted: %v %v", protected, err)
 	}
 	duplicate, created, err := queue.Rerun(ctx, actor, run.ID, "same", "test")
 	if err != nil || created || duplicate.ID != repeated.ID {
