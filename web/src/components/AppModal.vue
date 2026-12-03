@@ -14,7 +14,7 @@ defineProps<{
   open: boolean
   title: string
   description?: string
-  variant?: 'modal' | 'drawer'
+  variant?: 'modal' | 'drawer' | 'panel'
 }>()
 defineEmits<{ 'update:open': [boolean] }>()
 </script>

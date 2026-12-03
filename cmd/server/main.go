@@ -207,8 +207,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 17 {
-		log.Error("schema migration 00017 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 18 {
+		log.Error("schema migration 00018 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -223,6 +223,10 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	queue.Checkout = connections.CheckoutMaterial
 	queue.Resolve = connections.ResolveRef
 	queue.Contains = connections.ContainsCommit
+	documents := &compiler.Store{Pool: pool, Accounts: accounts}
+	connections.Documents = documents
+	queue.Documents = documents
+	queue.ReadFile = connections.ReadPipelineFile
 	catalog := &distribution.Service{
 		Pool: pool, Env: distribution.Env{
 			DistributionURL: cfg.RunnerDistributionURL, ManifestURL: cfg.RunnerManifestURL, Channel: cfg.RunnerReleaseChannel,
@@ -285,7 +289,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Draining:  &draining,
 		WebRoot:   webRoot,
 		Identity:  &identity.Handler{Service: accounts, Log: log, Secure: cfg.Environment == config.EnvProduction},
-		Compiler:  &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log},
+		Compiler:  &compiler.Handler{Store: documents, Log: log, Git: gitDocuments{connections}},
 		Engine:    &engine.Handler{Store: queue, Log: log, PublicURL: cfg.PublicURL, Draining: &draining, AllowHTTP: cfg.RunnerAllowHTTP},
 		Logs:      &logs.Handler{Store: spool, Log: log},
 		Git:       &git.Handler{Store: connections, Log: log},

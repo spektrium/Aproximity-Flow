@@ -34,6 +34,9 @@ type Store struct {
 	// Contains reports whether a stored commit is still on that ref.
 	Resolve  func(ctx context.Context, projectID uuid.UUID, ref string) (sha, repository string, err error)
 	Contains func(ctx context.Context, projectID uuid.UUID, ref, sha string) (bool, error)
+	// Documents stores pipeline definitions. ReadFile reads one path at a commit.
+	Documents *compiler.Store
+	ReadFile  func(ctx context.Context, projectID uuid.UUID, sha, path string) (string, error)
 	// ScheduleFault runs inside the schedule transaction after the occurrence is reserved
 	// and before the run is inserted. A returned error rolls the reservation back.
 	ScheduleFault func(context.Context) error
@@ -162,6 +165,7 @@ type RunMeta struct {
 	ScheduleAuthorized bool
 	ActorRole          string
 	OriginalTrigger    string
+	DefinitionID       uuid.UUID
 	occurrence         *scheduleOccurrence
 }
 
@@ -344,6 +348,11 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		var err error
 		if meta.SnapshotID != uuid.Nil {
 			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE id = $1 AND project_id = $2`, meta.SnapshotID, projectID).Scan(&snapshotID, &compiled)
+		} else if meta.DefinitionID != uuid.Nil {
+			err = tx.QueryRow(ctx, `
+				SELECT s.id, s.compiled
+				FROM pipeline_definitions d JOIN pipeline_snapshots s ON s.id = d.snapshot_id
+				WHERE d.id = $1 AND d.project_id = $2 AND d.enabled AND NOT d.missing`, meta.DefinitionID, projectID).Scan(&snapshotID, &compiled)
 		} else if originalID == uuid.Nil {
 			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE project_id = $1 AND role = 'configuration' ORDER BY created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
 		} else {
@@ -435,9 +444,9 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at, git_ref, trigger_source, trigger_actor, trust_reason, protected)
-			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator, reason, protected); err != nil {
+			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at, git_ref, trigger_source, trigger_actor, trust_reason, protected, definition_id)
+			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator, reason, protected, nullableUUID(meta.DefinitionID)); err != nil {
 			return err
 		}
 		trustResult := "denied"
@@ -1690,6 +1699,13 @@ func canMaintain(role string) bool {
 		return identity.CanWriteProject(role, "")
 	}
 	return identity.CanWriteProject("member", role)
+}
+
+func nullableUUID(id uuid.UUID) any {
+	if id == uuid.Nil {
+		return nil
+	}
+	return id
 }
 
 func nonNil(values []string) []string {

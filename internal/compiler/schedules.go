@@ -9,7 +9,7 @@ import (
 // syncSchedules records the schedules of this snapshot as the project's active configuration.
 // A later snapshot that omits a cron deactivates that schedule. Missed minutes are not stored
 // as work: misfire stays skip.
-func (s *Store) syncSchedules(ctx context.Context, actor, projectID, snapshotID uuid.UUID, snapshot Snapshot, authorized bool) error {
+func (s *Store) syncSchedules(ctx context.Context, actor, projectID, snapshotID uuid.UUID, snapshot Snapshot, authorized bool, definitionID uuid.UUID, claimLegacy bool) error {
 	keys := make([]string, 0)
 	if snapshot.Triggers != nil {
 		for _, schedule := range snapshot.Triggers.Schedule {
@@ -21,11 +21,14 @@ func (s *Store) syncSchedules(ctx context.Context, actor, projectID, snapshotID 
 			if schedule.Ref != "" {
 				key += "\n" + schedule.Ref
 			}
+			if !claimLegacy && definitionID != uuid.Nil {
+				key = definitionID.String() + "\n" + key
+			}
 			keys = append(keys, key)
 			if _, err := s.Pool.Exec(ctx, `
 				INSERT INTO pipeline_schedules (
-					id, project_id, snapshot_id, schedule_key, cron, timezone, active, version, misfire, actor_id, git_ref, trust_authorized
-				) VALUES ($1, $2, $3, $4, $5, $6, true, 1, 'skip', $7, $8, $9)
+					id, project_id, snapshot_id, schedule_key, cron, timezone, active, version, misfire, actor_id, git_ref, trust_authorized, definition_id
+				) VALUES ($1, $2, $3, $4, $5, $6, true, 1, 'skip', $7, $8, $9, $10)
 				ON CONFLICT (project_id, schedule_key) DO UPDATE SET
 					snapshot_id = EXCLUDED.snapshot_id,
 					cron = EXCLUDED.cron,
@@ -34,17 +37,20 @@ func (s *Store) syncSchedules(ctx context.Context, actor, projectID, snapshotID 
 					actor_id = EXCLUDED.actor_id,
 					git_ref = EXCLUDED.git_ref,
 					trust_authorized = EXCLUDED.trust_authorized,
+					definition_id = EXCLUDED.definition_id,
 					version = CASE
 						WHEN pipeline_schedules.snapshot_id = EXCLUDED.snapshot_id THEN pipeline_schedules.version
 						ELSE pipeline_schedules.version + 1
 					END`,
-				uuid.New(), projectID, snapshotID, key, schedule.Cron, zone, actor, schedule.Ref, authorized && schedule.Ref != ""); err != nil {
+				uuid.New(), projectID, snapshotID, key, schedule.Cron, zone, actor, schedule.Ref, authorized && schedule.Ref != "", nullableID(definitionID)); err != nil {
 				return err
 			}
 		}
 	}
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE pipeline_schedules SET active = false
-		WHERE project_id = $1 AND NOT (schedule_key = ANY ($2::text[]))`, projectID, keys)
+		WHERE project_id = $1
+		AND (definition_id = $2 OR ($3 AND definition_id IS NULL))
+		AND NOT (schedule_key = ANY ($4::text[]))`, projectID, nullableID(definitionID), claimLegacy, keys)
 	return err
 }

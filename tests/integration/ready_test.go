@@ -67,10 +67,24 @@ func TestMigrationReadinessRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 16 || rows[0].Version != 1 || rows[12].Version != 13 || rows[13].Version != 14 || rows[14].Version != 15 || rows[15].Version != 16 || !rows[15].Applied {
+	if len(rows) != 18 || rows[0].Version != 1 || rows[12].Version != 13 || rows[13].Version != 14 || rows[14].Version != 15 || rows[15].Version != 16 || rows[16].Version != 17 || rows[17].Version != 18 || !rows[17].Applied {
 		t.Fatalf("status %+v", rows)
 	}
 
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	afterDefinitions := getReady(t, handler)
+	if !afterDefinitions.Ready || afterDefinitions.Checks.Schema.Phase != "00" {
+		t.Fatalf("after definition rollback: %+v", afterDefinitions)
+	}
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	afterTrustedLaunch := getReady(t, handler)
+	if !afterTrustedLaunch.Ready || afterTrustedLaunch.Checks.Schema.Phase != "00" {
+		t.Fatalf("after trusted launch rollback: %+v", afterTrustedLaunch)
+	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}

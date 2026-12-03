@@ -16,9 +16,12 @@ import (
 // key includes the schedule id, so two schedules in the same minute do not share a run.
 func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, project_id, snapshot_id, cron, timezone, actor_id, git_ref, trust_authorized
-		FROM pipeline_schedules
-		WHERE active`)
+		SELECT sch.id, sch.project_id, sch.snapshot_id, sch.cron, sch.timezone, sch.actor_id, sch.git_ref, sch.trust_authorized,
+		       coalesce(sch.definition_id, '00000000-0000-0000-0000-000000000000'::uuid),
+		       coalesce(d.source_kind, ''), coalesce(d.path, ''), coalesce(d.enabled, true), coalesce(d.missing, false)
+		FROM pipeline_schedules sch
+		LEFT JOIN pipeline_definitions d ON d.id = sch.definition_id
+		WHERE sch.active`)
 	if err != nil {
 		if log != nil && ctx.Err() == nil {
 			log.Error("schedule", "error", err.Error())
@@ -35,11 +38,16 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 		actor      uuid.UUID
 		ref        string
 		authorized bool
+		definition uuid.UUID
+		source     string
+		path       string
+		enabled    bool
+		missing    bool
 	}
 	var items []saved
 	for rows.Next() {
 		var item saved
-		if err := rows.Scan(&item.id, &item.project, &item.snapshot, &item.cron, &item.timezone, &item.actor, &item.ref, &item.authorized); err != nil {
+		if err := rows.Scan(&item.id, &item.project, &item.snapshot, &item.cron, &item.timezone, &item.actor, &item.ref, &item.authorized, &item.definition, &item.source, &item.path, &item.enabled, &item.missing); err != nil {
 			if log != nil {
 				log.Error("schedule", "error", err.Error())
 			}
@@ -85,6 +93,30 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 				meta.Repository = repository
 				meta.Verified = true
 			}
+		}
+		if item.missing || !item.enabled {
+			continue
+		}
+		if item.source == "git" && item.path != "" && meta.Verified && s.ReadFile != nil && s.Documents != nil {
+			source, err := s.ReadFile(ctx, item.project, meta.SHA, item.path)
+			if err != nil {
+				if log != nil && ctx.Err() == nil {
+					log.Error("schedule", "project_id", item.project.String(), "schedule_id", item.id.String(), "error", "pipeline file unavailable")
+				}
+				continue
+			}
+			saved, record, err := s.Documents.SaveGitSource(ctx, item.actor, item.project, item.path, source, meta.SHA, "schedule")
+			if err != nil {
+				if log != nil && ctx.Err() == nil {
+					log.Error("schedule", "project_id", item.project.String(), "schedule_id", item.id.String(), "error", err.Error())
+				}
+				continue
+			}
+			meta.SnapshotID = record.ID
+			meta.DefinitionID = saved.ID
+			meta.occurrence.snapshot = record.ID
+		} else if item.definition != uuid.Nil {
+			meta.DefinitionID = item.definition
 		}
 		_, _, err = s.CreateRun(ctx, item.actor, item.project, occurrenceKey(item.id, minute), "schedule", meta)
 		if errors.Is(err, errOccurrenceHeld) || err == nil {
