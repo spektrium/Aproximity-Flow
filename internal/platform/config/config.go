@@ -28,6 +28,7 @@ type Config struct {
 	ReadHeaderTimeout       time.Duration
 	ReadTimeout             time.Duration
 	WriteTimeout            time.Duration
+	StreamTimeout           time.Duration
 	IdleTimeout             time.Duration
 	ReadyTimeout            time.Duration
 	WebDir                  string
@@ -115,6 +116,9 @@ func Load(environ []string) (Config, error) {
 	if cfg.WriteTimeout, err = lookupDuration(env, "AFLOW_WRITE_TIMEOUT", 30*time.Second); err != nil {
 		return Config{}, err
 	}
+	if cfg.StreamTimeout, err = lookupDuration(env, "AFLOW_STREAM_TIMEOUT", 15*time.Minute); err != nil {
+		return Config{}, err
+	}
 	if cfg.IdleTimeout, err = lookupDuration(env, "AFLOW_IDLE_TIMEOUT", 60*time.Second); err != nil {
 		return Config{}, err
 	}
@@ -177,6 +181,9 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("AFLOW_ENV must be development or production")
 	}
+	if c.StreamTimeout <= 0 || c.StreamTimeout > time.Hour {
+		return fmt.Errorf("AFLOW_STREAM_TIMEOUT must be greater than zero and at most 1h")
+	}
 	if c.Environment == EnvProduction && !productionSSL(parsed) {
 		return fmt.Errorf("AFLOW_DATABASE_URL in production must set sslmode to require, verify-ca, or verify-full")
 	}
@@ -194,6 +201,7 @@ func (c Config) Validate() error {
 		{"AFLOW_READ_HEADER_TIMEOUT", c.ReadHeaderTimeout},
 		{"AFLOW_READ_TIMEOUT", c.ReadTimeout},
 		{"AFLOW_WRITE_TIMEOUT", c.WriteTimeout},
+		{"AFLOW_STREAM_TIMEOUT", c.StreamTimeout},
 		{"AFLOW_IDLE_TIMEOUT", c.IdleTimeout},
 		{"AFLOW_READY_TIMEOUT", c.ReadyTimeout},
 		{"AFLOW_SESSION_TTL", c.SessionTTL},

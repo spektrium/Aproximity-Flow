@@ -27,6 +27,9 @@ type Store struct {
 	Changed func(ctx context.Context, pipelineID uuid.UUID)
 	// Environment supplies job variables after the lease is committed. A failure hides the grant.
 	Environment func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
+	// ScheduleFault runs inside the schedule transaction after the occurrence is reserved
+	// and before the run is inserted. A returned error rolls the reservation back.
+	ScheduleFault func(context.Context) error
 }
 
 func (s *Store) now() time.Time {
@@ -139,6 +142,10 @@ type RunMeta struct {
 	confirmUnknown     bool
 	webhookIntegration uuid.UUID
 	webhookDelivery    string
+	// serverTrust tells createRun to ignore Protected and compute it.
+	// The HTTP API sets this. In-process callers that build a trusted test job do not.
+	serverTrust bool
+	occurrence  *scheduleOccurrence
 }
 
 // Runner is a queue consumer for one organization. It does not execute containers.
@@ -264,6 +271,25 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE`, projectID); err != nil {
 			return err
 		}
+		if meta.occurrence != nil {
+			tag, err := tx.Exec(ctx, `
+				UPDATE pipeline_schedules
+				SET last_occurrence = $2, next_occurrence = $3
+				WHERE id = $1 AND active AND snapshot_id = $4
+				AND (last_occurrence IS NULL OR last_occurrence < $2)`,
+				meta.occurrence.id, meta.occurrence.minute, meta.occurrence.next, meta.occurrence.snapshot)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return errOccurrenceHeld
+			}
+			if s.ScheduleFault != nil {
+				if err := s.ScheduleFault(ctx); err != nil {
+					return err
+				}
+			}
+		}
 		if idempotencyKey != "" {
 			err := tx.QueryRow(ctx, `SELECT id FROM pipeline_runs WHERE project_id = $1 AND idempotency_key = $2`, projectID, idempotencyKey).Scan(&runID)
 			if err == nil {
@@ -282,7 +308,7 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		if meta.SnapshotID != uuid.Nil {
 			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE id = $1 AND project_id = $2`, meta.SnapshotID, projectID).Scan(&snapshotID, &compiled)
 		} else if originalID == uuid.Nil {
-			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE project_id = $1 ORDER BY created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
+			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE project_id = $1 AND role = 'configuration' ORDER BY created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
 		} else {
 			var finished *time.Time
 			var status string
@@ -327,8 +353,8 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 					return err
 				}
 				if _, err := tx.Exec(ctx, `
-					INSERT INTO pipeline_snapshots (id, project_id, source_yaml, compiled, compiler_version, digest, created_by, created_at)
-					VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+					INSERT INTO pipeline_snapshots (id, project_id, source_yaml, compiled, compiler_version, digest, created_by, created_at, role)
+					VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, 'execution')
 					ON CONFLICT (project_id, digest) DO NOTHING`,
 					uuid.New(), projectID, source, string(encoded), resolved.CompilerVersion, resolved.Digest, actor, s.now()); err != nil {
 					return err
@@ -361,6 +387,10 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		}
 		runID = uuid.New()
 		now := s.now()
+		protected, err := s.protection(ctx, tx, projectID, meta)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at, git_ref, trigger_source, trigger_actor)
 			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12)`,
@@ -394,7 +424,7 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO job_runs (id, pipeline_id, name, stage, status, manual, optional, allow_failure, needs, tags, image, steps, timeout_seconds, protected, version, cancel_requested, created_at, finished_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, 1, false, $15, $16)`,
-				uuid.New(), runID, job.Name, job.Stage, status, job.Manual, job.Optional, job.AllowFailure, string(needs), string(tags), job.Image, string(steps), job.TimeoutSeconds, meta.Protected, now, finished); err != nil {
+				uuid.New(), runID, job.Name, job.Stage, status, job.Manual, job.Optional, job.AllowFailure, string(needs), string(tags), job.Image, string(steps), job.TimeoutSeconds, protected, now, finished); err != nil {
 				return err
 			}
 		}

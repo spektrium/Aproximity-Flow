@@ -74,6 +74,17 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 		if err != nil {
 			return Record{}, err
 		}
+		var role string
+		if err := s.Pool.QueryRow(ctx, `SELECT role FROM pipeline_snapshots WHERE id = $1`, existing.ID).Scan(&role); err != nil {
+			return Record{}, err
+		}
+		if role == "execution" {
+			now := s.now()
+			if _, err := s.Pool.Exec(ctx, `UPDATE pipeline_snapshots SET role = 'configuration', created_at = $2 WHERE id = $1 AND role = 'execution'`, existing.ID, now); err != nil {
+				return Record{}, err
+			}
+			existing.CreatedAt = now
+		}
 		if err := s.syncSchedules(ctx, actor, projectID, existing.ID, existing.Snapshot); err != nil {
 			return Record{}, err
 		}
@@ -101,7 +112,7 @@ func (s *Store) Latest(ctx context.Context, actor, projectID uuid.UUID) (Record,
 	}
 	record, err := s.scan(s.Pool.QueryRow(ctx, `
 		SELECT id, project_id, source_yaml, compiled, created_at
-		FROM pipeline_snapshots WHERE project_id = $1
+		FROM pipeline_snapshots WHERE project_id = $1 AND role = 'configuration'
 		ORDER BY created_at DESC LIMIT 1`, projectID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Record{}, identity.ErrNotFound

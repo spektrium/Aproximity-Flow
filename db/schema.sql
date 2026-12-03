@@ -101,8 +101,14 @@ CREATE TABLE pipeline_snapshots (
     digest text NOT NULL,
     created_by uuid NOT NULL REFERENCES users (id),
     created_at timestamptz NOT NULL,
-    CONSTRAINT pipeline_snapshots_digest_unique UNIQUE (project_id, digest)
+    role text NOT NULL DEFAULT 'configuration',
+    CONSTRAINT pipeline_snapshots_digest_unique UNIQUE (project_id, digest),
+    CONSTRAINT pipeline_snapshots_role_check CHECK (role IN ('configuration', 'execution'))
 );
+
+CREATE INDEX pipeline_snapshots_configuration_idx
+    ON pipeline_snapshots (project_id, created_at DESC)
+    WHERE role = 'configuration';
 
 CREATE TABLE runners (
     id uuid PRIMARY KEY,
@@ -253,8 +259,10 @@ CREATE TABLE repositories (
     name text NOT NULL,
     clone_url text NOT NULL,
     default_branch text NOT NULL,
+    protected_refs jsonb NOT NULL DEFAULT '[]',
     created_at timestamptz NOT NULL,
-    CONSTRAINT repositories_external_unique UNIQUE (integration_id, external_id)
+    CONSTRAINT repositories_external_unique UNIQUE (integration_id, external_id),
+    CONSTRAINT repositories_protected_refs_check CHECK (jsonb_typeof(protected_refs) = 'array')
 );
 
 CREATE TABLE webhook_deliveries (

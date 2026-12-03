@@ -206,8 +206,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 13 {
-		log.Error("runner schema migration 00013 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 14 {
+		log.Error("schema migration 00014 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -277,7 +277,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Logs:      &logs.Handler{Store: spool, Log: log},
 		Git:       &git.Handler{Store: connections, Log: log},
 		Variables: &variables.Handler{Store: projectVariables, Log: log},
-		Artifacts: &artifacts.Handler{Store: blobs, Log: log},
+		Artifacts: &artifacts.Handler{Store: blobs, Log: log, StreamTimeout: cfg.StreamTimeout},
 	})
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

@@ -28,6 +28,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ReadyTimeout != 2*time.Second {
 		t.Fatalf("ready %s", cfg.ReadyTimeout)
 	}
+	if cfg.WriteTimeout != 30*time.Second || cfg.StreamTimeout != 15*time.Minute {
+		t.Fatalf("timeouts write=%s stream=%s", cfg.WriteTimeout, cfg.StreamTimeout)
+	}
 }
 
 func TestLoadRejectsMissingDatabase(t *testing.T) {
