@@ -1,0 +1,18 @@
+# Runner process without the Docker socket.
+# The current executor cannot run jobs without Docker. This file can register and heartbeat.
+# doctor reports Docker as unavailable, and a leased job cannot start a container.
+name: aproximity-runner
+
+services:
+  runner:
+    image: ${AFLOW_RUNNER_IMAGE:?Set AFLOW_RUNNER_IMAGE}
+    command: ["run", "--config", "/etc/aflow/runner.json", "--data-dir", "/var/lib/aflow/state"]
+    restart: "on-failure:5"
+    stop_grace_period: 75s
+    volumes:
+      - runner-state:/var/lib/aflow
+      - runner-config:/etc/aflow
+
+volumes:
+  runner-state:
+  runner-config:

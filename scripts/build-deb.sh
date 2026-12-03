@@ -1,0 +1,59 @@
+#!/bin/sh
+# Build one aproximity-runner .deb from a binary that was already compiled.
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+version=${VERSION:?VERSION is required}
+arch=${TARGET_ARCH:?TARGET_ARCH is required}
+binary=${BINARY:?BINARY is required}
+
+case "$version" in
+    latest|"")
+        echo "VERSION must be a release version" >&2
+        exit 2
+        ;;
+    dev)
+        debver=0.0.0~dev
+        ;;
+    v*)
+        debver=${version#v}
+        ;;
+    *)
+        debver=$version
+        ;;
+esac
+
+case "$arch" in
+    amd64|arm64) ;;
+    *)
+        echo "TARGET_ARCH must be amd64 or arm64" >&2
+        exit 2
+        ;;
+esac
+
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+
+install -d \
+    "$stage/DEBIAN" \
+    "$stage/usr/bin" \
+    "$stage/lib/systemd/system" \
+    "$stage/etc/aproximity-runner" \
+    "$stage/usr/share/doc/aproximity-runner"
+
+install -m 0755 "$binary" "$stage/usr/bin/aproximity-runner"
+install -m 0644 "$root/packaging/debian/aproximity-runner.service" "$stage/lib/systemd/system/aproximity-runner.service"
+install -m 0644 "$root/packaging/debian/runner.json.example" "$stage/etc/aproximity-runner/runner.json.example"
+install -m 0644 "$root/packaging/debian/copyright" "$stage/usr/share/doc/aproximity-runner/copyright"
+install -m 0644 "$root/packaging/debian/README.Debian" "$stage/usr/share/doc/aproximity-runner/README.Debian"
+sed -e "s/@VERSION@/${debver}/" -e "s/@ARCH@/${arch}/" "$root/packaging/debian/control" > "$stage/DEBIAN/control"
+install -m 0755 "$root/packaging/debian/postinst" "$stage/DEBIAN/postinst"
+install -m 0755 "$root/packaging/debian/prerm" "$stage/DEBIAN/prerm"
+install -m 0755 "$root/packaging/debian/postrm" "$stage/DEBIAN/postrm"
+
+out="$root/dist/release/deb"
+mkdir -p "$out"
+package="$out/aproximity-runner_${debver}_${arch}.deb"
+rm -f "$package"
+dpkg-deb --root-owner-group --build "$stage" "$package" >/dev/null
+echo "$package"

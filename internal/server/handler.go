@@ -64,6 +64,8 @@ func NewHandler(opts Options) http.Handler {
 	probes := health.Handler{Service: health.Service{
 		Store:    opts.Store,
 		Version:  opts.Version,
+		Revision: buildinfo.Revision,
+		Channel:  buildinfo.Channel,
 		Now:      opts.Now,
 		Timeout:  opts.Config.ReadyTimeout,
 		Draining: draining.Load,

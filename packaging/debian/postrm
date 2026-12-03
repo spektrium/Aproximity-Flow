@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+if [ "${1:-}" = "purge" ]; then
+    busy=0
+    if [ -f /var/lib/aflow/execution.json ]; then
+        busy=1
+    fi
+    if [ -d /var/lib/aflow ] && ls /var/lib/aflow/*.log >/dev/null 2>&1; then
+        busy=1
+    fi
+    if [ "$busy" = 1 ]; then
+        echo "aproximity-runner: keeping /var/lib/aflow and /etc/aflow/runner.json because execution state is present" >&2
+    else
+        rm -f /etc/aflow/runner.json
+        rmdir /etc/aflow 2>/dev/null || true
+        rm -rf /var/lib/aflow
+        if id aflow >/dev/null 2>&1; then
+            deluser --system aflow >/dev/null 2>&1 || true
+        fi
+    fi
+    rm -rf /var/cache/aproximity-runner
+    rm -rf /etc/aproximity-runner
+fi
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+
+exit 0

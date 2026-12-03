@@ -1432,6 +1432,10 @@ components:
           type: boolean
         version:
           type: string
+        revision:
+          type: string
+        channel:
+          type: string
         time:
           type: string
           format: date-time

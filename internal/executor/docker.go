@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -249,8 +250,19 @@ func checkoutArgs(volume, repository, sha, user, secret string) []string {
 	if secret != "" {
 		args = append(args, "-e", "AFLOW_CHECKOUT_USER="+user, "-e", "AFLOW_CHECKOUT_SECRET="+secret)
 	}
-	args = append(args, "-v", volume+":/workspace", "alpine:3.22", "sh", "-c", script)
+	args = append(args, "-v", volume+":/workspace", helperImage(), "sh", "-c", script)
 	return args
+}
+
+func helperImage() string {
+	image := strings.TrimSpace(os.Getenv("AFLOW_CHECKOUT_IMAGE"))
+	if image == "" {
+		return "alpine:3.22"
+	}
+	if !imagePattern.MatchString(image) {
+		return "alpine:3.22"
+	}
+	return image
 }
 
 func script(steps []Step) string {

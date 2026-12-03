@@ -123,7 +123,7 @@ func runAgent(signalCtx context.Context, cfg configFile, stderr io.Writer) error
 				return
 			case <-ticker.C:
 				if err := retryProtocol(workCtx, func(ctx context.Context) error {
-					interval, err := p.heartbeat(ctx, draining.Load())
+					interval, err := p.heartbeat(ctx, draining.Load() || drainRequested(cfg.DataDir))
 					if err == nil && interval != heartbeatInterval {
 						heartbeatInterval = interval
 						ticker.Reset(interval)
@@ -172,6 +172,12 @@ func runAgent(signalCtx context.Context, cfg configFile, stderr io.Writer) error
 			return err
 		}
 		if rec == nil {
+			if drainRequested(cfg.DataDir) {
+				if waitContext(pollCtx, 2*time.Second) != nil {
+					break
+				}
+				continue
+			}
 			if err := waitDocker(pollCtx, stderr); err != nil {
 				break
 			}

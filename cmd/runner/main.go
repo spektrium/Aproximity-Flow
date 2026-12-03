@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -30,12 +31,15 @@ Jobs use bridge networking unless AFLOW_JOB_NETWORK=none. AFLOW_DOCKER_SOCKET is
 
 Usage:
   aproximity-runner --help
-  aproximity-runner version
+  aproximity-runner version [--json]
   aproximity-runner enroll --server URL --token-stdin --config runner.json
-  aproximity-runner register --server URL --token-stdin --config runner.json
+  aproximity-runner register
   aproximity-runner run --config runner.json
   aproximity-runner verify --config runner.json
   aproximity-runner doctor --config runner.json [--json]
+  aproximity-runner status --config runner.json [--json]
+  aproximity-runner drain --config runner.json
+  aproximity-runner resume --config runner.json
   aproximity-runner service install [--root DIR] [--print]
   aproximity-runner service start|stop|restart|status|uninstall
   aproximity-runner update --file FILE --sha256 HEX [--target PATH] [--data-dir DIR] [--wait]
@@ -43,9 +47,11 @@ Usage:
   aproximity-runner unregister --config runner.json
 
 register is enroll. With no flags on a terminal it asks for the server URL and enrollment token.
-Options: --allow-insecure-http, --ca-file FILE, --data-dir DIR
-The existing --token option or AFLOW_RUNNER_ENROLLMENT_TOKEN also works.
-A persistent credential is not accepted as a process argument.
+The server keeps the runner name, tags, executor, and protection status.
+Options: --token-stdin, --token-file FILE, --allow-insecure-http, --ca-file FILE, --data-dir DIR, --force, --json
+Exit 0 on success, 2 on invalid arguments, 1 on failure.
+A repeated enroll keeps the existing identity unless --force is set.
+drain asks this process to stop taking new jobs. It does not change server RBAC.
 `
 
 type configFile struct {
@@ -58,9 +64,9 @@ type configFile struct {
 }
 
 type options struct {
-	path, server, token, caFile, dataDir string
-	allowHTTP, tokenStdin, jsonOutput    bool
-	allowHTTPSet                         bool
+	path, server, token, tokenFile, caFile, dataDir string
+	allowHTTP, tokenStdin, jsonOutput, force        bool
+	allowHTTPSet                                    bool
 }
 
 func parseOptions(command string, args []string) (options, error) {
@@ -83,8 +89,11 @@ func parseOptions(command string, args []string) (options, error) {
 	case "enroll":
 		flags.StringVar(&opts.server, "server", os.Getenv("AFLOW_RUNNER_SERVER"), "")
 		flags.StringVar(&opts.token, "token", os.Getenv("AFLOW_RUNNER_ENROLLMENT_TOKEN"), "")
+		flags.StringVar(&opts.tokenFile, "token-file", "", "")
 		flags.BoolVar(&opts.tokenStdin, "token-stdin", false, "")
-	case "doctor":
+		flags.BoolVar(&opts.force, "force", false, "")
+		flags.BoolVar(&opts.jsonOutput, "json", false, "")
+	case "doctor", "status":
 		flags.BoolVar(&opts.jsonOutput, "json", false, "")
 	}
 	if err := flags.Parse(args); err != nil || opts.path == "" || flags.NArg() != 0 {
@@ -95,8 +104,20 @@ func parseOptions(command string, args []string) (options, error) {
 			opts.allowHTTPSet = true
 		}
 	})
-	if command == "enroll" && (opts.server == "" || (opts.token == "" && !opts.tokenStdin) || (opts.token != "" && opts.tokenStdin)) {
-		return options{}, errors.New("supply a server URL and one enrollment token source")
+	if command == "enroll" {
+		sources := 0
+		if opts.token != "" {
+			sources++
+		}
+		if opts.tokenStdin {
+			sources++
+		}
+		if opts.tokenFile != "" {
+			sources++
+		}
+		if sources > 1 {
+			return options{}, errors.New("supply one enrollment token source")
+		}
 	}
 	return opts, nil
 }
@@ -109,10 +130,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		case "--help", "-h", "help":
 			fmt.Fprint(stdout, helpText)
 			return 0
-		case "--version", "version":
+		case "--version":
 			fmt.Fprintln(stdout, buildinfo.Version)
 			return 0
 		}
+	}
+	if len(args) > 0 && args[0] == "version" {
+		return versionCommand(args[1:], stdout, stderr)
 	}
 	if len(args) == 0 {
 		fmt.Fprint(stderr, helpText)
@@ -131,12 +155,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stderr, "register needs --server and --token-stdin when stdin is not a terminal")
 				return 2
 			}
-			serverURL, token, err := promptRegistration(os.Stdin, stderr)
-			if err != nil || serverURL == "" || token == "" {
+			prompt, err := promptRegistration(os.Stdin, stderr)
+			if err != nil || prompt.Server == "" || prompt.Token == "" {
 				fmt.Fprintln(stderr, "registration was not completed")
 				return 2
 			}
-			err = enroll(ctx, options{path: "runner.json", server: serverURL, token: token}, os.Stdin, stdout)
+			path := prompt.ConfigPath
+			if path == "" {
+				path = "runner.json"
+			}
+			err = enroll(ctx, options{path: path, server: prompt.Server, token: prompt.Token, caFile: prompt.CAFile, dataDir: prompt.DataDir, allowHTTP: prompt.AllowHTTP, allowHTTPSet: prompt.AllowHTTP}, os.Stdin, stdout)
 			if err != nil {
 				fmt.Fprintln(stderr, err.Error())
 				return 1
@@ -146,6 +174,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		args[0] = "enroll"
 	case "unregister":
 		return unregisterCommand(ctx, args[1:], stdout, stderr)
+	case "status":
+		return statusCommand(args[1:], stdout, stderr)
+	case "drain", "resume":
+		return drainCommand(args[0], args[1:], stdout, stderr)
 	}
 	if args[0] != "enroll" && args[0] != "run" && args[0] != "doctor" && args[0] != "verify" {
 		fmt.Fprint(stderr, helpText)
@@ -212,7 +244,28 @@ func unregisterCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 }
 
 func enroll(ctx context.Context, opts options, stdin io.Reader, stdout io.Writer) error {
+	if !opts.force {
+		if _, err := os.Stat(opts.path); err == nil {
+			existing, err := loadConfig(options{path: opts.path})
+			if err != nil {
+				return err
+			}
+			if existing.RunnerID != uuid.Nil {
+				if opts.server != "" && !sameOrigin(existing.Server, opts.server) {
+					return errors.New("this configuration is already enrolled with another server")
+				}
+				return reportEnrollment(stdout, "already_enrolled", existing, engine.Runner{ID: existing.RunnerID}, opts.jsonOutput)
+			}
+		}
+	}
 	token := opts.token
+	if opts.tokenFile != "" {
+		var err error
+		token, err = readTokenFile(opts.tokenFile)
+		if err != nil {
+			return err
+		}
+	}
 	if opts.tokenStdin {
 		data, err := io.ReadAll(io.LimitReader(stdin, 4097))
 		if err != nil || len(data) > 4096 {
@@ -281,8 +334,46 @@ func enroll(ctx context.Context, opts options, stdin io.Reader, stdout io.Writer
 	if err := os.Remove(pendingPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("credentials saved but pending enrollment could not be removed")
 	}
-	fmt.Fprintln(stdout, "enrolled")
+	return reportEnrollment(stdout, "enrolled", cfg, reply.Runner, opts.jsonOutput)
+}
+
+func reportEnrollment(stdout io.Writer, status string, cfg configFile, runner engine.Runner, asJSON bool) error {
+	if asJSON {
+		payload := map[string]any{
+			"status": status, "runner_id": cfg.RunnerID.String(), "name": runner.Name,
+			"executor": runner.Executor, "tags": runner.Tags, "protected": runner.Protected, "concurrency": runner.Concurrency,
+		}
+		return json.NewEncoder(stdout).Encode(payload)
+	}
+	fmt.Fprintln(stdout, status)
+	if runner.Name != "" || runner.Executor != "" {
+		fmt.Fprintf(stdout, "name %s\nexecutor %s\nprotected %t\nconcurrency %d\n", runner.Name, runner.Executor, runner.Protected, runner.Concurrency)
+		if len(runner.Tags) > 0 {
+			fmt.Fprintf(stdout, "tags %s\n", strings.Join(runner.Tags, ","))
+		}
+	}
 	return nil
+}
+
+func sameOrigin(left, right string) bool {
+	a, errA := url.Parse(left)
+	b, errB := url.Parse(right)
+	if errA != nil || errB != nil || a.Host == "" || b.Host == "" {
+		return strings.TrimRight(left, "/") == strings.TrimRight(right, "/")
+	}
+	return a.Scheme == b.Scheme && strings.EqualFold(a.Host, b.Host)
+}
+
+func readTokenFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 || len(data) > 4096 {
+		return "", errors.New("could not read the enrollment token file")
+	}
+	token := strings.TrimSpace(string(data))
+	if token == "" || strings.ContainsAny(token, "\r\n") {
+		return "", errors.New("could not read the enrollment token file")
+	}
+	return token, nil
 }
 
 func loadConfig(opts options) (configFile, error) {

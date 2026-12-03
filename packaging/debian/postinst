@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+if ! id aflow >/dev/null 2>&1; then
+    adduser --system --group --home /var/lib/aflow --shell /usr/sbin/nologin aflow
+fi
+
+install -d -o aflow -g aflow -m 0700 /etc/aflow
+install -d -o aflow -g aflow -m 0700 /var/lib/aflow /var/lib/aflow/workspaces /var/lib/aflow/spool
+install -d -o aflow -g aflow -m 0750 /var/cache/aproximity-runner
+
+# An existing runner.json is the live identity. Do not replace it.
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+
+exit 0

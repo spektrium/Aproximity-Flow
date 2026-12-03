@@ -1,0 +1,12 @@
+Package: aproximity-runner
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Aproximity Flow <noreply@aproximity.dev>
+Homepage: https://github.com/spektrium/Aproximity-Flow
+Section: admin
+Priority: optional
+Depends: adduser, ca-certificates
+Description: Aproximity Flow runner
+ The runner opens an outbound connection to an Aproximity Flow server and
+ executes leased jobs with Docker. This package does not install Docker
+ and does not register a runner.

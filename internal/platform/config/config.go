@@ -56,6 +56,13 @@ type Config struct {
 	RunnerManifestURL         string
 	RunnerReleaseChannel      string
 	RunnerImage               string
+	RunnerRegistry            string
+	RunnerAPTURL              string
+	RunnerAPTDistribution     string
+	RunnerAPTComponent        string
+	RunnerAPTKeyURL           string
+	RunnerAPTFingerprint      string
+	RunnerAPTPackage          string
 	RunnerDistributionCA      string
 	RunnerDistributionToken   string
 	RunnerDistributionHTTP    bool
@@ -150,6 +157,13 @@ func Load(environ []string) (Config, error) {
 	cfg.RunnerManifestURL = lookup(env, "AFLOW_RUNNER_MANIFEST_URL", "")
 	cfg.RunnerReleaseChannel = lookup(env, "AFLOW_RUNNER_RELEASE_CHANNEL", "")
 	cfg.RunnerImage = lookup(env, "AFLOW_RUNNER_IMAGE", "")
+	cfg.RunnerRegistry = lookup(env, "AFLOW_RUNNER_REGISTRY", "")
+	cfg.RunnerAPTURL = lookup(env, "AFLOW_RUNNER_APT_URL", "")
+	cfg.RunnerAPTDistribution = lookup(env, "AFLOW_RUNNER_APT_DISTRIBUTION", "")
+	cfg.RunnerAPTComponent = lookup(env, "AFLOW_RUNNER_APT_COMPONENT", "")
+	cfg.RunnerAPTKeyURL = lookup(env, "AFLOW_RUNNER_APT_KEY_URL", "")
+	cfg.RunnerAPTFingerprint = lookup(env, "AFLOW_RUNNER_APT_KEY_FINGERPRINT", "")
+	cfg.RunnerAPTPackage = lookup(env, "AFLOW_RUNNER_APT_PACKAGE", "")
 	cfg.RunnerDistributionCA = lookup(env, "AFLOW_RUNNER_DISTRIBUTION_CA_FILE", "")
 	cfg.RunnerDistributionToken = lookup(env, "AFLOW_RUNNER_DISTRIBUTION_TOKEN", "")
 	if raw, ok := env["AFLOW_RUNNER_DISTRIBUTION_INSECURE"]; ok && raw != "" {
@@ -169,8 +183,8 @@ func Load(environ []string) (Config, error) {
 			return Config{}, fmt.Errorf("AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE is not an ed25519 public key")
 		}
 	}
-	if cfg.RunnerReleaseChannel != "" && cfg.RunnerReleaseChannel != "stable" && cfg.RunnerReleaseChannel != "beta" {
-		return Config{}, fmt.Errorf("AFLOW_RUNNER_RELEASE_CHANNEL must be stable or beta")
+	if cfg.RunnerReleaseChannel != "" && !distribution.ValidChannel(cfg.RunnerReleaseChannel) {
+		return Config{}, fmt.Errorf("AFLOW_RUNNER_RELEASE_CHANNEL must be stable, beta, or testing")
 	}
 	if cfg.ArtifactMaxBytes, err = lookupBytes(env, "AFLOW_ARTIFACT_MAX_BYTES"); err != nil {
 		return Config{}, err

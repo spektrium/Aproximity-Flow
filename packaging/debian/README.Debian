@@ -1,0 +1,8 @@
+The runner identity is /etc/aflow/runner.json mode 0600.
+State, the execution journal, and the log spool live in /var/lib/aflow.
+Job workspaces are Docker volumes. /var/lib/aflow/workspaces is local scratch and is not the job mount.
+/etc/aproximity-runner/runner.json.example is documentation. The package does not register a runner and does not contain a credential.
+
+Docker is required to execute jobs. Membership of the docker group is administrative access to the Docker host. It is not added by this package. Rootless Docker is not claimed by this build.
+
+The unit does not start until /etc/aflow/runner.json exists. apt upgrade stops the service with SIGTERM. The process drains for up to 60 seconds and then exits. The identity and journal stay on disk. apt remove keeps them. apt purge removes them only when no execution journal or log spool is present. Docker is not pruned.

@@ -19,11 +19,15 @@ func installText(server string, customCA bool) map[string]string {
 		"systemd": `[Unit]
 Description=Aproximity Flow runner
 After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathExists=/etc/aflow/runner.json
 StartLimitIntervalSec=360
 StartLimitBurst=5
 
 [Service]
+WorkingDirectory=/var/lib/aflow
 ExecStart=/usr/local/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow
+KillSignal=SIGTERM
 StateDirectory=aflow
 StateDirectoryMode=0700
 Restart=on-failure
@@ -34,6 +38,6 @@ User=aflow
 [Install]
 WantedBy=multi-user.target
 `,
-		"compose": `docker compose -f deploy/runner/compose.yaml up --build -d`,
+		"compose": "docker compose -f deploy/runner/compose.yaml up -d",
 	}
 }

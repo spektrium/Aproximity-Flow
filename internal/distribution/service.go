@@ -37,6 +37,13 @@ type View struct {
 	ManifestURL          string            `json:"manifest_url,omitempty"`
 	Channel              string            `json:"channel"`
 	Image                string            `json:"image,omitempty"`
+	Registry             string            `json:"registry,omitempty"`
+	APTURL               string            `json:"apt_url,omitempty"`
+	APTDistribution      string            `json:"apt_distribution,omitempty"`
+	APTComponent         string            `json:"apt_component,omitempty"`
+	APTKeyURL            string            `json:"apt_key_url,omitempty"`
+	APTFingerprint       string            `json:"apt_fingerprint,omitempty"`
+	APTPackage           string            `json:"apt_package,omitempty"`
 	Insecure             bool              `json:"insecure"`
 	CredentialConfigured bool              `json:"credential_configured"`
 	Sources              map[string]string `json:"sources"`
@@ -50,6 +57,13 @@ type Update struct {
 	ManifestURL     *string `json:"manifest_url"`
 	Channel         *string `json:"channel"`
 	Image           *string `json:"image"`
+	Registry        *string `json:"registry"`
+	APTURL          *string `json:"apt_url"`
+	APTDistribution *string `json:"apt_distribution"`
+	APTComponent    *string `json:"apt_component"`
+	APTKeyURL       *string `json:"apt_key_url"`
+	APTFingerprint  *string `json:"apt_fingerprint"`
+	APTPackage      *string `json:"apt_package"`
 	Insecure        *bool   `json:"insecure"`
 	Token           *string `json:"token"`
 }
@@ -90,6 +104,20 @@ func (s *Service) load(ctx context.Context) (DB, error) {
 			db.Channel = value
 		case "runner_image":
 			db.Image = value
+		case "runner_registry":
+			db.Registry = value
+		case "apt_url":
+			db.APTURL = value
+		case "apt_distribution":
+			db.APTDistribution = value
+		case "apt_component":
+			db.APTComponent = value
+		case "apt_key_url":
+			db.APTKeyURL = value
+		case "apt_fingerprint":
+			db.APTFingerprint = value
+		case "apt_package":
+			db.APTPackage = value
 		case "distribution_insecure":
 			db.Insecure = value == "true"
 		case "distribution_token":
@@ -141,24 +169,40 @@ func (s *Service) Current(ctx context.Context) (View, error) {
 		}
 		return view, nil
 	}
-	view.Available = true
 	view.Manifest = &manifest
+	if !manifest.Compatible(s.ServerVersion, s.Protocol) {
+		view.Detail = "incompatible"
+		return view, nil
+	}
+	if _, err := manifest.Binary("linux", "amd64"); err != nil {
+		if _, armErr := manifest.Binary("linux", "arm64"); armErr != nil && resolved.Image.Value == "" && resolved.APTURL.Value == "" {
+			view.Detail = "missing_artifact"
+			return view, nil
+		}
+	}
+	view.Available = true
 	return view, nil
 }
 
 func (s *Service) view(resolved Resolved) View {
+	sources := map[string]string{
+		"distribution_url": resolved.DistributionURL.Source, "manifest_url": resolved.ManifestURL.Source,
+		"channel": resolved.Channel.Source, "image": resolved.Image.Source, "insecure": resolved.InsecureSource, "token": resolved.TokenSource,
+	}
+	managed := map[string]bool{
+		"distribution_url": resolved.Managed("distribution_url"), "manifest_url": resolved.Managed("manifest_url"),
+		"channel": resolved.Managed("channel"), "image": resolved.Managed("image"), "insecure": resolved.Managed("insecure"), "token": resolved.Managed("token"),
+	}
+	for _, name := range []string{"registry", "apt_url", "apt_distribution", "apt_component", "apt_key_url", "apt_fingerprint", "apt_package"} {
+		sources[name] = resolved.field(name).Source
+		managed[name] = resolved.Managed(name)
+	}
 	return View{
 		DistributionURL: resolved.DistributionURL.Value, ManifestURL: resolved.ManifestURL.Value,
-		Channel: resolved.Channel.Value, Image: resolved.Image.Value, Insecure: resolved.Insecure,
-		CredentialConfigured: resolved.Token != "",
-		Sources: map[string]string{
-			"distribution_url": resolved.DistributionURL.Source, "manifest_url": resolved.ManifestURL.Source,
-			"channel": resolved.Channel.Source, "image": resolved.Image.Source, "insecure": resolved.InsecureSource, "token": resolved.TokenSource,
-		},
-		Managed: map[string]bool{
-			"distribution_url": resolved.Managed("distribution_url"), "manifest_url": resolved.Managed("manifest_url"),
-			"channel": resolved.Managed("channel"), "image": resolved.Managed("image"), "insecure": resolved.Managed("insecure"), "token": resolved.Managed("token"),
-		},
+		Channel: resolved.Channel.Value, Image: resolved.Image.Value, Registry: resolved.Registry.Value,
+		APTURL: resolved.APTURL.Value, APTDistribution: resolved.APTDistribution.Value, APTComponent: resolved.APTComponent.Value,
+		APTKeyURL: resolved.APTKeyURL.Value, APTFingerprint: resolved.APTFingerprint.Value, APTPackage: resolved.APTPackage.Value,
+		Insecure: resolved.Insecure, CredentialConfigured: resolved.Token != "", Sources: sources, Managed: managed,
 	}
 }
 
@@ -198,11 +242,18 @@ func (s *Service) Save(ctx context.Context, actor uuid.UUID, update Update) erro
 	}
 	if update.DistributionURL != nil && resolved.Managed("distribution_url") || update.ManifestURL != nil && resolved.Managed("manifest_url") ||
 		update.Channel != nil && resolved.Managed("channel") || update.Image != nil && resolved.Managed("image") ||
+		update.Registry != nil && resolved.Managed("registry") || update.APTURL != nil && resolved.Managed("apt_url") ||
+		update.APTDistribution != nil && resolved.Managed("apt_distribution") || update.APTComponent != nil && resolved.Managed("apt_component") ||
+		update.APTKeyURL != nil && resolved.Managed("apt_key_url") || update.APTFingerprint != nil && resolved.Managed("apt_fingerprint") ||
+		update.APTPackage != nil && resolved.Managed("apt_package") ||
 		update.Insecure != nil && resolved.Managed("insecure") || update.Token != nil && resolved.Managed("token") {
 		return ErrInvalid
 	}
-	if update.Channel != nil && *update.Channel != "stable" && *update.Channel != "beta" {
+	if update.Channel != nil && !ValidChannel(*update.Channel) {
 		return ErrInvalid
+	}
+	if err := validateUpdate(update, resolved); err != nil {
+		return err
 	}
 	if update.Token != nil && *update.Token != "" && len(s.Key) != 32 {
 		return ErrUnavailable
@@ -243,6 +294,41 @@ func (s *Service) Save(ctx context.Context, actor uuid.UUID, update Update) erro
 			return err
 		}
 	}
+	if update.Registry != nil {
+		if err := write("runner_registry", strings.TrimSpace(*update.Registry)); err != nil {
+			return err
+		}
+	}
+	if update.APTURL != nil {
+		if err := write("apt_url", strings.TrimSpace(*update.APTURL)); err != nil {
+			return err
+		}
+	}
+	if update.APTDistribution != nil {
+		if err := write("apt_distribution", strings.TrimSpace(*update.APTDistribution)); err != nil {
+			return err
+		}
+	}
+	if update.APTComponent != nil {
+		if err := write("apt_component", strings.TrimSpace(*update.APTComponent)); err != nil {
+			return err
+		}
+	}
+	if update.APTKeyURL != nil {
+		if err := write("apt_key_url", strings.TrimSpace(*update.APTKeyURL)); err != nil {
+			return err
+		}
+	}
+	if update.APTFingerprint != nil {
+		if err := write("apt_fingerprint", strings.TrimSpace(*update.APTFingerprint)); err != nil {
+			return err
+		}
+	}
+	if update.APTPackage != nil {
+		if err := write("apt_package", strings.TrimSpace(*update.APTPackage)); err != nil {
+			return err
+		}
+	}
 	if update.Insecure != nil {
 		value := ""
 		if *update.Insecure {
@@ -272,7 +358,7 @@ func (s *Service) Save(ctx context.Context, actor uuid.UUID, update Update) erro
 }
 
 // Grant creates a short-lived Flow download credential for one verified artifact.
-func (s *Service) Grant(ctx context.Context, actor uuid.UUID, osName, arch string) (string, string, time.Time, error) {
+func (s *Service) Grant(ctx context.Context, actor uuid.UUID, osName, arch, kind string) (string, string, time.Time, error) {
 	if err := s.operator(ctx, actor); err != nil {
 		return "", "", time.Time{}, err
 	}
@@ -283,11 +369,14 @@ func (s *Service) Grant(ctx context.Context, actor uuid.UUID, osName, arch strin
 	if !view.Available || view.Manifest == nil {
 		return "", "", time.Time{}, ErrUnavailable
 	}
-	artifact, err := view.Manifest.Binary(osName, arch)
+	if kind == "" {
+		kind = "binary"
+	}
+	artifact, err := view.Manifest.Of(osName, arch, kind)
 	if err != nil {
 		return "", "", time.Time{}, err
 	}
-	command, err := InstallCommand(s.PublicURL, osName, arch, artifact.SHA256)
+	command, err := InstallCommand(s.PublicURL, osName, arch, kind, artifact.SHA256)
 	if err != nil {
 		return "", "", time.Time{}, err
 	}
@@ -307,7 +396,7 @@ func (s *Service) Grant(ctx context.Context, actor uuid.UUID, osName, arch strin
 }
 
 // Open streams one artifact after a download grant or an administrator session is checked by the caller.
-func (s *Service) Open(ctx context.Context, osName, arch, version string) (io.ReadCloser, Artifact, error) {
+func (s *Service) Open(ctx context.Context, osName, arch, kind, version string) (io.ReadCloser, Artifact, error) {
 	view, err := s.Current(ctx)
 	if err != nil || !view.Available || view.Manifest == nil {
 		return nil, Artifact{}, ErrUnavailable
@@ -315,7 +404,10 @@ func (s *Service) Open(ctx context.Context, osName, arch, version string) (io.Re
 	if version != "" && view.Manifest.Version != version {
 		return nil, Artifact{}, ErrMismatch
 	}
-	artifact, err := view.Manifest.Binary(osName, arch)
+	if kind == "" {
+		kind = "binary"
+	}
+	artifact, err := view.Manifest.Of(osName, arch, kind)
 	if err != nil {
 		return nil, Artifact{}, err
 	}

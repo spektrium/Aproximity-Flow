@@ -38,7 +38,7 @@ cat > "$dest"
 chmod a+r "$dest"`
 	_, err := d.runIO(ctx, bytes.NewReader(body), "run", "--rm", "-i", "--network", "none", "--memory", "64m", "--pids-limit", "32",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", "alpine:3.22", "sh", "-c", script)
+		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", helperImage(), "sh", "-c", script)
 	return err
 }
 
@@ -54,7 +54,7 @@ test ! -L "$dest"
 cat "$dest"`
 	body, err := d.runIO(ctx, nil, "run", "--rm", "--network", "none", "--memory", "64m", "--pids-limit", "32",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", "alpine:3.22", "sh", "-c", script)
+		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", helperImage(), "sh", "-c", script)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ test ! -L "$dest"
 cat "$dest"`
 	return d.runTo(ctx, nil, dst, limit, "run", "--rm", "--network", "none", "--memory", "64m", "--pids-limit", "32",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", "alpine:3.22", "sh", "-c", script)
+		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", helperImage(), "sh", "-c", script)
 }
 
 // WriteFileFrom streams bytes into the owned workspace.
@@ -91,7 +91,7 @@ cat > "$dest"
 chmod a+r "$dest"`
 	return d.runTo(ctx, &io.LimitedReader{R: src, N: limit}, nil, 0, "run", "--rm", "-i", "--network", "none", "--memory", "64m", "--pids-limit", "32",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", "alpine:3.22", "sh", "-c", script)
+		"-e", "AFLOW_PATH="+path, "-v", owner.volume()+":/workspace", helperImage(), "sh", "-c", script)
 }
 
 func (d Docker) runIO(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {

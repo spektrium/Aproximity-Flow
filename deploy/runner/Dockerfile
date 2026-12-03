@@ -1,11 +1,35 @@
+# Production runner image.
+# The process stays root so it can use a host Docker socket owned by root.
+# A non-root account named runner exists for a site that can give that account
+# access to its own socket. Rootless Docker was not verified for this image.
+# Job containers are created separately and do not receive the socket unless
+# the trusted Compose file and the server grant both allow it.
+
 FROM golang:1.27.4-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /out/aproximity-runner ./cmd/runner
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CHANNEL=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL}" -o /out/aproximity-runner ./cmd/runner
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates docker-cli
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CREATED=
+ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
+ARG LICENSE=UNLICENSED
+LABEL org.opencontainers.image.title="Aproximity Flow Runner" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.source="${SOURCE}" \
+      org.opencontainers.image.licenses="${LICENSE}" \
+      org.opencontainers.image.created="${CREATED}" \
+      org.opencontainers.image.vendor="Aproximity"
+RUN apk add --no-cache ca-certificates docker-cli \
+ && addgroup -g 65532 -S runner \
+ && adduser -S -D -H -u 65532 -G runner runner
 COPY --from=build /out/aproximity-runner /usr/local/bin/aproximity-runner
 ENTRYPOINT ["aproximity-runner"]
