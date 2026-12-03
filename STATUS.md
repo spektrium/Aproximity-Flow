@@ -26,7 +26,8 @@
 | Локальные хуки, граница shell, finally при ошибке, отмене и timeout, запрет повтора завершённого и unknown шага | PASS. `go test ./internal/executor/` |
 | SSH в процессе: ключ, неверный host key, SFTP upload, вложенный `run`, quoting, обрыв без повтора, секрет вне workspace, symlink | PASS. Настоящий docker, Ansible, Terraform, OpenTofu, Compose и registry в этой среде не запускались |
 | Docker, Compose, Ansible, Terraform, OpenTofu, внешний plugin на живом раннере | NOT RUN |
-| `go test -tags=integration` | NOT RUN в этом проходе |
+| `go test ./cmd/runner/ -count=1` | PASS после исправления. `TestRecoveryDoesNotReadAMissingGrant` |
+| `go test -tags=integration` | FAIL в CI на `ba00b9a`: `TestRunnerProcessRecoversDockerWithoutRepeatingCommand` падал с nil pointer в `observeAssignment`, потому что восстановление после запуска контейнера не получает grant. Пустой grant больше не входит в план версии 3. Повторный прогон integration в этой среде NOT RUN: docker нет |
 | `npm run typecheck`, `npm run lint`, `npm test` в `web/` | PASS. Vitest: 8 файлов, 15 тестов. Страница Modules в браузере не открывалась |
 | Редактор YAML с подсказками модулей и дерево шагов в инспекторе | NOT RUN. Каталог модулей добавлен, автодополнение редактора нет |
 

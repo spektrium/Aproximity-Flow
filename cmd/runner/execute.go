@@ -495,7 +495,10 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			fmt.Fprintln(stderr, "Docker launch did not return success; inspecting the assignment before taking further action")
 		}
 	}
-	if grant.Language == "3" && rec.Result == "" {
+	// Recovery after launch does not acquire a grant. Version 1 and 2 keep
+	// watching the container that is already running. A nil grant must not
+	// be read here.
+	if version3Plan(grant, rec) {
 		report := executor.RunPlan(runCtx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
 			Steps: grant.Steps, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell,
 			FinallyTimeout: time.Duration(grant.FinallyTimeoutSeconds) * time.Second,
@@ -765,6 +768,13 @@ func maintainLease(ctx context.Context, p *protocol, lease uuid.UUID, epoch int6
 		}
 		deadline = sent.Add(time.Duration(value.TTLSeconds) * time.Second)
 	}
+}
+
+// version3Plan reports whether this assignment still has to run its version 3
+// steps. A recovered launch has no grant: the container is already running,
+// and reading the grant would crash the runner.
+func version3Plan(grant *engine.Grant, rec *execution) bool {
+	return grant != nil && grant.Language == "3" && rec != nil && rec.Result == ""
 }
 
 func lockedSet(keys []string) map[string]struct{} {
