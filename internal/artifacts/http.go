@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -22,6 +23,9 @@ import (
 type Handler struct {
 	Store *Store
 	Log   *slog.Logger
+	// StreamTimeout is the read and write budget for artifact bytes.
+	// It replaces the server's short API deadlines for these routes only.
+	StreamTimeout time.Duration
 }
 
 // Mount registers the session routes.
@@ -71,6 +75,7 @@ func (h *Handler) runnerDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Checksum-SHA256", item.SHA256)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	h.extendStream(w)
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, file)
 }
@@ -111,6 +116,7 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) uploadStream(w http.ResponseWriter, r *http.Request, token string) {
+	h.extendStream(w)
 	attemptID, err := uuid.Parse(r.Header.Get("X-Attempt-Id"))
 	epoch, epochErr := strconv.ParseInt(r.Header.Get("X-Fencing-Epoch"), 10, 64)
 	path := r.Header.Get("X-Artifact-Path")
@@ -174,8 +180,20 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", "attachment; filename="+path.Base(item.Path))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	h.extendStream(w)
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, file)
+}
+
+func (h *Handler) extendStream(w http.ResponseWriter) {
+	budget := h.StreamTimeout
+	if budget <= 0 {
+		budget = 15 * time.Minute
+	}
+	deadline := time.Now().Add(budget)
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(deadline)
+	_ = controller.SetWriteDeadline(deadline)
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {

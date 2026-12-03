@@ -1,4 +1,4 @@
-# ADR 0015 — Git providers and runner distribution
+# ADR 0016 — Git providers and runner distribution
 
 Status: accepted.
 
@@ -21,7 +21,7 @@ The product needs several connections, including more than one of the same provi
 
 ## Consequences
 
-Migrations `00014_git_providers.sql` and `00015_runner_distribution.sql` are required. The server refuses a schema older than 15. Rolling `00015` back drops distribution settings and download grants. Rolling `00014` back drops webhook registrations and the added repository columns.
+Migrations `00015_git_providers.sql` and `00016_runner_distribution.sql` are required. They follow `00014_trust_and_snapshots.sql`. The server refuses a schema older than 16. Rolling `00016` back drops distribution settings and download grants. Rolling `00015` back drops webhook registrations and the added repository columns.
 
 GitHub uses the API root the administrator enters (`https://api.github.com` or `https://host/api/v3`). Gitea and Forgejo keep the site root. HTTP and private addresses still require `AFLOW_GIT_ALLOWLIST`. TLS verification stays on unless a custom CA is stored for that integration.
 

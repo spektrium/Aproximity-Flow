@@ -4,7 +4,7 @@
 
 Подключение — строка `git_integrations`. Токен лежит в `git_credentials` и шифруется `AFLOW_CREDENTIAL_KEY`. API сохранённый токен не возвращает. Проект Flow связан с одним внешним репозиторием. Идентификатор — пара `integration_id` и неизменяемый `external_id`, не имя репозитория.
 
-Решение по именам и границам — [ADR 0015](../adr/0015-git-providers-and-runner-distribution.md). Предыдущая модель — [ADR 0009](../adr/0009-git.md).
+Решение по именам и границам — [ADR 0016](../adr/0016-git-providers-and-runner-distribution.md). Предыдущая модель — [ADR 0009](../adr/0009-git.md).
 
 ## Провайдеры
 

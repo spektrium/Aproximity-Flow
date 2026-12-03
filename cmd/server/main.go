@@ -207,8 +207,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 15 {
-		log.Error("schema migration 00015 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 16 {
+		log.Error("schema migration 00016 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -288,7 +288,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Logs:      &logs.Handler{Store: spool, Log: log},
 		Git:       &git.Handler{Store: connections, Log: log},
 		Variables: &variables.Handler{Store: projectVariables, Log: log},
-		Artifacts: &artifacts.Handler{Store: blobs, Log: log},
+		Artifacts: &artifacts.Handler{Store: blobs, Log: log, StreamTimeout: cfg.StreamTimeout},
 		Distribution: &distribution.Handler{Service: catalog, Accounts: accounts, Log: log, Authenticate: func(r *http.Request) error {
 			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if !ok || strings.TrimSpace(token) == "" {

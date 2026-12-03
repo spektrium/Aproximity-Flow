@@ -1,10 +1,10 @@
 # Состояние
 
-Фазы 00–09 выполнены. Фазы 10–11 не начаты. Git-подключения и дистрибуция раннеров добавлены поверх текущего движка. Как поднять сервер: [README.md](README.md). Имена и границы — [ADR 0015](docs/adr/0015-git-providers-and-runner-distribution.md).
+Фазы 00–09 выполнены. Фазы 10–11 не начаты. Git-подключения и дистрибуция раннеров добавлены поверх текущего движка. Как поднять сервер: [README.md](README.md). Имена и границы — [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md).
 
 ## Git-подключения и дистрибуция раннеров — 2026-12-03
 
-Движок выполнения, протокол раннера, аренды, fencing, попытки и язык пайплайна не переписывались. Новые миграции аддитивные: `00014_git_providers.sql` и `00015_runner_distribution.sql`. Сервер требует схему 15. Откат `00015` удаляет настройки дистрибуции и допуски скачивания. Откат `00014` удаляет регистрации вебхуков и добавленные колонки репозитория.
+Движок выполнения, протокол раннера, аренды, fencing, попытки и язык пайплайна не переписывались. Новые миграции аддитивные и идут после `00014_trust_and_snapshots.sql`: `00015_git_providers.sql` и `00016_runner_distribution.sql`. Сервер требует схему 16. Откат `00016` удаляет настройки дистрибуции и допуски скачивания. Откат `00015` удаляет регистрации вебхуков и добавленные колонки репозитория.
 
 Сделано:
 
@@ -39,6 +39,42 @@
 Следующий шаг — прогон тех же сценариев на настоящих Forgejo или Gitea и на generic-репозитории Artifactory, плюс установка раннера на чистую Linux VM. Фазы 10 и 11 не начаты.
 
 Фазы 00–09 и укрепление pipeline v2 остаются ниже. Синтаксис документа версии 1: [docs/pipeline.md](docs/pipeline.md). Версия 2: [docs/pipeline/specification.md](docs/pipeline/specification.md).
+
+## Приёмка runtime — 2026-12-03
+
+Решение — [ADR 0015](docs/adr/0015-runtime-acceptance-trust.md). Компилятор, исполнитель, протокол раннера и модель восстановления не переписывались. Версии языка 1 и 2 сохранены. Этап B (capabilities, приватные registry, BuildKit, сервисы, cache, сеть, новые секреты) не начат.
+
+Сделано:
+
+- Клиент не задаёт `protected`, `sha`, `repository` и `ref`. Ручной HTTP-запуск не защищён и не хранит Git-личность. Webhook берёт clone URL из базы. Защищённый запуск требует активную интеграцию, тот же адрес, точный SHA и ref из `repositories.protected_refs`. Список задаёт владелец или администратор организации. Пустой список не защищает ничего. Расписание и pull request не защищены. Повтор пересчитывает статус по текущей политике.
+- Inputs ручного запуска пишут снимок роли `execution`. Активная конфигурация — последний снимок роли `configuration`. Следующий запуск, webhook и расписание берут её.
+- Ключ расписания — `schedule:<id>:<минута UTC в RFC3339>`. Пояс нужен для cron и отображения. Резервирование минуты и вставка запуска — одна транзакция. Старый ключ без UTC не переписывается.
+- Поток артефакта продлевает срок чтения и записи до `AFLOW_STREAM_TIMEOUT` (по умолчанию 15 минут, не больше часа). `AFLOW_READ_TIMEOUT` и `AFLOW_WRITE_TIMEOUT` остаются на остальных маршрутах. Копирование не держит транзакцию. Отмена, потеря attempt и истёкший lease отклоняют объект до строки.
+
+Миграция `00014_trust_and_snapshots.sql`. Откат удаляет роль снимка и `protected_refs`. Сервер требует схему 14.
+
+API: `POST /api/v1/projects/{id}/pipelines` принимает только `inputs`. `GET` и `PUT /api/v1/projects/{id}/protected-refs` читают и заменяют список. YAML новых ключей не получил.
+
+Безопасность: подмена repository, SHA, ref и protected через API отклоняется. Недоверенный контекст не получает защищённые переменные и сокет. Сокет по-прежнему требует защищённый раннер, метку `trusted-docker` и `AFLOW_TRUSTED_DOCKER`. Exactly-once для внешнего эффекта не заявляется: если исход нельзя установить, остаются `lost` и `unknown`.
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| `go test ./...` | Прошёл. Тег integration не входит |
+| `go vet ./...` | Замечаний нет |
+| `go test -race -count=1 ./...` | Прошёл |
+| `AFLOW_TEST_DATABASE_URL=postgres://flow:flow@127.0.0.1:5432/flow?sslmode=disable go test -tags=integration -count=1 -timeout 25m ./tests/integration/` | Прошёл за 64.47 с. PostgreSQL 16.15, Docker 29.1.3 |
+| `npm run generate:api && npm run typecheck && npm run lint && npm test && npm run build` в `web/` | Типы, lint и production build прошли. Vitest: 15 |
+| Playwright, Chrome `/usr/bin/google-chrome`, сервер на `127.0.0.1:3000` | 12 прошли, включая запуск, отмену и повтор без флажка protected |
+
+`TestTrustedDockerBuildPushAndRun` сделал checkout временного репозитория, `docker build`, push в registry этого теста, pull и запуск. Обычный раннер с heartbeat грант не получил. Удалены контейнер registry, его сеть и отправленный тег. `docker system prune` не запускался.
+
+`TestRunnerProcessRecoversDockerWithoutRepeatingCommand` остановил процесс во время команды, оборвал ответы start, log и finish, отклонил один renew и поднял процесс снова. Старт контейнера и побочный вывод остались по одному. `TestServerProcessRestartPreservesRunningDockerAttempt` и `TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart` прошли на том же демоне.
+
+Не запускались отдельным живым процессом: отмена в момент повторного подключения к контейнеру и обрыв посередине байтов артефакта, которые шлёт сам раннер. Обрыв HTTP-клиента, повтор, квота, ошибка диска, порченный checksum и 512 МиБ покрыты `TestArtifactBytesMoveOverHTTP`. Истечение lease с исходом `unknown` покрыто `TestHeartbeatExpiryDoesNotReleaseLeaseAndCancelStaysUncertain` без контейнера. Живой recovery-тест успевает переподключиться до `lost`.
+
+Вердикт этапа A: MERGE READY. Этап B не начат.
 
 ## Укрепление pipeline v2 — 2026-12-02
 

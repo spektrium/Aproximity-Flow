@@ -66,23 +66,33 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 		if next, err := nextCron(item.cron, item.timezone, minute); err == nil {
 			nextAt = next
 		}
-		tag, err := s.Pool.Exec(ctx, `
-			UPDATE pipeline_schedules
-			SET last_occurrence = $2, next_occurrence = $3
-			WHERE id = $1 AND active AND snapshot_id = $4
-			AND (last_occurrence IS NULL OR last_occurrence < $2)`,
-			item.id, minute.UTC(), nextAt, item.snapshot)
-		if err != nil || tag.RowsAffected() != 1 {
-			if err != nil && log != nil && ctx.Err() == nil {
-				log.Error("schedule", "schedule_id", item.id.String(), "error", err.Error())
-			}
+		// The occurrence id is the schedule row and the UTC instant. Local time
+		// is only used to decide whether the cron matches and to display it.
+		// Reserving the minute and inserting the run share one transaction.
+		_, _, err = s.CreateRun(ctx, item.actor, item.project, occurrenceKey(item.id, minute), "schedule", RunMeta{
+			Trigger:    "schedule",
+			SnapshotID: item.snapshot,
+			occurrence: &scheduleOccurrence{id: item.id, minute: minute.UTC(), snapshot: item.snapshot, next: nextAt},
+		})
+		if errors.Is(err, errOccurrenceHeld) || err == nil {
 			continue
 		}
-		key := "schedule:" + item.id.String() + ":" + minute.Format("2006-01-02T15:04")
-		if _, _, err := s.CreateRun(ctx, item.actor, item.project, key, "schedule", RunMeta{Trigger: "schedule", SnapshotID: item.snapshot}); err != nil && log != nil && ctx.Err() == nil {
+		if log != nil && ctx.Err() == nil {
 			log.Error("schedule", "project_id", item.project.String(), "schedule_id", item.id.String(), "error", err.Error())
 		}
 	}
+}
+
+// scheduleOccurrence is claimed in the same transaction as the pipeline run.
+type scheduleOccurrence struct {
+	id       uuid.UUID
+	minute   time.Time
+	snapshot uuid.UUID
+	next     any
+}
+
+func occurrenceKey(id uuid.UUID, minute time.Time) string {
+	return "schedule:" + id.String() + ":" + minute.UTC().Format(time.RFC3339)
 }
 
 func nextCron(expr, timezone string, after time.Time) (time.Time, error) {

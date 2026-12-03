@@ -459,7 +459,7 @@ export const messages = {
     },
     engine: {
       title: 'Pipelines',
-      summary: 'A run uses the latest saved snapshot. Jobs wait until a runner in the organization acquires them.',
+      summary: 'A run uses the active saved configuration. Inputs on one run do not replace it. Protected status follows the repository policy, not this button.',
       overview: 'Overview',
       logs: 'Logs',
       artifacts: 'Artifacts',
@@ -492,7 +492,6 @@ export const messages = {
       cancelTitle: 'Cancel run',
       cancelBody: 'Jobs that have not started are canceled. A leased job stops when the runner confirms or its lease expires.',
       play: 'Run manual',
-      protectedRun: 'Protected run',
       retry: 'Retry',
       runNumber: 'Run #{number}',
       state: {
@@ -992,7 +991,7 @@ export const messages = {
     },
     engine: {
       title: 'Пайплайны',
-      summary: 'Запуск берёт последний сохранённый снимок. Задачи ждут, пока раннер организации их не заберёт.',
+      summary: 'Запуск берёт активную сохранённую конфигурацию. Inputs одного запуска её не заменяют. Защищённый статус считает сервер по политике репозитория.',
       overview: 'Обзор',
       logs: 'Журнал',
       artifacts: 'Артефакты',
@@ -1025,7 +1024,6 @@ export const messages = {
       cancelTitle: 'Отменить запуск',
       cancelBody: 'Задачи, которые не начались, будут отменены. Арендованная задача остановится после подтверждения раннера или истечения аренды.',
       play: 'Запустить вручную',
-      protectedRun: 'Защищённый запуск',
       retry: 'Повторить',
       runNumber: 'Запуск #{number}',
       state: {

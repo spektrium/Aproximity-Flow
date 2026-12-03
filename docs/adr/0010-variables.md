@@ -7,7 +7,7 @@ Phase 08 connects the existing login, import, runner, pipeline, and log path and
 
 ## Decision
 - A project variable has an uppercase name and a value. A plain value is stored as text and sent to every job in the project. A protected value is sealed with AES-GCM under `AFLOW_CREDENTIAL_KEY` and is never returned by the API.
-- A protected value is placed in the job environment only when the run is protected and the runner is protected. A push webhook does not mark a run protected.
+- A protected value is placed in the job environment only when the run is protected and the runner is protected. Which runs are protected is decided in [ADR 0015](0015-runtime-acceptance-trust.md): a push webhook is protected only when the repository policy matches, and a client cannot set the flag.
 - Log chunks are rewritten before they are stored and again before they are shown. A protected value is replaced with `***`.
 - Creating or deleting a variable requires project write access and is audited without the value. A reader receives 403. A project outside the caller's scope is 404.
 - Names beginning with `AFLOW_` are rejected. Protected values are at least 8 characters and cannot contain a line break.

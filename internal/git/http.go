@@ -32,6 +32,7 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Get("/integrations/{id}/repos", h.repos)
 		protected.Get("/integrations/{id}/orgs", h.orgs)
 		protected.Get("/integrations/{id}/bindings", h.bindings)
+		protected.Get("/projects/{id}/protected-refs", h.protectedRefs)
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
 			write.Post("/organizations/{id}/integrations", h.create)
@@ -45,6 +46,7 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/integrations/{id}/import", h.importRepo)
 			write.Post("/integrations/{id}/webhook/rotate", h.rotateWebhook)
 			write.Post("/integrations/{id}/webhook/repair", h.repairWebhook)
+			write.Put("/projects/{id}/protected-refs", h.setProtectedRefs)
 		})
 	})
 }
@@ -239,6 +241,56 @@ func (h *Handler) repos(w http.ResponseWriter, r *http.Request) {
 		})
 		return pageResult, http.StatusOK, err
 	})
+}
+
+func (h *Handler) protectedRefs(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	projectID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	refs, err := h.Store.ProtectedRefs(r.Context(), actor, projectID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"refs": refs})
+}
+
+func (h *Handler) setProtectedRefs(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	projectID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var body struct {
+		Refs []string `json:"refs"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := h.Store.SetProtectedRefs(r.Context(), actor, projectID, body.Refs, httpx.RequestID(r.Context())); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	refs, err := h.Store.ProtectedRefs(r.Context(), actor, projectID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"refs": refs})
 }
 
 func (h *Handler) importRepo(w http.ResponseWriter, r *http.Request) {
