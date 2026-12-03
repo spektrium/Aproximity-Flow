@@ -427,6 +427,41 @@ jobs:
 	}
 }
 
+func TestScheduleRefIsALookup(t *testing.T) {
+	snapshot, err := Compile([]byte(`
+version: 2
+on:
+  schedule:
+    - cron: "15 3 * * *"
+      ref: refs/heads/main
+    - cron: "15 3 * * *"
+      timezone: Europe/Moscow
+      ref: refs/heads/main
+jobs:
+  tick:
+    image: alpine:3.22
+    run: echo tick
+`))
+	if err != nil || len(snapshot.Triggers.Schedule) != 2 || snapshot.Triggers.Schedule[0].Ref != "refs/heads/main" {
+		t.Fatalf("%+v %v", snapshot.Triggers, err)
+	}
+	_, err = Compile([]byte(`
+version: 2
+on:
+  schedule:
+    - cron: "15 3 * * *"
+      ref: refs/pull/1/head
+jobs:
+  tick:
+    image: alpine:3.22
+    run: echo tick
+`))
+	invalid, ok := err.(*Invalid)
+	if !ok || invalid.Failures[0].Field != "on.schedule[0].ref" {
+		t.Fatalf("%v", err)
+	}
+}
+
 func FuzzCompile(f *testing.F) {
 	f.Add([]byte("version: 1\n"))
 	f.Add([]byte("version: 2\njobs:\n  a:\n    image: alpine:3.22\n    run: echo a\n"))

@@ -42,6 +42,8 @@ func TestClientCannotGrantProtectedStatus(t *testing.T) {
 			_, _ = w.Write([]byte(`{"login":"ada"}`))
 		case "/api/v1/user/repos":
 			_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + gitServer.URL + `/ada/flow.git","default_branch":"main"}]`))
+		case "/api/v1/repos/ada/flow/branches/main":
+			_, _ = w.Write([]byte(`{"commit":{"id":"` + sha + `"}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -71,6 +73,8 @@ func TestClientCannotGrantProtectedStatus(t *testing.T) {
 	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: key}
 	queue := &engine.Store{Pool: pool, Accounts: accounts, Environment: projectVariables.ForJob}
 	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: key, Allow: []string{"127.0.0.1"}}
+	queue.Resolve = connections.ResolveRef
+	queue.Contains = connections.ContainsCommit
 	handler := server.NewHandler(server.Options{
 		Config:    config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second},
 		Logger:    log,
@@ -128,12 +132,16 @@ jobs:
 		map[string]any{"protected": true},
 		map[string]any{"sha": sha},
 		map[string]any{"repository": gitServer.URL + "/ada/flow.git"},
-		map[string]any{"ref": "refs/heads/main"},
+		map[string]any{"ref": "refs/heads/main", "sha": sha},
+		map[string]any{"ref": "refs/pull/1/head"},
 	} {
 		res := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", body, cookies, csrf)
 		if res.Code != http.StatusBadRequest {
 			t.Fatalf("spoof %v -> %d %s", body, res.Code, res.Body.String())
 		}
+	}
+	if missing := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{"ref": "refs/heads/missing"}, cookies, csrf); missing.Code != http.StatusConflict {
+		t.Fatalf("missing ref %d %s", missing.Code, missing.Body.String())
 	}
 	var runs int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1`, project).Scan(&runs); err != nil || runs != 0 {
@@ -236,6 +244,28 @@ jobs:
 	}
 	if !jobProtected(t, ctx, pool, mainID) {
 		t.Fatal("protected branch was not protected")
+	}
+	launched := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{"ref": "refs/heads/main"}, cookies, csrf)
+	if launched.Code != http.StatusCreated {
+		t.Fatalf("trusted manual %d %s", launched.Code, launched.Body.String())
+	}
+	var trustedManual engine.Run
+	if err := json.Unmarshal(launched.Body.Bytes(), &trustedManual); err != nil {
+		t.Fatal(err)
+	}
+	if !trustedManual.Protected || trustedManual.SHA != sha || trustedManual.Ref != "refs/heads/main" || trustedManual.TrustReason != "manual_protected_ref" {
+		t.Fatalf("trusted manual %+v", trustedManual)
+	}
+	if err := queue.Cancel(ctx, actor, trustedManual.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	writerLaunch := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{"ref": "refs/heads/main"}, writerCookies, csrf)
+	if writerLaunch.Code != http.StatusCreated {
+		t.Fatalf("writer manual %d %s", writerLaunch.Code, writerLaunch.Body.String())
+	}
+	var writerRun engine.Run
+	if err := json.Unmarshal(writerLaunch.Body.Bytes(), &writerRun); err != nil || writerRun.Protected || writerRun.SHA != sha || writerRun.TrustReason != "actor_not_authorized" {
+		t.Fatalf("writer run %+v %v", writerRun, err)
 	}
 
 	if grant, err := queue.Acquire(ctx, plainCredential); err != nil || grant != nil {

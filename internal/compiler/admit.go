@@ -37,10 +37,12 @@ type TagFilter struct {
 }
 
 // Schedule is one cron entry. The server arms it when the snapshot is saved.
-// Missed minutes are not replayed.
+// Missed minutes are not replayed. Ref is the branch or tag the server resolves
+// before a trusted run. It is not a claim that the run is protected.
 type Schedule struct {
 	Cron     string `json:"cron"`
 	Timezone string `json:"timezone,omitempty"`
+	Ref      string `json:"ref,omitempty"`
 }
 
 func (t *Triggers) automatic() bool {

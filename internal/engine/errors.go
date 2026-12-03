@@ -14,6 +14,7 @@ var (
 	ErrDeliverySeen    = errors.New("webhook delivery already recorded")
 	ErrConfirmUnknown  = errors.New("previous execution has an unknown outcome")
 	ErrTriggerIgnored  = errors.New("trigger does not start this pipeline")
+	ErrRefUnresolved   = errors.New("git ref could not be resolved")
 	errOccurrenceHeld  = errors.New("schedule occurrence already reserved")
 	// ErrArtifactCollision means two producer jobs in one run published the same relative path.
 	ErrArtifactCollision = errors.New("artifact paths collide")

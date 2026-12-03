@@ -535,7 +535,7 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 	if err != nil {
 		return "", nil, engine.RunMeta{}, err
 	}
-	meta := engine.RunMeta{SHA: payload.After, Repository: cloneURL, Trigger: "webhook"}
+	meta := engine.RunMeta{SHA: payload.After, Repository: cloneURL, Trigger: "webhook", Verified: true}
 	if (strings.HasPrefix(payload.Ref, "refs/heads/") || strings.HasPrefix(payload.Ref, "refs/tags/")) && len(payload.Ref) <= 1024 {
 		meta.Ref = payload.Ref
 	}

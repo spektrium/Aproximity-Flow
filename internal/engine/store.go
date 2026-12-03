@@ -30,6 +30,10 @@ type Store struct {
 	Environment func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
 	// Checkout supplies a private-repository credential for the checkout container only.
 	Checkout func(ctx context.Context, pipelineID uuid.UUID) (user, secret string)
+	// Resolve asks the linked Git host which commit a ref currently names.
+	// Contains reports whether a stored commit is still on that ref.
+	Resolve  func(ctx context.Context, projectID uuid.UUID, ref string) (sha, repository string, err error)
+	Contains func(ctx context.Context, projectID uuid.UUID, ref, sha string) (bool, error)
 	// ScheduleFault runs inside the schedule transaction after the occurrence is reserved
 	// and before the run is inserted. A returned error rolls the reservation back.
 	ScheduleFault func(context.Context) error
@@ -65,6 +69,8 @@ type Run struct {
 	Ref             string     `json:"ref,omitempty"`
 	Trigger         string     `json:"trigger,omitempty"`
 	Initiator       string     `json:"initiator,omitempty"`
+	Protected       bool       `json:"protected,omitempty"`
+	TrustReason     string     `json:"trust_reason,omitempty"`
 }
 
 // Job is one node in a run.
@@ -150,7 +156,13 @@ type RunMeta struct {
 	// serverTrust tells createRun to ignore Protected and compute it.
 	// The HTTP API sets this. In-process callers that build a trusted test job do not.
 	serverTrust bool
-	occurrence  *scheduleOccurrence
+	// Verified is set only after this server resolved the ref or checked the
+	// signed webhook or the stored commit. A caller-supplied SHA does not set it.
+	Verified           bool
+	ScheduleAuthorized bool
+	ActorRole          string
+	OriginalTrigger    string
+	occurrence         *scheduleOccurrence
 }
 
 // Runner is a queue consumer for one organization. It does not execute containers.
@@ -215,17 +227,35 @@ func (s *Store) Rerun(ctx context.Context, actor, originalID uuid.UUID, idempote
 
 func (s *Store) RerunConfirmed(ctx context.Context, actor, originalID uuid.UUID, idempotencyKey, requestID string, confirmUnknown bool) (Run, bool, error) {
 	var projectID uuid.UUID
-	err := s.Pool.QueryRow(ctx, `SELECT project_id FROM pipeline_runs WHERE id = $1`, originalID).Scan(&projectID)
+	var sha, repository, ref, trigger string
+	err := s.Pool.QueryRow(ctx, `
+		SELECT project_id, sha, repository, git_ref, trigger_source
+		FROM pipeline_runs WHERE id = $1`, originalID).Scan(&projectID, &sha, &repository, &ref, &trigger)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, false, ErrNotFound
 	}
 	if err != nil {
 		return Run{}, false, err
 	}
+	verified := false
+	switch {
+	case trigger == "pull_request" || strings.HasPrefix(ref, "refs/pull/"):
+		verified = false
+	case s.Contains != nil && ref != "" && exactSHA(sha):
+		ok, err := s.Contains(ctx, projectID, ref, sha)
+		verified = err == nil && ok
+	case s.Contains == nil && trigger == "webhook" && ref != "" && exactSHA(sha):
+		// A deployment that has not wired Git still re-checks protected_refs.
+		// Manual and schedule origins are not treated as verified here.
+		verified = true
+	}
 	if idempotencyKey != "" {
 		idempotencyKey = "rerun:" + originalID.String() + ":" + idempotencyKey
 	}
-	return s.createRun(ctx, actor, projectID, originalID, idempotencyKey, requestID, RunMeta{Trigger: "rerun", confirmUnknown: confirmUnknown}, nil)
+	return s.createRun(ctx, actor, projectID, originalID, idempotencyKey, requestID, RunMeta{
+		Trigger: "rerun", OriginalTrigger: trigger, SHA: sha, Repository: repository, Ref: ref,
+		Verified: verified, confirmUnknown: confirmUnknown,
+	}, nil)
 }
 
 // CreateWebhookRun commits the verified delivery and its execution plan together.
@@ -270,6 +300,8 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 	if !canMaintain(project.Role) {
 		return Run{}, false, identity.ErrForbidden
 	}
+	// The role is read from membership. A caller cannot claim it.
+	meta.ActorRole = project.Role
 	var created bool
 	var runID uuid.UUID
 	err = s.tx(ctx, func(tx pgx.Tx) error {
@@ -316,13 +348,19 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE project_id = $1 AND role = 'configuration' ORDER BY created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
 		} else {
 			var finished *time.Time
-			var status string
+			var status, originalTrigger string
+			expectedSHA, expectedRef, expectedRepo, expectedTrigger := meta.SHA, meta.Ref, meta.Repository, meta.OriginalTrigger
 			err = tx.QueryRow(ctx, `
 				SELECT r.snapshot_id, s.compiled, r.sha, r.repository, r.git_ref, r.finished_at, r.status,
-				       EXISTS (SELECT 1 FROM job_runs j WHERE j.pipeline_id = r.id AND j.protected)
+				       EXISTS (SELECT 1 FROM job_runs j WHERE j.pipeline_id = r.id AND j.protected),
+				       r.trigger_source
 				FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
 				WHERE r.id = $1 AND r.project_id = $2 FOR SHARE OF r`, originalID, projectID).
-				Scan(&snapshotID, &compiled, &meta.SHA, &meta.Repository, &meta.Ref, &finished, &status, &meta.Protected)
+				Scan(&snapshotID, &compiled, &meta.SHA, &meta.Repository, &meta.Ref, &finished, &status, &meta.Protected, &originalTrigger)
+			if err == nil && (meta.SHA != expectedSHA || meta.Ref != expectedRef || meta.Repository != expectedRepo || originalTrigger != expectedTrigger) {
+				meta.Verified = false
+			}
+			meta.OriginalTrigger = originalTrigger
 			if err == nil && finished == nil {
 				return ErrConflict
 			}
@@ -392,14 +430,24 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		}
 		runID = uuid.New()
 		now := s.now()
-		protected, err := s.protection(ctx, tx, projectID, meta)
+		protected, reason, err := s.protection(ctx, tx, projectID, meta)
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at, git_ref, trigger_source, trigger_actor)
-			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12)`,
-			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator); err != nil {
+			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at, git_ref, trigger_source, trigger_actor, trust_reason, protected)
+			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator, reason, protected); err != nil {
+			return err
+		}
+		trustResult := "denied"
+		if protected {
+			trustResult = "protected"
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
+			VALUES ($1, $2, 'engine.run.trust', $3, $4, $5, $6)`,
+			uuid.New(), actor, runID.String()+" "+reason, trustResult, requestID, now); err != nil {
 			return err
 		}
 		if link != nil {
@@ -701,15 +749,16 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		if err != nil {
 			return err
 		}
+		var jobProtected bool
 		err = tx.QueryRow(ctx, `
-			SELECT j.id, j.name, j.version FROM job_runs j
+			SELECT j.id, j.name, j.version, j.protected FROM job_runs j
 			JOIN pipeline_runs pr ON pr.id = j.pipeline_id
 			WHERE j.pipeline_id = $1 AND j.status = 'queued' AND j.cancel_requested = false
 			AND j.protected = $3
 			`+runnerJobMatch("j", "pr")+`
 			ORDER BY j.created_at, j.name
 			FOR UPDATE OF j
-			LIMIT 1`, pipelineID, runner.Tags, runner.Protected).Scan(&jobID, &name, &version)
+			LIMIT 1`, pipelineID, runner.Tags, runner.Protected).Scan(&jobID, &name, &version, &jobProtected)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -765,6 +814,14 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			INSERT INTO leases (id, attempt_id, runner_id, fencing_epoch, expires_at, acquire_request_id, issued_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, leaseID, attemptID, runner.ID, epoch, expires, claimKey, now); err != nil {
 			return err
+		}
+		if jobProtected {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
+				VALUES ($1, NULL, 'engine.protected_grant', $2, 'ok', '', $3)`,
+				uuid.New(), attemptID.String(), now); err != nil {
+				return err
+			}
 		}
 		if err := s.outbox(ctx, tx, pipelineID, "job.leased", now); err != nil {
 			return err
@@ -1502,11 +1559,12 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 	err := q.QueryRow(ctx, `
 		SELECT r.id, r.project_id, r.number, r.status, r.cancel_requested, r.created_at, r.finished_at, r.sha,
 		       coalesce(s.compiled->'stages', '[]'::jsonb), coalesce(s.compiled->>'name', ''), r.git_ref, r.trigger_source,
-		       CASE WHEN r.trigger_source = 'webhook' THEN r.trigger_actor ELSE u.display_name END
+		       CASE WHEN r.trigger_source = 'webhook' THEN r.trigger_actor ELSE u.display_name END,
+		       r.protected, r.trust_reason
 		FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
 		JOIN users u ON u.id = r.created_by
 		WHERE r.id = $1`, runID).
-		Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA, &run.Stages, &run.Name, &run.Ref, &run.Trigger, &run.Initiator)
+		Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA, &run.Stages, &run.Name, &run.Ref, &run.Trigger, &run.Initiator, &run.Protected, &run.TrustReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, ErrNotFound
 	}

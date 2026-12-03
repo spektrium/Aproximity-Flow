@@ -496,6 +496,8 @@ export const messages = {
       play: 'Run manual',
       retry: 'Retry',
       runNumber: 'Run #{number}',
+      protectedRun: 'Protected resources',
+      unprotectedRun: 'Protected resources withheld',
       state: {
         lost: 'Lost', created: 'Created', queued: 'Queued', running: 'Running', blocked: 'Blocked', succeeded: 'Succeeded', failed: 'Failed', canceled: 'Canceled', unknown: 'Unknown', pending: 'Pending', ready: 'Ready', leased: 'Leased', manual: 'Manual', skipped: 'Skipped',
       },
@@ -1030,6 +1032,8 @@ export const messages = {
       play: 'Запустить вручную',
       retry: 'Повторить',
       runNumber: 'Запуск #{number}',
+      protectedRun: 'Защищённые ресурсы доступны',
+      unprotectedRun: 'Защищённые ресурсы не выданы',
       state: {
         lost: 'Потерян', created: 'Создан', queued: 'В очереди', running: 'Выполняется', blocked: 'Ожидает', succeeded: 'Успех', failed: 'Ошибка', canceled: 'Отменён', unknown: 'Неизвестно', pending: 'Ожидает зависимости', ready: 'Готова', leased: 'Арендована', manual: 'Вручную', skipped: 'Пропущена',
       },
