@@ -16,8 +16,14 @@ type Repo struct {
 	ExternalID    string `json:"external_id"`
 	Owner         string `json:"owner"`
 	Name          string `json:"name"`
+	FullName      string `json:"full_name,omitempty"`
 	CloneURL      string `json:"clone_url"`
 	DefaultBranch string `json:"default_branch"`
+	Private       bool   `json:"private,omitempty"`
+	Archived      bool   `json:"archived,omitempty"`
+	HTMLURL       string `json:"html_url,omitempty"`
+	Imported      bool   `json:"imported,omitempty"`
+	CanAdmin      bool   `json:"can_admin,omitempty"`
 }
 
 func probe(ctx context.Context, client *http.Client, base *url.URL, token string) ([]string, error) {
@@ -35,35 +41,76 @@ func probe(ctx context.Context, client *http.Client, base *url.URL, token string
 }
 
 func listRepos(ctx context.Context, client *http.Client, base *url.URL, token string) ([]Repo, error) {
-	var page []struct {
-		ID    int64  `json:"id"`
-		Name  string `json:"name"`
-		Owner struct {
-			Login string `json:"login"`
-		} `json:"owner"`
-		CloneURL      string `json:"clone_url"`
-		DefaultBranch string `json:"default_branch"`
-	}
-	if err := call(ctx, client, http.MethodGet, base, token, "/api/v1/user/repos?limit=50", nil, &page); err != nil {
-		return nil, err
-	}
-	out := make([]Repo, 0, len(page))
-	for _, item := range page {
-		if item.ID == 0 || item.Owner.Login == "" || item.Name == "" || item.CloneURL == "" {
-			continue
+	return listGiteaRepos(ctx, client, base, token)
+}
+
+type giteaRepo struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	FullName string `json:"full_name"`
+	Private  bool   `json:"private"`
+	Archived bool   `json:"archived"`
+	HTMLURL  string `json:"html_url"`
+	Owner    struct {
+		Login string `json:"login"`
+	} `json:"owner"`
+	CloneURL      string `json:"clone_url"`
+	DefaultBranch string `json:"default_branch"`
+	Permissions   struct {
+		Admin bool `json:"admin"`
+	} `json:"permissions"`
+}
+
+func listGiteaRepos(ctx context.Context, client *http.Client, base *url.URL, token string) ([]Repo, error) {
+	const limit = 50
+	seen := map[string]struct{}{}
+	out := []Repo{}
+	for page := 1; page <= 10; page++ {
+		var batch []giteaRepo
+		path := "/api/v1/user/repos?limit=" + strconv.Itoa(limit) + "&page=" + strconv.Itoa(page)
+		if err := call(ctx, client, http.MethodGet, base, token, path, nil, &batch); err != nil {
+			return nil, err
 		}
-		out = append(out, Repo{
-			ExternalID:    strconv.FormatInt(item.ID, 10),
-			Owner:         item.Owner.Login,
-			Name:          item.Name,
-			CloneURL:      item.CloneURL,
-			DefaultBranch: item.DefaultBranch,
-		})
-	}
-	if out == nil {
-		out = []Repo{}
+		added := 0
+		for _, item := range batch {
+			repo, ok := giteaToRepo(item)
+			if !ok {
+				continue
+			}
+			if _, dup := seen[repo.ExternalID]; dup {
+				continue
+			}
+			seen[repo.ExternalID] = struct{}{}
+			out = append(out, repo)
+			added++
+		}
+		if added == 0 || len(batch) < limit {
+			break
+		}
 	}
 	return out, nil
+}
+
+func giteaToRepo(item giteaRepo) (Repo, bool) {
+	if item.ID == 0 || item.Owner.Login == "" || item.Name == "" || item.CloneURL == "" {
+		return Repo{}, false
+	}
+	full := item.FullName
+	if full == "" {
+		full = item.Owner.Login + "/" + item.Name
+	}
+	return Repo{
+		ExternalID:    strconv.FormatInt(item.ID, 10),
+		Owner:         item.Owner.Login,
+		Name:          item.Name,
+		FullName:      full,
+		CloneURL:      item.CloneURL,
+		DefaultBranch: item.DefaultBranch,
+		Private:       item.Private,
+		Archived:      item.Archived,
+		HTMLURL:       item.HTMLURL,
+		CanAdmin:      item.Permissions.Admin,
+	}, true
 }
 
 func postStatus(ctx context.Context, client *http.Client, base *url.URL, token, owner, name, sha, state, target, description string) error {
@@ -80,60 +127,98 @@ func postStatus(ctx context.Context, client *http.Client, base *url.URL, token, 
 }
 
 func call(ctx context.Context, client *http.Client, method string, base *url.URL, token, path string, body any, dest any) error {
-	var reader io.Reader
+	return callAuth(ctx, client, method, base, "token "+token, path, body, dest)
+}
+
+func callBearer(ctx context.Context, client *http.Client, method string, base *url.URL, token, path string, body any, dest any) error {
+	return callAuth(ctx, client, method, base, "Bearer "+token, path, body, dest)
+}
+
+func callAuth(ctx context.Context, client *http.Client, method string, base *url.URL, auth, path string, body any, dest any) error {
+	var encoded []byte
 	if body != nil {
-		encoded, err := json.Marshal(body)
+		var err error
+		encoded, err = json.Marshal(body)
 		if err != nil {
 			return err
 		}
-		reader = bytes.NewReader(encoded)
 	}
-	endpoint := base.String() + path
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
-	if err != nil {
-		return ErrInvalid
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "token "+token)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		return ErrInvalid
-	}
-	defer res.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if err != nil {
-		return ErrInvalid
-	}
-	switch res.StatusCode {
-	case http.StatusOK, http.StatusCreated:
-	case http.StatusUnauthorized:
-		return ErrUnauthenticated
-	case http.StatusForbidden:
-		return ErrForbidden
-	case http.StatusNotFound:
-		return ErrNotFound
-	default:
-		return ErrInvalid
-	}
-	if dest == nil {
+	var last error
+	for attempt := 0; attempt < 2; attempt++ {
+		var reader io.Reader
+		if encoded != nil {
+			reader = bytes.NewReader(encoded)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, base.String()+path, reader)
+		if err != nil {
+			return ErrInvalid
+		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Authorization", auth)
+		if encoded != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return ErrInvalid
+		}
+		payload, readErr := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		res.Body.Close()
+		if readErr != nil {
+			return ErrInvalid
+		}
+		if (res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusServiceUnavailable) && attempt == 0 {
+			last = ErrInvalid
+			continue
+		}
+		switch res.StatusCode {
+		case http.StatusOK, http.StatusCreated, http.StatusNoContent:
+		case http.StatusUnauthorized:
+			return ErrUnauthenticated
+		case http.StatusForbidden:
+			return ErrForbidden
+		case http.StatusNotFound:
+			return ErrNotFound
+		default:
+			return ErrInvalid
+		}
+		if dest == nil || res.StatusCode == http.StatusNoContent {
+			return nil
+		}
+		if err := json.Unmarshal(payload, dest); err != nil {
+			return ErrInvalid
+		}
 		return nil
 	}
-	if err := json.Unmarshal(payload, dest); err != nil {
-		return ErrInvalid
+	if last != nil {
+		return last
 	}
-	return nil
+	return ErrInvalid
 }
 
 func providerOK(provider string) bool {
 	switch provider {
-	case "gitea", "forgejo":
+	case "gitea", "forgejo", "github":
 		return true
 	default:
 		return false
 	}
+}
+
+func authTypeOK(value string) bool {
+	switch value {
+	case "", "personal_access_token", "service_account":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeAuth(value string) string {
+	if value == "" {
+		return "personal_access_token"
+	}
+	return value
 }
 
 func nameOK(name string) bool {

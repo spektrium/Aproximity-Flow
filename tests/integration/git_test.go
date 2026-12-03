@@ -44,8 +44,11 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 			case r.URL.Path == "/api/v1/user":
 				_, _ = w.Write([]byte(`{"login":"ada"}`))
 			case r.URL.Path == "/api/v1/user/repos":
-				_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + server.URL + `/ada/flow.git","default_branch":"main"}]`))
-			case r.Method == http.MethodPost:
+				_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + server.URL + `/ada/flow.git","default_branch":"main","permissions":{"admin":true}}]`))
+			case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/hooks"):
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"id":9}`))
+			case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/statuses/"):
 				statuses.Add(1)
 				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write([]byte(`{}`))
@@ -138,7 +141,13 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	if imported := call(t, handler, http.MethodPost, "/api/v1/integrations/"+forgeConn.ID+"/import", map[string]string{"external_id": "1", "project_id": second}, cookies, csrf); imported.Code != http.StatusNoContent {
 		t.Fatalf("second import %d %s", imported.Code, imported.Body.String())
 	}
+	if imported := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/import", map[string]string{"external_id": "1", "project_id": first}, cookies, csrf); imported.Code != http.StatusNoContent {
+		t.Fatalf("repeat import %d %s", imported.Code, imported.Body.String())
+	}
 	var names int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM repositories WHERE integration_id = $1`, giteaConn.ID).Scan(&names); err != nil || names != 1 {
+		t.Fatalf("repeat rows %d %v", names, err)
+	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM repositories WHERE name = 'flow'`).Scan(&names); err != nil || names != 2 {
 		t.Fatalf("names %d %v", names, err)
 	}
