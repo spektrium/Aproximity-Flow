@@ -1,0 +1,631 @@
+package modules
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/smtp"
+	"strconv"
+	"strings"
+
+	"aproximity.dev/flow/internal/runctx"
+)
+
+func dockerLogin(ctx context.Context, call Call) (Result, error) {
+	password, err := secretValue(call, call.Inputs["password"])
+	if err != nil {
+		return Result{}, err
+	}
+	config, err := call.Context.SecretPath("docker-" + safeToken(call.Attempt))
+	if err != nil {
+		return Result{}, err
+	}
+	if err := call.Context.WriteFile(ctx, config+"/.keep", []byte("x"), 0o600); err != nil {
+		return Result{}, err
+	}
+	argv := []string{"docker", "--config", config, "login", "--username", text(call.Inputs, "username"), "--password-stdin", text(call.Inputs, "registry")}
+	result, err := cli(ctx, call, argv, []byte(password), map[string]string{"DOCKER_CONFIG": config})
+	result.Env = map[string]string{"DOCKER_CONFIG": config}
+	return result, err
+}
+
+func dockerLogout(ctx context.Context, call Call) (Result, error) {
+	config := ""
+	if call.Env != nil {
+		config = call.Env["DOCKER_CONFIG"]
+	}
+	if config == "" {
+		return Result{}, nil
+	}
+	return cli(ctx, call, []string{"docker", "--config", config, "logout", text(call.Inputs, "registry")}, nil, map[string]string{"DOCKER_CONFIG": config})
+}
+
+func dockerBuild(ctx context.Context, call Call) (Result, error) {
+	argv := []string{"docker", "build", "--file", textOr(call.Inputs, "dockerfile", "Dockerfile")}
+	for _, tag := range stringList(call.Inputs["tags"]) {
+		argv = append(argv, "--tag", tag)
+	}
+	for key, value := range stringMap(call.Inputs["labels"]) {
+		argv = append(argv, "--label", key+"="+value)
+	}
+	for key, value := range stringMap(call.Inputs["build_args"]) {
+		argv = append(argv, "--build-arg", key+"="+value)
+	}
+	for _, item := range stringAny(call.Inputs["secrets"]) {
+		secret, err := secretValue(call, item)
+		if err != nil {
+			return Result{}, err
+		}
+		ref, _ := item.(map[string]any)
+		name, _ := ref["$secret"].(string)
+		file, err := writeSecret(ctx, call, "build-secret-"+name, []byte(secret))
+		if err != nil {
+			return Result{}, err
+		}
+		argv = append(argv, "--secret", "id="+name+",src="+file)
+	}
+	for _, platform := range stringList(call.Inputs["platforms"]) {
+		argv = append(argv, "--platform", platform)
+	}
+	for _, cache := range stringList(call.Inputs["cache_from"]) {
+		argv = append(argv, "--cache-from", cache)
+	}
+	if truth(call.Inputs, "push") {
+		argv = append(argv, "--push")
+	}
+	if truth(call.Inputs, "load") {
+		argv = append(argv, "--load")
+	}
+	argv = append(argv, text(call.Inputs, "context"))
+	result, err := cli(ctx, call, argv, nil, nil)
+	if err != nil {
+		return result, err
+	}
+	inspect, inspectErr := cli(ctx, call, []string{"docker", "image", "inspect", "--format", "{{index .RepoDigests 0}}", stringList(call.Inputs["tags"])[0]}, nil, nil)
+	if inspectErr == nil {
+		result.Outputs = map[string]string{"digest": strings.TrimSpace(inspect.Logs)}
+	}
+	return result, nil
+}
+
+func dockerSimple(ctx context.Context, call Call) (Result, error) {
+	var argv []string
+	switch call.Module.Name {
+	case "push":
+		argv = []string{"docker", "push", text(call.Inputs, "image")}
+	case "pull":
+		argv = []string{"docker", "pull", text(call.Inputs, "image")}
+	case "tag":
+		argv = []string{"docker", "tag", text(call.Inputs, "source"), text(call.Inputs, "target")}
+	case "run":
+		argv = []string{"docker", "run"}
+		if !truth(call.Inputs, "detach") {
+			argv = append(argv, "--rm")
+		} else {
+			argv = append(argv, "--detach")
+		}
+		argv = append(argv, text(call.Inputs, "image"))
+		argv = append(argv, stringList(call.Inputs["command"])...)
+	case "stop":
+		argv = []string{"docker", "stop", "--time", "10", text(call.Inputs, "container")}
+	case "remove":
+		argv = []string{"docker", "rm", text(call.Inputs, "container")}
+	case "inspect":
+		argv = []string{"docker", "inspect", "--format", "{{.Id}}", text(call.Inputs, "target")}
+	}
+	result, err := cli(ctx, call, argv, nil, nil)
+	if call.Module.Name == "inspect" && err == nil {
+		result.Outputs = map[string]string{"id": strings.TrimSpace(result.Logs)}
+		result.Logs = ""
+	}
+	if call.Module.Name == "pull" && err == nil {
+		result.Outputs = map[string]string{"digest": strings.TrimSpace(result.Logs)}
+	}
+	return result, err
+}
+
+func composeRun(ctx context.Context, call Call) (Result, error) {
+	argv := []string{"docker", "compose"}
+	for _, file := range stringList(call.Inputs["files"]) {
+		argv = append(argv, "--file", file)
+	}
+	if project := text(call.Inputs, "project"); project != "" {
+		argv = append(argv, "--project-name", project)
+	}
+	if dir := text(call.Inputs, "directory"); dir != "" {
+		argv = append(argv, "--project-directory", dir)
+	}
+	for _, file := range stringList(call.Inputs["env_files"]) {
+		argv = append(argv, "--env-file", file)
+	}
+	for _, profile := range stringList(call.Inputs["profiles"]) {
+		argv = append(argv, "--profile", profile)
+	}
+	switch call.Module.Name {
+	case "validate":
+		argv = append(argv, "config", "--quiet")
+	case "pull":
+		argv = append(argv, "pull")
+	case "build":
+		argv = append(argv, "build")
+	case "up":
+		argv = append(argv, "up")
+		if truth(call.Inputs, "detach") {
+			argv = append(argv, "--detach")
+		}
+		if truth(call.Inputs, "wait") {
+			argv = append(argv, "--wait")
+		}
+		if truth(call.Inputs, "remove_orphans") {
+			argv = append(argv, "--remove-orphans")
+		}
+	case "down":
+		argv = append(argv, "down")
+		if truth(call.Inputs, "volumes") {
+			argv = append(argv, "--volumes")
+		}
+	case "restart":
+		argv = append(argv, "restart")
+	case "ps":
+		argv = append(argv, "ps")
+	case "logs":
+		argv = append(argv, "logs", "--no-color", "--tail", strconv.Itoa(integer(call.Inputs, "tail")))
+	}
+	argv = append(argv, stringList(call.Inputs["services"])...)
+	return cli(ctx, call, argv, nil, nil)
+}
+
+func ansibleRun(ctx context.Context, call Call) (Result, error) {
+	switch call.Module.Name {
+	case "install":
+		argv := []string{"ansible-galaxy", "install", "--role-file", text(call.Inputs, "requirements")}
+		if path := text(call.Inputs, "path"); path != "" {
+			argv = append(argv, "--roles-path", path)
+		}
+		if server := text(call.Inputs, "server"); server != "" {
+			argv = append(argv, "--server", server)
+		}
+		env := map[string]string{}
+		if call.Inputs["token"] != nil {
+			token, err := secretValue(call, call.Inputs["token"])
+			if err != nil {
+				return Result{}, err
+			}
+			env["ANSIBLE_GALAXY_SERVER_TOKEN"] = token
+		}
+		return cli(ctx, call, argv, nil, env)
+	case "inventory":
+		return cli(ctx, call, []string{"ansible-inventory", "-i", text(call.Inputs, "inventory"), "--list"}, nil, nil)
+	case "lint":
+		return cli(ctx, call, []string{"ansible-lint", text(call.Inputs, "playbook")}, nil, nil)
+	default:
+		argv := []string{"ansible-playbook", text(call.Inputs, "playbook")}
+		if inventory := text(call.Inputs, "inventory"); inventory != "" {
+			argv = append(argv, "--inventory", inventory)
+		}
+		if limit := text(call.Inputs, "limit"); limit != "" {
+			argv = append(argv, "--limit", limit)
+		}
+		if tags := stringList(call.Inputs["tags"]); len(tags) > 0 {
+			argv = append(argv, "--tags", strings.Join(tags, ","))
+		}
+		if tags := stringList(call.Inputs["skip_tags"]); len(tags) > 0 {
+			argv = append(argv, "--skip-tags", strings.Join(tags, ","))
+		}
+		if vars := stringMap(call.Inputs["extra_vars"]); len(vars) > 0 {
+			payload, _ := json.Marshal(vars)
+			file, err := writeSecret(ctx, call, "ansible-vars.json", payload)
+			if err != nil {
+				return Result{}, err
+			}
+			argv = append(argv, "--extra-vars", "@"+file)
+		}
+		if truth(call.Inputs, "check") {
+			argv = append(argv, "--check")
+		}
+		if truth(call.Inputs, "diff") {
+			argv = append(argv, "--diff")
+		}
+		argv = append(argv, "--forks", strconv.Itoa(integer(call.Inputs, "forks")))
+		if level := integer(call.Inputs, "verbosity"); level > 0 {
+			argv = append(argv, "-"+strings.Repeat("v", level))
+		}
+		if truth(call.Inputs, "become") {
+			argv = append(argv, "--become")
+		}
+		env := map[string]string{}
+		if call.Inputs["vault_password"] != nil {
+			password, err := secretValue(call, call.Inputs["vault_password"])
+			if err != nil {
+				return Result{}, err
+			}
+			file, err := writeSecret(ctx, call, "vault", []byte(password))
+			if err != nil {
+				return Result{}, err
+			}
+			argv = append(argv, "--vault-password-file", file)
+		}
+		if call.Inputs["private_key"] != nil {
+			key, err := secretValue(call, call.Inputs["private_key"])
+			if err != nil {
+				return Result{}, err
+			}
+			file, err := writeSecret(ctx, call, "ansible-key", []byte(key))
+			if err != nil {
+				return Result{}, err
+			}
+			argv = append(argv, "--private-key", file)
+		}
+		return cli(ctx, call, argv, nil, env)
+	}
+}
+
+func iacRun(ctx context.Context, call Call) (Result, error) {
+	bin := call.Module.Namespace
+	argv := []string{bin}
+	dir := text(call.Inputs, "directory")
+	if dir != "" {
+		argv = append(argv, "-chdir="+dir)
+	}
+	switch call.Module.Name {
+	case "init":
+		argv = append(argv, "init", "-input=false")
+		for _, file := range stringList(call.Inputs["backend_config"]) {
+			argv = append(argv, "-backend-config="+file)
+		}
+	case "fmt":
+		argv = append(argv, "fmt")
+	case "validate":
+		argv = append(argv, "validate")
+	case "plan":
+		argv = append(argv, "plan", "-input=false", "-lock=true", "-out="+text(call.Inputs, "out"))
+		if truth(call.Inputs, "detailed") {
+			argv = append(argv, "-detailed-exitcode")
+		}
+		return iacPlan(ctx, call, argv)
+	case "show":
+		argv = append(argv, "show", "-json", text(call.Inputs, "plan"))
+		result, err := cli(ctx, call, argv, nil, nil)
+		result.Logs = ""
+		if err == nil {
+			result.Outputs = map[string]string{"changes": "recorded"}
+		}
+		return result, err
+	case "apply":
+		body, err := call.Context.ReadFile(ctx, text(call.Inputs, "plan"), 32<<20)
+		if err != nil {
+			return Result{}, fail("plan", "path", "The plan file could not be read.")
+		}
+		sum := sha256.Sum256(body)
+		if hex.EncodeToString(sum[:]) != text(call.Inputs, "plan_checksum") {
+			return Result{}, fail("plan_checksum", "provenance", "The plan checksum does not match the file.")
+		}
+		if revision := text(call.Inputs, "source_revision"); revision != "" && call.Env["AFLOW_SHA"] != "" && revision != call.Env["AFLOW_SHA"] {
+			return Result{}, fail("source_revision", "provenance", "The plan source revision does not match this run.")
+		}
+		argv = append(argv, "apply", "-input=false", "-auto-approve", text(call.Inputs, "plan"))
+	}
+	for _, file := range stringList(call.Inputs["var_files"]) {
+		argv = append(argv, "-var-file="+file)
+	}
+	return cli(ctx, call, argv, nil, nil)
+}
+
+func iacPlan(ctx context.Context, call Call, argv []string) (Result, error) {
+	for _, file := range stringList(call.Inputs["var_files"]) {
+		argv = append(argv, "-var-file="+file)
+	}
+	ran, err := call.Context.Execute(ctx, runctx.Exec{Argv: argv, Dir: call.Workdir})
+	logs := mask(string(ran.Stderr), call.Secrets)
+	result := Result{ExitCode: ran.ExitCode, Unknown: ran.Unknown, Logs: logs}
+	if ran.Unknown || err != nil && ran.ExitCode == 0 {
+		return result, err
+	}
+	switch ran.ExitCode {
+	case 0:
+		result.Outputs = map[string]string{"changes": "none", "path": text(call.Inputs, "out")}
+		return result, nil
+	case 2:
+		body, readErr := call.Context.ReadFile(ctx, text(call.Inputs, "out"), 32<<20)
+		if readErr != nil {
+			return result, fail("out", "path", "The plan file was not written.")
+		}
+		sum := sha256.Sum256(body)
+		result.Outputs = map[string]string{"changes": "yes", "path": text(call.Inputs, "out"), "checksum": hex.EncodeToString(sum[:])}
+		result.ExitCode = 0
+		return result, nil
+	default:
+		return result, fail("uses", "exit", call.Module.ID()+" failed.")
+	}
+}
+
+func fsRun(ctx context.Context, call Call) (Result, error) {
+	switch call.Module.Name {
+	case "mkdir":
+		return cli(ctx, call, []string{"mkdir", "-p", text(call.Inputs, "path")}, nil, nil)
+	case "copy":
+		return cli(ctx, call, []string{"cp", text(call.Inputs, "source"), text(call.Inputs, "destination")}, nil, nil)
+	case "remove":
+		argv := []string{"rm"}
+		if truth(call.Inputs, "recursive") {
+			argv = append(argv, "-r")
+		}
+		argv = append(argv, text(call.Inputs, "path"))
+		return cli(ctx, call, argv, nil, nil)
+	case "exists":
+		ran, err := call.Context.Execute(ctx, runctx.Exec{Shell: "sh", Script: "test -e " + runctx.Quote(text(call.Inputs, "path"))})
+		exists := err == nil && ran.ExitCode == 0 && !ran.Unknown
+		value := "false"
+		if exists {
+			value = "true"
+		}
+		return Result{Outputs: map[string]string{"exists": value}}, nil
+	case "archive":
+		return archivePaths(ctx, call)
+	default:
+		return extractArchive(ctx, call)
+	}
+}
+
+func archivePaths(ctx context.Context, call Call) (Result, error) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, rel := range stringList(call.Inputs["paths"]) {
+		body, err := call.Context.ReadFile(ctx, rel, 32<<20)
+		if err != nil {
+			return Result{}, fail("paths", "path", "Could not read "+rel+".")
+		}
+		header := &tar.Header{Name: rel, Mode: 0o644, Size: int64(len(body))}
+		if err := tw.WriteHeader(header); err != nil {
+			return Result{}, fail("destination", "archive", "Could not write the archive.")
+		}
+		if _, err := tw.Write(body); err != nil {
+			return Result{}, fail("destination", "archive", "Could not write the archive.")
+		}
+	}
+	tw.Close()
+	gz.Close()
+	dest := text(call.Inputs, "destination")
+	if err := call.Context.WriteFile(ctx, dest, buf.Bytes(), 0o644); err != nil {
+		return Result{}, err
+	}
+	return Result{Outputs: map[string]string{"path": dest}}, nil
+}
+
+func extractArchive(ctx context.Context, call Call) (Result, error) {
+	body, err := call.Context.ReadFile(ctx, text(call.Inputs, "archive"), 32<<20)
+	if err != nil {
+		return Result{}, fail("archive", "path", "The archive could not be read.")
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return Result{}, fail("archive", "invalid", "The archive is not gzip.")
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	root := text(call.Inputs, "destination")
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return Result{}, fail("archive", "invalid", "The archive could not be read.")
+		}
+		if header.Typeflag != tar.TypeReg {
+			return Result{}, fail("archive", "path", "The archive contains a link or directory entry that is not extracted.")
+		}
+		name := header.Name
+		if strings.Contains(name, "..") || strings.HasPrefix(name, "/") {
+			return Result{}, fail("archive", "path", "The archive path escapes the destination.")
+		}
+		payload, err := io.ReadAll(io.LimitReader(tr, 32<<20))
+		if err != nil {
+			return Result{}, err
+		}
+		if err := call.Context.WriteFile(ctx, root+"/"+name, payload, 0o644); err != nil {
+			return Result{}, err
+		}
+	}
+	return Result{}, nil
+}
+
+func httpRun(ctx context.Context, call Call) (Result, error) {
+	method := textOr(call.Inputs, "method", "GET")
+	if call.Module.ID() == "notify.webhook" {
+		method = "POST"
+	}
+	if call.Module.ID() == "notify.telegram" {
+		token, err := secretValue(call, call.Inputs["token"])
+		if err != nil {
+			return Result{}, err
+		}
+		base := textOr(call.Inputs, "api_url", "https://api.telegram.org")
+		raw := strings.TrimRight(base, "/") + "/bot" + token + "/sendMessage"
+		payload, _ := json.Marshal(map[string]string{"chat_id": text(call.Inputs, "chat"), "text": text(call.Inputs, "text")})
+		status, _, err := httpCall(ctx, call, "POST", raw, map[string]string{"Content-Type": "application/json"}, payload, 1<<20)
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{Outputs: map[string]string{"status": strconv.Itoa(status)}}, nil
+	}
+	headers := map[string]string{}
+	if call.Inputs["authorization"] != nil {
+		value, err := secretValue(call, call.Inputs["authorization"])
+		if err != nil {
+			return Result{}, err
+		}
+		headers["Authorization"] = value
+	}
+	body := []byte(text(call.Inputs, "body"))
+	if call.Module.ID() == "notify.webhook" {
+		if mapped := stringMap(call.Inputs["body"]); len(mapped) > 0 {
+			body, _ = json.Marshal(mapped)
+			headers["Content-Type"] = "application/json"
+		}
+	}
+	limit := int64(integer(call.Inputs, "max_bytes"))
+	if limit == 0 {
+		limit = 1 << 20
+	}
+	status, payload, err := httpCall(ctx, call, method, text(call.Inputs, "url"), headers, body, limit)
+	if err != nil {
+		return Result{}, err
+	}
+	if expect := integer(call.Inputs, "expect"); expect != 0 && status != expect {
+		return Result{Outputs: map[string]string{"status": strconv.Itoa(status)}}, fail("expect", "http", "The response status was "+strconv.Itoa(status)+".")
+	}
+	if call.Module.Name == "download" {
+		dest := text(call.Inputs, "destination")
+		if err := call.Context.WriteFile(ctx, dest, payload, 0o644); err != nil {
+			return Result{}, err
+		}
+		return Result{Outputs: map[string]string{"path": dest, "status": strconv.Itoa(status)}}, nil
+	}
+	shown := payload
+	if len(shown) > 4096 {
+		shown = shown[:4096]
+	}
+	return Result{Outputs: map[string]string{"status": strconv.Itoa(status), "body": mask(string(shown), call.Secrets)}}, nil
+}
+
+func emailRun(ctx context.Context, call Call) (Result, error) {
+	if call.Context.Kind() != "local" {
+		return Result{}, fail("uses", "context", "SMTP is sent from the local context.")
+	}
+	addr := text(call.Inputs, "host") + ":" + strconv.Itoa(integer(call.Inputs, "port"))
+	var auth smtp.Auth
+	if call.Inputs["password"] != nil {
+		password, err := secretValue(call, call.Inputs["password"])
+		if err != nil {
+			return Result{}, err
+		}
+		auth = smtp.PlainAuth("", text(call.Inputs, "username"), password, text(call.Inputs, "host"))
+	}
+	message := []byte("From: " + text(call.Inputs, "from") + "\r\nTo: " + text(call.Inputs, "to") + "\r\nSubject: " + text(call.Inputs, "subject") + "\r\n\r\n" + text(call.Inputs, "text") + "\r\n")
+	if err := smtp.SendMail(addr, auth, text(call.Inputs, "from"), []string{text(call.Inputs, "to")}, message); err != nil {
+		return Result{}, fail("host", "smtp", "The message was not accepted.")
+	}
+	return Result{}, nil
+}
+
+func gitRun(ctx context.Context, call Call) (Result, error) {
+	if url := text(call.Inputs, "url"); url != "" {
+		if strings.ContainsAny(url, " \t\r\n'\"`$") || (!strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "ssh://") && !strings.HasPrefix(url, "git@")) {
+			return Result{}, fail("url", "invalid", "The Git URL is not an https, ssh, or git@ reference.")
+		}
+	}
+	var argv []string
+	switch call.Module.Name {
+	case "clone":
+		argv = []string{"git", "clone", text(call.Inputs, "url"), text(call.Inputs, "destination")}
+		result, err := cli(ctx, call, argv, nil, nil)
+		if err != nil {
+			return result, err
+		}
+		if revision := text(call.Inputs, "revision"); revision != "" {
+			return cli(ctx, call, []string{"git", "-C", text(call.Inputs, "destination"), "checkout", "--detach", revision}, nil, nil)
+		}
+		return result, nil
+	case "fetch":
+		remote := textOr(call.Inputs, "remote", "origin")
+		argv = []string{"git", "-C", text(call.Inputs, "repository"), "fetch", remote}
+	case "tag":
+		argv = []string{"git", "-C", text(call.Inputs, "repository"), "tag"}
+		if message := text(call.Inputs, "message"); message != "" {
+			argv = append(argv, "-m", message)
+		}
+		argv = append(argv, text(call.Inputs, "name"))
+	case "push":
+		remote := textOr(call.Inputs, "remote", "origin")
+		argv = []string{"git", "-C", text(call.Inputs, "repository"), "push", remote, text(call.Inputs, "ref")}
+	}
+	return cli(ctx, call, argv, nil, nil)
+}
+
+func secretRun(ctx context.Context, call Call) (Result, error) {
+	value, err := secretValue(call, call.Inputs["value"])
+	if err != nil {
+		return Result{}, err
+	}
+	name := text(call.Inputs, "name")
+	if !regexpSafe(name) {
+		return Result{}, fail("name", "invalid", "The secret name contains unsupported characters.")
+	}
+	if call.Module.Name == "env" {
+		return Result{Env: map[string]string{name: value}}, nil
+	}
+	file, err := writeSecret(ctx, call, name, []byte(value))
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Outputs: map[string]string{"path": file}}, nil
+}
+
+func artifactRun(ctx context.Context, call Call) (Result, error) {
+	if call.Module.Name == "verify" {
+		body, err := call.Context.ReadFile(ctx, text(call.Inputs, "path"), 128<<20)
+		if err != nil {
+			return Result{}, fail("path", "path", "The file could not be read.")
+		}
+		sum := sha256.Sum256(body)
+		if hex.EncodeToString(sum[:]) != strings.ToLower(text(call.Inputs, "checksum")) {
+			return Result{}, fail("checksum", "provenance", "The checksum does not match.")
+		}
+		return Result{}, nil
+	}
+	if call.Files == nil {
+		return Result{}, fail("uses", "artifact_transport_unavailable", "Artifact modules use the runner transport, which is not connected.")
+	}
+	if call.Module.Name == "upload" {
+		if err := call.Files.Upload(ctx, text(call.Inputs, "path")); err != nil {
+			return Result{}, err
+		}
+		return Result{}, nil
+	}
+	if err := call.Files.Download(ctx, text(call.Inputs, "name"), text(call.Inputs, "destination")); err != nil {
+		return Result{}, err
+	}
+	return Result{Outputs: map[string]string{"path": text(call.Inputs, "destination")}}, nil
+}
+
+func textOr(inputs map[string]any, key, fallback string) string {
+	if value := text(inputs, key); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func safeToken(value string) string {
+	if value == "" {
+		return "attempt"
+	}
+	var b strings.Builder
+	for _, r := range value {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "attempt"
+	}
+	return b.String()
+}
+
+func regexpSafe(name string) bool {
+	if name == "" || strings.HasPrefix(name, "AFLOW_") {
+		return false
+	}
+	for _, r := range name {
+		if (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+	return true
+}

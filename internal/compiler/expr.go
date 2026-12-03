@@ -55,6 +55,21 @@ func (v exprValue) serialize() (string, error) {
 type exprEnv struct {
 	inputs map[string]exprValue
 	matrix map[string]exprValue
+	steps  map[string]map[string]exprValue
+}
+
+// RuntimeCondition evaluates a step if against outputs that already exist.
+// It is not used while a plan is compiled. Compile time still rejects steps.
+func RuntimeCondition(expr string, outputs map[string]map[string]string) (bool, error) {
+	env := exprEnv{steps: map[string]map[string]exprValue{}}
+	for id, values := range outputs {
+		env.steps[id] = map[string]exprValue{}
+		for name, value := range values {
+			env.steps[id][name] = exprValue{kind: "string", s: value}
+		}
+	}
+	ok, _, err := evalBool(expr, env)
+	return ok, err
 }
 
 type exprParser struct {
@@ -268,6 +283,31 @@ func (p *exprParser) parsePrimary() (exprValue, error) {
 	field, err := p.ident()
 	if err != nil {
 		return exprValue{}, err
+	}
+	if name == "steps" {
+		if p.env.steps == nil {
+			return exprValue{}, fmt.Errorf("steps is not available while the plan is compiled")
+		}
+		if !p.match(".") {
+			return exprValue{}, fmt.Errorf("write steps.id.outputs.name")
+		}
+		section, err := p.ident()
+		if err != nil || section != "outputs" || !p.match(".") {
+			return exprValue{}, fmt.Errorf("write steps.id.outputs.name")
+		}
+		output, err := p.ident()
+		if err != nil {
+			return exprValue{}, err
+		}
+		if p.peek('.') {
+			return exprValue{}, fmt.Errorf("write steps.id.outputs.name")
+		}
+		table := p.env.steps[field]
+		value, ok := table[output]
+		if !ok {
+			return exprValue{}, fmt.Errorf("steps.%s.outputs.%s is not defined", field, output)
+		}
+		return value, nil
 	}
 	if p.peek('.') {
 		return exprValue{}, fmt.Errorf("only one field is available")

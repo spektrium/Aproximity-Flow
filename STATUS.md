@@ -2,6 +2,34 @@
 
 Фазы 00–09 выполнены. Фазы 10–11 не начаты. Git-подключения и дистрибуция раннеров добавлены поверх текущего движка. Как поднять сервер: [README.md](README.md). Имена и границы — [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md).
 
+## Язык пайплайна версии 3 и модули — 2026-12-03
+
+Решение — [ADR 0019](docs/adr/0019-pipeline-language-v3.md). Спецификация — [docs/pipeline/v3/specification.md](docs/pipeline/v3/specification.md). Компилятор, очередь и протокол раннера не заменялись. Протокол остаётся 2. Новый сигнал — `module_abi`.
+
+Сделано:
+
+- Документ `version: 3` компилируется тем же снимком. Версии 1 и 2 сохраняют прежние digest. Шаг содержит `run` или `uses`.
+- `defaults` и хуки `before`, `after`, `finally`. Пустой список отключает унаследованный хук. `inherit: true` дополняет его. `after` только после успеха основной последовательности. `finally` имеет отдельный timeout и не заменяет прежнюю ошибку.
+- Реестр встроенных модулей 1.0.0: SSH, Docker, Compose, Ansible, Terraform, OpenTofu, файлы, HTTP, Git, секреты, артефакты, уведомления. `GET /api/v1/modules` отдаёт этот реестр. Страница Modules читает его.
+- Локальный контекст и SSH-контекст. Вложенный SSH отклонён. Потерянная удалённая команда остаётся `unknown` и не повторяется.
+- Раннер версии 3 держит контейнер и выполняет шаги по одному. Старый раннер с `module_abi` 0 версию 3 не получает.
+- Секрет в плане — ссылка. Файл секрета пишется вне workspace и удаляется при cleanup.
+
+Миграция `00019_module_abi.sql`. Сервер требует схему 19.
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| `go test ./internal/... ./cmd/...` | PASS |
+| `go test ./internal/compiler/ -run TestVersion1DigestStaysPut` | PASS. Digest `c5f34ede8e059cb7ecf5a0ccd5b229ded7ba48c274a487da17bef9fd5564e30d` не изменился |
+| Локальные хуки, граница shell, finally при ошибке, отмене и timeout, запрет повтора завершённого и unknown шага | PASS. `go test ./internal/executor/` |
+| SSH в процессе: ключ, неверный host key, SFTP upload, вложенный `run`, quoting, обрыв без повтора, секрет вне workspace, symlink | PASS. Настоящий docker, Ansible, Terraform, OpenTofu, Compose и registry в этой среде не запускались |
+| Docker, Compose, Ansible, Terraform, OpenTofu, внешний plugin на живом раннере | NOT RUN |
+| `go test -tags=integration` | NOT RUN в этом проходе |
+| `npm run typecheck`, `npm run lint`, `npm test` в `web/` | PASS. Vitest: 8 файлов, 15 тестов. Страница Modules в браузере не открывалась |
+| Редактор YAML с подсказками модулей и дерево шагов в инспекторе | NOT RUN. Каталог модулей добавлен, автодополнение редактора нет |
+
 ## Документы пайплайна и окно запуска — 2026-12-03
 
 Решение — [ADR 0018](docs/adr/0018-pipeline-definitions.md). Компилятор языка, протокол раннера и вход не переписывались.

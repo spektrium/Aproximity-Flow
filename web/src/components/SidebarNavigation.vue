@@ -77,7 +77,10 @@ const groups = computed(() => {
     ]),
     items('cicd', [
       section('pipelines', t('nav.pipelines'), 'pipeline', pipelines),
-      section('configuration', t('nav.configuration'), 'code', [path('yaml', t('polish.pipelineYaml'), 'file', '/configuration')]),
+      section('configuration', t('nav.configuration'), 'code', [
+        path('yaml', t('polish.pipelineYaml'), 'file', '/configuration'),
+        path('modules', t('polish.modules.title'), 'box', '/modules', route.name === 'modules'),
+      ]),
       path('artifacts', t('shell.items.artifacts'), 'box', '/artifacts'),
     ]),
     items('infrastructure', [

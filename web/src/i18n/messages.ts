@@ -2,6 +2,10 @@ export const messages = {
   en: {
     polish: {
       pipelineYaml: 'Pipeline YAML', integrations: 'Integrations', access: 'Users & access', settings: 'Settings',
+    modules: {
+      caption: 'Automation', title: 'Modules', summary: 'Built-in modules from the runner registry. External plugins appear only after an organization allowlist pins their digest.',
+      search: 'Search', all: 'All', empty: 'No module matches.', contexts: 'Contexts', effect: 'Side effect', inputs: 'Parameters', example: 'YAML', copy: 'Copy YAML', required: 'required', secret: 'secret',
+    },
       projectPipelines: 'Project pipelines', projectSettings: 'Project settings',
       pipelineGraph: 'Pipeline graph', graphView: 'Graph view', stages: 'Stages',
       fullscreenGraph: 'Fullscreen graph', fullscreenLogs: 'Fullscreen logs', exitFullscreen: 'Exit fullscreen',
@@ -561,6 +565,10 @@ export const messages = {
   ru: {
     polish: {
       pipelineYaml: 'YAML пайплайна', integrations: 'Интеграции', access: 'Пользователи и доступ', settings: 'Настройки',
+    modules: {
+      caption: 'Автоматизация', title: 'Модули', summary: 'Встроенные модули из реестра раннера. Внешний плагин появляется только после того, как организация зафиксирует его digest.',
+      search: 'Поиск', all: 'Все', empty: 'Нет подходящего модуля.', contexts: 'Контексты', effect: 'Побочный эффект', inputs: 'Параметры', example: 'YAML', copy: 'Копировать YAML', required: 'обязательный', secret: 'секрет',
+    },
       projectPipelines: 'Пайплайны проекта', projectSettings: 'Настройки проекта',
       pipelineGraph: 'Граф пайплайна', graphView: 'Вид графа', stages: 'Стадии',
       fullscreenGraph: 'Граф на весь экран', fullscreenLogs: 'Журнал на весь экран', exitFullscreen: 'Выйти из полноэкранного режима',

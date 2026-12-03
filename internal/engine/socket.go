@@ -20,6 +20,19 @@ func socketAllowed(jobProtected, runnerProtected bool, runnerTags []string, trig
 	return true
 }
 
+// runnerModuleMatch keeps a version 3 plan away from a runner that has not
+// advertised module ABI 1. Older plans do not carry compiler version 3.
+func runnerModuleMatch() string {
+	return `
+AND (
+	NOT EXISTS (
+		SELECT 1 FROM pipeline_snapshots snap
+		WHERE snap.id = pr.snapshot_id AND snap.compiler_version = '3'
+	)
+	OR $4::int >= 1
+)`
+}
+
 func containsTag(tags []string, want string) bool {
 	for _, tag := range tags {
 		if tag == want {

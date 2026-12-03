@@ -492,17 +492,19 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		Protocol        int    `json:"protocol"`
 		Draining        bool   `json:"draining"`
 		ExecutorHealthy *bool  `json:"executor_healthy"`
+		ModuleABI       *int   `json:"module_abi"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if err := h.Store.HeartbeatSession(r.Context(), token, body.Version, body.Protocol, body.Draining, body.ExecutorHealthy); err != nil {
+	if err := h.Store.HeartbeatSession(r.Context(), token, body.Version, body.Protocol, body.Draining, body.ExecutorHealthy, body.ModuleABI); err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	if body.Protocol == CurrentProtocolVersion {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"protocol_min": ProtocolVersion, "protocol_max": CurrentProtocolVersion, "compatible": true,
+			"module_abi_max":    1,
 			"heartbeat_seconds": int(h.Store.heartbeatEvery() / time.Second), "lease_ttl_seconds": int(h.Store.leaseFor() / time.Second),
 			"maintenance": h.Draining != nil && h.Draining.Load(), "server_version": buildinfo.Version,
 		})

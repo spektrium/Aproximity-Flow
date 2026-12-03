@@ -1,0 +1,24 @@
+# before runs first. after runs only after the main steps succeed.
+# finally is attempted on success, failure, cancellation, and timeout.
+# An empty hook list disables the inherited hook.
+# Prerequisites: module ABI 1.
+# Expected result: marker contains before, main, after, and finally, in that order.
+# Limitations: finally does not run when the runner process or the host disappears.
+version: 3
+name: Hooks
+defaults:
+  image: alpine:3.22
+  before:
+    - name: Before
+      run: echo before >> marker
+  after:
+    - name: After
+      run: echo after >> marker
+  finally:
+    - name: Finally
+      run: echo finally >> marker
+jobs:
+  work:
+    steps:
+      - name: Main
+        run: echo main >> marker

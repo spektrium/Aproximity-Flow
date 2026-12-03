@@ -1,0 +1,641 @@
+package executor
+
+import (
+	"context"
+	"os"
+	"strings"
+	"time"
+
+	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/modules"
+	"aproximity.dev/flow/internal/runctx"
+)
+
+// Plan is one version 3 job. Secrets are values already resolved for this run.
+// They are not written into records or events.
+type Plan struct {
+	Steps          []compiler.Step
+	Env            map[string]string
+	Locked         map[string]struct{}
+	Shell          string
+	Workdir        string
+	FinallyTimeout time.Duration
+	Secrets        map[string]string
+	Prior          []StepState
+	Plugins        string
+	Files          modules.Artifacts
+}
+
+// StepState is durable metadata for one step. A finished step is not repeated.
+type StepState struct {
+	ID         string
+	Parent     string
+	Phase      string
+	Module     string
+	Version    string
+	Context    string
+	Status     string
+	ExitCode   int
+	SideEffect string
+	Recovery   string
+	Outputs    map[string]string
+	Sensitive  map[string]bool
+	Error      string
+	Started    time.Time
+	Finished   time.Time
+}
+
+// Event is one structured log line. It does not carry secret values.
+type Event struct {
+	Sequence int
+	Kind     string
+	Step     string
+	Module   string
+	Version  string
+	Context  string
+	Message  string
+}
+
+// Report is the job outcome. Unknown means a side effect may have happened.
+type Report struct {
+	Status  string
+	Error   string
+	Records []StepState
+	Outputs map[string]string
+	Events  []Event
+}
+
+type planRun struct {
+	plan     Plan
+	ctx      runctx.Context
+	outputs  map[string]map[string]string
+	prior    map[string]StepState
+	records  []StepState
+	events   []Event
+	seq      int
+	env      map[string]string
+	primary  string
+	finalErr string
+}
+
+// RunPlan executes a compiled version 3 job in order.
+// After runs only when the main sequence succeeded.
+// Finally is attempted on success, failure, cancellation, and timeout.
+// A finally error does not replace an earlier error.
+func RunPlan(ctx context.Context, base runctx.Context, plan Plan) Report {
+	run := &planRun{
+		plan:    plan,
+		ctx:     base,
+		outputs: map[string]map[string]string{},
+		prior:   map[string]StepState{},
+		env:     cloneMap(plan.Env),
+	}
+	for _, state := range plan.Prior {
+		run.prior[state.ID] = state
+		if state.Status == "succeeded" {
+			run.keepOutputs(state)
+		}
+	}
+	if run.env == nil {
+		run.env = map[string]string{}
+	}
+	primary, after, finally := splitPhases(plan.Steps)
+	run.emit("hook", "started", "before", "", "", "")
+	status, message := run.sequence(ctx, primary)
+	run.emit("hook", "completed", "before", "", "", status)
+	if status == "succeeded" {
+		run.emit("hook", "started", "after", "", "", "")
+		afterStatus, afterMessage := run.sequence(ctx, after)
+		run.emit("hook", "completed", "after", "", "", afterStatus)
+		if afterStatus != "succeeded" {
+			status, message = afterStatus, afterMessage
+		}
+	}
+	run.primary = message
+	finalCtx := context.WithoutCancel(ctx)
+	timeout := plan.FinallyTimeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	if timeout > 30*time.Minute {
+		timeout = 30 * time.Minute
+	}
+	finalCtx, cancel := context.WithTimeout(finalCtx, timeout)
+	defer cancel()
+	run.emit("hook", "started", "finally", "", "", "")
+	finalStatus, finalMessage := run.sequence(finalCtx, finally)
+	run.emit("hook", "completed", "finally", "", "", finalStatus)
+	if finalStatus != "succeeded" && finalStatus != "" {
+		run.finalErr = finalMessage
+	}
+	switch {
+	case status == "unknown":
+		message = firstText(message, "a step ended in an unknown state")
+		if run.finalErr != "" {
+			message += "; finally also failed: " + run.finalErr
+		}
+	case status == "canceled":
+		message = firstText(message, "the job was canceled")
+		if run.finalErr != "" {
+			message += "; finally also failed: " + run.finalErr
+		}
+	case status == "failed":
+		message = firstText(message, "a step failed")
+		if run.finalErr != "" {
+			message += "; finally also failed: " + run.finalErr
+		}
+	case finalStatus == "unknown":
+		status = "unknown"
+		message = "finally ended in an unknown state"
+	case finalStatus == "failed" || finalStatus == "canceled":
+		status = "failed"
+		message = "finally failed: " + finalMessage
+	default:
+		status = "succeeded"
+		message = ""
+	}
+	outputs := map[string]string{}
+	for _, step := range plan.Steps {
+		for _, output := range step.OutputDecls {
+			if output.Sensitive {
+				continue
+			}
+			if value, ok := run.outputs[step.ID][output.Name]; ok {
+				outputs[output.Name] = value
+			}
+		}
+	}
+	return Report{Status: status, Error: message, Records: run.records, Outputs: outputs, Events: run.events}
+}
+
+func (run *planRun) sequence(ctx context.Context, steps []compiler.Step) (string, string) {
+	for _, step := range steps {
+		if ctx.Err() != nil {
+			return "canceled", "the job was canceled"
+		}
+		status, message := run.one(ctx, step)
+		if status == "succeeded" || status == "skipped" {
+			continue
+		}
+		if step.ContinueOnError && status == "failed" {
+			continue
+		}
+		return status, message
+	}
+	return "succeeded", ""
+}
+
+func (run *planRun) one(ctx context.Context, step compiler.Step) (string, string) {
+	if step.Skip {
+		run.record(step, "skipped", 0, "condition", nil, nil)
+		run.emit("step", "skipped", step.ExecutionID, step.Uses, step.ModuleVersion, step.Context)
+		return "skipped", ""
+	}
+	if step.IfRuntime {
+		ok, err := compiler.RuntimeCondition(step.IfExpr, run.outputs)
+		if err != nil || !ok {
+			reason := "condition"
+			if err != nil {
+				reason = err.Error()
+			}
+			run.record(step, "skipped", 0, reason, nil, nil)
+			run.emit("step", "skipped", step.ExecutionID, step.Uses, step.ModuleVersion, step.Context)
+			return "skipped", ""
+		}
+	}
+	if prior, ok := run.prior[step.ExecutionID]; ok && prior.Status != "" && prior.Status != "started" {
+		run.records = append(run.records, prior)
+		run.keepOutputs(prior)
+		run.emit("step", "skipped", step.ExecutionID, step.Uses, step.ModuleVersion, "already "+prior.Status)
+		if prior.Status == "succeeded" || prior.Status == "skipped" {
+			return "skipped", ""
+		}
+		return prior.Status, prior.Error
+	}
+	if prior, ok := run.prior[step.ExecutionID]; ok && prior.Status == "started" {
+		effect := step.SideEffect
+		if effect == "" {
+			effect = prior.SideEffect
+		}
+		if effect == "write" || effect == "unknown" {
+			state := prior
+			state.Status = "unknown"
+			state.Recovery = "not_rerun"
+			state.Error = "the step had started and its result is unknown"
+			run.records = append(run.records, state)
+			return "unknown", state.Error
+		}
+	}
+	run.emit("step", "started", step.ExecutionID, step.Uses, step.ModuleVersion, step.Context)
+	if step.Uses != "" {
+		run.emit("step", "module_resolved", step.ExecutionID, step.Uses, step.ModuleVersion, step.ModuleDigest)
+	}
+	started := time.Now()
+	if step.Action == "run" || (step.Action == "" && step.Run != "") {
+		return run.shell(ctx, step, started)
+	}
+	if step.Uses == "ssh.session" {
+		return run.session(ctx, step, started)
+	}
+	if step.Action == "component" || (len(step.Children) > 0 && step.Uses != "ssh.session") {
+		status, message := run.sequence(ctx, phaseChildren(step.Children, false))
+		if status == "succeeded" {
+			status, message = run.nestedFinally(ctx, step)
+		} else {
+			_, _ = run.nestedFinally(ctx, step)
+		}
+		run.finish(step, status, 0, message, nil, nil, started)
+		return status, message
+	}
+	return run.module(ctx, step, started)
+}
+
+func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.Time) (string, string) {
+	env := run.stepEnv(step)
+	outputFile := ""
+	if len(step.OutputDecls) > 0 {
+		file, err := os.CreateTemp("", "aflow-output-*")
+		if err != nil {
+			run.finish(step, "failed", 0, "could not create the output file", nil, nil, started)
+			return "failed", "could not create the output file"
+		}
+		outputFile = file.Name()
+		file.Close()
+		defer os.Remove(outputFile)
+		env["AFLOW_OUTPUT"] = outputFile
+	}
+	shell := step.Shell
+	if shell == "" {
+		shell = run.plan.Shell
+	}
+	if shell == "" {
+		shell = "sh"
+	}
+	timeout := time.Duration(step.StepTimeout) * time.Second
+	ran, err := run.ctx.Execute(ctx, runctx.Exec{Shell: shell, Script: step.Run, Dir: firstText(step.Workdir, run.plan.Workdir), Env: env, Timeout: timeout})
+	if ctx.Err() != nil {
+		run.finish(step, "canceled", ran.ExitCode, "the job was canceled", nil, nil, started)
+		return "canceled", "the job was canceled"
+	}
+	if ran.Unknown || (err != nil && ran.ExitCode == 0 && !step.ContinueOnError) {
+		run.finish(step, "unknown", ran.ExitCode, "the command result is unknown", nil, nil, started)
+		return "unknown", "the command result is unknown"
+	}
+	if ran.ExitCode != 0 {
+		run.finish(step, "failed", ran.ExitCode, "the command failed", nil, nil, started)
+		return "failed", "the command failed"
+	}
+	outputs, sensitive := readOutputFile(outputFile, step.OutputDecls)
+	run.keep(step.ID, outputs)
+	run.finish(step, "succeeded", 0, "", outputs, sensitive, started)
+	return "succeeded", ""
+}
+
+func (run *planRun) module(ctx context.Context, step compiler.Step, started time.Time) (string, string) {
+	module, ok := modules.Find(step.Uses)
+	if !ok && strings.HasPrefix(step.Uses, "ext.") {
+		module = modules.Descriptor{Namespace: "ext", Name: strings.TrimPrefix(step.Uses, "ext."), Version: step.ModuleVersion, Contexts: []string{"local"}, SideEffect: "unknown", Pinned: step.ModuleDigest}
+	}
+	if module.ID() != step.Uses && !strings.HasPrefix(step.Uses, "ext.") {
+		run.finish(step, "failed", 0, "the pinned module is not available", nil, nil, started)
+		return "failed", "the pinned module is not available"
+	}
+	inputs, err := resolveStepInputs(step.With, run.outputs)
+	if err != nil {
+		run.finish(step, "failed", 0, err.Error(), nil, nil, started)
+		return "failed", err.Error()
+	}
+	secrets := map[string]string{}
+	for _, ref := range step.SecretRefs {
+		value, ok := run.plan.Secrets[ref.Name]
+		if !ok {
+			run.finish(step, "failed", 0, "secret "+ref.Name+" is not available for this run", nil, nil, started)
+			return "failed", "secret " + ref.Name + " is not available for this run"
+		}
+		secrets[ref.Name] = value
+	}
+	call := modules.Call{
+		Module: module, Inputs: inputs, Secrets: secrets, Env: run.stepEnv(step),
+		Workdir: firstText(step.Workdir, run.plan.Workdir), Context: run.ctx, Plugins: run.plan.Plugins, Files: run.plan.Files,
+	}
+	timeout := time.Duration(step.StepTimeout) * time.Second
+	moduleCtx := ctx
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		moduleCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	result, err := modules.Execute(moduleCtx, call)
+	if ctx.Err() != nil {
+		status := "canceled"
+		if result.Unknown || step.SideEffect == "write" || step.SideEffect == "unknown" {
+			status = "unknown"
+		}
+		run.finish(step, status, result.ExitCode, "the job was canceled", nil, nil, started)
+		return status, "the job was canceled"
+	}
+	if result.Unknown {
+		run.finish(step, "unknown", result.ExitCode, "the module result is unknown", nil, nil, started)
+		return "unknown", "the module result is unknown"
+	}
+	if err != nil {
+		run.finish(step, "failed", result.ExitCode, err.Error(), nil, nil, started)
+		return "failed", err.Error()
+	}
+	sensitive := map[string]bool{}
+	for _, decl := range step.OutputDecls {
+		if decl.Sensitive {
+			sensitive[decl.Name] = true
+		}
+	}
+	run.keep(step.ID, result.Outputs)
+	run.publish(result.Env)
+	run.finish(step, "succeeded", result.ExitCode, "", result.Outputs, sensitive, started)
+	return "succeeded", ""
+}
+
+func (run *planRun) session(ctx context.Context, step compiler.Step, started time.Time) (string, string) {
+	module, _ := modules.Find("ssh.session")
+	inputs, err := resolveStepInputs(step.With, run.outputs)
+	if err != nil {
+		run.finish(step, "failed", 0, err.Error(), nil, nil, started)
+		return "failed", err.Error()
+	}
+	secrets := map[string]string{}
+	for _, ref := range step.SecretRefs {
+		value, ok := run.plan.Secrets[ref.Name]
+		if !ok {
+			run.finish(step, "failed", 0, "secret "+ref.Name+" is not available for this run", nil, nil, started)
+			return "failed", "secret " + ref.Name + " is not available for this run"
+		}
+		secrets[ref.Name] = value
+	}
+	remote, err := modules.OpenSession(ctx, modules.Call{Module: module, Inputs: inputs, Secrets: secrets, Context: run.ctx})
+	if err != nil {
+		run.finish(step, "failed", 0, err.Error(), nil, nil, started)
+		return "failed", err.Error()
+	}
+	run.emit("context", "opened", step.ExecutionID, "ssh.session", step.ModuleVersion, "ssh")
+	previous := run.ctx
+	run.ctx = remote
+	status, message := run.sequence(ctx, phaseChildren(step.Children, false))
+	if status != "succeeded" {
+		_, _ = run.nestedFinally(context.WithoutCancel(ctx), step)
+	} else {
+		status, message = run.nestedFinally(ctx, step)
+	}
+	run.ctx = previous
+	_ = remote.Cleanup(context.WithoutCancel(ctx))
+	run.emit("context", "closed", step.ExecutionID, "ssh.session", step.ModuleVersion, "ssh")
+	run.finish(step, status, 0, message, nil, nil, started)
+	return status, message
+}
+
+func (run *planRun) nestedFinally(ctx context.Context, step compiler.Step) (string, string) {
+	children := phaseChildren(step.Children, true)
+	if len(children) == 0 {
+		return "succeeded", ""
+	}
+	timeout := 5 * time.Minute
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	return run.sequence(ctx, children)
+}
+
+func (run *planRun) stepEnv(step compiler.Step) map[string]string {
+	env := cloneMap(run.env)
+	for key, value := range step.Env {
+		if locked(run, key) {
+			continue
+		}
+		if strings.Contains(value, "steps.") && strings.Contains(value, ".outputs.") {
+			binding := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(value, "${{"), "}}"))
+			parts := strings.Split(binding, ".")
+			if len(parts) == 4 {
+				env[key] = run.outputs[parts[1]][parts[3]]
+				continue
+			}
+		}
+		env[key] = value
+	}
+	for _, binding := range step.Bindings {
+		if binding.Name == "" || locked(run, binding.Name) {
+			continue
+		}
+		env[binding.Name] = run.outputs[binding.Step][binding.Output]
+	}
+	if run.plan.Workdir != "" && env["PWD"] == "" {
+		env["PWD"] = run.plan.Workdir
+	}
+	return env
+}
+
+func (run *planRun) publish(env map[string]string) {
+	for key, value := range env {
+		if locked(run, key) || !publishable(key) || strings.ContainsAny(value, "\x00\r\n") {
+			continue
+		}
+		run.env[key] = value
+	}
+}
+
+func (run *planRun) keep(id string, outputs map[string]string) {
+	if id == "" || len(outputs) == 0 {
+		return
+	}
+	if run.outputs[id] == nil {
+		run.outputs[id] = map[string]string{}
+	}
+	for key, value := range outputs {
+		run.outputs[id][key] = value
+	}
+}
+
+func (run *planRun) keepOutputs(state StepState) {
+	run.keep(state.ID, state.Outputs)
+}
+
+func (run *planRun) finish(step compiler.Step, status string, exit int, message string, outputs map[string]string, sensitive map[string]bool, started time.Time) {
+	public := map[string]string{}
+	for key, value := range outputs {
+		if sensitive[key] {
+			continue
+		}
+		public[key] = value
+	}
+	run.records = append(run.records, StepState{
+		ID: step.ExecutionID, Parent: step.ParentID, Phase: step.Phase, Module: step.Uses, Version: step.ModuleVersion,
+		Context: step.Context, Status: status, ExitCode: exit, SideEffect: step.SideEffect, Outputs: public,
+		Sensitive: sensitive, Error: message, Started: started, Finished: time.Now(),
+	})
+	kind := "completed"
+	switch status {
+	case "failed":
+		kind = "failed"
+	case "skipped":
+		kind = "skipped"
+	case "unknown":
+		kind = "failed"
+	}
+	run.emit("step", kind, step.ExecutionID, step.Uses, step.ModuleVersion, step.Context)
+}
+
+func (run *planRun) record(step compiler.Step, status string, exit int, message string, outputs map[string]string, sensitive map[string]bool) {
+	run.finish(step, status, exit, message, outputs, sensitive, time.Now())
+}
+
+func (run *planRun) emit(group, kind, step, module, version, message string) {
+	run.seq++
+	run.events = append(run.events, Event{Sequence: run.seq, Kind: group + "." + kind, Step: step, Module: module, Version: version, Context: message})
+}
+
+func splitPhases(steps []compiler.Step) (primary, after, finally []compiler.Step) {
+	for _, step := range steps {
+		switch step.Phase {
+		case "after":
+			after = append(after, step)
+		case "finally":
+			finally = append(finally, step)
+		default:
+			primary = append(primary, step)
+		}
+	}
+	return primary, after, finally
+}
+
+func phaseChildren(steps []compiler.Step, finally bool) []compiler.Step {
+	var out []compiler.Step
+	for _, step := range steps {
+		if finally == (step.Phase == "finally") {
+			out = append(out, step)
+		}
+	}
+	return out
+}
+
+func resolveStepInputs(value map[string]any, outputs map[string]map[string]string) (map[string]any, error) {
+	resolved, err := resolveValue(value, outputs)
+	if err != nil {
+		return nil, err
+	}
+	typed, _ := resolved.(map[string]any)
+	if typed == nil {
+		typed = map[string]any{}
+	}
+	return typed, nil
+}
+
+func resolveValue(value any, outputs map[string]map[string]string) (any, error) {
+	switch typed := value.(type) {
+	case map[string]any:
+		step, _ := typed["$step"].(string)
+		output, _ := typed["$output"].(string)
+		if step != "" && output != "" {
+			table := outputs[step]
+			got, ok := table[output]
+			if !ok {
+				return nil, errText("step " + step + " has no output " + output)
+			}
+			return got, nil
+		}
+		out := map[string]any{}
+		for key, child := range typed {
+			next, err := resolveValue(child, outputs)
+			if err != nil {
+				return nil, err
+			}
+			out[key] = next
+		}
+		return out, nil
+	case []any:
+		out := make([]any, len(typed))
+		for i, child := range typed {
+			next, err := resolveValue(child, outputs)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = next
+		}
+		return out, nil
+	default:
+		return value, nil
+	}
+}
+
+type errText string
+
+func (e errText) Error() string { return string(e) }
+
+func readOutputFile(path string, decls []compiler.OutputDecl) (map[string]string, map[string]bool) {
+	if path == "" {
+		return nil, nil
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil
+	}
+	want := map[string]compiler.OutputDecl{}
+	for _, decl := range decls {
+		want[decl.Name] = decl
+	}
+	outputs := map[string]string{}
+	sensitive := map[string]bool{}
+	for _, line := range strings.Split(string(body), "\n") {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		decl, known := want[key]
+		if !known || strings.ContainsAny(value, "\r\n") {
+			continue
+		}
+		outputs[key] = value
+		if decl.Sensitive {
+			sensitive[key] = true
+		}
+	}
+	return outputs, sensitive
+}
+
+func locked(run *planRun, key string) bool {
+	if strings.HasPrefix(key, "AFLOW_") && key != "AFLOW_SSH_CONFIG" {
+		return true
+	}
+	_, ok := run.plan.Locked[key]
+	return ok
+}
+
+func publishable(key string) bool {
+	if key == "DOCKER_CONFIG" || key == "GIT_SSH_COMMAND" || key == "AFLOW_SSH_CONFIG" {
+		return true
+	}
+	if key == "" || strings.HasPrefix(key, "AFLOW_") {
+		return false
+	}
+	for i, r := range key {
+		if i == 0 && (r < 'A' || r > 'Z') && r != '_' {
+			return false
+		}
+		if (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneMap(values map[string]string) map[string]string {
+	out := make(map[string]string, len(values))
+	for key, value := range values {
+		out[key] = value
+	}
+	return out
+}
+
+func firstText(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}

@@ -1,0 +1,21 @@
+# docker.build in the job container requests the docker-socket tag.
+# The tag does not mount the socket. The existing trusted-runner policy still decides.
+# Nested under ssh.session, the same module uses the remote daemon and does not request the local socket.
+# Prerequisites: module ABI 1. A local build also needs a protected runner, trusted-docker, and AFLOW_TRUSTED_DOCKER.
+# Required tools: docker in the job image, or on the remote host for an SSH context.
+# Credentials: none in this file. Registry passwords use docker.login and a secret reference.
+# Expected result: the compiled plan pins docker.build 1.0.0 and its digest.
+# Limitations: this example does not push. Multi-platform load is rejected. Secrets are not build arguments.
+version: 3
+name: Image
+jobs:
+  build:
+    image: alpine:3.22
+    steps:
+      - id: image
+        name: Build
+        uses: docker.build@1
+        with:
+          context: .
+          tags:
+            - registry.example.com/app:1

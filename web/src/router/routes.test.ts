@@ -21,6 +21,7 @@ describe('production routes', () => {
       '/projects/import',
       '/projects/:id/settings',
       '/configuration',
+      '/modules',
       '/pipelines',
       '/pipelines/:id',
       '/jobs/:id',

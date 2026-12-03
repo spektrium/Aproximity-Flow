@@ -56,35 +56,105 @@ type Snapshot struct {
 	Inputs          []ResolvedInput `json:"inputs,omitempty"`
 }
 
+// JobOutput is one value a version 3 job exports to jobs that need it.
+// The plan stores the source step, not the runtime value.
+type JobOutput struct {
+	Name       string `json:"name"`
+	FromStep   string `json:"from_step"`
+	FromOutput string `json:"from_output"`
+	Type       string `json:"type"`
+	Sensitive  bool   `json:"sensitive,omitempty"`
+}
+
+// SecretRef names a project secret a step may read. The value is not stored.
+type SecretRef struct {
+	Name  string `json:"name"`
+	Input string `json:"input,omitempty"`
+}
+
+// Binding is a runtime environment value taken from an earlier output.
+type Binding struct {
+	Name   string `json:"name"`
+	Step   string `json:"step,omitempty"`
+	Output string `json:"output,omitempty"`
+	Job    string `json:"job,omitempty"`
+}
+
+// OutputDecl is the schema of one step output.
+type OutputDecl struct {
+	Name      string `json:"name"`
+	Type      string `json:"type"`
+	Sensitive bool   `json:"sensitive,omitempty"`
+}
+
+// Retry is an explicit execution retry. It is rejected for side-effecting modules.
+type Retry struct {
+	Attempts     int `json:"attempts"`
+	DelaySeconds int `json:"delay_seconds,omitempty"`
+}
+
 // Job is one isolated container in the DAG.
 type Job struct {
-	Name           string   `json:"name"`
-	Stage          string   `json:"stage"`
-	Image          string   `json:"image"`
-	Tags           []string `json:"tags"`
-	TimeoutSeconds int      `json:"timeout_seconds"`
-	Needs          []string `json:"needs"`
-	Manual         bool     `json:"manual"`
-	Optional       bool     `json:"optional"`
-	AllowFailure   bool     `json:"allow_failure"`
-	Steps          []Step   `json:"steps"`
-	Artifacts      []string `json:"artifacts"`
-	Dotenv         []string `json:"dotenv,omitempty"`
-	Display        string   `json:"display_name,omitempty"`
-	Description    string   `json:"description,omitempty"`
-	Confirmation   string   `json:"confirmation,omitempty"`
-	Skip           bool     `json:"skip,omitempty"`
-	SkipReason     string   `json:"skip_reason,omitempty"`
+	Name                  string            `json:"name"`
+	Stage                 string            `json:"stage"`
+	Image                 string            `json:"image"`
+	Tags                  []string          `json:"tags"`
+	TimeoutSeconds        int               `json:"timeout_seconds"`
+	Needs                 []string          `json:"needs"`
+	Manual                bool              `json:"manual"`
+	Optional              bool              `json:"optional"`
+	AllowFailure          bool              `json:"allow_failure"`
+	Steps                 []Step            `json:"steps"`
+	Artifacts             []string          `json:"artifacts"`
+	Dotenv                []string          `json:"dotenv,omitempty"`
+	Display               string            `json:"display_name,omitempty"`
+	Description           string            `json:"description,omitempty"`
+	Confirmation          string            `json:"confirmation,omitempty"`
+	Skip                  bool              `json:"skip,omitempty"`
+	SkipReason            string            `json:"skip_reason,omitempty"`
+	Language              string            `json:"language,omitempty"`
+	Env                   map[string]string `json:"env,omitempty"`
+	Shell                 string            `json:"shell,omitempty"`
+	Workdir               string            `json:"workdir,omitempty"`
+	FinallyTimeoutSeconds int               `json:"finally_timeout_seconds,omitempty"`
+	Outputs               []JobOutput       `json:"outputs,omitempty"`
+	Capabilities          []string          `json:"capabilities,omitempty"`
 }
 
 // Step is one command inside a job. Steps share that job's container.
 // Version 1 runs every step in one shell. Env is set by the runner and is not
 // concatenated into Run.
 type Step struct {
-	Name string            `json:"name"`
-	Run  string            `json:"run"`
-	ID   string            `json:"id,omitempty"`
-	Env  map[string]string `json:"env,omitempty"`
+	Name            string            `json:"name"`
+	Run             string            `json:"run"`
+	ID              string            `json:"id,omitempty"`
+	Env             map[string]string `json:"env,omitempty"`
+	Phase           string            `json:"phase,omitempty"`
+	Action          string            `json:"action,omitempty"`
+	Uses            string            `json:"uses,omitempty"`
+	ModuleVersion   string            `json:"module_version,omitempty"`
+	ModuleDigest    string            `json:"module_digest,omitempty"`
+	With            map[string]any    `json:"with,omitempty"`
+	SecretRefs      []SecretRef       `json:"secret_refs,omitempty"`
+	Workdir         string            `json:"workdir,omitempty"`
+	StepTimeout     int               `json:"step_timeout_seconds,omitempty"`
+	IfExpr          string            `json:"if,omitempty"`
+	IfRuntime       bool              `json:"if_runtime,omitempty"`
+	ContinueOnError bool              `json:"continue_on_error,omitempty"`
+	Retry           *Retry            `json:"retry,omitempty"`
+	OutputDecls     []OutputDecl      `json:"output_decls,omitempty"`
+	Bindings        []Binding         `json:"bindings,omitempty"`
+	ParentID        string            `json:"parent_id,omitempty"`
+	ExecutionID     string            `json:"execution_id,omitempty"`
+	Context         string            `json:"context,omitempty"`
+	SideEffect      string            `json:"side_effect,omitempty"`
+	RetrySafe       bool              `json:"retry_safe,omitempty"`
+	Children        []Step            `json:"children,omitempty"`
+	Shell           string            `json:"shell,omitempty"`
+	Line            int               `json:"line,omitempty"`
+	File            string            `json:"file,omitempty"`
+	Skip            bool              `json:"skip,omitempty"`
+	Capabilities    []string          `json:"capabilities,omitempty"`
 }
 
 // Warning is a non-fatal compiler finding.
@@ -152,6 +222,9 @@ func compile(source []byte, templates map[string][]byte, inputs map[string]json.
 	}
 	if version == 2 {
 		return compileV2(doc, source, inputs)
+	}
+	if version == 3 {
+		return compileV3(doc, source, CompileOptions{Inputs: inputs})
 	}
 	if len(inputs) > 0 {
 		return Snapshot{}, fail("inputs", doc.Line, "invalid", "Inputs are available on pipeline version 2.")
@@ -1194,7 +1267,7 @@ func readVersion(doc *yaml.Node) (int, error) {
 	}
 	item, ok := index(pairs)["version"]
 	if !ok {
-		return 0, failSuggest("version", doc.Line, doc.Column, "required", "Set version to 1 or 2.", "Version 1 is the original document. Version 2 is the pipeline language.")
+		return 0, failSuggest("version", doc.Line, doc.Column, "required", "Set version to 1, 2, or 3.", "Version 1 is the original document. Version 2 and 3 are the pipeline language.")
 	}
 	node := resolve(item.node)
 	if node.Kind != yaml.ScalarNode || node.Tag != "!!int" {
@@ -1205,8 +1278,10 @@ func readVersion(doc *yaml.Node) (int, error) {
 		return 1, nil
 	case "2":
 		return 2, nil
+	case "3":
+		return 3, nil
 	default:
-		return 0, failSuggest("version", node.Line, node.Column, "unknown_version", "This server compiles pipeline language 1 and 2.", "Use version: 2 for the current language.")
+		return 0, failSuggest("version", node.Line, node.Column, "unknown_version", "This server compiles pipeline language 1, 2, and 3.", "Use version: 3 for modules. Version 1 and 2 keep their previous meaning.")
 	}
 }
 
