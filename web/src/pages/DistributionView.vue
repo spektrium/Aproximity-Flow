@@ -22,6 +22,13 @@ const distributionURL = ref('')
 const manifestURL = ref('')
 const channel = ref('stable')
 const image = ref('')
+const registry = ref('')
+const aptURL = ref('')
+const aptDistribution = ref('')
+const aptComponent = ref('')
+const aptKeyURL = ref('')
+const aptFingerprint = ref('')
+const aptPackage = ref('')
 const token = ref('')
 const osName = ref('linux')
 const arch = ref('amd64')
@@ -43,6 +50,13 @@ async function load() {
     manifestURL.value = result.body.manifest_url || ''
     channel.value = result.body.channel || 'stable'
     image.value = result.body.image || ''
+    registry.value = result.body.registry || ''
+    aptURL.value = result.body.apt_url || ''
+    aptDistribution.value = result.body.apt_distribution || ''
+    aptComponent.value = result.body.apt_component || ''
+    aptKeyURL.value = result.body.apt_key_url || ''
+    aptFingerprint.value = result.body.apt_fingerprint || ''
+    aptPackage.value = result.body.apt_package || ''
   } catch {
     error.value = errorText('network')
   } finally {
@@ -60,6 +74,13 @@ async function save() {
   if (!view.value.managed.manifest_url) body.manifest_url = manifestURL.value
   if (!view.value.managed.channel) body.channel = channel.value
   if (!view.value.managed.image) body.image = image.value
+  if (!view.value.managed.registry) body.registry = registry.value
+  if (!view.value.managed.apt_url) body.apt_url = aptURL.value
+  if (!view.value.managed.apt_distribution) body.apt_distribution = aptDistribution.value
+  if (!view.value.managed.apt_component) body.apt_component = aptComponent.value
+  if (!view.value.managed.apt_key_url) body.apt_key_url = aptKeyURL.value
+  if (!view.value.managed.apt_fingerprint) body.apt_fingerprint = aptFingerprint.value
+  if (!view.value.managed.apt_package) body.apt_package = aptPackage.value
   if (!view.value.managed.token && token.value) body.token = token.value
   try {
     const result = await saveDistribution(csrf.value, body)
@@ -98,6 +119,17 @@ async function grant() {
   }
 }
 
+function distributionState(value: DistributionView) {
+  if (value.available) return 'distribution.verified'
+  switch (value.detail) {
+    case 'distribution_unavailable': return 'distribution.unreachable'
+    case 'invalid_signature': return 'distribution.invalidSignature'
+    case 'missing_artifact': return 'distribution.missingArtifact'
+    case 'incompatible': return 'distribution.incompatible'
+    default: return value.distribution_url || value.apt_url || value.image ? 'distribution.configured' : 'distribution.unavailable'
+  }
+}
+
 async function copy(value: string) {
   try { await navigator.clipboard.writeText(value) } catch { error.value = t('redesign.copyError') }
 }
@@ -120,7 +152,7 @@ async function copy(value: string) {
           v-if="view"
           class="badge"
           :data-tone="view.available ? 'success' : 'failure'"
-        >{{ view.available ? t('distribution.available') : t('distribution.unavailable') }}</span>
+        >{{ t(distributionState(view)) }}</span>
       </header>
       <p
         v-if="error"
@@ -186,8 +218,79 @@ async function copy(value: string) {
                 :disabled="view.managed.channel"
               >
                 <option value="stable">stable</option>
+                <option value="testing">testing</option>
                 <option value="beta">beta</option>
               </select>
+            </label>
+            <label
+              class="field"
+              for="dist-registry"
+            ><span>{{ t('distribution.registry') }}</span>
+              <input
+                id="dist-registry"
+                v-model="registry"
+                :disabled="view.managed.registry"
+              >
+            </label>
+            <label
+              class="field"
+              for="dist-apt"
+            ><span>{{ t('distribution.aptUrl') }}</span>
+              <input
+                id="dist-apt"
+                v-model="aptURL"
+                :disabled="view.managed.apt_url"
+              >
+            </label>
+            <label
+              class="field"
+              for="dist-apt-dist"
+            ><span>{{ t('distribution.aptDistribution') }}</span>
+              <input
+                id="dist-apt-dist"
+                v-model="aptDistribution"
+                :disabled="view.managed.apt_distribution"
+              >
+            </label>
+            <label
+              class="field"
+              for="dist-apt-component"
+            ><span>{{ t('distribution.aptComponent') }}</span>
+              <input
+                id="dist-apt-component"
+                v-model="aptComponent"
+                :disabled="view.managed.apt_component"
+              >
+            </label>
+            <label
+              class="field"
+              for="dist-apt-package"
+            ><span>{{ t('distribution.aptPackage') }}</span>
+              <input
+                id="dist-apt-package"
+                v-model="aptPackage"
+                :disabled="view.managed.apt_package"
+              >
+            </label>
+            <label
+              class="field"
+              for="dist-apt-key"
+            ><span>{{ t('distribution.aptKey') }}</span>
+              <input
+                id="dist-apt-key"
+                v-model="aptKeyURL"
+                :disabled="view.managed.apt_key_url"
+              >
+            </label>
+            <label
+              class="field"
+              for="dist-apt-fp"
+            ><span>{{ t('distribution.aptFingerprint') }}</span>
+              <input
+                id="dist-apt-fp"
+                v-model="aptFingerprint"
+                :disabled="view.managed.apt_fingerprint"
+              >
             </label>
             <label
               class="field"

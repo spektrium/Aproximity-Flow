@@ -117,6 +117,9 @@ function dependencyLabel(ids: string[]) {
             <dt>{{ t('status.version') }}</dt>
             <dd class="mono">
               {{ liveness.version }}
+              <template v-if="liveness.revision">
+                · {{ liveness.revision }}
+              </template>
             </dd>
           </div>
           <div class="metric">

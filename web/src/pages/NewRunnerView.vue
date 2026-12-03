@@ -10,7 +10,7 @@ import AppModal from '../components/AppModal.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { apiCode, canManage } from '../api/identity'
-import { createDownloadGrant } from '../api/distribution'
+import { createDownloadGrant, getInstallInstructions, type InstallInstructions } from '../api/distribution'
 import { createRunner, getRunner, regenerateEnrollment, runnerAction, runnerConnection, type Enrollment } from '../api/runners'
 import { useIdentityText } from '../composables/identityText'
 import { formatStamp } from '../composables/runTime'
@@ -36,17 +36,19 @@ const error = ref('')
 const enrollment = ref<Enrollment>()
 const confirmation = ref(false)
 const verified = ref(false)
-const instructions = ref<keyof Enrollment['install']>('cli')
+const instructions = ref('apt')
 const runnerArch = ref('amd64')
 const downloadCommand = ref('')
 const downloadError = ref('')
+const installDoc = ref<InstallInstructions>()
+const installLoadError = ref('')
 
 async function downloadInstructions() {
   downloadError.value = ''
   downloadCommand.value = ''
   pending.value = 'download'
   try {
-    const result = await createDownloadGrant(session.csrf, 'linux', runnerArch.value)
+    const result = await createDownloadGrant(session.csrf, 'linux', runnerArch.value, instructions.value === 'deb' ? 'deb' : 'binary')
     if (result.status !== 201 || !result.body?.command) {
       downloadError.value = errorText(apiCode(result.body) || 'unknown')
       return
@@ -67,10 +69,48 @@ const customCA = ref(false)
 const usesHTTP = computed(() => endpoint.value.trim().startsWith('http:'))
 let connectionRequest = 0
 const installModes = [
-  { key: 'cli', label: 'CLI' },
-  { key: 'systemd', label: 'systemd' },
+  { key: 'apt', label: 'APT' },
+  { key: 'deb', label: 'DEB' },
   { key: 'compose', label: 'Docker Compose' },
+  { key: 'binary', label: 'Binary' },
 ] as const
+
+async function loadInstallInstructions() {
+  installLoadError.value = ''
+  try {
+    const result = await getInstallInstructions(runnerArch.value)
+    if (result.status === 200 && result.body) {
+      installDoc.value = result.body
+      return
+    }
+    installDoc.value = undefined
+    installLoadError.value = errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    installDoc.value = undefined
+    installLoadError.value = errorText('network')
+  }
+}
+
+watch([runnerArch, step], ([, current]) => {
+  if (current === 'installation') void loadInstallInstructions()
+})
+
+const selectedMethod = computed(() => installDoc.value?.methods?.[instructions.value])
+const selectedText = computed(() => {
+  const method = selectedMethod.value
+  if (!method?.available) return ''
+  return [method.text, method.compose, method.env_example].filter(Boolean).join('\n')
+})
+const verifyLabel = computed(() => {
+  const runner = enrollment.value?.runner
+  if (!runner) return 'redesign.waitingRunner'
+  if (runner.status === 'revoked') return 'runners.verifyRevoked'
+  if (enrollment.value && Date.parse(enrollment.value.expires_at) < Date.now() && !runner.heartbeat_received) return 'runners.verifyExpired'
+  if (verified.value) return 'redesign.connected'
+  if ((runner.protocol_version ?? 0) > 2) return 'runners.verifyIncompatible'
+  if (runner.connectivity === 'never_connected') return 'runners.verifyWaiting'
+  return 'runners.verifyConnecting'
+})
 
 watch(manageable, items => {
   if (!items.some(item => item.id === organizationID.value)) {
@@ -458,14 +498,52 @@ async function copy(value: string) {
           {{ mode.label }}
         </button>
       </div>
-      <div class="code-copy">
-        <pre>{{ enrollment.install[instructions] }}</pre>
+      <p
+        v-if="installDoc?.version"
+        class="caption"
+      >
+        {{ installDoc.version }} · {{ installDoc.channel }}
+      </p>
+      <p
+        v-if="installLoadError"
+        class="alert"
+        role="alert"
+      >
+        {{ installLoadError }}
+      </p>
+      <p
+        v-else-if="selectedMethod && !selectedMethod.available"
+        class="alert"
+        role="status"
+      >
+        {{ t(`distribution.method.${selectedMethod.reason || 'unverified'}`) }}
+      </p>
+      <div
+        v-if="selectedText"
+        class="code-copy"
+      >
+        <pre>{{ selectedText }}</pre>
         <button
           type="button"
           class="icon-button"
           :title="t('redesign.copy')"
           :aria-label="t('redesign.copy')"
-          @click="copy(enrollment.install[instructions])"
+          @click="copy(selectedText)"
+        >
+          <AppIcon name="copy" />
+        </button>
+      </div>
+      <p class="caption">
+        {{ t('runners.registrationCommand') }}
+      </p>
+      <div class="code-copy">
+        <pre>{{ enrollment.install.cli }}</pre>
+        <button
+          type="button"
+          class="icon-button"
+          :title="t('redesign.copy')"
+          :aria-label="t('redesign.copy')"
+          @click="copy(enrollment.install.cli)"
         >
           <AppIcon name="copy" />
         </button>
@@ -495,7 +573,7 @@ async function copy(value: string) {
         class="summary"
         role="status"
       >
-        {{ t(verified ? 'redesign.connected' : 'redesign.waitingRunner') }}
+        {{ t(verifyLabel) }}
       </p>
       <p
         v-if="enrollment.runner.last_heartbeat"
