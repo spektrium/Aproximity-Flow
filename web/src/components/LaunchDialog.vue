@@ -30,6 +30,7 @@ const error = ref('')
 
 const usable = computed(() => props.definitions.filter(item => item.enabled && !item.missing))
 const selected = computed(() => usable.value.find(item => item.id === definitionID.value))
+const gitDocument = computed(() => selected.value?.source === 'git')
 const refName = computed(() => {
   const leaf = name.value.trim()
   if (!leaf) return ''
@@ -67,15 +68,16 @@ function toggleMany(input: LaunchInput, option: string, checked: boolean) {
 
 async function resolve() {
   if (!selected.value || pending.value) return
-  if (selected.value.source === 'git' && !refName.value) {
+  if (gitDocument.value && !refName.value) {
     error.value = t('engine.launch.refRequired')
     return
   }
   pending.value = 'resolve'
   error.value = ''
   const key = currentKey.value
+  const ref = gitDocument.value ? refName.value : ''
   try {
-    const result = await previewLaunch(session.csrf, props.projectId, selected.value.id, refName.value)
+    const result = await previewLaunch(session.csrf, props.projectId, selected.value.id, ref)
     if (key !== currentKey.value) return
     if (result.status !== 200 || !result.body) {
       error.value = errorText(apiCode(result.body) || 'unknown')
@@ -104,7 +106,7 @@ async function submit() {
   try {
     const result = await createRun(session.csrf, props.projectId, {
       definition_id: selected.value.id,
-      ...(refName.value ? { ref: refName.value } : {}),
+      ...(gitDocument.value && refName.value ? { ref: refName.value } : {}),
       ...(Object.keys(inputs).length ? { inputs } : {}),
     })
     if ((result.status === 201 || result.status === 200) && result.body?.id) {
@@ -155,7 +157,10 @@ async function submit() {
           </option>
         </select>
       </label>
-      <div class="launch-ref">
+      <div
+        v-if="gitDocument"
+        class="launch-ref"
+      >
         <label>
           {{ t('engine.launch.refKind') }}
           <select
