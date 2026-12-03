@@ -211,7 +211,9 @@ jobs:
 	}
 	awaitRunner(t, ctx, 60*time.Second, func() bool {
 		tail, err := os.ReadFile(filepath.Join(dir, "runner.log"))
-		return err == nil && strings.Contains(string(tail), "declared artifact was not a regular workspace file")
+		logged := err == nil && strings.Contains(string(tail), "declared artifact was not a regular workspace file")
+		status := statusOf(runJobs(t, queue, actor, linkRun.ID), "link")
+		return logged && (status == "failed" || status == "succeeded")
 	})
 	if statusOf(runJobs(t, queue, actor, linkRun.ID), "link") != "failed" {
 		t.Fatal("symlink artifact was accepted")

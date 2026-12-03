@@ -17,6 +17,7 @@
 | `npm run typecheck`, `lint`, `test`, `build` | PASS. Vitest 15. Предупреждение Vite о чанке больше 500 КБ |
 | Интеграция PostgreSQL 16, полный пакет | FAIL пакета: 7 тестов требуют Docker и в этой среде его нет. Остальные тесты пакета не упали |
 | `TestMigrationReadinessRollback`, очередь, обычная задача на protocol 1, `-count=1` | PASS, 1.244s |
+| GitHub Actions `go` на `df4bd3c`, событие pull_request | FAIL: `TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart` увидел отказ симлинка в журнале раннера раньше, чем finish записал `failed`. Push-прогон того же коммита прошёл. Ожидание теперь до терминального статуса |
 | Сеть попытки, PostgreSQL/Redis service, Nginx/Traefik TLS, живой S3, DEB и Docker update раннера, Ansible, OpenTofu, Artifactory, SSH | NOT RUN |
 | Примеры `examples/v3/acceptance-*.yaml` | PASS компиляции. Исполнение NOT RUN |
 
