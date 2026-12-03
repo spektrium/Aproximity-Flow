@@ -19,12 +19,14 @@ NPM ?= npm
 CREATED ?=
 LDFLAGS := -s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=$(VERSION) -X aproximity.dev/flow/internal/platform/buildinfo.Revision=$(REVISION) -X aproximity.dev/flow/internal/platform/buildinfo.Channel=$(CHANNEL) $(if $(CREATED),-X aproximity.dev/flow/internal/platform/buildinfo.Created=$(CREATED),)
 
-.PHONY: help test lint build build-server build-runner binaries deb images release verify-release publish-deb publish-images publish-release publish clean web-typecheck web-lint web-test web-build integration sbom keys
+.PHONY: help test vet lint build build-server build-runner runner-help tidy binaries deb images release verify-release publish-deb publish-images publish-release publish clean web-install web-typecheck web-lint web-test web-build web-preview web-api check compose-up integration sbom keys
 
 help:
 	@printf '%s\n' \
 		'make test              Go tests and vet' \
 		'make lint              Go vet and frontend lint' \
+		'make check             Go tests, vet, and the frontend checks' \
+		'make web-install       Install frontend dependencies' \
 		'make build             Local server, runner, and flow binaries' \
 		'make build-server      Server binary for this machine' \
 		'make build-runner      Runner binary for this machine' \
@@ -43,7 +45,21 @@ test:
 	$(GO) test ./...
 	$(GO) vet ./...
 
+vet:
+	$(GO) vet ./...
+
 lint: test web-lint
+
+check: test web-typecheck web-lint web-test web-build
+
+tidy:
+	$(GO) mod tidy
+
+runner-help: build
+	./bin/aproximity-runner --help
+
+compose-up:
+	docker compose -f deployments/compose/compose.yaml up --build
 
 build: build-server build-runner
 	$(GO) build -trimpath -ldflags="$(LDFLAGS)" -o bin/flow ./cmd/flow
@@ -92,6 +108,9 @@ publish: publish-images publish-deb publish-release
 clean:
 	rm -rf bin dist
 
+web-install:
+	cd web && $(NPM) ci
+
 web-typecheck:
 	cd web && $(NPM) run typecheck
 
@@ -103,6 +122,12 @@ web-test:
 
 web-build:
 	cd web && $(NPM) run build
+
+web-preview:
+	cd web && $(NPM) run build:preview
+
+web-api:
+	cd web && $(NPM) run generate:api
 
 integration:
 	$(GO) test -tags=integration ./tests/integration
