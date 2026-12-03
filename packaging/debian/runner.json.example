@@ -1,0 +1,7 @@
+{
+  "server": "https://flow.example",
+  "token": "",
+  "allow_insecure_http": false,
+  "ca_file": "",
+  "data_dir": "/var/lib/aflow"
+}

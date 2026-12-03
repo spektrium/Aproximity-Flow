@@ -1,0 +1,5 @@
+# Example reverse proxy. Caddy terminates TLS and forwards to the server container.
+# Point the site name at this host. Do not publish PostgreSQL.
+flow.example {
+	reverse_proxy server:8080
+}

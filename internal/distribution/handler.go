@@ -29,6 +29,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Group(func(protected chi.Router) {
 		protected.Use(h.requireSession)
 		protected.Get("/distribution", h.get)
+		protected.Get("/distribution/instructions", h.instructions)
 		protected.Get("/distribution/public-key", h.publicKey)
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
@@ -63,6 +64,36 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+func (h *Handler) instructions(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	if err := h.Service.operator(r.Context(), actor); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	resolved, err := h.Service.resolved(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	view, err := h.Service.Current(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	arch := r.URL.Query().Get("arch")
+	if arch != "amd64" && arch != "arm64" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, h.Service.Instructions(resolved, view, arch))
 }
 
 func (h *Handler) publicKey(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +150,7 @@ func (h *Handler) grant(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		OS   string `json:"os"`
 		Arch string `json:"arch"`
+		Kind string `json:"kind"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14))
 	dec.DisallowUnknownFields()
@@ -126,7 +158,7 @@ func (h *Handler) grant(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
 		return
 	}
-	token, command, expires, err := h.Service.Grant(r.Context(), actor, body.OS, body.Arch)
+	token, command, expires, err := h.Service.Grant(r.Context(), actor, body.OS, body.Arch, body.Kind)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -147,7 +179,7 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, ErrInvalid)
 		return
 	}
-	h.stream(w, r, chi.URLParam(r, "os"), chi.URLParam(r, "arch"), version)
+	h.stream(w, r, chi.URLParam(r, "os"), chi.URLParam(r, "arch"), r.URL.Query().Get("kind"), version)
 }
 
 func (h *Handler) runnerView(w http.ResponseWriter, r *http.Request) {
@@ -166,11 +198,11 @@ func (h *Handler) runnerDownload(w http.ResponseWriter, r *http.Request) {
 	if !h.gate(w, r) || !h.runner(w, r) {
 		return
 	}
-	h.stream(w, r, r.URL.Query().Get("os"), r.URL.Query().Get("arch"), "")
+	h.stream(w, r, r.URL.Query().Get("os"), r.URL.Query().Get("arch"), r.URL.Query().Get("kind"), "")
 }
 
-func (h *Handler) stream(w http.ResponseWriter, r *http.Request, osName, arch, version string) {
-	body, artifact, err := h.Service.Open(r.Context(), osName, arch, version)
+func (h *Handler) stream(w http.ResponseWriter, r *http.Request, osName, arch, kind, version string) {
+	body, artifact, err := h.Service.Open(r.Context(), osName, arch, kind, version)
 	if err != nil {
 		h.fail(w, r, err)
 		return

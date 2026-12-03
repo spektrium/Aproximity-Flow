@@ -1,0 +1,24 @@
+[Unit]
+Description=Aproximity Flow runner
+Documentation=https://github.com/spektrium/Aproximity-Flow
+After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathExists=/etc/aflow/runner.json
+StartLimitIntervalSec=360
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=aflow
+Group=aflow
+WorkingDirectory=/var/lib/aflow
+ExecStart=/usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=75
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

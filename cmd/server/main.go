@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -39,6 +40,7 @@ Usage:
   aproximity-server migrate status
   aproximity-server migrate down --yes
   aproximity-server recover --username NAME --yes
+  aproximity-server ready
   aproximity-server --version
   aproximity-server --help
 
@@ -66,10 +68,43 @@ func run(args []string, stdout, stderr io.Writer, environ []string) int {
 		return migrateCommand(args[1:], stdout, stderr, environ)
 	case "recover":
 		return recoverCommand(args[1:], stdout, stderr, environ)
+	case "ready":
+		return readyCommand(environ)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n%s", args[0], helpText)
 		return 2
 	}
+}
+
+func readyCommand(environ []string) int {
+	addr := ":8080"
+	for _, entry := range environ {
+		if value, ok := strings.CutPrefix(entry, "AFLOW_HTTP_ADDR="); ok && value != "" {
+			addr = value
+		}
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 1
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/readyz", nil)
+	if err != nil {
+		return 1
+	}
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 1
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }
 
 func migrateCommand(args []string, stdout, stderr io.Writer, environ []string) int {
@@ -230,7 +265,10 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	catalog := &distribution.Service{
 		Pool: pool, Env: distribution.Env{
 			DistributionURL: cfg.RunnerDistributionURL, ManifestURL: cfg.RunnerManifestURL, Channel: cfg.RunnerReleaseChannel,
-			Image: cfg.RunnerImage, Insecure: cfg.RunnerDistributionHTTP, InsecureSet: cfg.RunnerDistributionHTTPSet,
+			Image: cfg.RunnerImage, Registry: cfg.RunnerRegistry,
+			APTURL: cfg.RunnerAPTURL, APTDistribution: cfg.RunnerAPTDistribution, APTComponent: cfg.RunnerAPTComponent,
+			APTKeyURL: cfg.RunnerAPTKeyURL, APTFingerprint: cfg.RunnerAPTFingerprint, APTPackage: cfg.RunnerAPTPackage,
+			Insecure: cfg.RunnerDistributionHTTP, InsecureSet: cfg.RunnerDistributionHTTPSet,
 			Token: cfg.RunnerDistributionToken, CAFile: cfg.RunnerDistributionCA,
 		},
 		Key: cfg.CredentialKey, PublicKey: cfg.RunnerSigningKey, PublicURL: cfg.PublicURL,

@@ -1,0 +1,16 @@
+# Manual check that this repository is the one checked out.
+# The product itself is built with `make release` on a build machine.
+# This file is not the only build path and does not publish artifacts.
+version: 2
+name: Flow release check
+on:
+  manual: true
+jobs:
+  test:
+    image: alpine:3.22
+    timeout: 10m
+    run: |
+      test -f Makefile
+      test -f deploy/server/compose.yaml
+      test -f deploy/runner/compose.yaml
+      grep -q '^release:' Makefile

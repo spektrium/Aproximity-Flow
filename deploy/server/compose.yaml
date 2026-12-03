@@ -1,0 +1,78 @@
+# Production server. This file uses published images. It does not build from a source tree.
+name: aproximity-flow
+
+services:
+  postgres:
+    image: ${AFLOW_POSTGRES_IMAGE:-postgres:18.7}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-flow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-flow}
+    volumes:
+      - flow-pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-flow} -d ${POSTGRES_DB:-flow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks: [internal]
+    stop_grace_period: 30s
+
+  server:
+    image: ${AFLOW_SERVER_IMAGE:?Set AFLOW_SERVER_IMAGE}:${AFLOW_SERVER_VERSION:?Set AFLOW_SERVER_VERSION}
+    environment:
+      AFLOW_HTTP_ADDR: ":8080"
+      AFLOW_DATABASE_URL: ${AFLOW_DATABASE_URL:?Set AFLOW_DATABASE_URL}
+      AFLOW_AUTO_MIGRATE: ${AFLOW_AUTO_MIGRATE:-true}
+      AFLOW_ENV: production
+      AFLOW_WEB_DIR: /app/web
+      AFLOW_ARTIFACT_DIR: /app/data/artifacts
+      AFLOW_BOOTSTRAP_TOKEN: ${AFLOW_BOOTSTRAP_TOKEN:-}
+      AFLOW_CREDENTIAL_KEY: ${AFLOW_CREDENTIAL_KEY:-}
+      AFLOW_GIT_ALLOWLIST: ${AFLOW_GIT_ALLOWLIST:-}
+      AFLOW_PUBLIC_URL: ${AFLOW_PUBLIC_URL:-}
+      AFLOW_RUNNER_ALLOW_HTTP: ${AFLOW_RUNNER_ALLOW_HTTP:-false}
+      AFLOW_TRUSTED_PROXIES: ${AFLOW_TRUSTED_PROXIES:-}
+      AFLOW_SHUTDOWN_TIMEOUT: ${AFLOW_SHUTDOWN_TIMEOUT:-15s}
+      AFLOW_LOG_LEVEL: ${AFLOW_LOG_LEVEL:-info}
+      AFLOW_RUNNER_DISTRIBUTION_URL: ${AFLOW_RUNNER_DISTRIBUTION_URL:-}
+      AFLOW_RUNNER_MANIFEST_URL: ${AFLOW_RUNNER_MANIFEST_URL:-}
+      AFLOW_RUNNER_RELEASE_CHANNEL: ${AFLOW_RUNNER_RELEASE_CHANNEL:-stable}
+      AFLOW_RUNNER_IMAGE: ${AFLOW_RUNNER_IMAGE:-}
+      AFLOW_RUNNER_REGISTRY: ${AFLOW_RUNNER_REGISTRY:-}
+      AFLOW_RUNNER_APT_URL: ${AFLOW_RUNNER_APT_URL:-}
+      AFLOW_RUNNER_APT_DISTRIBUTION: ${AFLOW_RUNNER_APT_DISTRIBUTION:-}
+      AFLOW_RUNNER_APT_COMPONENT: ${AFLOW_RUNNER_APT_COMPONENT:-}
+      AFLOW_RUNNER_APT_KEY_URL: ${AFLOW_RUNNER_APT_KEY_URL:-}
+      AFLOW_RUNNER_APT_KEY_FINGERPRINT: ${AFLOW_RUNNER_APT_KEY_FINGERPRINT:-}
+      AFLOW_RUNNER_APT_PACKAGE: ${AFLOW_RUNNER_APT_PACKAGE:-}
+      AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE: ${AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE:-}
+      AFLOW_RUNNER_DISTRIBUTION_CA_FILE: ${AFLOW_RUNNER_DISTRIBUTION_CA_FILE:-}
+      AFLOW_RUNNER_DISTRIBUTION_TOKEN: ${AFLOW_RUNNER_DISTRIBUTION_TOKEN:-}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+    volumes:
+      - flow-artifacts:/app/data/artifacts
+    ports:
+      - "${AFLOW_PUBLISH_ADDR:-127.0.0.1:8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/aproximity-server", "ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    stop_grace_period: 30s
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  flow-pg:
+  flow-artifacts:

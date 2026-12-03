@@ -4,9 +4,11 @@ package distribution
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"strings"
 	"time"
@@ -23,17 +25,22 @@ var (
 
 // Manifest is a signed description of one immutable runner release.
 type Manifest struct {
-	SchemaVersion   int         `json:"schema_version"`
-	Version         string      `json:"version"`
-	Channel         string      `json:"channel"`
-	ReleasedAt      time.Time   `json:"released_at"`
-	ProtocolVersion int         `json:"protocol_version"`
-	ServerVersions  []string    `json:"server_versions"`
-	Notes           string      `json:"notes,omitempty"`
-	Artifacts       []Artifact  `json:"artifacts"`
-	Images          []Image     `json:"images"`
-	Installers      []Installer `json:"installers"`
-	Signature       *Signature  `json:"signature,omitempty"`
+	SchemaVersion      int         `json:"schema_version"`
+	Version            string      `json:"version"`
+	Channel            string      `json:"channel"`
+	Commit             string      `json:"commit,omitempty"`
+	ReleasedAt         time.Time   `json:"released_at"`
+	ProtocolVersion    int         `json:"protocol_version"`
+	ProtocolMin        int         `json:"protocol_min,omitempty"`
+	ProtocolMax        int         `json:"protocol_max,omitempty"`
+	ServerVersions     []string    `json:"server_versions"`
+	SupportedLanguages []string    `json:"supported_languages,omitempty"`
+	Requirements       []string    `json:"requirements,omitempty"`
+	Notes              string      `json:"notes,omitempty"`
+	Artifacts          []Artifact  `json:"artifacts"`
+	Images             []Image     `json:"images"`
+	Installers         []Installer `json:"installers"`
+	Signature          *Signature  `json:"signature,omitempty"`
 }
 
 // Artifact is one immutable runner binary.
@@ -112,7 +119,7 @@ func Verify(pub ed25519.PublicKey, manifest Manifest) error {
 
 // Valid checks the manifest shape. It does not prove the signature.
 func (m Manifest) Valid() error {
-	if m.SchemaVersion != SchemaVersion || m.Version == "" || m.Version == "latest" || (m.Channel != "stable" && m.Channel != "beta") {
+	if m.SchemaVersion != SchemaVersion || m.Version == "" || m.Version == "latest" || !ValidChannel(m.Channel) {
 		return ErrInvalid
 	}
 	if m.ProtocolVersion < 1 || m.ReleasedAt.IsZero() || len(m.Artifacts) == 0 {
@@ -139,8 +146,16 @@ func (m Manifest) Valid() error {
 
 // Binary returns the immutable binary for one platform.
 func (m Manifest) Binary(osName, arch string) (Artifact, error) {
+	return m.Of(osName, arch, "binary")
+}
+
+// Of returns one published artifact. kind is binary or deb.
+func (m Manifest) Of(osName, arch, kind string) (Artifact, error) {
+	if kind != "binary" && kind != "deb" {
+		return Artifact{}, ErrInvalid
+	}
 	for _, item := range m.Artifacts {
-		if item.OS == osName && item.Arch == arch && item.Kind == "binary" {
+		if item.OS == osName && item.Arch == arch && item.Kind == kind {
 			return item, nil
 		}
 	}
@@ -203,6 +218,34 @@ func checksumOK(value string) bool {
 func keyID(pub ed25519.PublicKey) string {
 	sum := sha256.Sum256(pub)
 	return hex.EncodeToString(sum[:8])
+}
+
+// ParsePrivateKey accepts a 64-byte ed25519 private key, its base64 form, or PKCS8 PEM.
+func ParsePrivateKey(raw []byte) (ed25519.PrivateKey, error) {
+	text := strings.TrimSpace(string(raw))
+	if strings.Contains(text, "BEGIN PRIVATE KEY") {
+		block, _ := pem.Decode(raw)
+		if block == nil {
+			return nil, ErrInvalid
+		}
+		key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, ErrInvalid
+		}
+		priv, ok := key.(ed25519.PrivateKey)
+		if !ok {
+			return nil, ErrInvalid
+		}
+		return priv, nil
+	}
+	if len(raw) == ed25519.PrivateKeySize {
+		return ed25519.PrivateKey(raw), nil
+	}
+	decoded, err := base64.StdEncoding.DecodeString(text)
+	if err != nil || len(decoded) != ed25519.PrivateKeySize {
+		return nil, ErrInvalid
+	}
+	return ed25519.PrivateKey(decoded), nil
 }
 
 // ParsePublicKey accepts a raw 32-byte key or a PEM PKIX public key.

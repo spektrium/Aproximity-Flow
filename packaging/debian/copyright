@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: aproximity-runner
+Source: https://github.com/spektrium/Aproximity-Flow
+
+Files: *
+Copyright: Aproximity Flow
+License: UNLICENSED
+ The repository does not publish an SPDX license identifier.
+ Set LICENSE when building a redistributable package.

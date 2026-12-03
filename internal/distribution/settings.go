@@ -17,6 +17,13 @@ type Resolved struct {
 	ManifestURL     Field
 	Channel         Field
 	Image           Field
+	Registry        Field
+	APTURL          Field
+	APTDistribution Field
+	APTComponent    Field
+	APTKeyURL       Field
+	APTFingerprint  Field
+	APTPackage      Field
 	Insecure        bool
 	InsecureSource  string
 	Token           string
@@ -30,6 +37,13 @@ type Env struct {
 	ManifestURL     string
 	Channel         string
 	Image           string
+	Registry        string
+	APTURL          string
+	APTDistribution string
+	APTComponent    string
+	APTKeyURL       string
+	APTFingerprint  string
+	APTPackage      string
 	Insecure        bool
 	InsecureSet     bool
 	Token           string
@@ -42,6 +56,13 @@ type DB struct {
 	ManifestURL     string
 	Channel         string
 	Image           string
+	Registry        string
+	APTURL          string
+	APTDistribution string
+	APTComponent    string
+	APTKeyURL       string
+	APTFingerprint  string
+	APTPackage      string
 	Insecure        bool
 	Token           string
 }
@@ -54,10 +75,23 @@ func Resolve(env Env, db DB) Resolved {
 	if out.Channel.Value == "" {
 		out.Channel = Field{Value: "stable", Source: "default"}
 	}
-	if out.Channel.Value != "stable" && out.Channel.Value != "beta" {
+	if !ValidChannel(out.Channel.Value) {
 		out.Channel = Field{Value: "stable", Source: "default"}
 	}
 	out.Image = prefer(env.Image, db.Image)
+	out.Registry = prefer(env.Registry, db.Registry)
+	out.APTURL = prefer(env.APTURL, db.APTURL)
+	out.APTDistribution = prefer(env.APTDistribution, db.APTDistribution)
+	out.APTComponent = prefer(env.APTComponent, db.APTComponent)
+	if out.APTComponent.Value == "" {
+		out.APTComponent = Field{Value: "main", Source: "default"}
+	}
+	out.APTKeyURL = prefer(env.APTKeyURL, db.APTKeyURL)
+	out.APTFingerprint = prefer(env.APTFingerprint, db.APTFingerprint)
+	out.APTPackage = prefer(env.APTPackage, db.APTPackage)
+	if out.APTPackage.Value == "" {
+		out.APTPackage = Field{Value: "aproximity-runner", Source: "default"}
+	}
 	out.ManifestURL = prefer(env.ManifestURL, db.ManifestURL)
 	if out.ManifestURL.Value == "" && out.DistributionURL.Value != "" {
 		base := strings.TrimRight(out.DistributionURL.Value, "/")
@@ -103,10 +137,44 @@ func (r Resolved) Managed(name string) bool {
 		return r.Channel.Source == "environment"
 	case "image":
 		return r.Image.Source == "environment"
+	case "registry", "apt_url", "apt_distribution", "apt_component", "apt_key_url", "apt_fingerprint", "apt_package":
+		return r.field(name).Source == "environment"
 	case "insecure":
 		return r.InsecureSource == "environment"
 	case "token":
 		return r.TokenSource == "environment"
+	default:
+		return false
+	}
+}
+
+func (r Resolved) field(name string) Field {
+	switch name {
+	case "registry":
+		return r.Registry
+	case "apt_url":
+		return r.APTURL
+	case "apt_distribution":
+		return r.APTDistribution
+	case "apt_component":
+		return r.APTComponent
+	case "apt_key_url":
+		return r.APTKeyURL
+	case "apt_fingerprint":
+		return r.APTFingerprint
+	case "apt_package":
+		return r.APTPackage
+	default:
+		return Field{}
+	}
+}
+
+// ValidChannel reports whether the release channel is one the product publishes.
+// beta remains accepted. testing is the channel name used for pre-release builds.
+func ValidChannel(value string) bool {
+	switch value {
+	case "stable", "beta", "testing":
+		return true
 	default:
 		return false
 	}

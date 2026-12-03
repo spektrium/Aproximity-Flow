@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+# Stop is bounded by the unit TimeoutStopSec. This script does not wait for a job itself.
+if [ "${1:-}" = "remove" ] || [ "${1:-}" = "upgrade" ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl stop aproximity-runner || true
+    fi
+fi
+
+exit 0

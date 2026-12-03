@@ -1,7 +1,8 @@
-# Trusted build runner. This file is explicit administrator consent to let a job use the Docker socket.
-# Register that runner as protected, with the tag trusted-docker. Do not point an untrusted pull request at it.
-# A separate VM or a rootless BuildKit daemon is safer for builds that are not fully trusted:
+# Trusted build runner. This file is explicit consent to let a granted job use the Docker socket.
+# Register that runner as protected, with the tag trusted-docker.
 # cap-drop and no-new-privileges do not contain a process that can talk to this socket.
+name: aproximity-runner
+
 services:
   runner:
     extends:
@@ -13,3 +14,4 @@ services:
 
 volumes:
   runner-state:
+  runner-config:

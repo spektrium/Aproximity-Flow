@@ -67,7 +67,7 @@ watch(() => props.id, () => {
 onMounted(() => {
   timer = window.setInterval(() => { if (!pending.value && !loading.value) void refresh() }, 10000)
   void getDistribution().then((result) => {
-    if (result.status === 200 && result.body?.manifest?.version) availableVersion.value = result.body.manifest.version
+    if (result.status === 200 && result.body?.available && result.body.manifest?.version) availableVersion.value = result.body.manifest.version
   })
 })
 onUnmounted(() => { revision++; window.clearInterval(timer) })

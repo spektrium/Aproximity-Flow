@@ -1,0 +1,45 @@
+# Production server image. It does not include a database client or a build toolchain.
+# Credentials are process environment, not image layers.
+
+FROM golang:1.27.4-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CHANNEL=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL}" -o /out/aproximity-server ./cmd/server
+
+FROM node:24-bookworm AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
+FROM debian:bookworm-slim AS runtime
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CREATED=
+ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
+ARG LICENSE=UNLICENSED
+LABEL org.opencontainers.image.title="Aproximity Flow Server" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.source="${SOURCE}" \
+      org.opencontainers.image.licenses="${LICENSE}" \
+      org.opencontainers.image.created="${CREATED}" \
+      org.opencontainers.image.vendor="Aproximity"
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system --gid 65532 flow \
+ && useradd --system --uid 65532 --gid 65532 --home-dir /nonexistent --shell /usr/sbin/nologin flow \
+ && install -d -m 0700 -o flow -g flow /app/data/artifacts
+COPY --from=build /out/aproximity-server /usr/local/bin/aproximity-server
+COPY --from=web /src/web/dist /app/web
+USER flow:flow
+WORKDIR /app
+EXPOSE 8080
+ENTRYPOINT ["aproximity-server"]

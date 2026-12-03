@@ -1,6 +1,8 @@
 .tools
 .git
 bin
+dist
+keys
 coverage
 coverage.out
 web/node_modules

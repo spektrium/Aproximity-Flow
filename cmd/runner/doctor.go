@@ -97,6 +97,28 @@ func doctor(ctx context.Context, cfg configFile, asJSON bool, out io.Writer) int
 	err = exec.CommandContext(probe, "docker", "info", "--format", "{{.ServerVersion}}").Run()
 	stop()
 	record("docker", err, "Docker engine reachable", "Docker engine or socket is unavailable")
+	helper := os.Getenv("AFLOW_CHECKOUT_IMAGE")
+	if helper == "" {
+		helper = "alpine:3.22"
+	}
+	probe, stop = context.WithTimeout(ctx, 5*time.Second)
+	helperErr := exec.CommandContext(probe, "docker", "image", "inspect", "--format", "{{.Id}}", helper).Run()
+	stop()
+	if helperErr == nil {
+		checks = append(checks, check{"helper_image", true, "Checkout image is present locally"})
+	} else {
+		checks = append(checks, check{"helper_image", true, "Checkout image is not cached and will be pulled"})
+	}
+	if os.Getenv("HTTP_PROXY") != "" || os.Getenv("HTTPS_PROXY") != "" || os.Getenv("http_proxy") != "" || os.Getenv("https_proxy") != "" {
+		checks = append(checks, check{"proxy", true, "An HTTP proxy is configured"})
+	} else {
+		checks = append(checks, check{"proxy", true, "No HTTP proxy is configured"})
+	}
+	if cfg.RunnerID == uuid.Nil {
+		checks = append(checks, check{"identity", false, "Runner identity is missing"})
+	} else {
+		checks = append(checks, check{"identity", true, "Runner identity is present"})
+	}
 	state, err := loadExecution(filepath.Join(cfg.DataDir, "execution.json"))
 	record("local_state", err, "Local execution state is readable", "Local execution state is invalid or inaccessible")
 	if err == nil && state != nil && state.LaunchIntent {

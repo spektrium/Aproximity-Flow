@@ -1,0 +1,166 @@
+// Package release builds the signed release manifest and checksums.
+package release
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"aproximity.dev/flow/internal/distribution"
+)
+
+// File is one release artifact on disk.
+type File struct {
+	Path   string
+	OS     string
+	Arch   string
+	Kind   string
+	URL    string
+	SHA256 string
+	Size   int64
+}
+
+// Input is the release identity and the files that were actually built.
+type Input struct {
+	Version            string
+	Channel            string
+	Commit             string
+	Notes              string
+	Protocol           int
+	ServerVersions     []string
+	SupportedLanguages []string
+	Requirements       []string
+	BaseURL            string
+	Files              []File
+	Images             []distribution.Image
+	ReleasedAt         time.Time
+}
+
+// Build checks the files and returns a manifest that lists only those files.
+func Build(in Input) (distribution.Manifest, error) {
+	if in.Version == "" || in.Version == "latest" || in.Version == "dev" || !distribution.ValidChannel(in.Channel) {
+		return distribution.Manifest{}, distribution.ErrInvalid
+	}
+	if in.Protocol < 1 || strings.TrimSpace(in.BaseURL) == "" || len(in.Files) == 0 {
+		return distribution.Manifest{}, distribution.ErrInvalid
+	}
+	base := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
+	released := in.ReleasedAt.UTC()
+	if released.IsZero() {
+		released = time.Now().UTC()
+	}
+	manifest := distribution.Manifest{
+		SchemaVersion: distribution.SchemaVersion, Version: in.Version, Channel: in.Channel,
+		Commit: in.Commit, ReleasedAt: released, ProtocolVersion: in.Protocol,
+		ProtocolMin: 1, ProtocolMax: in.Protocol, ServerVersions: in.ServerVersions,
+		SupportedLanguages: in.SupportedLanguages, Requirements: in.Requirements, Notes: in.Notes,
+	}
+	if len(manifest.ServerVersions) == 0 {
+		manifest.ServerVersions = []string{in.Version}
+	}
+	if len(manifest.SupportedLanguages) == 0 {
+		manifest.SupportedLanguages = []string{"1", "2", "3"}
+	}
+	if len(manifest.Requirements) == 0 {
+		manifest.Requirements = []string{"Docker is required to execute jobs", "PostgreSQL is required by the server"}
+	}
+	seen := map[string]struct{}{}
+	for _, file := range in.Files {
+		if file.Kind != "binary" && file.Kind != "deb" {
+			return distribution.Manifest{}, distribution.ErrInvalid
+		}
+		payload, err := os.ReadFile(file.Path)
+		if err != nil {
+			return distribution.Manifest{}, err
+		}
+		sum := sha256.Sum256(payload)
+		file.SHA256 = hex.EncodeToString(sum[:])
+		file.Size = int64(len(payload))
+		key := file.OS + "/" + file.Arch + "/" + file.Kind
+		if _, ok := seen[key]; ok {
+			return distribution.Manifest{}, distribution.ErrInvalid
+		}
+		seen[key] = struct{}{}
+		url := file.URL
+		if url == "" {
+			url = base + "/" + strings.TrimLeft(releasePath(in.Version, file), "/")
+		}
+		manifest.Artifacts = append(manifest.Artifacts, distribution.Artifact{
+			OS: file.OS, Arch: file.Arch, Kind: file.Kind, URL: url, SHA256: file.SHA256, Size: file.Size,
+		})
+	}
+	manifest.Images = in.Images
+	if err := manifest.Valid(); err != nil {
+		return distribution.Manifest{}, err
+	}
+	return manifest, nil
+}
+
+func releasePath(version string, file File) string {
+	name := "aproximity-runner"
+	dir := "binaries/" + file.OS + "-" + file.Arch
+	if file.Kind == "deb" {
+		name = "aproximity-runner_" + version + "_" + file.Arch + ".deb"
+		dir = "deb"
+	}
+	return "releases/" + version + "/" + dir + "/" + name
+}
+
+// Checksums returns SHA256SUMS lines for the built files.
+func Checksums(files []File) (string, error) {
+	var builder strings.Builder
+	for _, file := range files {
+		payload, err := os.ReadFile(file.Path)
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.Sum256(payload)
+		builder.WriteString(hex.EncodeToString(sum[:]))
+		builder.WriteString("  ")
+		builder.WriteString(filepath.ToSlash(file.Path))
+		builder.WriteByte('\n')
+	}
+	return builder.String(), nil
+}
+
+// Sign writes the embedded signature. The private key is not returned.
+func Sign(manifest distribution.Manifest, raw []byte) (distribution.Manifest, error) {
+	key, err := distribution.ParsePrivateKey(raw)
+	if err != nil {
+		return distribution.Manifest{}, err
+	}
+	return distribution.Sign(key, manifest)
+}
+
+// PublicPEM returns the PKIX public key for a private key.
+func PublicPEM(raw []byte) ([]byte, error) {
+	key, err := distribution.ParsePrivateKey(raw)
+	if err != nil {
+		return nil, err
+	}
+	pub, ok := key.Public().(ed25519.PublicKey)
+	if !ok {
+		return nil, errors.New("not an ed25519 key")
+	}
+	der, err := x509Marshal(pub)
+	if err != nil {
+		return nil, err
+	}
+	return der, nil
+}
+
+// WriteJSON writes a manifest without a trailing secret.
+func WriteJSON(path string, manifest distribution.Manifest) error {
+	payload, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return err
+	}
+	payload = append(payload, '\n')
+	return os.WriteFile(path, payload, 0o644)
+}

@@ -26,6 +26,8 @@ type Store interface {
 type Service struct {
 	Store    Store
 	Version  string
+	Revision string
+	Channel  string
 	Now      func() time.Time
 	Timeout  time.Duration
 	Draining func() bool
@@ -34,10 +36,12 @@ type Service struct {
 
 // Liveness is the process probe.
 type Liveness struct {
-	Status  string    `json:"status"`
-	Live    bool      `json:"live"`
-	Version string    `json:"version"`
-	Time    time.Time `json:"time"`
+	Status   string    `json:"status"`
+	Live     bool      `json:"live"`
+	Version  string    `json:"version"`
+	Revision string    `json:"revision,omitempty"`
+	Channel  string    `json:"channel,omitempty"`
+	Time     time.Time `json:"time"`
 }
 
 // Check is one readiness dependency.
@@ -70,10 +74,12 @@ func (s Service) Live() Liveness {
 		status = StatusDraining
 	}
 	return Liveness{
-		Status:  status,
-		Live:    live,
-		Version: s.Version,
-		Time:    s.now(),
+		Status:   status,
+		Live:     live,
+		Version:  s.Version,
+		Revision: s.Revision,
+		Channel:  s.Channel,
+		Time:     s.now(),
 	}
 }
 

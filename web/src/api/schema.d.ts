@@ -924,6 +924,8 @@ export interface components {
             status: "ok" | "draining";
             live: boolean;
             version: string;
+            revision?: string;
+            channel?: string;
             /** Format: date-time */
             time: string;
         };
