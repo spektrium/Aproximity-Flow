@@ -18,6 +18,12 @@ import (
 
 const streamLimit = 128 << 20
 
+func artifactRejected(err error) bool {
+	var response *responseError
+	return errors.As(err, &response) && (response.status == http.StatusBadRequest ||
+		response.status == http.StatusRequestEntityTooLarge || response.status == http.StatusConflict && response.code == "conflict")
+}
+
 func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, epoch int64, fileID uuid.UUID, sum string, dst io.Writer) (int64, error) {
 	requestCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
 	defer stop()
@@ -35,13 +41,17 @@ func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, ep
 	if p.session != uuid.Nil {
 		req.Header.Set(runnerauth.SessionHeader, p.session.String())
 	}
-	result, err := p.http.Do(req)
+	result, err := p.artifactRequest(req)
 	if err != nil {
 		return 0, err
 	}
 	defer result.Body.Close()
-	if result.StatusCode != http.StatusOK || result.Header.Get("X-Checksum-SHA256") != sum {
-		return 0, errors.New("artifact download was rejected")
+	if result.StatusCode != http.StatusOK {
+		payload, _ := io.ReadAll(io.LimitReader(result.Body, 64<<10))
+		return 0, protocolError(result, payload)
+	}
+	if result.Header.Get("X-Checksum-SHA256") != sum {
+		return 0, errors.New("artifact checksum header does not match")
 	}
 	digest := sha256.New()
 	n, err := io.Copy(io.MultiWriter(dst, digest), io.LimitReader(result.Body, streamLimit+1))
@@ -73,16 +83,24 @@ func (p *protocol) uploadArtifact(ctx context.Context, attempt uuid.UUID, epoch 
 	if p.session != uuid.Nil {
 		req.Header.Set(runnerauth.SessionHeader, p.session.String())
 	}
-	result, err := p.http.Do(req)
+	result, err := p.artifactRequest(req)
 	if err != nil {
 		return err
 	}
 	defer result.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(result.Body, 1<<20))
 	if result.StatusCode != http.StatusCreated {
-		return errors.New("artifact upload was rejected")
+		payload, _ := io.ReadAll(io.LimitReader(result.Body, 64<<10))
+		return protocolError(result, payload)
 	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(result.Body, 64<<10))
 	return nil
+}
+
+func (p *protocol) artifactRequest(req *http.Request) (*http.Response, error) {
+	// Large artifacts have a per-request deadline and share the TLS transport.
+	client := *p.http
+	client.Timeout = 0
+	return client.Do(req)
 }
 
 func fileSHA(file io.ReadSeeker) (string, error) {

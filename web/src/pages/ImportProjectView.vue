@@ -27,6 +27,7 @@ const orgFilter = ref('')
 const visibility = ref('')
 const archived = ref('')
 const page = ref(1)
+const pageSize = ref(50)
 const total = ref(0)
 const selected = ref<string[]>([])
 const error = ref('')
@@ -37,61 +38,87 @@ const manualURL = ref('')
 const manualName = ref('')
 const limitations = ref<string[]>([])
 const manageable = computed(() => organizations.value.some((item) => item.id === organizationID.value && (item.role === 'owner' || item.role === 'admin')))
+const writing = computed(() => pending.value === 'import' || pending.value === 'manual')
+let repoRequest = 0
 
 onMounted(async () => {
-  const listed = await listOrganizations()
-  loaded.value = true
-  if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
-    error.value = errorText(apiCode(listed.body) || 'unknown')
-    return
+  try {
+    const [listed, found] = await Promise.all([listOrganizations(), listProjects()])
+    if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
+      error.value = errorText(apiCode(listed.body) || 'unknown')
+      return
+    }
+    organizations.value = listed.body.items.filter((item) => item.role === 'owner' || item.role === 'admin')
+    const requested = organizations.value.find(item => item.id === route.query.organization)
+    organizationID.value = requested?.id ?? organizations.value[0]?.id ?? ''
+    if (found.status === 200 && Array.isArray(found.body?.items)) projects.value = found.body.items
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    loaded.value = true
   }
-  organizations.value = listed.body.items.filter((item) => item.role === 'owner' || item.role === 'admin')
-  organizationID.value = organizations.value[0]?.id ?? ''
-  const found = await listProjects()
-  if (found.status === 200 && Array.isArray(found.body?.items)) projects.value = found.body.items
 })
 
-watch(organizationID, async (id) => {
+watch(organizationID, async (id, _, onCleanup) => {
+  error.value = ''
+  notice.value = ''
+  limitations.value = []
   integrations.value = []
   integrationID.value = ''
+  projectID.value = ''
   if (!id) return
-  const result = await listIntegrations(id)
-  if (result.status === 200 && Array.isArray(result.body?.items)) {
-    integrations.value = result.body.items.filter((item) => item.status === 'active')
-    const requested = typeof route.query.integration === 'string' ? route.query.integration : ''
-    integrationID.value = integrations.value.find((item) => item.id === requested)?.id ?? integrations.value[0]?.id ?? ''
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const result = await listIntegrations(id)
+    if (!current) return
+    if (result.status === 200 && Array.isArray(result.body?.items)) {
+      integrations.value = result.body.items.filter((item) => item.status === 'active')
+      integrationID.value = integrations.value.find(item => item.id === route.query.integration)?.id ?? integrations.value[0]?.id ?? ''
+    } else error.value = errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    if (current) error.value = errorText('network')
   }
 })
 
-watch(integrationID, () => { void refresh() })
+watch(integrationID, () => { page.value = 1; void refresh() })
+watch(projectID, (id) => { if (id) selected.value = selected.value.slice(0, 1) })
 
 async function refresh() {
+  const request = ++repoRequest
   repos.value = []
   selected.value = []
-  if (!integrationID.value) return
+  total.value = 0
+  if (!integrationID.value) {
+    if (pending.value === 'load') pending.value = ''
+    return
+  }
   pending.value = 'load'
   error.value = ''
   try {
     const result = await searchRepos(integrationID.value, { q: query.value, page: page.value, org: orgFilter.value, visibility: visibility.value, archived: archived.value })
+    if (request !== repoRequest) return
     if (result.status !== 200 || !Array.isArray(result.body?.items)) {
       error.value = errorText(apiCode(result.body) || 'unknown')
       return
     }
     repos.value = result.body.items
+    pageSize.value = result.body.per_page
     total.value = result.body.total
   } catch {
-    error.value = errorText('network')
+    if (request === repoRequest) error.value = errorText('network')
   } finally {
-    pending.value = ''
+    if (request === repoRequest) pending.value = ''
   }
 }
 
 function toggle(id: string) {
-  selected.value = selected.value.includes(id) ? selected.value.filter((item) => item !== id) : [...selected.value, id]
+  if (selected.value.includes(id)) selected.value = selected.value.filter(item => item !== id)
+  else selected.value = projectID.value ? [id] : [...selected.value, id]
 }
 
 async function importSelected() {
-  if (!integrationID.value || !selected.value.length || pending.value) return
+  if (!integrationID.value || !selected.value.length || pending.value || (projectID.value && selected.value.length > 1)) return
   pending.value = 'import'
   error.value = ''
   notice.value = ''
@@ -137,7 +164,10 @@ async function connect() {
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending !== ''">
+    <section
+      class="admin-page"
+      :aria-busy="!loaded || pending !== ''"
+    >
       <header class="page-head">
         <div>
           <h1>{{ t('git.importTitle') }}</h1>
@@ -147,6 +177,7 @@ async function connect() {
         </div>
         <RouterLink
           class="btn"
+          data-variant="secondary"
           to="/projects"
         >{{ t('nav.projects') }}</RouterLink>
       </header>
@@ -174,7 +205,7 @@ async function connect() {
         {{ t('git.forbidden') }}
       </p>
       <template v-else>
-        <div class="cards">
+        <div class="admin-grid">
           <article class="card">
             <h2>{{ t('git.title') }}</h2>
             <label
@@ -184,6 +215,7 @@ async function connect() {
               <select
                 id="import-org"
                 v-model="organizationID"
+                :disabled="writing"
               >
                 <option
                   v-for="organization in organizations"
@@ -199,6 +231,7 @@ async function connect() {
               <select
                 id="import-integration"
                 v-model="integrationID"
+                :disabled="writing"
               >
                 <option
                   v-for="integration in integrations"
@@ -214,6 +247,7 @@ async function connect() {
               <select
                 id="import-project"
                 v-model="projectID"
+                :disabled="writing"
               >
                 <option value="">{{ t('git.createProject') }}</option>
                 <option
@@ -232,6 +266,7 @@ async function connect() {
             ><span>{{ t('git.search') }}</span><input
               id="import-q"
               v-model="query"
+              :disabled="writing"
               type="search"
               @change="page = 1; refresh()"
             ></label>
@@ -241,6 +276,7 @@ async function connect() {
             ><span>{{ t('git.owner') }}</span><input
               id="import-owner"
               v-model="orgFilter"
+              :disabled="writing"
               @change="page = 1; refresh()"
             ></label>
             <label
@@ -250,6 +286,7 @@ async function connect() {
               <select
                 id="import-visibility"
                 v-model="visibility"
+                :disabled="writing"
                 @change="page = 1; refresh()"
               >
                 <option value="">{{ t('git.any') }}</option>
@@ -264,6 +301,7 @@ async function connect() {
               <select
                 id="import-archived"
                 v-model="archived"
+                :disabled="writing"
                 @change="page = 1; refresh()"
               >
                 <option value="">{{ t('git.any') }}</option>
@@ -274,6 +312,7 @@ async function connect() {
             <AppButton
               variant="secondary"
               :pending="pending === 'load'"
+              :disabled="!integrationID || writing"
               @click="refresh"
             >
               {{ t('git.refresh') }}
@@ -281,14 +320,14 @@ async function connect() {
           </article>
         </div>
         <p
-          v-if="integrationID && !repos.length && pending === ''"
+          v-if="integrationID && !repos.length && pending === '' && !error"
           class="summary"
         >
-          {{ t('git.noRepos') }}
+          {{ t('git.noMatchingRepos') }}
         </p>
         <div
           v-if="repos.length"
-          class="table-wrap"
+          class="pipeline-panel table-wrap"
         >
           <table>
             <thead>
@@ -308,6 +347,7 @@ async function connect() {
                   <input
                     type="checkbox"
                     :checked="selected.includes(repo.external_id)"
+                    :disabled="pending !== ''"
                     :aria-label="repo.full_name || repo.name"
                     @change="toggle(repo.external_id)"
                   >
@@ -330,31 +370,37 @@ async function connect() {
             </tbody>
           </table>
         </div>
-        <div class="wizard-footer">
+        <div
+          v-if="integrationID"
+          class="panel-actions"
+        >
           <AppButton
             variant="secondary"
-            :disabled="page < 2"
+            :disabled="pending !== '' || page < 2"
             @click="page -= 1; refresh()"
           >
             {{ t('git.previous') }}
           </AppButton>
-          <span>{{ page }} / {{ Math.max(1, Math.ceil(total / 50)) }}</span>
+          <span>{{ page }} / {{ Math.max(page, Math.ceil(total / pageSize)) }}</span>
           <AppButton
             variant="secondary"
-            :disabled="page * 50 >= total"
+            :disabled="pending !== '' || page * pageSize >= total"
             @click="page += 1; refresh()"
           >
             {{ t('git.next') }}
           </AppButton>
           <AppButton
             :pending="pending === 'import'"
-            :disabled="!selected.length"
+            :disabled="pending !== '' || !selected.length"
             @click="importSelected"
           >
             {{ t('git.import') }}
           </AppButton>
         </div>
-        <article class="card">
+        <form
+          class="card"
+          @submit.prevent="connect"
+        >
           <h2>{{ t('git.manualTitle') }}</h2>
           <p class="summary">
             {{ t('git.manualSummary') }}
@@ -365,7 +411,11 @@ async function connect() {
           ><span>{{ t('git.name') }}</span><input
             id="manual-name"
             v-model="manualName"
+            :disabled="writing"
+            required
             maxlength="64"
+            pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
+            :title="t('git.nameFormat')"
           ></label>
           <label
             class="field"
@@ -373,13 +423,15 @@ async function connect() {
           ><span>{{ t('git.cloneURL') }}</span><input
             id="manual-url"
             v-model="manualURL"
+            :disabled="writing"
+            required
             placeholder="https://git.example/org/repo.git"
           ></label>
           <AppButton
+            type="submit"
             variant="secondary"
             :pending="pending === 'manual'"
-            :disabled="!projectID"
-            @click="connect"
+            :disabled="pending !== '' || !projectID || !manualURL.trim()"
           >
             {{ t('git.connect') }}
           </AppButton>
@@ -391,7 +443,7 @@ async function connect() {
               {{ t(`git.limits.${item}`) }}
             </li>
           </ul>
-        </article>
+        </form>
       </template>
     </section>
   </AuthGate>

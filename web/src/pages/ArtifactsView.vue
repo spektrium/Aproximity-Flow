@@ -8,9 +8,10 @@ import AuthGate from '../components/AuthGate.vue'
 import { deleteArtifact, listArtifacts, type ArtifactFile } from '../api/artifacts'
 import { apiCode, canManage, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
+import { formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
 const { csrf } = storeToRefs(session)
@@ -21,6 +22,7 @@ const pending = ref('')
 const error = ref('')
 const ready = ref(false)
 const removeID = ref('')
+let request = 0
 const writable = () => {
   const project = projects.value.find((item) => item.id === projectID.value)
   return project ? canManage(project.role) || project.role === 'write' : false
@@ -32,36 +34,45 @@ onMounted(() => {
 
 async function load() {
   error.value = ''
-  const listed = await listProjects()
-  if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
-    error.value = errorText(apiCode(listed.body) || 'unknown')
+  try {
+    const listed = await listProjects()
+    if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
+      error.value = errorText(apiCode(listed.body) || 'unknown')
+      return
+    }
+    projects.value = listed.body.items
+    projectID.value ||= projects.value[0]?.id ?? ''
+    await refresh()
+  } catch {
+    error.value = errorText('network')
+  } finally {
     ready.value = true
-    return
   }
-  projects.value = listed.body.items
-  if (!projectID.value && projects.value[0]) projectID.value = projects.value[0].id
-  await refresh()
 }
 
 async function refresh() {
-  ready.value = false
-  if (!projectID.value) {
-    items.value = []
-    ready.value = true
-    return
+  const current = ++request
+  const id = projectID.value
+  items.value = []
+  ready.value = !id
+  if (!id) return
+  try {
+    const result = await listArtifacts(id)
+    if (current !== request) return
+    if (result.status === 200 && Array.isArray(result.body?.items)) {
+      items.value = result.body.items
+    } else error.value ||= errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    if (current === request) error.value ||= errorText('network')
+  } finally {
+    if (current === request) ready.value = true
   }
-  const result = await listArtifacts(projectID.value)
-  ready.value = true
-  if (result.status === 200 && Array.isArray(result.body?.items)) {
-    items.value = result.body.items
-    return
-  }
-  error.value = errorText(apiCode(result.body) || 'unknown')
 }
 
 async function remove() {
   if (pending.value || !removeID.value) return
   pending.value = 'delete'
+  error.value = ''
   const id = removeID.value
   removeID.value = ''
   try {
@@ -78,7 +89,10 @@ async function remove() {
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending !== ''">
+    <section
+      class="admin-page"
+      :aria-busy="!ready || pending !== ''"
+    >
       <header class="page-head">
         <div>
           <h1>{{ t('artifacts.title') }}</h1>
@@ -96,14 +110,15 @@ async function remove() {
       </p>
       <label
         v-if="projects.length"
-        class="field"
+        class="field admin-filter"
         for="artifact-project"
       >
         <span>{{ t('engine.project') }}</span>
         <select
           id="artifact-project"
           v-model="projectID"
-          @change="refresh"
+          :disabled="pending !== ''"
+          @change="error = ''; refresh()"
         >
           <option
             v-for="project in projects"
@@ -121,13 +136,13 @@ async function remove() {
         {{ t('git.loading') }}
       </p>
       <p
-        v-else-if="items.length === 0"
+        v-else-if="items.length === 0 && !error"
         class="summary"
       >
         {{ t('artifacts.empty') }}
       </p>
       <div
-        v-else
+        v-else-if="items.length"
         class="table-wrap panel"
       >
         <table>
@@ -150,11 +165,12 @@ async function remove() {
               <td class="mono">
                 {{ item.sha256.slice(0, 12) }}
               </td>
-              <td>{{ item.expires_at }}</td>
+              <td>{{ formatStamp(item.expires_at, locale) }}</td>
               <td>
                 <div class="row-actions">
                   <a
                     class="btn"
+                    data-variant="secondary"
                     :href="`/api/v1/artifacts/${item.id}`"
                   >{{ t('artifacts.download') }}</a>
                   <AppButton

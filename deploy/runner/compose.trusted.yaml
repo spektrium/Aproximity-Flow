@@ -10,3 +10,6 @@ services:
     environment:
       AFLOW_TRUSTED_DOCKER: "true"
       AFLOW_DOCKER_SOCKET: /var/run/docker.sock
+
+volumes:
+  runner-state:

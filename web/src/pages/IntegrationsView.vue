@@ -23,7 +23,9 @@ const items = ref<GitIntegration[]>([])
 const pending = ref('')
 const error = ref('')
 const loaded = ref(false)
+const loading = ref(false)
 const confirmID = ref('')
+let request = 0
 const enabled = computed(() => system.features.find((feature) => feature.id === 'integrations')?.enabled === true)
 const manageable = () => {
   const organization = organizations.value.find((item) => item.id === organizationID.value)
@@ -37,32 +39,44 @@ onMounted(() => {
 
 async function load() {
   error.value = ''
-  const listed = await listOrganizations()
-  loaded.value = true
-  if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
-    error.value = errorText(apiCode(listed.body) || 'unknown')
-    return
+  try {
+    const listed = await listOrganizations()
+    if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
+      error.value = errorText(apiCode(listed.body) || 'unknown')
+      return
+    }
+    organizations.value = listed.body.items
+    organizationID.value ||= organizations.value[0]?.id ?? ''
+    await refresh()
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    loaded.value = true
   }
-  organizations.value = listed.body.items
-  if (!organizationID.value && organizations.value[0]) organizationID.value = organizations.value[0].id
-  await refresh()
 }
 
 async function refresh() {
-  if (!organizationID.value) {
-    items.value = []
-    return
+  const current = ++request
+  const id = organizationID.value
+  items.value = []
+  loading.value = Boolean(id)
+  if (!id) return
+  try {
+    const result = await listIntegrations(id)
+    if (current !== request) return
+    if (result.status === 200 && Array.isArray(result.body?.items)) {
+      items.value = result.body.items
+    } else error.value ||= errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    if (current === request) error.value ||= errorText('network')
+  } finally {
+    if (current === request) loading.value = false
   }
-  const result = await listIntegrations(organizationID.value)
-  if (result.status === 200 && Array.isArray(result.body?.items)) {
-    items.value = result.body.items
-    return
-  }
-  error.value = errorText(apiCode(result.body) || 'unknown')
 }
 
 async function act(id: string, action: 'test' | 'sync' | 'disable') {
   if (pending.value) return
+  error.value = ''
   pending.value = id + action
   confirmID.value = ''
   try {
@@ -83,7 +97,10 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending !== ''">
+    <section
+      class="admin-page"
+      :aria-busy="!loaded || loading || pending !== ''"
+    >
       <header class="page-head">
         <div>
           <h1>{{ t('git.title') }}</h1>
@@ -112,19 +129,20 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
       >
         {{ error }}
       </p>
-      <p v-else-if="!loaded">
+      <p v-else-if="!loaded || loading">
         {{ t('git.loading') }}
       </p>
       <label
         v-if="enabled && organizations.length"
-        class="field"
+        class="field admin-filter"
         for="git-org"
       >
         <span>{{ t('git.organization') }}</span>
         <select
           id="git-org"
           v-model="organizationID"
-          @change="refresh"
+          :disabled="pending !== ''"
+          @change="error = ''; refresh()"
         >
           <option
             v-for="organization in organizations"
@@ -136,75 +154,86 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
         </select>
       </label>
       <p
-        v-if="enabled && loaded && !items.length && !error"
+        v-if="enabled && loaded && !loading && !items.length && !error"
         class="summary"
       >
         {{ t('git.empty') }}
       </p>
-      <table v-if="enabled && items.length">
-        <thead>
-          <tr>
-            <th>{{ t('git.name') }}</th>
-            <th>{{ t('git.provider') }}</th>
-            <th>{{ t('git.url') }}</th>
-            <th>{{ t('git.repos') }}</th>
-            <th>{{ t('git.status') }}</th>
-            <th>{{ t('git.lastError') }}</th>
-            <th>{{ t('git.actions') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="item in items"
-            :key="item.id"
-          >
-            <td><RouterLink :to="{ name: 'integration-detail', params: { id: item.id } }">{{ item.name }}</RouterLink></td>
-            <td>{{ item.provider }}</td>
-            <td class="mono">
-              {{ item.base_url }}
-            </td>
-            <td>{{ item.repo_count }}</td>
-            <td>
-              <span
-                class="badge"
-                :data-tone="item.status === 'active' ? 'success' : 'canceled'"
-              >{{ item.status === 'active' ? t('git.active') : t('git.disabled') }}</span>
-            </td>
-            <td>{{ item.last_error || '—' }}</td>
-            <td class="row-actions">
-              <AppButton
-                v-if="manageable()"
-                variant="secondary"
-                :pending="pending === item.id + 'test'"
-                :disabled="pending !== ''"
-                @click="act(item.id, 'test')"
-              >
-                {{ t('git.test') }}
-              </AppButton>
-              <AppButton
-                v-if="manageable() && item.status === 'active'"
-                variant="secondary"
-                :pending="pending === item.id + 'sync'"
-                :disabled="pending !== ''"
-                @click="act(item.id, 'sync')"
-              >
-                {{ t('git.sync') }}
-              </AppButton>
-              <RouterLink :to="`/admin/integrations/${item.id}/deliveries`">
-                {{ t('git.deliveries') }}
-              </RouterLink>
-              <AppButton
-                v-if="manageable() && item.status === 'active'"
-                variant="danger"
-                :disabled="pending !== ''"
-                @click="confirmID = item.id"
-              >
-                {{ t('git.disable') }}
-              </AppButton>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div
+        v-if="enabled && items.length"
+        class="table-wrap panel integrations-table"
+      >
+        <table>
+          <thead>
+            <tr>
+              <th>{{ t('git.name') }}</th>
+              <th>{{ t('git.provider') }}</th>
+              <th>{{ t('git.url') }}</th>
+              <th>{{ t('git.repos') }}</th>
+              <th>{{ t('git.status') }}</th>
+              <th>{{ t('git.lastError') }}</th>
+              <th>{{ t('git.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="item in items"
+              :key="item.id"
+            >
+              <td><RouterLink :to="{ name: 'integration-detail', params: { id: item.id } }">{{ item.name }}</RouterLink></td>
+              <td>{{ item.provider }}</td>
+              <td class="mono">
+                {{ item.base_url }}
+              </td>
+              <td>{{ item.repo_count }}</td>
+              <td>
+                <span
+                  class="badge"
+                  :data-tone="item.status === 'active' ? 'success' : 'canceled'"
+                >{{ item.status === 'active' ? t('git.active') : t('git.disabled') }}</span>
+              </td>
+              <td>{{ item.last_error || '—' }}</td>
+              <td>
+                <div class="row-actions">
+                  <AppButton
+                    v-if="manageable()"
+                    variant="secondary"
+                    :pending="pending === item.id + 'test'"
+                    :disabled="pending !== ''"
+                    @click="act(item.id, 'test')"
+                  >
+                    {{ t('git.test') }}
+                  </AppButton>
+                  <AppButton
+                    v-if="manageable() && item.status === 'active'"
+                    variant="secondary"
+                    :pending="pending === item.id + 'sync'"
+                    :disabled="pending !== ''"
+                    @click="act(item.id, 'sync')"
+                  >
+                    {{ t('git.sync') }}
+                  </AppButton>
+                  <RouterLink
+                    class="btn"
+                    data-variant="secondary"
+                    :to="`/admin/integrations/${item.id}/deliveries`"
+                  >
+                    {{ t('git.deliveries') }}
+                  </RouterLink>
+                  <AppButton
+                    v-if="manageable() && item.status === 'active'"
+                    variant="danger"
+                    :disabled="pending !== ''"
+                    @click="confirmID = item.id"
+                  >
+                    {{ t('git.disable') }}
+                  </AppButton>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <AppModal
         :open="confirmID !== ''"
         :title="t('git.disableTitle')"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -25,18 +25,34 @@ const baseURL = ref('')
 const token = ref('')
 const pending = ref('')
 const error = ref('')
+const notice = ref('')
+const loaded = ref(false)
 const capabilities = ref<string[]>([])
 const repos = ref<GitRepo[]>([])
 const created = ref<GitIntegration | null>(null)
+const availableProjects = computed(() => projects.value.filter(item => item.organization_id === organizationID.value))
+
+watch([provider, organizationID, baseURL, token], () => {
+  if (created.value) return
+  capabilities.value = []
+  repos.value = []
+})
 
 onMounted(async () => {
-  const listed = await listOrganizations()
-  if (listed.status === 200 && Array.isArray(listed.body?.items)) {
-    organizations.value = listed.body.items.filter((item) => item.role === 'owner' || item.role === 'admin')
-    if (organizations.value[0]) organizationID.value = organizations.value[0].id
+  try {
+    const [listed, found] = await Promise.all([listOrganizations(), listProjects()])
+    if (listed.status !== 200 || !Array.isArray(listed.body?.items)) {
+      error.value = errorText(apiCode(listed.body) || 'unknown')
+      return
+    }
+    organizations.value = listed.body.items.filter(item => item.role === 'owner' || item.role === 'admin')
+    organizationID.value = organizations.value[0]?.id ?? ''
+    if (found.status === 200 && Array.isArray(found.body?.items)) projects.value = found.body.items
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    loaded.value = true
   }
-  const found = await listProjects()
-  if (found.status === 200 && Array.isArray(found.body?.items)) projects.value = found.body.items
 })
 
 async function probe() {
@@ -70,7 +86,7 @@ async function save() {
     }
     created.value = result.body
     token.value = ''
-    if (projects.value[0]) projectID.value = projects.value[0].id
+    projectID.value = availableProjects.value[0]?.id ?? ''
   } catch {
     error.value = errorText('network')
   } finally {
@@ -79,12 +95,14 @@ async function save() {
 }
 
 async function attach(repo: GitRepo) {
-  if (!created.value || pending.value) return
+  if (!created.value || pending.value || !projectID.value) return
   pending.value = repo.external_id
   error.value = ''
+  notice.value = ''
   try {
     const result = await importRepository(csrf.value, created.value.id, { external_id: repo.external_id, project_id: projectID.value })
     if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
+    else notice.value = t('git.importDone')
   } catch {
     error.value = errorText('network')
   } finally {
@@ -95,7 +113,10 @@ async function attach(repo: GitRepo) {
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending !== ''">
+    <section
+      class="admin-page"
+      :aria-busy="!loaded || pending !== ''"
+    >
       <header class="page-head">
         <div>
           <h1>{{ t('git.newTitle') }}</h1>
@@ -112,14 +133,24 @@ async function attach(repo: GitRepo) {
         {{ error }}
       </p>
       <p
-        v-if="!organizations.length"
+        v-if="notice"
+        class="alert"
+        role="status"
+      >
+        {{ notice }}
+      </p>
+      <p v-if="!loaded">
+        {{ t('git.loading') }}
+      </p>
+      <p
+        v-else-if="!organizations.length && !error"
         class="summary"
       >
         {{ t('git.forbidden') }}
       </p>
       <form
-        v-else-if="!created"
-        class="form"
+        v-else-if="organizations.length && !created"
+        class="admin-form card"
         @submit.prevent="save"
       >
         <label
@@ -130,6 +161,7 @@ async function attach(repo: GitRepo) {
           <select
             id="git-new-org"
             v-model="organizationID"
+            :disabled="pending !== ''"
           >
             <option
               v-for="organization in organizations"
@@ -148,6 +180,7 @@ async function attach(repo: GitRepo) {
           <select
             id="git-provider"
             v-model="provider"
+            :disabled="pending !== ''"
           >
             <option value="gitea">
               Gitea
@@ -168,6 +201,7 @@ async function attach(repo: GitRepo) {
           <select
             id="git-auth"
             v-model="authType"
+            :disabled="pending !== ''"
           >
             <option value="personal_access_token">{{ t('git.personalToken') }}</option>
             <option value="service_account">{{ t('git.serviceAccount') }}</option>
@@ -181,8 +215,12 @@ async function attach(repo: GitRepo) {
           <input
             id="git-name"
             v-model="name"
+            :disabled="pending !== ''"
             required
             maxlength="64"
+            pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
+            placeholder="platform-git"
+            :title="t('git.nameFormat')"
           >
         </label>
         <label
@@ -193,6 +231,7 @@ async function attach(repo: GitRepo) {
           <input
             id="git-url"
             v-model="baseURL"
+            :disabled="pending !== ''"
             required
             type="url"
           >
@@ -205,6 +244,7 @@ async function attach(repo: GitRepo) {
           <input
             id="git-token"
             v-model="token"
+            :disabled="pending !== ''"
             required
             type="password"
             autocomplete="off"
@@ -235,7 +275,10 @@ async function attach(repo: GitRepo) {
           {{ capabilities.join(', ') }}
         </p>
       </form>
-      <div v-else>
+      <article
+        v-else-if="created"
+        class="admin-form card"
+      >
         <p class="alert">
           {{ t('git.secretOnce') }}
         </p>
@@ -246,6 +289,7 @@ async function attach(repo: GitRepo) {
           {{ created.webhook_secret }}
         </p>
         <label
+          v-if="availableProjects.length && repos.length"
           class="field"
           for="git-project"
         >
@@ -253,9 +297,10 @@ async function attach(repo: GitRepo) {
           <select
             id="git-project"
             v-model="projectID"
+            :disabled="pending !== ''"
           >
             <option
-              v-for="project in projects"
+              v-for="project in availableProjects"
               :key="project.id"
               :value="project.id"
             >
@@ -263,7 +308,7 @@ async function attach(repo: GitRepo) {
             </option>
           </select>
         </label>
-        <ul>
+        <ul v-if="availableProjects.length && repos.length">
           <li
             v-for="repo in repos"
             :key="repo.external_id"
@@ -279,13 +324,18 @@ async function attach(repo: GitRepo) {
             </AppButton>
           </li>
         </ul>
-        <p v-if="!repos.length">
-          {{ t('git.noRepos') }}
-        </p>
-        <RouterLink to="/admin/integrations">
-          {{ t('git.back') }}
-        </RouterLink>
-      </div>
+        <div class="panel-actions">
+          <RouterLink
+            to="/admin/integrations"
+            class="btn"
+            data-variant="secondary"
+          >{{ t('git.back') }}</RouterLink>
+          <RouterLink
+            class="btn"
+            :to="{ name: 'project-import', query: { organization: created.organization_id, integration: created.id } }"
+          >{{ t('git.importTitle') }}</RouterLink>
+        </div>
+      </article>
     </section>
   </AuthGate>
 </template>

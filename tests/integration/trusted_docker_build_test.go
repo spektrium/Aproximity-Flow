@@ -94,11 +94,7 @@ func TestTrustedDockerBuildPushAndRun(t *testing.T) {
 			_, _ = gitHTTP.Process.Wait()
 		}
 	})
-	gatewayOut, err := exec.Command("docker", "network", "inspect", "bridge", "-f", "{{(index .IPAM.Config 0).Gateway}}").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	repoURL := fmt.Sprintf("http://%s:%d/repo.git", strings.TrimSpace(string(gatewayOut)), gitPort)
+	repoURL := fmt.Sprintf("http://%s:%d/repo.git", dockerGateway(t), gitPort)
 	waitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/repo.git/info/refs", gitPort))
 
 	source := fmt.Sprintf(`version: 2

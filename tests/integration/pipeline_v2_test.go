@@ -37,7 +37,7 @@ func TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart(t *testing.T) {
 	}
 	gateway := dockerGateway(t)
 	base := "http://" + gateway + ":" + port
-	probe := exec.Command("docker", "run", "--rm", "--network", "bridge", "alpine:3.22", "wget", "-qO-", base+"/deps.txt")
+	probe := exec.Command("docker", "run", "--rm", "--network", "bridge", "alpine:3.22", "wget", "-Y", "off", "-qO-", base+"/deps.txt")
 	var body, pull bytes.Buffer
 	probe.Stdout, probe.Stderr = &body, &pull
 	if err := probe.Run(); err != nil || strings.TrimSpace(body.String()) != "fetched" {
@@ -257,6 +257,12 @@ func commitRepo(t *testing.T, root string) string {
 
 func dockerGateway(t *testing.T) string {
 	t.Helper()
+	if host := os.Getenv("AFLOW_TEST_DOCKER_HOST"); host != "" {
+		if ip := net.ParseIP(host); ip == nil || ip.To4() == nil {
+			t.Fatal("AFLOW_TEST_DOCKER_HOST must be an IPv4 address reachable from the Docker bridge")
+		}
+		return host
+	}
 	out, err := exec.Command("docker", "network", "inspect", "bridge", "-f", "{{(index .IPAM.Config 0).Gateway}}").Output()
 	host := strings.TrimSpace(string(out))
 	if err != nil || net.ParseIP(host) == nil {

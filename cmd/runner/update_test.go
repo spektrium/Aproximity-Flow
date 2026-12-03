@@ -8,7 +8,28 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
+
+func TestUpdatePreservesRunnerWithAnUnacknowledgedResult(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "execution.json")
+	rec := execution{Claim: uuid.New(), Attempt: uuid.New(), Instance: uuid.New(), Runner: uuid.New(), Lease: uuid.New(), Epoch: 1, Result: "succeeded"}
+	if err := rec.save(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitUntilIdle(t.Context(), dir, false); err == nil {
+		t.Fatal("an unacknowledged result must block the update")
+	}
+	rec.Acknowledged = true
+	if err := rec.save(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitUntilIdle(t.Context(), dir, false); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestUpdateReplacesTheBinaryAndRollsBack(t *testing.T) {
 	dir := t.TempDir()

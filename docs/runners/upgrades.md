@@ -2,25 +2,29 @@
 
 Автоматического обновления всего парка нет. Обновление выполняет оператор на машине раннера.
 
-```text
-aproximity-runner update --file ./aproximity-runner --sha256 <64 hex> --target /usr/local/bin/aproximity-runner
+Включите **Drain**, дождитесь завершения активных попыток, затем остановите службу. Остановленный сервис не возьмёт новую задачу между проверкой локального состояния и заменой бинарника.
+
+```sh
+sudo /usr/local/bin/aproximity-runner update --file ./aproximity-runner --sha256 "$SHA256" \
+  --target /usr/local/bin/aproximity-runner --data-dir /var/lib/aflow
 ```
 
 Скачивание с сервера требует доверенный ключ:
 
-```text
-aproximity-runner update --public-key /etc/aflow/release.pem --config /etc/aflow/runner.json --target /usr/local/bin/aproximity-runner
+```sh
+sudo /usr/local/bin/aproximity-runner update --public-key /etc/aflow/release.pem \
+  --config /etc/aflow/runner.json --target /usr/local/bin/aproximity-runner --data-dir /var/lib/aflow
 ```
 
 Порядок:
 
 1. Манифест проверяется подписью. Версия протокола должна совпадать с протоколом этого бинарника.
 2. Файл сверяется с SHA-256 из манифеста. Несовпадение замену не начинает.
-3. Если в каталоге состояния есть незавершённый `execution.json`, команда останавливается. `--wait` ждёт до двух минут.
+3. Активная задача и сохранённый результат без подтверждения сервера блокируют замену. `--wait` ждёт подтверждения до двух минут.
 4. Предыдущий файл сохраняется как `aproximity-runner.previous`. Новый файл пишется во временный файл рядом и заменяет цель.
 5. Identity, `runner.json` и каталог recovery не удаляются. Новая регистрация не создаётся. Завершённые попытки не повторяются.
-6. Перезапуск службы — отдельная команда `aproximity-runner service restart`. Замена файла сама процесс не перезапускает.
-7. Откат: `aproximity-runner update --rollback --target /usr/local/bin/aproximity-runner`.
+6. После замены запустите службу через `systemctl start aproximity-runner`, проверьте Online и отключите **Drain**.
+7. Для отката остановите службу и выполните `aproximity-runner update --rollback --target /usr/local/bin/aproximity-runner --data-dir /var/lib/aflow`.
 
 Принудительно обновлять процесс с активной задачей команда по умолчанию не даёт. Удалённого выполнения произвольных команд под видом обновления нет.
 

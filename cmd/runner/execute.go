@@ -246,6 +246,10 @@ func (p *protocol) mutate(ctx context.Context, path string, body any, dest any) 
 }
 
 func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg configFile, path string, rec *execution, stderr io.Writer) error {
+	// Older runners could persist success while checkpointing individual uploads.
+	if rec.Result == "succeeded" && !rec.Acknowledged && len(rec.Artifacts) > 0 && !rec.ArtifactsSent {
+		rec.Result = ""
+	}
 	var grant *engine.Grant
 	if !rec.LaunchIntent && rec.Result == "" {
 		resume := rec.Attempt != uuid.Nil
@@ -368,6 +372,8 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 	defer file.file.Close()
 	if !rec.LaunchIntent {
 		rec.Deadline = time.Now().Add(time.Duration(grant.TimeoutSeconds) * time.Second)
+		prepareCtx, stopPrepare := context.WithDeadline(runCtx, rec.Deadline)
+		defer stopPrepare()
 		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret}
 		for _, step := range grant.Steps {
 			spec.Steps = append(spec.Steps, executor.Step{Name: step.Name, Run: step.Run})
@@ -387,7 +393,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			size, err := func() (int64, error) {
 				defer downloaded.Close()
 				var size int64
-				err := retryProtocol(runCtx, func(ctx context.Context) error {
+				err := retryProtocol(prepareCtx, func(ctx context.Context) error {
 					if _, err := downloaded.Seek(0, io.SeekStart); err != nil {
 						return err
 					}
@@ -432,6 +438,14 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			}()
 			if err != nil || size == 0 {
 				os.Remove(downloaded.Name())
+				if errors.Is(context.Cause(runCtx), errCancelRequested) {
+					rec.Result = "canceled"
+					return rec.save(path)
+				}
+				if errors.Is(prepareCtx.Err(), context.DeadlineExceeded) && runCtx.Err() == nil {
+					rec.Result = "failed"
+					return rec.save(path)
+				}
 				if err == nil {
 					err = errors.New("artifact download was empty")
 				}
@@ -444,18 +458,23 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		if err := rec.save(path); err != nil {
 			return err
 		}
-		launchCtx, stopLaunch := context.WithDeadline(runCtx, rec.Deadline)
-		possiblyStarted, err := docker.Launch(launchCtx, owner, spec)
-		stopLaunch()
-		if !possiblyStarted && errors.Is(context.Cause(runCtx), errCancelRequested) {
+		possiblyStarted, err := docker.Launch(prepareCtx, owner, spec)
+		stopPrepare()
+		if err != nil && !possiblyStarted && (runCtx.Err() == nil || errors.Is(context.Cause(runCtx), errCancelRequested)) {
 			stopCtx, stop := context.WithTimeout(ctx, 20*time.Second)
-			_, stopErr := docker.Stop(stopCtx, owner)
+			container, stopErr := docker.Stop(stopCtx, owner)
 			stop()
 			if stopErr != nil {
 				return errors.New("Docker could not confirm termination during preparation")
 			}
-			rec.Result = "canceled"
-			return rec.save(path)
+			if container == nil || container.Status == "created" {
+				rec.Result = "failed"
+				if errors.Is(context.Cause(runCtx), errCancelRequested) {
+					rec.Result = "canceled"
+				}
+				fmt.Fprintln(stderr, "Docker preparation stopped before the job started")
+				return rec.save(path)
+			}
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "Docker launch did not return success; inspecting the assignment before taking further action")
@@ -482,13 +501,13 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 	if observeErr != nil {
 		return observeErr
 	}
-	rec.Result = "failed"
+	result := "failed"
 	if errors.Is(cause, errCancelRequested) {
-		rec.Result = "canceled"
+		result = "canceled"
 	} else if cause == nil && container.ExitCode == 0 {
-		rec.Result = "succeeded"
+		result = "succeeded"
 	}
-	if rec.Result == "succeeded" && len(rec.Artifacts) > 0 && !rec.ArtifactsSent {
+	if result == "succeeded" && len(rec.Artifacts) > 0 && !rec.ArtifactsSent {
 		for _, artifactPath := range rec.Artifacts {
 			if artifactDone(rec.ArtifactsDone, artifactPath) {
 				continue
@@ -497,12 +516,15 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			if err != nil {
 				return errors.New("could not store an artifact for upload")
 			}
-			err = docker.CopyFile(ctx, owner, artifactPath, uploaded, streamLimit)
+			err = docker.CopyFile(runCtx, owner, artifactPath, uploaded, streamLimit)
 			if err != nil {
 				uploaded.Close()
 				os.Remove(uploaded.Name())
 				fmt.Fprintln(stderr, "declared artifact was not a regular workspace file")
-				rec.Result = "failed"
+				if runCtx.Err() != nil && !errors.Is(context.Cause(runCtx), errCancelRequested) {
+					return context.Cause(runCtx)
+				}
+				result = "failed"
 				break
 			}
 			info, err := uploaded.Stat()
@@ -517,20 +539,20 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				os.Remove(uploaded.Name())
 				return errors.New("could not checksum the artifact")
 			}
-			if _, err := uploaded.Seek(0, io.SeekStart); err != nil {
-				uploaded.Close()
-				os.Remove(uploaded.Name())
-				return errors.New("could not reread the artifact")
-			}
-			err = retryProtocol(ctx, func(ctx context.Context) error {
-				if _, err := uploaded.Seek(0, io.SeekStart); err != nil {
-					return err
-				}
-				return p.uploadArtifact(ctx, rec.Attempt, rec.Epoch, artifactPath, sum, uploaded, info.Size())
+			err = retryProtocol(runCtx, func(ctx context.Context) error {
+				return p.uploadArtifact(ctx, rec.Attempt, rec.Epoch, artifactPath, sum, io.NewSectionReader(uploaded, 0, info.Size()), info.Size())
 			})
 			uploaded.Close()
 			os.Remove(uploaded.Name())
 			if err != nil {
+				if errors.Is(context.Cause(runCtx), errCancelRequested) {
+					break
+				}
+				if runCtx.Err() == nil && artifactRejected(err) {
+					fmt.Fprintf(stderr, "artifact rejected: %s\n", diagnostic(err))
+					result = "failed"
+					break
+				}
 				return fmt.Errorf("artifact upload: %s", diagnostic(err))
 			}
 			rec.ArtifactsDone = append(rec.ArtifactsDone, artifactPath)
@@ -538,10 +560,14 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				return err
 			}
 		}
-		if rec.Result == "succeeded" {
+		if errors.Is(context.Cause(runCtx), errCancelRequested) {
+			result = "canceled"
+		}
+		if result == "succeeded" {
 			rec.ArtifactsSent = true
 		}
 	}
+	rec.Result = result
 	if err := rec.save(path); err != nil {
 		return err
 	}

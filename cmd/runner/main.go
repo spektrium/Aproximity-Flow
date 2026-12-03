@@ -38,7 +38,7 @@ Usage:
   aproximity-runner doctor --config runner.json [--json]
   aproximity-runner service install [--root DIR] [--print]
   aproximity-runner service start|stop|restart|status|uninstall
-  aproximity-runner update --file FILE --sha256 HEX [--target PATH]
+  aproximity-runner update --file FILE --sha256 HEX [--target PATH] [--data-dir DIR] [--wait]
   aproximity-runner update --rollback --target PATH
   aproximity-runner unregister --config runner.json
 
@@ -347,13 +347,19 @@ func writePrivateJSON(path string, val any) error {
 }
 
 func writePrivate(path string, data []byte) error {
+	return writeAtomic(path, data, 0o600)
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	file, err := os.CreateTemp(dir, ".aflow-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
-	_, err = file.Write(data)
+	if err = file.Chmod(mode); err == nil {
+		_, err = file.Write(data)
+	}
 	if err == nil {
 		err = file.Sync()
 	}

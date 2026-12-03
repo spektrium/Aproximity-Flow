@@ -123,11 +123,7 @@ func (p *protocol) call(ctx context.Context, path string, query url.Values, body
 		return errors.New("runner response exceeds the size limit")
 	}
 	if result.StatusCode < 200 || result.StatusCode >= 300 {
-		var envelope struct {
-			Code string `json:"code"`
-		}
-		_ = json.Unmarshal(payload, &envelope)
-		return &responseError{result.StatusCode, envelope.Code, retryAfter(result.Header.Get("Retry-After"))}
+		return protocolError(result, payload)
 	}
 	if dest == nil {
 		return nil
@@ -139,6 +135,14 @@ func (p *protocol) call(ctx context.Context, path string, query url.Values, body
 		return errors.New("invalid runner API response")
 	}
 	return nil
+}
+
+func protocolError(response *http.Response, payload []byte) error {
+	var envelope struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(payload, &envelope)
+	return &responseError{response.StatusCode, envelope.Code, retryAfter(response.Header.Get("Retry-After"))}
 }
 
 func retryAfter(raw string) time.Duration {

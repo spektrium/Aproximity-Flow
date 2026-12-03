@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"aproximity.dev/flow/internal/artifacts"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/config"
@@ -35,16 +36,25 @@ jobs:
     stage: build
     image: alpine:3.22
     timeout: 90
+    artifacts:
+      paths: [effects.txt, report.txt]
     steps:
       - run: |
           echo performed >> effects.txt
           echo SIDE_EFFECT_$(wc -l < effects.txt)
           sleep 12
           echo RECOVERED_$(wc -l < effects.txt)
+          echo completed > report.txt
 `)
 	var shift atomic.Int64
 	queue.Now = func() time.Time { return time.Now().Add(time.Duration(shift.Load())) }
 	spool := &logs.Store{Pool: queue.Pool, Accounts: queue.Accounts, Now: queue.Now}
+	root, err := artifacts.OpenDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	blobs := &artifacts.Store{Pool: queue.Pool, Accounts: queue.Accounts, Root: root, Keep: time.Hour, Now: queue.Now}
 	var organization uuid.UUID
 	if err := queue.Pool.QueryRow(ctx, `SELECT organization_id FROM projects WHERE id = $1`, project).Scan(&organization); err != nil {
 		t.Fatal(err)
@@ -61,13 +71,17 @@ jobs:
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	newHandler := func(store *engine.Store) http.Handler {
 		return server.NewHandler(server.Options{Config: config.Config{Environment: config.EnvDevelopment, RunnerAllowHTTP: true}, Logger: log,
-			Engine: &engine.Handler{Store: store, Log: log}, Logs: &logs.Handler{Store: spool, Log: log}})
+			Engine: &engine.Handler{Store: store, Log: log}, Logs: &logs.Handler{Store: spool, Log: log},
+			Artifacts: &artifacts.Handler{Store: blobs, Log: log}})
 	}
 	type backend struct{ handler http.Handler }
 	var current atomic.Pointer[backend]
 	current.Store(&backend{newHandler(queue)})
 	var droppedEnrollment, droppedStart, droppedFinish, droppedLog atomic.Bool
 	var rejectRenewals atomic.Int32
+	var rejectedArtifacts atomic.Int32
+	var acceptRemainingArtifacts atomic.Bool
+	var rejectArtifactLimit atomic.Bool
 	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var drop *atomic.Bool
 		switch r.URL.Path {
@@ -82,6 +96,16 @@ jobs:
 		case "/runner/v1/renew":
 			if rejectRenewals.Load() > 0 {
 				rejectRenewals.Add(-1)
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+		case "/runner/v1/artifacts":
+			if rejectArtifactLimit.Load() {
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				return
+			}
+			if r.Header.Get("X-Artifact-Path") == "report.txt" && !acceptRemainingArtifacts.Load() {
+				rejectedArtifacts.Add(1)
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
@@ -193,10 +217,25 @@ jobs:
 	restarted := &engine.Store{Pool: queue.Pool, Accounts: queue.Accounts, Now: queue.Now}
 	current.Store(&backend{newHandler(restarted)})
 	_, secondTrace, stopSecond := process()
+	secondStopped := false
 	defer func() {
-		stopSecond()
+		if !secondStopped {
+			stopSecond()
+		}
 		if t.Failed() {
 			t.Log(secondTrace.String())
+		}
+	}()
+	awaitRunner(t, ctx, 35*time.Second, func() bool { return rejectedArtifacts.Load() >= 2 })
+	stopSecond()
+	secondStopped = true
+	shift.Add(int64(engine.HeartbeatTTL + time.Second))
+	acceptRemainingArtifacts.Store(true)
+	_, thirdTrace, stopThird := process()
+	defer func() {
+		stopThird()
+		if t.Failed() {
+			t.Log(thirdTrace.String())
 		}
 	}()
 	awaitRunner(t, ctx, 40*time.Second, func() bool {
@@ -206,6 +245,10 @@ jobs:
 	awaitRunner(t, ctx, 10*time.Second, func() bool { return ownedContainerID(t, ctx, attempt) == "" })
 	output := lookup()
 	jobs := runJobs(t, queue, actor, run.ID)
+	files, err := blobs.List(ctx, actor, project)
+	if err != nil || len(files) != 2 || files[0].Path != "effects.txt" || files[1].Path != "report.txt" {
+		t.Fatalf("expected both artifacts after restart, got %+v: %v", files, err)
+	}
 	if !droppedFinish.Load() || !droppedLog.Load() || len(jobs[0].Attempts) != 1 || strings.Count(output, "SIDE_EFFECT_1") != 1 || strings.Count(output, "RECOVERED_1") != 1 {
 		t.Fatalf("attempt history or output duplicated: %+v %q", jobs[0].Attempts, output)
 	}
@@ -215,6 +258,16 @@ jobs:
 	if err != nil || strings.TrimSpace(string(started)) != containerID {
 		t.Fatalf("Docker starts: %q, want %s: %v", started, containerID, err)
 	}
+
+	rejectArtifactLimit.Store(true)
+	oversized, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitRunner(t, ctx, 35*time.Second, func() bool {
+		loaded, err := queue.GetRun(ctx, actor, oversized.ID)
+		return err == nil && loaded.Status == "failed"
+	})
 }
 
 func ownedContainerID(t *testing.T, ctx context.Context, attempt uuid.UUID) string {

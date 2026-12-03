@@ -19,6 +19,12 @@
     "test": "vitest run",
     "generate:api": "openapi-typescript ../schemas/openapi.yaml -o src/api/schema.d.ts"
   },
+  "overrides": {
+    "js-beautify": {
+      "editorconfig": "^4.0.3",
+      "glob": "^15.0.0"
+    }
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",

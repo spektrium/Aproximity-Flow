@@ -17,9 +17,37 @@
 
 Повторная установка не удаляет `/etc/aflow/runner.json` и каталог состояния. Дополнительные пакеты установщик не ставит.
 
-## Пользователь
+## Docker Compose
 
-`aproximity-runner service install` на корне файловой системы Linux создаёт системного пользователя `aflow`, если его ещё нет, и пишет юнит от этого пользователя. Доступ процесса раннера к сокету Docker — высокий доступ к хосту: через сокет можно запускать контейнеры. Обычная задача этот сокет не получает. Доверенная сборка описана отдельно и требует защищённый раннер, метку `trusted-docker` и `AFLOW_TRUSTED_DOCKER=true`.
+Соберите CLI из `./cmd/runner` или возьмите проверенный бинарник. Создайте раннер в интерфейсе Flow, затем выполните команды из корня репозитория и передайте токен регистрации через stdin.
+
+```sh
+aproximity-runner register --server https://ci.example.com --token-stdin --config ./runner.json
+docker compose -f deploy/runner/compose.yaml up --build -d
+docker compose -f deploy/runner/compose.yaml logs --tail=80 runner
+```
+
+Запишите origin, доступный из контейнера. `127.0.0.1` внутри контейнера указывает на сам контейнер. Для контролируемой локальной сети включите `AFLOW_RUNNER_ALLOW_HTTP` на сервере и передайте `--allow-insecure-http` при регистрации. Сохраняйте `runner.json` с режимом `0600` и том `runner-state`. В контейнере файл доступен по `/etc/aflow/runner.json`, а рабочее состояние — по `/var/lib/aflow/state`. Для своего CA примонтируйте сертификат отдельным томом только для чтения и задайте `AFLOW_RUNNER_CA_FILE` с путём внутри контейнера. [Конфигурация раннера](configuration.md)
+
+Обычный Compose даёт доступ к Docker-сокету процессу раннера для создания контейнеров. Чтобы выдать сокет защищённой задаче, используйте `deploy/runner/compose.trusted.yaml` вместо обычного файла. Зарегистрируйте отдельный защищённый раннер с меткой `trusted-docker`, отдельным файлом конфигурации и отдельным томом состояния. [Условия доверенной сборки](security.md)
+
+## Linux и systemd
+
+Установите Docker на хост и скопируйте проверенный бинарник в `/usr/local/bin/aproximity-runner`. `service install` создаёт системного пользователя `aflow`, если он отсутствует, и обновляет конфигурацию systemd. Убедитесь, что пользователь может обращаться к Docker. Для стандартного сокета с группой `docker` это можно настроить явно командой `sudo usermod -aG docker aflow`. Такой доступ позволяет управлять контейнерами на хосте.
+
+```sh
+sudo /usr/local/bin/aproximity-runner service install
+sudo install -d -o aflow -m 0700 /etc/aflow /var/lib/aflow
+sudo -u aflow /usr/local/bin/aproximity-runner register \
+  --server https://ci.example.com --token-stdin \
+  --config /etc/aflow/runner.json --data-dir /var/lib/aflow
+sudo -u aflow /usr/local/bin/aproximity-runner doctor \
+  --config /etc/aflow/runner.json --data-dir /var/lib/aflow
+sudo systemctl enable --now aproximity-runner
+sudo journalctl -u aproximity-runner -n 80 --no-pager
+```
+
+На хосте с уже существующим `/etc/aflow/runner.json` сохраните текущую identity и проверьте владельца файла. Запускайте регистрацию только для нового раннера. После запуска мастер подтверждает heartbeat, а в списке раннер получает состояние Online.
 
 Юнит, который пишет установщик:
 
@@ -45,4 +73,4 @@ WantedBy=multi-user.target
 
 Посмотреть текст без записи в систему: `aproximity-runner service install --print`.
 
-Проверка на чистой виртуальной машине в этой среде не выполнялась. Команда `service install --root` покрыта тестом с временным корнем и не вызывает `useradd`, пока корень не равен `/`.
+`service install --root DIR` подходит для подготовки файлов в отдельном корне. Он создаёт бинарник и юнит без обращения к systemd хоста.

@@ -11,14 +11,14 @@
 ## Команды
 
 ```text
-aproximity-runner register --server https://flow.example --token-stdin --config /etc/aflow/runner.json
-aproximity-runner verify --config /etc/aflow/runner.json
-aproximity-runner doctor --config /etc/aflow/runner.json --json
+aproximity-runner register --server https://flow.example --token-stdin --config /etc/aflow/runner.json --data-dir /var/lib/aflow
+aproximity-runner verify --config /etc/aflow/runner.json --data-dir /var/lib/aflow
+aproximity-runner doctor --config /etc/aflow/runner.json --data-dir /var/lib/aflow --json
 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow
 aproximity-runner unregister --config /etc/aflow/runner.json
 ```
 
-`register` без других флагов — это `enroll`. CLI не повышает область, уровень доверия и привилегированные возможности: их задаёт сервер при создании раннера.
+С флагами `register` работает как `enroll`. Без флагов интерактивный `register` запрашивает origin и токен. Укажите один и тот же приватный каталог состояния при регистрации, диагностике и запуске. Область и уровень доверия назначаются сервером при создании раннера.
 
 `unregister` отзывает учётные данные на сервере и не удаляет локальный файл. При живой аренде задачи сервер отвечает отказом. Пайплайн при этом не запускается.
 

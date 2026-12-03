@@ -103,7 +103,10 @@ async function confirmRevoke() {
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending !== ''">
+    <section
+      class="project-settings"
+      :aria-busy="pending !== ''"
+    >
       <p
         v-if="missing"
         class="summary"

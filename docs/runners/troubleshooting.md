@@ -1,6 +1,6 @@
 # Диагностика раннера
 
-`aproximity-runner doctor --config /etc/aflow/runner.json --json` проверяет DNS, TCP, TLS, аутентификацию, Docker, каталог данных и свободное место.
+`aproximity-runner doctor --config /etc/aflow/runner.json --data-dir /var/lib/aflow --json` проверяет DNS, TCP, TLS, аутентификацию, Docker, каталог данных и свободное место. Для Compose укажите `/var/lib/aflow/state` и запустите диагностику внутри контейнера раннера.
 
 | Симптом | Что смотреть |
 |---|---|
@@ -11,6 +11,8 @@
 | 401 после регистрации | Файл конфигурации от другого раннера или отозванные учётные данные |
 | Docker недоступен | Сокет и членство пользователя `aflow` в группе, которой разрешён сокет |
 | Мало места | Меньше 256 МиБ doctor на Linux считает ошибкой |
+| Ошибка подготовки Docker до запуска | Доступ раннера к демону, загрузка образа, доступ checkout к Git и пакетам Alpine |
+| `artifact rejected` | Объявленный относительный путь и лимиты сервера на файл и квоту проекта |
 | `distribution_unconfigured` | Не задан `AFLOW_RUNNER_DISTRIBUTION_URL` |
 | `signing_key_required` | Нет `AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE` |
 | `invalid_signature` | Манифест подписан другим ключом |

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 )
@@ -62,6 +63,7 @@ func serviceCommand(args []string, stdout, stderr io.Writer) int {
 		if printOnly {
 			fmt.Fprintln(stdout, "systemctl disable --now aproximity-runner")
 			fmt.Fprintln(stdout, "rm /etc/systemd/system/aproximity-runner.service")
+			fmt.Fprintln(stdout, "systemctl daemon-reload")
 			fmt.Fprintln(stdout, "configuration /etc/aflow/runner.json and /var/lib/aflow are kept")
 			return 0
 		}
@@ -71,6 +73,10 @@ func serviceCommand(args []string, stdout, stderr io.Writer) int {
 		}
 		if err := os.Remove(filepath.Join(root, "etc/systemd/system/aproximity-runner.service")); err != nil && !errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintln(stderr, "could not remove the unit file")
+			return 1
+		}
+		if err := systemctl(root, "daemon-reload"); err != nil {
+			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		fmt.Fprintln(stdout, "uninstalled")
@@ -95,14 +101,20 @@ func installService(root string) error {
 	if root == "" {
 		root = "/"
 	}
+	if root == "/" && runtime.GOOS != "linux" {
+		return errors.New("systemd installation requires Linux")
+	}
 	binary := filepath.Join(root, "usr/local/bin/aproximity-runner")
 	unit := filepath.Join(root, "etc/systemd/system/aproximity-runner.service")
 	configDir := filepath.Join(root, "etc/aflow")
 	stateDir := filepath.Join(root, "var/lib/aflow")
-	for _, dir := range []string{filepath.Dir(binary), filepath.Dir(unit), configDir, stateDir} {
+	for _, dir := range []string{filepath.Dir(binary), filepath.Dir(unit), configDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return errors.New("could not create installation directories")
 		}
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return errors.New("could not create the runner state directory")
 	}
 	current, err := os.Executable()
 	if err != nil {
@@ -113,7 +125,7 @@ func installService(root string) error {
 		if err != nil {
 			return errors.New("could not read the runner binary")
 		}
-		if err := os.WriteFile(binary, payload, 0o755); err != nil {
+		if err := writeAtomic(binary, payload, 0o755); err != nil {
 			return errors.New("could not install the runner binary")
 		}
 	}
@@ -126,11 +138,17 @@ func installService(root string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return errors.New("could not read the existing runner configuration")
 	}
-	if root == "/" && runtime.GOOS == "linux" {
-		if _, err := exec.LookPath("useradd"); err == nil {
-			_ = exec.Command("useradd", "--system", "--home-dir", "/var/lib/aflow", "--shell", "/usr/sbin/nologin", "aflow").Run()
+	if root == "/" {
+		if _, err := user.Lookup("aflow"); err != nil {
+			var missing user.UnknownUserError
+			if !errors.As(err, &missing) {
+				return fmt.Errorf("could not look up the aflow service account: %w", err)
+			}
+			if err := exec.Command("useradd", "--system", "--home-dir", "/var/lib/aflow", "--shell", "/usr/sbin/nologin", "aflow").Run(); err != nil {
+				return fmt.Errorf("could not create the aflow service account: %w", err)
+			}
 		}
-		_ = exec.Command("systemctl", "daemon-reload").Run()
+		return systemctl(root, "daemon-reload")
 	}
 	return nil
 }
@@ -139,5 +157,8 @@ func systemctl(root string, args ...string) error {
 	if root != "/" || runtime.GOOS != "linux" {
 		return errors.New("systemd is not available for this root")
 	}
-	return exec.Command("systemctl", args...).Run()
+	if err := exec.Command("systemctl", args...).Run(); err != nil {
+		return fmt.Errorf("systemctl %s: %w", args[0], err)
+	}
+	return nil
 }

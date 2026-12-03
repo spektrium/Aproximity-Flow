@@ -15,12 +15,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"aproximity.dev/flow/internal/distribution"
 	"aproximity.dev/flow/internal/engine"
 )
 
 func updateCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	var file, sum, target, publicKey, configPath string
+	var file, sum, target, publicKey, configPath, dataDir string
 	var rollback, wait bool
 	flags := flag.NewFlagSet("update", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -29,6 +31,7 @@ func updateCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	flags.StringVar(&target, "target", "", "")
 	flags.StringVar(&publicKey, "public-key", os.Getenv("AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE"), "")
 	flags.StringVar(&configPath, "config", os.Getenv("AFLOW_RUNNER_CONFIG"), "")
+	flags.StringVar(&dataDir, "data-dir", os.Getenv("AFLOW_RUNNER_DATA_DIR"), "")
 	flags.BoolVar(&rollback, "rollback", false, "")
 	flags.BoolVar(&wait, "wait", false, "")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
@@ -43,7 +46,21 @@ func updateCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		}
 		target = path
 	}
+	var cfg configFile
+	if configPath != "" {
+		var err error
+		cfg, err = loadConfig(options{path: configPath, dataDir: dataDir})
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		dataDir = cfg.DataDir
+	}
 	if rollback {
+		if err := waitUntilIdle(ctx, dataDir, wait); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 		if err := rollbackFile(target); err != nil {
 			fmt.Fprintln(stderr, "rollback failed")
 			return 1
@@ -51,41 +68,26 @@ func updateCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		fmt.Fprintln(stdout, "rolled back")
 		return 0
 	}
-	dataDir := ""
-	if configPath != "" {
-		opts := options{path: configPath}
-		cfg, err := loadConfig(opts)
+	var payload []byte
+	var err error
+	switch {
+	case file == "" && configPath != "":
+		payload, sum, err = downloadRelease(ctx, cfg, publicKey, stderr)
 		if err != nil {
-			fmt.Fprintln(stderr, err.Error())
+			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		dataDir = cfg.DataDir
-		if file == "" {
-			payload, digest, err := downloadRelease(ctx, cfg, publicKey, stderr)
-			if err != nil {
-				fmt.Fprintln(stderr, err.Error())
-				return 1
-			}
-			file = ""
-			sum = digest
-			if err := installPayload(target, dataDir, payload, sum, wait, stderr); err != nil {
-				fmt.Fprintln(stderr, err.Error())
-				return 1
-			}
-			fmt.Fprintln(stdout, "updated")
-			return 0
-		}
-	}
-	if file == "" || sum == "" {
+	case file == "" || sum == "":
 		fmt.Fprintln(stderr, "update needs --file and --sha256, or --config and a signing public key")
 		return 2
+	default:
+		payload, err = os.ReadFile(file)
+		if err != nil {
+			fmt.Fprintln(stderr, "could not read the release file")
+			return 1
+		}
 	}
-	payload, err := os.ReadFile(file)
-	if err != nil {
-		fmt.Fprintln(stderr, "could not read the release file")
-		return 1
-	}
-	if err := installPayload(target, dataDir, payload, sum, wait, stderr); err != nil {
+	if err := installPayload(ctx, target, dataDir, payload, sum, wait); err != nil {
 		fmt.Fprintln(stderr, err.Error())
 		return 1
 	}
@@ -93,60 +95,55 @@ func updateCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	return 0
 }
 
-func installPayload(target, dataDir string, payload []byte, sum string, wait bool, stderr io.Writer) error {
+func installPayload(ctx context.Context, target, dataDir string, payload []byte, sum string, wait bool) error {
 	if distribution.Sum(payload, strings.ToLower(strings.TrimSpace(sum))) != nil {
 		return errors.New("checksum mismatch")
 	}
-	if dataDir != "" {
-		busy, err := runnerBusy(dataDir)
-		if err != nil {
-			return err
-		}
-		if busy && !wait {
-			return errors.New("runner has an active job; rerun with --wait after it drains")
-		}
-		if busy && wait {
-			deadline := time.Now().Add(2 * time.Minute)
-			for time.Now().Before(deadline) {
-				still, err := runnerBusy(dataDir)
-				if err != nil {
-					return err
-				}
-				if !still {
-					break
-				}
-				time.Sleep(200 * time.Millisecond)
-			}
-			if still, _ := runnerBusy(dataDir); still {
-				return errors.New("active job did not finish before the update deadline")
-			}
-		}
+	if err := waitUntilIdle(ctx, dataDir, wait); err != nil {
+		return err
 	}
 	if err := replaceFile(target, payload); err != nil {
-		if restoreErr := rollbackFile(target); restoreErr != nil {
-			fmt.Fprintln(stderr, "update failed and rollback failed")
-		}
-		return errors.New("could not replace the runner binary")
+		return fmt.Errorf("could not replace the runner binary: %w", err)
 	}
 	return nil
 }
 
-func replaceFile(target string, payload []byte) error {
-	previous := target + ".previous"
-	if _, err := os.Stat(target); err == nil {
-		if err := copyFile(target, previous); err != nil {
+func waitUntilIdle(ctx context.Context, dataDir string, wait bool) error {
+	if dataDir == "" {
+		return ctx.Err()
+	}
+	deadline, stop := context.WithTimeout(ctx, 2*time.Minute)
+	defer stop()
+	for {
+		busy, err := runnerBusy(dataDir)
+		if err != nil {
 			return err
 		}
+		if !busy {
+			return ctx.Err()
+		}
+		if !wait {
+			return errors.New("runner has an active job; wait for its result to be acknowledged")
+		}
+		if err := waitContext(deadline, 200*time.Millisecond); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errors.New("active job was not acknowledged before the update deadline")
+		}
 	}
-	temp := target + ".new"
-	if err := os.WriteFile(temp, payload, 0o755); err != nil {
+}
+
+func replaceFile(target string, payload []byte) error {
+	current, err := os.ReadFile(target)
+	if err == nil {
+		if err := writeAtomic(target+".previous", current, 0o755); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(temp, target); err != nil {
-		_ = os.Remove(temp)
-		return err
-	}
-	return nil
+	return writeAtomic(target, payload, 0o755)
 }
 
 func rollbackFile(target string) error {
@@ -157,29 +154,12 @@ func rollbackFile(target string) error {
 	return os.Rename(previous, target)
 }
 
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(to, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	if _, err := io.Copy(out, in); err != nil {
-		return err
-	}
-	return out.Close()
-}
-
 func runnerBusy(dataDir string) (bool, error) {
 	rec, err := loadExecution(filepath.Join(dataDir, "execution.json"))
 	if err != nil {
 		return false, err
 	}
-	return rec != nil && rec.Attempt.String() != "00000000-0000-0000-0000-000000000000" && rec.Result == "", nil
+	return rec != nil && rec.Attempt != uuid.Nil && !rec.Acknowledged, nil
 }
 
 func downloadRelease(ctx context.Context, cfg configFile, publicKey string, stderr io.Writer) ([]byte, string, error) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -30,23 +30,40 @@ const manageable = computed(() => {
   return organization?.role === 'owner' || organization?.role === 'admin'
 })
 
-onMounted(() => { void load() })
+let loadRequest = 0
+watch(id, () => {
+  item.value = null
+  bindings.value = []
+  secret.value = ''
+  confirm.value = ''
+  loaded.value = false
+  void load()
+}, { immediate: true })
 
 async function load() {
+  const request = ++loadRequest
   error.value = ''
-  const [integration, bound, orgs] = await Promise.all([getIntegration(id.value), listBindings(id.value), listOrganizations()])
-  loaded.value = true
-  if (orgs.status === 200 && Array.isArray(orgs.body?.items)) organizations.value = orgs.body.items
-  if (integration.status !== 200 || !integration.body?.id) {
-    error.value = errorText(apiCode(integration.body) || 'unknown')
-    return
+  try {
+    const [integration, bound, orgs] = await Promise.all([getIntegration(id.value), listBindings(id.value), listOrganizations()])
+    if (request !== loadRequest) return
+    if (orgs.status === 200 && Array.isArray(orgs.body?.items)) organizations.value = orgs.body.items
+    if (integration.status !== 200 || !integration.body?.id) {
+      error.value = errorText(apiCode(integration.body) || 'unknown')
+      return
+    }
+    item.value = integration.body
+    if (bound.status === 200 && Array.isArray(bound.body?.items)) bindings.value = bound.body.items
+    else error.value = errorText(apiCode(bound.body) || 'unknown')
+  } catch {
+    if (request === loadRequest) error.value = errorText('network')
+  } finally {
+    if (request === loadRequest) loaded.value = true
   }
-  item.value = integration.body
-  bindings.value = bound.status === 200 && Array.isArray(bound.body?.items) ? bound.body.items : []
 }
 
 async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | 'delete') {
-  if (pending.value || !item.value) return
+  if (pending.value || !item.value || !manageable.value) return
+  const currentID = item.value.id
   pending.value = action
   error.value = ''
   try {
@@ -56,12 +73,16 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
           : action === 'repair' ? await repairWebhook(csrf.value, item.value.id)
             : action === 'rotate' ? await rotateWebhook(csrf.value, item.value.id)
               : await deleteIntegration(csrf.value, item.value.id, true)
+    if (currentID !== id.value) return
     confirm.value = ''
+    if (result.status !== 200 && result.status !== 204) {
+      error.value = errorText(apiCode(result.body) || 'unknown')
+      return
+    }
     if (action === 'rotate' && result.status === 200) {
       const body = result.body as { webhook_secret?: string }
       if (body.webhook_secret) secret.value = body.webhook_secret
     }
-    if (result.status !== 200 && result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
     if (action === 'delete' && result.status === 204) item.value = null
     else await load()
   } catch {
@@ -74,7 +95,10 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending !== ''">
+    <section
+      class="admin-page"
+      :aria-busy="pending !== ''"
+    >
       <header class="page-head">
         <div>
           <p class="caption">
@@ -107,7 +131,7 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
           </AppButton>
           <RouterLink
             class="btn"
-            :to="{ name: 'project-import', query: { integration: item.id } }"
+            :to="{ name: 'project-import', query: { integration: item.id, organization: item.organization_id } }"
           >{{ t('git.import') }}</RouterLink>
         </div>
       </header>
@@ -129,7 +153,7 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
       </p>
       <div
         v-else
-        class="cards"
+        class="admin-grid"
       >
         <article class="card">
           <h2>{{ item.provider }}</h2>

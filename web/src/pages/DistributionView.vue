@@ -32,17 +32,22 @@ onMounted(() => { void load() })
 
 async function load() {
   error.value = ''
-  const result = await getDistribution()
-  loaded.value = true
-  if (result.status !== 200 || !result.body) {
-    error.value = errorText(apiCode(result.body) || 'unknown')
-    return
+  try {
+    const result = await getDistribution()
+    if (result.status !== 200 || !result.body) {
+      error.value = errorText(apiCode(result.body) || 'unknown')
+      return
+    }
+    view.value = result.body
+    distributionURL.value = result.body.distribution_url || ''
+    manifestURL.value = result.body.manifest_url || ''
+    channel.value = result.body.channel || 'stable'
+    image.value = result.body.image || ''
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    loaded.value = true
   }
-  view.value = result.body
-  distributionURL.value = result.body.distribution_url || ''
-  manifestURL.value = result.body.manifest_url || ''
-  channel.value = result.body.channel || 'stable'
-  image.value = result.body.image || ''
 }
 
 async function save() {
@@ -73,7 +78,7 @@ async function save() {
 }
 
 async function grant() {
-  if (pending.value) return
+  if (pending.value || !view.value?.available) return
   pending.value = 'grant'
   error.value = ''
   command.value = ''
@@ -100,7 +105,10 @@ async function copy(value: string) {
 
 <template>
   <AuthGate admin>
-    <section :aria-busy="pending !== ''">
+    <section
+      class="admin-page"
+      :aria-busy="!loaded || pending !== ''"
+    >
       <header class="page-head">
         <div>
           <h1>{{ t('distribution.title') }}</h1>
@@ -139,8 +147,8 @@ async function copy(value: string) {
         >
           {{ t(`distribution.detail.${view.detail}`) }}
         </p>
-        <div class="cards">
-          <article class="card">
+        <div class="admin-grid distribution-grid">
+          <article class="card distribution-source">
             <h2>{{ t('distribution.settings') }}</h2>
             <label
               class="field"
@@ -207,12 +215,15 @@ async function copy(value: string) {
             <p class="caption">
               {{ t('distribution.credentialHelp') }}
             </p>
-            <AppButton
-              :pending="pending === 'save'"
-              @click="save"
-            >
-              {{ t('distribution.save') }}
-            </AppButton>
+            <div class="panel-actions">
+              <AppButton
+                :pending="pending === 'save'"
+                :disabled="pending !== ''"
+                @click="save"
+              >
+                {{ t('distribution.save') }}
+              </AppButton>
+            </div>
           </article>
           <article
             v-if="view.manifest"
@@ -237,59 +248,60 @@ async function copy(value: string) {
               {{ imageRef.reference }} {{ imageRef.digest }}
             </p>
           </article>
-        </div>
-        <article class="card">
-          <h2>{{ t('distribution.install') }}</h2>
-          <p class="summary">
-            {{ t('distribution.installHelp') }}
-          </p>
-          <label
-            class="field"
-            for="dist-os"
-          ><span>{{ t('distribution.os') }}</span>
-            <select
-              id="dist-os"
-              v-model="osName"
-            ><option value="linux">Linux</option></select>
-          </label>
-          <label
-            class="field"
-            for="dist-arch"
-          ><span>{{ t('distribution.arch') }}</span>
-            <select
-              id="dist-arch"
-              v-model="arch"
-            ><option value="amd64">amd64</option><option value="arm64">arm64</option></select>
-          </label>
-          <AppButton
-            variant="secondary"
-            :pending="pending === 'grant'"
-            @click="grant"
-          >
-            {{ t('distribution.command') }}
-          </AppButton>
-          <div
-            v-if="command"
-            class="code-copy"
-          >
-            <pre>{{ command }}</pre>
-            <button
-              type="button"
-              class="icon-button"
-              :aria-label="t('redesign.copy')"
-              @click="copy(command)"
+          <article class="card distribution-install">
+            <h2>{{ t('distribution.install') }}</h2>
+            <p class="summary">
+              {{ t('distribution.installHelp') }}
+            </p>
+            <label
+              class="field"
+              for="dist-os"
+            ><span>{{ t('distribution.os') }}</span>
+              <select
+                id="dist-os"
+                v-model="osName"
+              ><option value="linux">Linux</option></select>
+            </label>
+            <label
+              class="field"
+              for="dist-arch"
+            ><span>{{ t('distribution.arch') }}</span>
+              <select
+                id="dist-arch"
+                v-model="arch"
+              ><option value="amd64">amd64</option><option value="arm64">arm64</option></select>
+            </label>
+            <AppButton
+              variant="secondary"
+              :pending="pending === 'grant'"
+              :disabled="!view.available || pending !== ''"
+              @click="grant"
             >
-              {{ t('redesign.copy') }}
-            </button>
-          </div>
-          <p
-            v-if="downloadToken"
-            class="alert"
-            role="status"
-          >
-            AFLOW_DOWNLOAD_TOKEN={{ downloadToken }}
-          </p>
-        </article>
+              {{ t('distribution.command') }}
+            </AppButton>
+            <div
+              v-if="command"
+              class="code-copy"
+            >
+              <pre>{{ command }}</pre>
+              <button
+                type="button"
+                class="icon-button"
+                :aria-label="t('redesign.copy')"
+                @click="copy(command)"
+              >
+                {{ t('redesign.copy') }}
+              </button>
+            </div>
+            <p
+              v-if="downloadToken"
+              class="alert"
+              role="status"
+            >
+              AFLOW_DOWNLOAD_TOKEN={{ downloadToken }}
+            </p>
+          </article>
+        </div>
       </template>
     </section>
   </AuthGate>
