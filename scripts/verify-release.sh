@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check local checksums and, when a public key is set, the manifest signature.
+# Check portable checksums, the manifest signature, and each signed artifact.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -13,12 +13,13 @@ if [ ! -f "$sums" ] || [ ! -f "$manifest" ]; then
 fi
 
 (
-    cd "$root"
+    cd "$dir"
     sha256sum -c "$sums"
 )
 
 key=${RELEASE_SIGNING_PUBLIC_KEY_FILE:?Set RELEASE_SIGNING_PUBLIC_KEY_FILE}
-go run "$root/cmd/release" verify --manifest "$manifest" --key "$key"
+"${GO:-go}" run "$root/cmd/release" verify --manifest "$manifest" --key "$key" --root "$dir" \
+    --version "${RELEASE_VERIFY_VERSION:-}" --channel "${RELEASE_VERIFY_CHANNEL:-}"
 
 if [ "${VERIFY_IMAGES:-}" = "true" ]; then
     registry=${REGISTRY:?Set REGISTRY}

@@ -23,15 +23,23 @@ type Discovery struct {
 	Failures    []Failure    `json:"failures"`
 }
 
+func (s *Store) maintainDefinitions(ctx context.Context, actor, projectID uuid.UUID) (identity.Project, error) {
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
+		return identity.Project{}, err
+	}
+	if !canMaintain(project.Role) {
+		return identity.Project{}, identity.ErrForbidden
+	}
+	return project, nil
+}
+
 // SaveGitSource stores the YAML from one commit as that path's git definition.
 // The snapshot is the file at sha, not whichever configuration was saved last.
 func (s *Store) SaveGitSource(ctx context.Context, actor, projectID uuid.UUID, filePath, source, sha, requestID string) (Definition, Record, error) {
-	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	project, err := s.maintainDefinitions(ctx, actor, projectID)
 	if err != nil {
 		return Definition{}, Record{}, err
-	}
-	if !canMaintain(project.Role) {
-		return Definition{}, Record{}, identity.ErrForbidden
 	}
 	if !ValidPipelinePath(filePath) {
 		return Definition{}, Record{}, ErrInvalidPath
@@ -62,7 +70,7 @@ func (s *Store) SaveGitSource(ctx context.Context, actor, projectID uuid.UUID, f
 // ApplyGitFiles updates git definitions to the files of one commit and marks
 // removed paths missing. It does not create a run.
 func (s *Store) ApplyGitFiles(ctx context.Context, actor, projectID uuid.UUID, sha string, files []PipelineFile, requestID string) (Discovery, error) {
-	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+	if _, err := s.maintainDefinitions(ctx, actor, projectID); err != nil {
 		return Discovery{}, err
 	}
 	found := Discovery{Definitions: []Definition{}, Failures: []Failure{}}

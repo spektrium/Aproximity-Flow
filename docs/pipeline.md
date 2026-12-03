@@ -14,6 +14,7 @@
 |---|---|---|
 | `version: 1` | [Базовый пайплайн](../examples/pipeline.yaml) | Стадии, `needs`, `when: manual`, матрица и включение снимка по digest |
 | `version: 2` | [Hello](../examples/hello/pipeline.yml) | `on`, типизированные `inputs`, `if`, `runner.tags`, `dotenv` и ручные задачи через `manual` |
+| `version: 3` | [Выходы шагов](../examples/v3/module-outputs.yaml) | Хуки, модули `uses`, выходы шагов, компоненты и контексты выполнения. [Спецификация](pipeline/v3/specification.md) |
 
 ```sh
 go run ./cmd/flow lint examples/pipeline.yaml

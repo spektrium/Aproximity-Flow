@@ -57,7 +57,11 @@ func manifest(args []string) int {
 			flags[key] = value
 		}
 	}
-	files, err := collect(flags["root"])
+	root := flags["root"]
+	if root == "" {
+		root = "dist/release"
+	}
+	files, err := collect(root, flags["version"])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		return 1
@@ -121,7 +125,7 @@ func manifest(args []string) int {
 		fmt.Fprintln(os.Stderr, "could not write the manifest")
 		return 1
 	}
-	sums, err := release.Checksums(files)
+	sums, err := release.Checksums(root, files)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "could not hash the release files")
 		return 1
@@ -134,25 +138,20 @@ func manifest(args []string) int {
 	return 0
 }
 
-func collect(root string) ([]release.File, error) {
-	if root == "" {
-		root = "dist/release"
-	}
+func collect(root, version string) ([]release.File, error) {
 	var files []release.File
 	for _, arch := range []string{"amd64", "arm64"} {
-		binary := filepath.Join(root, "binaries", "linux-"+arch, "aproximity-runner")
-		if _, err := os.Stat(binary); err == nil {
-			files = append(files, release.File{Path: binary, OS: "linux", Arch: arch, Kind: "binary"})
-		}
-		matches, err := filepath.Glob(filepath.Join(root, "deb", "*_"+arch+".deb"))
-		if err != nil {
-			return nil, err
-		}
-		if len(matches) == 1 {
-			files = append(files, release.File{Path: matches[0], OS: "linux", Arch: arch, Kind: "deb"})
-		}
-		if len(matches) > 1 {
-			return nil, fmt.Errorf("more than one %s package", arch)
+		for _, kind := range []string{"binary", "deb"} {
+			relative, err := release.ArtifactPath(version, "linux", arch, kind)
+			if err != nil {
+				return nil, err
+			}
+			path := filepath.Join(root, relative)
+			if _, err := os.Stat(path); err == nil {
+				files = append(files, release.File{Path: path, OS: "linux", Arch: arch, Kind: kind})
+			} else if !os.IsNotExist(err) {
+				return nil, err
+			}
 		}
 	}
 	return files, nil
@@ -224,8 +223,13 @@ func npmModules(path string) []release.Module {
 }
 
 func verify(args []string) int {
-	manifestPath, keyPath := "", ""
+	var manifestPath, keyPath, root, version, channel string
+	list := false
 	for i := 0; i < len(args); i++ {
+		if args[i] == "--list" {
+			list = true
+			continue
+		}
 		if i+1 >= len(args) {
 			return 2
 		}
@@ -234,6 +238,12 @@ func verify(args []string) int {
 			manifestPath = args[i+1]
 		case "--key":
 			keyPath = args[i+1]
+		case "--root":
+			root = args[i+1]
+		case "--version":
+			version = args[i+1]
+		case "--channel":
+			channel = args[i+1]
 		default:
 			fmt.Fprintln(os.Stderr, "invalid verify arguments")
 			return 2
@@ -272,7 +282,34 @@ func verify(args []string) int {
 		fmt.Fprintln(os.Stderr, "manifest signature was not accepted")
 		return 1
 	}
-	fmt.Println("signature ok")
+	if (version != "" && manifest.Version != version) || (channel != "" && manifest.Channel != channel) {
+		fmt.Fprintln(os.Stderr, "the manifest version or channel does not match")
+		return 1
+	}
+	if list && root == "" {
+		fmt.Fprintln(os.Stderr, "--list needs --root")
+		return 2
+	}
+	if root != "" {
+		for _, artifact := range manifest.Artifacts {
+			relative, err := release.ArtifactPath(manifest.Version, artifact.OS, artifact.Arch, artifact.Kind)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "the manifest contains an unsupported artifact")
+				return 1
+			}
+			body, err := os.ReadFile(filepath.Join(root, relative))
+			if err != nil || int64(len(body)) != artifact.Size || distribution.Sum(body, artifact.SHA256) != nil {
+				fmt.Fprintln(os.Stderr, "artifact does not match the manifest:", relative)
+				return 1
+			}
+			if list {
+				fmt.Println(filepath.ToSlash(relative))
+			}
+		}
+	}
+	if !list {
+		fmt.Println("signature ok")
+	}
 	return 0
 }
 

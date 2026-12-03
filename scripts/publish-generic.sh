@@ -21,10 +21,8 @@ if [ ! -f "$manifest" ]; then
     echo "missing signed manifest" >&2
     exit 1
 fi
-if ! grep -q '"signature"' "$manifest"; then
-    echo "refusing to publish an unsigned manifest" >&2
-    exit 1
-fi
+key=${RELEASE_SIGNING_PUBLIC_KEY_FILE:?Set RELEASE_SIGNING_PUBLIC_KEY_FILE}
+files=$("${GO:-go}" run "$root/cmd/release" verify --manifest "$manifest" --key "$key" --root "$src" --version "$version" --channel "$channel" --list)
 
 base=${base%/}
 prefix="$base/$repo/releases/$version"
@@ -32,11 +30,12 @@ prefix="$base/$repo/releases/$version"
 upload() {
     file=$1
     remote=$2
-    code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --head -H "Authorization: Bearer ${token}" "$remote" || true)
-    if [ "$code" = "200" ]; then
-        echo "refusing to overwrite $remote" >&2
-        exit 1
-    fi
+    code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --head -H "Authorization: Bearer ${token}" "$remote")
+    case "$code" in
+        404) ;;
+        200) echo "refusing to overwrite $remote" >&2; exit 1 ;;
+        *) echo "cannot establish that $remote is absent (HTTP $code)" >&2; exit 1 ;;
+    esac
     curl --fail --silent --show-error -H "Authorization: Bearer ${token}" -T "$file" "$remote" >/dev/null
 }
 
@@ -49,16 +48,13 @@ upload_if() {
     fi
 }
 
-upload_if "$manifest" manifest.json
+for path in $files; do
+    upload "$src/$path" "$prefix/$path"
+    echo "uploaded $path"
+done
 upload_if "$src/SHA256SUMS" SHA256SUMS
 upload_if "$src/sbom.spdx.json" sbom.spdx.json
-upload_if "$src/binaries/linux-amd64/aproximity-runner" binaries/linux-amd64/aproximity-runner
-upload_if "$src/binaries/linux-arm64/aproximity-runner" binaries/linux-arm64/aproximity-runner
-for package in "$src"/deb/*.deb; do
-    if [ -f "$package" ]; then
-        upload_if "$package" "deb/$(basename "$package")"
-    fi
-done
+upload "$manifest" "$prefix/manifest.json"
 
 pointer="$base/$repo/$channel/manifest.json"
 curl --fail --silent --show-error -H "Authorization: Bearer ${token}" -T "$manifest" "$pointer" >/dev/null

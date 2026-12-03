@@ -36,11 +36,14 @@ const refName = computed(() => {
   if (!leaf) return ''
   return `${kind.value === 'tag' ? 'refs/tags/' : 'refs/heads/'}${leaf}`
 })
-const currentKey = computed(() => `${definitionID.value}\n${selected.value?.source === 'git' ? refName.value : refName.value}`)
+const currentKey = computed(() => `${props.projectId}\n${definitionID.value}\n${gitDocument.value ? refName.value : ''}`)
 const resolved = computed(() => preview.value && previewKey.value === currentKey.value ? preview.value : null)
 const tags = computed(() => [...new Set((resolved.value?.jobs ?? []).flatMap(job => job.tags))])
 
-watch(() => props.open, (open) => {
+let request = 0
+watch([() => props.open, () => props.projectId], ([open]) => {
+  request++
+  pending.value = ''
   if (!open) return
   error.value = ''
   preview.value = null
@@ -55,6 +58,10 @@ watch([definitionID, kind, name], () => {
   preview.value = null
   previewKey.value = ''
 })
+
+function close(open: boolean) {
+  if (pending.value !== 'run') emit('update:open', open)
+}
 
 function setValue(input: LaunchInput, value: unknown) {
   values.value = { ...values.value, [input.name]: value }
@@ -75,10 +82,11 @@ async function resolve() {
   pending.value = 'resolve'
   error.value = ''
   const key = currentKey.value
+  const active = ++request
   const ref = gitDocument.value ? refName.value : ''
   try {
     const result = await previewLaunch(session.csrf, props.projectId, selected.value.id, ref)
-    if (key !== currentKey.value) return
+    if (active !== request || key !== currentKey.value) return
     if (result.status !== 200 || !result.body) {
       error.value = errorText(apiCode(result.body) || 'unknown')
       return
@@ -89,15 +97,16 @@ async function resolve() {
     for (const input of result.body.inputs) next[input.name] = input.type === 'multi_choice' && Array.isArray(input.value) ? [...input.value] : input.value
     values.value = next
   } catch {
-    error.value = errorText('network')
+    if (active === request) error.value = errorText('network')
   } finally {
-    pending.value = ''
+    if (active === request) pending.value = ''
   }
 }
 
 async function submit() {
   if (!selected.value || !resolved.value || pending.value) return
   pending.value = 'run'
+  const active = ++request
   error.value = ''
   const inputs: Record<string, unknown> = {}
   for (const input of resolved.value.inputs) {
@@ -106,19 +115,22 @@ async function submit() {
   try {
     const result = await createRun(session.csrf, props.projectId, {
       definition_id: selected.value.id,
-      ...(gitDocument.value && refName.value ? { ref: refName.value } : {}),
+      ...(gitDocument.value && refName.value ? { ref: refName.value, expected_sha: resolved.value.sha } : {}),
       ...(Object.keys(inputs).length ? { inputs } : {}),
     })
+    if (active !== request) return
     if ((result.status === 201 || result.status === 200) && result.body?.id) {
       emit('update:open', false)
       emit('started', result.body.id)
       return
     }
-    error.value = errorText(apiCode(result.body) || 'unknown')
+    const code = apiCode(result.body)
+    if (code === 'conflict' || code === 'launch_changed') preview.value = null
+    error.value = code === 'launch_changed' ? t('engine.launch.changed') : errorText(code || 'unknown')
   } catch {
-    error.value = errorText('network')
+    if (active === request) error.value = errorText('network')
   } finally {
-    pending.value = ''
+    if (active === request) pending.value = ''
   }
 }
 </script>
@@ -129,7 +141,7 @@ async function submit() {
     :title="t('engine.launch.title')"
     :description="t('engine.launch.summary')"
     variant="panel"
-    @update:open="emit('update:open', $event)"
+    @update:open="close"
   >
     <p
       v-if="!usable.length"
@@ -147,6 +159,7 @@ async function submit() {
         <select
           v-model="definitionID"
           class="app-control"
+          :disabled="pending !== ''"
         >
           <option
             v-for="item in usable"
@@ -166,6 +179,7 @@ async function submit() {
           <select
             v-model="kind"
             class="app-control"
+            :disabled="pending !== ''"
           >
             <option value="branch">
               {{ t('engine.launch.branch') }}
@@ -180,6 +194,7 @@ async function submit() {
           <input
             v-model="name"
             class="app-control"
+            :disabled="pending !== ''"
             autocomplete="off"
             spellcheck="false"
           >
@@ -194,9 +209,17 @@ async function submit() {
       </p>
       <div class="row-actions">
         <AppButton
+          variant="secondary"
+          :disabled="pending === 'run'"
+          @click="close(false)"
+        >
+          {{ t('shell.close') }}
+        </AppButton>
+        <AppButton
           type="button"
           variant="secondary"
           :pending="pending === 'resolve'"
+          :disabled="pending === 'run'"
           @click="resolve"
         >
           {{ t('engine.launch.resolve') }}
@@ -220,7 +243,10 @@ async function submit() {
             <dt>{{ t('engine.launch.runners') }}</dt><dd>{{ tags.length ? tags.join(', ') : '—' }}</dd>
           </div>
         </dl>
-        <fieldset v-if="resolved.inputs.length">
+        <fieldset
+          v-if="resolved.inputs.length"
+          :disabled="pending !== ''"
+        >
           <legend>{{ t('engine.launch.inputs') }}</legend>
           <label
             v-for="input in resolved.inputs"
@@ -239,7 +265,8 @@ async function submit() {
               type="number"
               :step="input.type === 'integer' ? 1 : 'any'"
               :value="Number(values[input.name] ?? 0)"
-              @input="setValue(input, input.type === 'integer' ? Number.parseInt(($event.target as HTMLInputElement).value, 10) : Number(($event.target as HTMLInputElement).value))"
+              :required="input.required"
+              @input="setValue(input, ($event.target as HTMLInputElement).value === '' ? undefined : ($event.target as HTMLInputElement).valueAsNumber)"
             >
             <select
               v-else-if="input.type === 'choice'"
@@ -282,7 +309,7 @@ async function submit() {
         <div class="row-actions">
           <AppButton
             type="submit"
-            :disabled="!resolved"
+            :disabled="!resolved || pending === 'resolve'"
             :pending="pending === 'run'"
           >
             {{ t('engine.run') }}
@@ -298,9 +325,16 @@ async function submit() {
 </template>
 
 <style scoped>
-.launch-form, .launch-facts, .launch-choices { display: grid; gap: 0.75rem; }
-.launch-ref { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; gap: 0.75rem; }
-.launch-source { max-height: 14rem; overflow: auto; white-space: pre-wrap; }
+.launch-form, .launch-facts, .launch-choices { display: grid; gap: 12px; min-width: 0; }
+.launch-ref { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: 12px; }
+.launch-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; padding: 12px; border: 1px solid var(--af-border); border-radius: 6px; background: var(--af-subtle); }
+.launch-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.launch-facts dt { color: var(--af-muted); }
+.launch-source { max-height: 14rem; margin: 0; padding: 12px; border-radius: 6px; background: var(--af-subtle); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+fieldset { display: grid; min-width: 0; gap: 8px; margin: 0; padding: 12px; border: 1px solid var(--af-border); border-radius: 6px; }
+@media (max-width: 460px) {
+  .launch-ref, .launch-facts { grid-template-columns: minmax(0, 1fr); }
+}
 label { display: grid; gap: 0.25rem; }
 label:has(> input[type="checkbox"]) { display: flex; align-items: center; gap: 0.5rem; }
 </style>

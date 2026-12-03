@@ -7,7 +7,7 @@ export REGISTRY=registry.example
 export REGISTRY_USERNAME=publisher
 export REGISTRY_TOKEN=...
 export IMAGE_NAMESPACE=aproximity
-VERSION=0.3.0 TARGET_PLATFORMS=linux/amd64,linux/arm64 RELEASE_CHANNEL=stable make publish-images
+VERSION=0.2.0 TARGET_PLATFORMS=linux/amd64,linux/arm64 RELEASE_CHANNEL=testing make publish-images
 ```
 
 Токен читается через `--password-stdin`. Каталог Docker для этого запуска временный, если `DOCKER_CONFIG` не задан.

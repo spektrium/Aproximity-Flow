@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -42,9 +43,11 @@ type Input struct {
 	ReleasedAt         time.Time
 }
 
+var immutableVersion = regexp.MustCompile(`^v?[0-9][0-9A-Za-z.+~-]{0,62}$`)
+
 // Build checks the files and returns a manifest that lists only those files.
 func Build(in Input) (distribution.Manifest, error) {
-	if in.Version == "" || in.Version == "latest" || in.Version == "dev" || !distribution.ValidChannel(in.Channel) {
+	if !immutableVersion.MatchString(in.Version) || !distribution.ValidChannel(in.Channel) {
 		return distribution.Manifest{}, distribution.ErrInvalid
 	}
 	if in.Protocol < 1 || strings.TrimSpace(in.BaseURL) == "" || len(in.Files) == 0 {
@@ -72,8 +75,9 @@ func Build(in Input) (distribution.Manifest, error) {
 	}
 	seen := map[string]struct{}{}
 	for _, file := range in.Files {
-		if file.Kind != "binary" && file.Kind != "deb" {
-			return distribution.Manifest{}, distribution.ErrInvalid
+		relative, err := ArtifactPath(in.Version, file.OS, file.Arch, file.Kind)
+		if err != nil {
+			return distribution.Manifest{}, err
 		}
 		payload, err := os.ReadFile(file.Path)
 		if err != nil {
@@ -89,7 +93,7 @@ func Build(in Input) (distribution.Manifest, error) {
 		seen[key] = struct{}{}
 		url := file.URL
 		if url == "" {
-			url = base + "/" + strings.TrimLeft(releasePath(in.Version, file), "/")
+			url = base + "/releases/" + in.Version + "/" + filepath.ToSlash(relative)
 		}
 		manifest.Artifacts = append(manifest.Artifacts, distribution.Artifact{
 			OS: file.OS, Arch: file.Arch, Kind: file.Kind, URL: url, SHA256: file.SHA256, Size: file.Size,
@@ -102,20 +106,29 @@ func Build(in Input) (distribution.Manifest, error) {
 	return manifest, nil
 }
 
-func releasePath(version string, file File) string {
-	name := "aproximity-runner"
-	dir := "binaries/" + file.OS + "-" + file.Arch
-	if file.Kind == "deb" {
-		name = "aproximity-runner_" + version + "_" + file.Arch + ".deb"
-		dir = "deb"
+// ArtifactPath maps the release manifest and Debian package version to the build tree.
+func ArtifactPath(version, osName, arch, kind string) (string, error) {
+	if !immutableVersion.MatchString(version) || osName != "linux" || (arch != "amd64" && arch != "arm64") {
+		return "", distribution.ErrInvalid
 	}
-	return "releases/" + version + "/" + dir + "/" + name
+	switch kind {
+	case "binary":
+		return filepath.Join("binaries", "linux-"+arch, "aproximity-runner"), nil
+	case "deb":
+		return filepath.Join("deb", "aproximity-runner_"+strings.TrimPrefix(version, "v")+"_"+arch+".deb"), nil
+	default:
+		return "", distribution.ErrInvalid
+	}
 }
 
 // Checksums returns SHA256SUMS lines for the built files.
-func Checksums(files []File) (string, error) {
+func Checksums(root string, files []File) (string, error) {
 	var builder strings.Builder
 	for _, file := range files {
+		relative, err := filepath.Rel(root, file.Path)
+		if err != nil || !filepath.IsLocal(relative) {
+			return "", distribution.ErrInvalid
+		}
 		payload, err := os.ReadFile(file.Path)
 		if err != nil {
 			return "", err
@@ -123,7 +136,7 @@ func Checksums(files []File) (string, error) {
 		sum := sha256.Sum256(payload)
 		builder.WriteString(hex.EncodeToString(sum[:]))
 		builder.WriteString("  ")
-		builder.WriteString(filepath.ToSlash(file.Path))
+		builder.WriteString(filepath.ToSlash(relative))
 		builder.WriteByte('\n')
 	}
 	return builder.String(), nil

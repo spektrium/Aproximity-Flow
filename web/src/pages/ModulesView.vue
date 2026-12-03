@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AuthGate from '../components/AuthGate.vue'
+import AppButton from '../components/AppButton.vue'
 import { apiCode } from '../api/identity'
 import { listModules, type ModuleDescriptor } from '../api/modules'
 import { useIdentityText } from '../composables/identityText'
@@ -13,6 +14,7 @@ const query = ref('')
 const category = ref('all')
 const selected = ref('')
 const error = ref('')
+const copyStatus = ref('')
 const ready = ref(false)
 
 const categories = computed(() => {
@@ -50,6 +52,7 @@ onMounted(() => {
 })
 
 async function load() {
+  ready.value = false
   error.value = ''
   try {
     const result = await listModules()
@@ -65,22 +68,24 @@ async function load() {
 }
 
 async function copySnippet() {
-  if (!snippet.value || !navigator.clipboard) return
-  await navigator.clipboard.writeText(snippet.value)
+  if (!snippet.value) return
+  try {
+    await navigator.clipboard.writeText(snippet.value)
+    copyStatus.value = t('redesign.copied')
+  } catch {
+    copyStatus.value = t('redesign.copyError')
+  }
 }
 </script>
 
 <template>
   <AuthGate>
     <section
-      class="page"
+      class="admin-page"
       :aria-busy="!ready"
     >
       <header class="page-head">
         <div>
-          <p class="caption">
-            {{ t('polish.modules.caption') }}
-          </p>
           <h1>{{ t('polish.modules.title') }}</h1>
           <p class="summary">
             {{ t('polish.modules.summary') }}
@@ -93,6 +98,12 @@ async function copySnippet() {
         role="alert"
       >
         {{ error }}
+        <AppButton
+          variant="secondary"
+          @click="load"
+        >
+          {{ t('status.refresh') }}
+        </AppButton>
       </p>
       <p
         v-if="!ready"
@@ -101,10 +112,10 @@ async function copySnippet() {
         {{ t('git.loading') }}
       </p>
       <div
-        v-else
+        v-else-if="!error"
         class="modules"
       >
-        <div class="panel">
+        <div class="card module-catalog">
           <label
             class="field"
             for="module-search"
@@ -117,16 +128,16 @@ async function copySnippet() {
             >
           </label>
           <div
-            class="tabs"
-            role="tablist"
+            class="module-filters"
+            role="group"
+            :aria-label="t('polish.modules.contexts')"
           >
             <button
               v-for="name in categories"
               :key="name"
               type="button"
-              role="tab"
-              :aria-selected="category === name"
-              @click="category = name"
+              :aria-pressed="category === name"
+              @click="category = name; copyStatus = ''"
             >
               {{ name === 'all' ? t('polish.modules.all') : name }}
             </button>
@@ -148,7 +159,7 @@ async function copySnippet() {
               <button
                 type="button"
                 :aria-current="current && current.namespace === item.namespace && current.name === item.name ? 'true' : undefined"
-                @click="selected = item.namespace + '.' + item.name"
+                @click="selected = item.namespace + '.' + item.name; copyStatus = ''"
               >
                 <strong>{{ item.namespace }}.{{ item.name }}</strong>
                 <span>{{ item.version }}</span>
@@ -158,7 +169,7 @@ async function copySnippet() {
         </div>
         <article
           v-if="current"
-          class="panel"
+          class="card module-details"
         >
           <h2>{{ current.namespace }}.{{ current.name }}@{{ current.version }}</h2>
           <p>{{ current.description }}</p>
@@ -182,12 +193,21 @@ async function copySnippet() {
           </ul>
           <h3>{{ t('polish.modules.example') }}</h3>
           <pre>{{ snippet }}</pre>
-          <button
-            type="button"
-            @click="copySnippet"
-          >
-            {{ t('polish.modules.copy') }}
-          </button>
+          <div class="panel-actions">
+            <p
+              v-if="copyStatus"
+              class="caption"
+              role="status"
+            >
+              {{ copyStatus }}
+            </p>
+            <AppButton
+              variant="secondary"
+              @click="copySnippet"
+            >
+              {{ t('polish.modules.copy') }}
+            </AppButton>
+          </div>
         </article>
       </div>
     </section>
@@ -198,20 +218,37 @@ async function copySnippet() {
 .modules {
   display: grid;
   grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
-  gap: 1rem;
+  gap: 16px;
+  align-items: start;
 }
+.module-details { overflow-wrap: anywhere; }
+.module-details pre { background: var(--af-subtle); padding: 12px; border-radius: 6px; white-space: pre-wrap; }
+.module-filters { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--af-border); }
+.module-filters button { min-height: 32px; border: 0; padding: 4px 8px; border-radius: 6px; cursor: pointer; color: var(--af-text); background: transparent; }
+.module-filters button[aria-pressed='true'], .module-list button[aria-current='true'] { background: var(--af-tint); color: var(--af-primary); }
 .module-list {
   list-style: none;
-  margin: 0;
+  margin: 8px 0 0;
   padding: 0;
+  max-height: min(54vh, 640px);
+  overflow: auto;
 }
 .module-list button {
   display: flex;
   justify-content: space-between;
   width: 100%;
   text-align: start;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--af-text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 800px) {
-  .modules { grid-template-columns: 1fr; }
+  .modules { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

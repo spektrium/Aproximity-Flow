@@ -33,6 +33,8 @@ An omitted hook uses the default. An empty list disables it. `{inherit: true, st
 
 Each `run` is one `sh` or `bash` process. The workspace and files remain. Aliases, `cd`, and `export` do not. Pass a value to a later step with `env` or by writing `KEY=VALUE` lines to `$AFLOW_OUTPUT` for a declared output. The runner does not execute that file.
 
+The runner creates `$AFLOW_OUTPUT` inside the step's working directory in the active execution context, reads up to 64 KiB, and removes the file. Shell output and module messages go to the attempt log, which retains at most 8 MiB. Output from a step is delivered after it returns.
+
 `${{ }}` inside `run` is rejected. A whole string `${{ steps.id.outputs.name }}` in `env` or a string input becomes a binding. A secret input must be the whole string `${{ secrets.NAME }}`. The plan stores the name, not the value.
 
 ## Limits
@@ -45,10 +47,12 @@ Built-in modules are version 1.0.0. The compiled plan stores the resolved versio
 
 SSH, Docker, Compose, Ansible, Terraform, OpenTofu, files, HTTP, Git, secrets, artifacts, and notifications are descriptors in that registry. A module whose validation fails does not start. Side-effecting modules reject an automatic `retry`.
 
+Use `artifacts.paths` and `needs` to transfer artifacts between jobs with the standard runner. `artifact.verify` checks an existing workspace file. Direct `artifact.upload` and `artifact.download` require an artifact transport that the standard runner does not provide in `0.2.0`.
+
 ## Contexts
 
 `local` is the job container. `ssh` is the host opened by `ssh.session`. A module that does not list the active context is a compile error. It is not moved to the local container. Nested SSH sessions are not enabled.
 
 ## Recovery
 
-A finished step is not repeated when the runner reconnects. A side-effecting step that had started without a confirmed result stays unknown and is not repeated. The runner can finish a job as `unknown`. Retry of that job still requires confirmation.
+The runner keeps the confirmed plan result and resumes any unfinished artifact uploads after reconnecting within the lease. A stopped runner with an unconfirmed v3 plan marks the attempt `unknown`. Its steps and cleanup hooks are not replayed. A step that loses contact with its execution context also leaves the plan `unknown`; a subsequent `finally` could otherwise run alongside an unconfirmed command. Retry of an unknown job requires confirmation.

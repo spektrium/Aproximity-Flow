@@ -46,6 +46,8 @@ type execution struct {
 	Artifacts     []string             `json:"artifacts,omitempty"`
 	ArtifactsDone []string             `json:"artifacts_done,omitempty"`
 	ArtifactsSent bool                 `json:"artifacts_sent,omitempty"`
+	Language      string               `json:"language,omitempty"`
+	PlanResult    string               `json:"plan_result,omitempty"`
 	Journal       []executor.StepState `json:"journal,omitempty"`
 }
 
@@ -106,7 +108,7 @@ func runAgent(signalCtx context.Context, cfg configFile, stderr io.Writer) error
 	var heartbeatInterval time.Duration
 	if err := retryProtocol(signalCtx, func(ctx context.Context) error {
 		var err error
-		heartbeatInterval, err = p.heartbeat(ctx, false)
+		heartbeatInterval, err = p.heartbeat(ctx, drainRequested(cfg.DataDir))
 		return err
 	}); err != nil {
 		if signalCtx.Err() != nil {
@@ -223,12 +225,12 @@ func (p *protocol) heartbeat(ctx context.Context, draining bool) (time.Duration,
 	body := map[string]any{
 		"version": buildinfo.Version, "protocol": engine.CurrentProtocolVersion, "draining": draining, "executor_healthy": healthy,
 	}
-	if p.advertiseABI {
+	if p.advertiseABI.Load() {
 		body["module_abi"] = 1
 	}
 	err := p.call(requestCtx, "heartbeat", nil, body, true, uuid.Nil, &info)
 	if err == nil && info.ModuleABIMax >= 1 {
-		p.advertiseABI = true
+		p.advertiseABI.Store(true)
 	}
 	if errors.Is(err, errEmpty) || (err == nil && (!info.Compatible || info.ProtocolMax < engine.CurrentProtocolVersion)) {
 		return 0, &responseError{status: 409, code: "unsupported"}
@@ -265,6 +267,10 @@ func (p *protocol) mutate(ctx context.Context, path string, body any, dest any) 
 }
 
 func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg configFile, path string, rec *execution, stderr io.Writer) error {
+	if rec.LaunchIntent && !rec.Acknowledged && len(rec.Journal) > 0 {
+		rec.Language, rec.PlanResult = "3", rec.Result
+		rec.Result, rec.Journal = "", nil
+	}
 	// Older runners could persist success while checkpointing individual uploads.
 	if rec.Result == "succeeded" && !rec.Acknowledged && len(rec.Artifacts) > 0 && !rec.ArtifactsSent {
 		rec.Result = ""
@@ -390,6 +396,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 	}
 	defer file.file.Close()
 	if !rec.LaunchIntent {
+		rec.Language = grant.Language
 		rec.Deadline = time.Now().Add(time.Duration(grant.TimeoutSeconds) * time.Second)
 		prepareCtx, stopPrepare := context.WithDeadline(runCtx, rec.Deadline)
 		defer stopPrepare()
@@ -501,31 +508,12 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			fmt.Fprintln(stderr, "Docker launch did not return success; inspecting the assignment before taking further action")
 		}
 	}
-	// Recovery after launch does not acquire a grant. Version 1 and 2 keep
-	// watching the container that is already running. A nil grant must not
-	// be read here.
-	if version3Plan(grant, rec) {
-		report := executor.RunPlan(runCtx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
-			Steps: grant.Steps, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell,
-			FinallyTimeout: time.Duration(grant.FinallyTimeoutSeconds) * time.Second,
-			Secrets:        grantSecrets(grant), Prior: rec.Journal,
-		})
-		rec.Journal = report.Records
-		rec.Result = report.Status
-		if rec.Result == "" {
-			rec.Result = "failed"
-		}
-		if err := rec.save(path); err != nil {
+	dockerLogs := file
+	if rec.Language == "3" {
+		if err := finishPlan(ctx, runCtx, docker, owner, grant, path, rec, file); err != nil {
 			return err
 		}
-		for _, event := range report.Events {
-			fmt.Fprintf(file.file, "%s %s %s\n", event.Kind, event.Step, event.Module)
-		}
-		stopCtx, stop := context.WithTimeout(context.WithoutCancel(runCtx), 20*time.Second)
-		if err := docker.ReleaseHold(stopCtx, owner); err != nil {
-			fmt.Fprintln(stderr, "held container did not observe the stop file")
-		}
-		stop()
+		dockerLogs = nil
 	}
 	captureCtx, stopCapture := context.WithCancel(ctx)
 	defer stopCapture()
@@ -542,22 +530,20 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		}
 		uploadDone <- nil
 	}()
-	container, cause, observeErr := waitContainer(captureCtx, runCtx, docker, owner, file, rec.Deadline, stopFile(path, rec.Attempt), stderr)
+	container, cause, observeErr := waitContainer(captureCtx, runCtx, docker, owner, dockerLogs, rec.Deadline, stopFile(path, rec.Attempt), stderr)
 	stopUpload()
 	uploadErr := <-uploadDone
 	if observeErr != nil {
 		return observeErr
 	}
 	result := "failed"
-	switch rec.Result {
-	case "succeeded", "failed", "canceled", "unknown":
-		result = rec.Result
-	default:
-		if errors.Is(cause, errCancelRequested) {
-			result = "canceled"
-		} else if cause == nil && container.ExitCode == 0 {
-			result = "succeeded"
-		}
+	switch {
+	case rec.PlanResult != "":
+		result = rec.PlanResult
+	case errors.Is(cause, errCancelRequested):
+		result = "canceled"
+	case cause == nil && container.ExitCode == 0:
+		result = "succeeded"
 	}
 	if result == "succeeded" && len(rec.Artifacts) > 0 && !rec.ArtifactsSent {
 		for _, artifactPath := range rec.Artifacts {
@@ -633,6 +619,58 @@ func stopFile(path string, attempt uuid.UUID) string {
 	return filepath.Join(filepath.Dir(path), attempt.String()+".stop")
 }
 
+func finishPlan(parent, leased context.Context, docker executor.Docker, owner executor.Ownership, grant *engine.Grant, path string, rec *execution, file *spool) error {
+	if rec.PlanResult == "" {
+		rec.PlanResult = "unknown"
+		if version3Plan(grant, rec) {
+			planCtx, stopPlan := context.WithDeadline(leased, rec.Deadline)
+			finalCtx, stopFinal := context.WithCancel(parent)
+			stopOnLease := context.AfterFunc(leased, func() {
+				if !errors.Is(context.Cause(leased), errCancelRequested) {
+					stopFinal()
+				}
+			})
+			log := &capture{spool: file, cursor: file.size}
+			report := executor.RunPlan(planCtx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
+				Steps: grant.Steps, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell,
+				FinallyTimeout: time.Duration(grant.FinallyTimeoutSeconds) * time.Second,
+				Secrets:        grantSecrets(grant), Log: log, FinalContext: finalCtx,
+			})
+			stopOnLease()
+			stopFinal()
+			timedOut := errors.Is(planCtx.Err(), context.DeadlineExceeded)
+			stopPlan()
+			if report.Error != "" {
+				fmt.Fprintln(log, report.Error)
+			}
+			if log.err != nil {
+				return log.err
+			}
+			rec.PlanResult = report.Status
+			if timedOut && rec.PlanResult == "canceled" {
+				rec.PlanResult = "failed"
+			}
+		}
+		if err := rec.save(path); err != nil {
+			return err
+		}
+	}
+	if cause := context.Cause(leased); cause != nil && !errors.Is(cause, errCancelRequested) {
+		return cause
+	}
+	stopCtx, stop := context.WithTimeout(parent, 20*time.Second)
+	defer stop()
+	container, err := docker.Inspect(stopCtx, owner)
+	if err != nil || container == nil || !container.Running {
+		return err
+	}
+	if err := docker.ReleaseHold(stopCtx, owner); err != nil {
+		_, err = docker.Stop(stopCtx, owner)
+		return err
+	}
+	return nil
+}
+
 func waitContainer(parent, leased context.Context, docker executor.Docker, owner executor.Ownership, file *spool, deadline time.Time, stopPath string, stderr io.Writer) (executor.Container, error, error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -676,7 +714,7 @@ func waitContainer(parent, leased context.Context, docker executor.Docker, owner
 		if container == nil || (container.Status != "exited" && !container.Running) {
 			return executor.Container{}, nil, errors.New("Docker cannot confirm the command outcome; assignment preserved without restarting it")
 		}
-		if captureDone == nil {
+		if file != nil && captureDone == nil {
 			captureDone = make(chan error, 1)
 			go func(done chan error, resource executor.Container) {
 				sink := &capture{spool: file}
@@ -707,6 +745,9 @@ func waitContainer(parent, leased context.Context, docker executor.Docker, owner
 			container = observed
 		}
 		if container.Status == "exited" {
+			if captureDone == nil {
+				return *container, stopReason, nil
+			}
 			select {
 			case err := <-captureDone:
 				captureDone = nil

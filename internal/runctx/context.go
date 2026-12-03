@@ -4,10 +4,27 @@
 package runctx
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"time"
 )
+
+const processOutputLimit = 8 << 20
+
+// OutputBuffer retains bounded process output while continuing to drain its pipe.
+type OutputBuffer struct{ body bytes.Buffer }
+
+func (b *OutputBuffer) Write(data []byte) (int, error) {
+	room := max(0, processOutputLimit-b.body.Len())
+	_, _ = b.body.Write(data[:min(room, len(data))])
+	if len(data) > room && b.body.Len() == processOutputLimit {
+		b.body.WriteString("\n[Flow runner: step output limit reached.]\n")
+	}
+	return len(data), nil
+}
+
+func (b *OutputBuffer) Bytes() []byte { return b.body.Bytes() }
 
 // Exec is one process. Argv is used as-is. Shell runs one process with the
 // script as a single argument, never concatenated with another step.

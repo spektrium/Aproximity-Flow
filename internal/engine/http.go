@@ -85,17 +85,20 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	// Protected, repository, and SHA are not accepted from the client.
 	// ref is a lookup key. The server resolves it and does not trust a client SHA.
 	meta := RunMeta{Trigger: "manual", serverTrust: true}
+	var expectedSHA string
 	if r.ContentLength != 0 {
 		var body struct {
 			Inputs       map[string]json.RawMessage `json:"inputs"`
 			Ref          string                     `json:"ref"`
 			DefinitionID uuid.UUID                  `json:"definition_id"`
+			ExpectedSHA  string                     `json:"expected_sha"`
 		}
 		if !readJSON(w, r, &body) {
 			return
 		}
 		meta.Inputs = body.Inputs
 		meta.DefinitionID = body.DefinitionID
+		expectedSHA = body.ExpectedSHA
 		if body.Ref != "" {
 			if !validRequestedRef(body.Ref) {
 				h.fail(w, r, ErrInvalid)
@@ -103,6 +106,19 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 			}
 			meta.Ref = body.Ref
 		}
+	}
+	if expectedSHA != "" && (meta.DefinitionID == uuid.Nil || !exactSHA(expectedSHA)) {
+		h.fail(w, r, ErrInvalid)
+		return
+	}
+	project, err := h.Store.Accounts.GetProject(r.Context(), actor, projectID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if !canMaintain(project.Role) {
+		h.fail(w, r, ErrForbidden)
+		return
 	}
 	if meta.DefinitionID != uuid.Nil {
 		if h.Store.Documents == nil {
@@ -126,6 +142,10 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 			if !h.bindRef(w, r, projectID, &meta) {
 				return
 			}
+			if expectedSHA != "" && meta.SHA != expectedSHA {
+				h.fail(w, r, ErrLaunchChanged)
+				return
+			}
 			source, err := h.Store.ReadFile(r.Context(), projectID, meta.SHA, def.Path)
 			if err != nil {
 				h.fail(w, r, ErrRefUnresolved)
@@ -139,6 +159,10 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 			meta.DefinitionID = saved.ID
 			meta.SnapshotID = record.ID
 		} else {
+			if expectedSHA != "" {
+				h.fail(w, r, ErrInvalid)
+				return
+			}
 			// A saved document launches from its snapshot. A branch name is not a commit.
 			meta.Ref = ""
 		}
@@ -752,6 +776,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
 	case errors.Is(err, ErrRefUnresolved):
 		httpx.WriteError(w, r, http.StatusConflict, "ref_unresolved", "The Git host did not confirm that ref.")
+	case errors.Is(err, ErrLaunchChanged):
+		httpx.WriteError(w, r, http.StatusConflict, "launch_changed", "The Git ref changed. Resolve it again before starting the pipeline.")
 	case errors.Is(err, ErrUnauthenticated):
 		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
 	case errors.Is(err, ErrUnsupported):

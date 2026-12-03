@@ -17,14 +17,14 @@ chmod 0600 .env
 Токен в Compose не записывается.
 
 ```sh
-printf '%s' "$TOKEN" | docker compose run --rm runner register \
+printf '%s\n' "$TOKEN" | docker compose run --rm -T runner register \
   --server https://flow.example --token-stdin \
   --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
 docker compose up -d
 docker compose logs --tail=80 runner
 ```
 
-Повторный `up` использует том `runner-config`. Новая регистрация при перезапуске не выполняется.
+Повторный `up` использует `runner-config` для identity и `runner-state` для журнала. При смене образа сохраните оба тома и используйте тот же Compose project. Для собственного CA примонтируйте сертификат только для чтения и запишите путь внутри контейнера в `AFLOW_RUNNER_CA_FILE`.
 
 Образ checkout по умолчанию — `alpine:3.22`. Для зеркала задайте `AFLOW_CHECKOUT_IMAGE`.
 

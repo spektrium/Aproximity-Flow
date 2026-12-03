@@ -53,6 +53,10 @@ func (h *Handler) discover(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
 		return
 	}
+	if _, err := h.Store.maintainDefinitions(r.Context(), actor, projectID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	sha, _, err := h.Git.Resolve(r.Context(), projectID, body.Ref)
 	if err != nil || sha == "" {
 		httpx.WriteError(w, r, http.StatusConflict, "ref_unresolved", "The Git host did not confirm that ref.")

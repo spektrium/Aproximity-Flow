@@ -4,12 +4,19 @@ name: aproximity-flow
 services:
   postgres:
     image: ${AFLOW_POSTGRES_IMAGE:-postgres:18.7}
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/etc/postgresql/tls/server.crt", "-c", "ssl_key_file=/etc/postgresql/tls/server.key"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-flow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-flow}
     volumes:
       - flow-pg:/var/lib/postgresql
+      - type: bind
+        source: ${AFLOW_POSTGRES_TLS_DIR:?Set AFLOW_POSTGRES_TLS_DIR or use compose.external-db.yaml}
+        target: /etc/postgresql/tls
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-flow} -d ${POSTGRES_DB:-flow}"]
       interval: 5s
@@ -33,6 +40,7 @@ services:
       AFLOW_GIT_ALLOWLIST: ${AFLOW_GIT_ALLOWLIST:-}
       AFLOW_PUBLIC_URL: ${AFLOW_PUBLIC_URL:-}
       AFLOW_RUNNER_ALLOW_HTTP: ${AFLOW_RUNNER_ALLOW_HTTP:-false}
+      AFLOW_RUNNER_MAINTENANCE: ${AFLOW_RUNNER_MAINTENANCE:-false}
       AFLOW_TRUSTED_PROXIES: ${AFLOW_TRUSTED_PROXIES:-}
       AFLOW_SHUTDOWN_TIMEOUT: ${AFLOW_SHUTDOWN_TIMEOUT:-15s}
       AFLOW_LOG_LEVEL: ${AFLOW_LOG_LEVEL:-info}

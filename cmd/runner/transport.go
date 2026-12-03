@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,7 +27,7 @@ type protocol struct {
 	token        string
 	session      uuid.UUID
 	http         *http.Client
-	advertiseABI bool
+	advertiseABI atomic.Bool
 }
 
 func newProtocol(cfg configFile) (*protocol, error) {

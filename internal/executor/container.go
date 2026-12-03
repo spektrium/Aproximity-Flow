@@ -57,7 +57,7 @@ func (c *JobContainer) Execute(ctx context.Context, req runctx.Exec) (runctx.Res
 	cmd := exec.CommandContext(ctx, c.Docker.bin(), args...)
 	cmd.Stdin = req.Stdin
 	cmd.WaitDelay = 2 * time.Second
-	var stdout, stderr bytes.Buffer
+	var stdout, stderr runctx.OutputBuffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
@@ -89,17 +89,14 @@ func (c *JobContainer) ReadFile(ctx context.Context, path string, limit int64) (
 	if strings.HasPrefix(path, "/tmp/aflow-secrets/") {
 		return nil, errors.New("secret files are not readable back into the plan")
 	}
-	if limit > 0 && limit < maxWorkspaceFile {
-		body, err := c.Docker.ReadFile(ctx, c.Owner, path)
-		if err != nil {
-			return nil, err
-		}
-		if int64(len(body)) > limit {
-			return nil, errors.New("file is larger than the limit")
-		}
-		return body, nil
+	if limit <= 0 || limit > maxWorkspaceFile {
+		limit = maxWorkspaceFile
 	}
-	return c.Docker.ReadFile(ctx, c.Owner, path)
+	var body bytes.Buffer
+	if err := c.Docker.CopyFile(ctx, c.Owner, path, &body, limit); err != nil {
+		return nil, err
+	}
+	return body.Bytes(), nil
 }
 
 func (c *JobContainer) Remove(ctx context.Context, path string) error {

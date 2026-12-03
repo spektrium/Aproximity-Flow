@@ -7,7 +7,7 @@
 Неизменяемая копия:
 
 ```text
-https://artifacts.example/artifactory/flow-generic/releases/0.3.0/manifest.json
+https://artifacts.example/artifactory/flow-generic/releases/0.2.0/manifest.json
 ```
 
 Указатель канала, который читает сервер, если отдельный адрес манифеста не задан:

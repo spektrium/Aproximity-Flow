@@ -1777,6 +1777,10 @@ components:
         ref:
           type: string
           description: Branch or tag ref to resolve, for example refs/heads/main. Omit it to start without a Git identity.
+        expected_sha:
+          type: string
+          pattern: '^[0-9a-f]{40}$'
+          description: Optional SHA from Git launch preview. The server resolves the ref again and returns 409 if it has changed.
         inputs:
           type: object
           additionalProperties: true

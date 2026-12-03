@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -218,6 +219,20 @@ jobs:
 	if gitID == "" {
 		t.Fatal("git definition missing")
 	}
+	admin := userFrom(t, handler, session)
+	reader, _, err := accounts.CreateUser(ctx, admin, "reader", "reader@example.com", "Reader", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.AddMember(ctx, admin, uuid.MustParse(org), "reader", "member", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.GrantProject(ctx, admin, uuid.MustParse(project), "reader", "read", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := documents.ApplyGitFiles(ctx, reader.ID, uuid.MustParse(project), shaA, nil, "test"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("read-only discovery returned %v", err)
+	}
 	managed := "version: 2\nname: managed\non:\n  manual: true\njobs:\n  build:\n    image: alpine:3.22\n    run: echo managed\n"
 	if saved := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipeline", map[string]string{"source": managed}, cookies, csrf); saved.Code != http.StatusCreated {
 		t.Fatalf("managed %d %s", saved.Code, saved.Body.String())
@@ -233,9 +248,13 @@ jobs:
 	if bare := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{"definition_id": gitID}, cookies, csrf); bare.Code != http.StatusConflict {
 		t.Fatalf("git without ref %d %s", bare.Code, bare.Body.String())
 	}
+	if stale := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{"definition_id": gitID, "ref": "refs/heads/other", "expected_sha": shaA}, cookies, csrf); stale.Code != http.StatusConflict || !strings.Contains(stale.Body.String(), `"launch_changed"`) {
+		t.Fatalf("stale preview %d %s", stale.Code, stale.Body.String())
+	}
 	launched := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{
 		"definition_id": gitID,
 		"ref":           "refs/heads/main",
+		"expected_sha":  shaA,
 		"inputs": map[string]any{
 			"publish": true, "image_tag": "rc", "replicas": 3, "ratio": 2.5, "channel": "edge", "flags": []string{"b"},
 		},

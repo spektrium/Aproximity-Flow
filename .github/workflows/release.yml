@@ -35,10 +35,16 @@ jobs:
           set -eu
           if [ -z "$RELEASE_BASE_URL" ] || [ -z "$RELEASE_SIGNING_KEY" ]; then
             echo "RELEASE_BASE_URL or RELEASE_SIGNING_KEY is not set. Building binaries only."
-            make binaries
+            make binaries CHANNEL="$RELEASE_CHANNEL"
             exit 0
           fi
           umask 077
           printf '%s' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release-private.pem"
           RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release-private.pem" make release
           RELEASE_SIGNING_PUBLIC_KEY_FILE="$RUNNER_TEMP/release-private.pem" make verify-release
+      - name: Save build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: aproximity-flow-${{ inputs.version }}-${{ inputs.channel }}
+          path: dist/release/
+          if-no-files-found: error

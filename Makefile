@@ -13,6 +13,9 @@ DEBIAN_REPOSITORY ?= debian-local
 GENERIC_REPOSITORY ?= flow-generic
 RELEASE_CHANNEL ?= stable
 RELEASE_BASE_URL ?=
+BUILD_CA_FILE ?=
+comma := ,
+BUILD_CA_ARG = $(if $(BUILD_CA_FILE),--secret "id=build-ca$(comma)src=$(BUILD_CA_FILE)")
 GO ?= go
 NPM ?= npm
 
@@ -59,7 +62,7 @@ runner-help: build
 	./bin/aproximity-runner --help
 
 compose-up:
-	docker compose -f deployments/compose/compose.yaml up --build
+	docker compose -f deploy/development/compose.yaml up --build
 
 build: build-server build-runner
 	$(GO) build -trimpath -ldflags="$(LDFLAGS)" -o bin/flow ./cmd/flow
@@ -80,8 +83,8 @@ deb: binaries
 	VERSION=$(VERSION) TARGET_ARCH=arm64 BINARY=$(CURDIR)/dist/release/binaries/linux-arm64/aproximity-runner sh scripts/build-deb.sh
 
 images:
-	docker build --file deploy/server/Dockerfile --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CHANNEL=$(CHANNEL) --build-arg CREATED=$(CREATED) --build-arg SOURCE=$(SOURCE) --build-arg LICENSE=$(LICENSE) --tag $(IMAGE_NAMESPACE)/server:$(VERSION) .
-	docker build --file deploy/runner/Dockerfile --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CHANNEL=$(CHANNEL) --build-arg CREATED=$(CREATED) --build-arg SOURCE=$(SOURCE) --build-arg LICENSE=$(LICENSE) --tag $(IMAGE_NAMESPACE)/runner:$(VERSION) .
+	docker build $(BUILD_CA_ARG) --file deploy/server/Dockerfile --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CHANNEL=$(CHANNEL) --build-arg CREATED=$(CREATED) --build-arg SOURCE=$(SOURCE) --build-arg LICENSE=$(LICENSE) --tag $(IMAGE_NAMESPACE)/server:$(VERSION) .
+	docker build $(BUILD_CA_ARG) --file deploy/runner/Dockerfile --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) --build-arg CHANNEL=$(CHANNEL) --build-arg CREATED=$(CREATED) --build-arg SOURCE=$(SOURCE) --build-arg LICENSE=$(LICENSE) --tag $(IMAGE_NAMESPACE)/runner:$(VERSION) .
 
 sbom:
 	$(GO) run ./cmd/release sbom --version $(VERSION) --revision $(REVISION) --out dist/release/sbom.spdx.json
@@ -92,7 +95,7 @@ release:
 	$(GO) run ./cmd/release manifest --version $(VERSION) --channel $(RELEASE_CHANNEL) --commit $(REVISION) --base-url $(RELEASE_BASE_URL) --root dist/release --out dist/release $(if $(RELEASE_SIGNING_KEY_FILE),--key $(RELEASE_SIGNING_KEY_FILE),)
 
 verify-release:
-	VERSION=$(VERSION) REGISTRY=$(REGISTRY) IMAGE_NAMESPACE=$(IMAGE_NAMESPACE) sh scripts/verify-release.sh
+	GO=$(GO) VERSION=$(VERSION) REGISTRY=$(REGISTRY) IMAGE_NAMESPACE=$(IMAGE_NAMESPACE) sh scripts/verify-release.sh
 
 publish-deb:
 	VERSION=$(VERSION) ARTIFACTORY_URL=$(ARTIFACTORY_URL) DEBIAN_REPOSITORY=$(DEBIAN_REPOSITORY) sh scripts/publish-deb.sh
@@ -101,9 +104,13 @@ publish-images:
 	VERSION=$(VERSION) REVISION=$(REVISION) REGISTRY=$(REGISTRY) IMAGE_NAMESPACE=$(IMAGE_NAMESPACE) TARGET_PLATFORMS=$(TARGET_PLATFORMS) RELEASE_CHANNEL=$(RELEASE_CHANNEL) SOURCE=$(SOURCE) LICENSE=$(LICENSE) sh scripts/publish-images.sh
 
 publish-release:
-	VERSION=$(VERSION) ARTIFACTORY_URL=$(ARTIFACTORY_URL) GENERIC_REPOSITORY=$(GENERIC_REPOSITORY) RELEASE_CHANNEL=$(RELEASE_CHANNEL) sh scripts/publish-generic.sh
+	GO=$(GO) VERSION=$(VERSION) ARTIFACTORY_URL=$(ARTIFACTORY_URL) GENERIC_REPOSITORY=$(GENERIC_REPOSITORY) RELEASE_CHANNEL=$(RELEASE_CHANNEL) sh scripts/publish-generic.sh
 
-publish: publish-images publish-deb publish-release
+publish:
+	RELEASE_VERIFY_VERSION=$(VERSION) RELEASE_VERIFY_CHANNEL=$(RELEASE_CHANNEL) $(MAKE) verify-release
+	$(MAKE) publish-images
+	$(MAKE) publish-deb
+	$(MAKE) publish-release
 
 clean:
 	rm -rf bin dist

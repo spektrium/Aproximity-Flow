@@ -28,6 +28,7 @@ const pending = ref(false)
 const launchOpen = ref(false)
 const definitions = ref<PipelineDefinition[]>([])
 const definitionError = ref('')
+const discoveryFailures = ref<{ message: string; file?: string }[]>([])
 const discoverName = ref('main')
 const ready = ref(false)
 const loading = ref(false)
@@ -54,7 +55,11 @@ let revision = 0
 
 onMounted(() => { void loadProjects() })
 onUnmounted(() => { revision++ })
-watch(() => project.value?.id, () => { void refresh() })
+watch(() => project.value?.id, () => {
+  launchOpen.value = false
+  discoveryFailures.value = []
+  void refresh()
+})
 watch(() => workspace.selected, (id, previous) => {
   if (previous && explicit.value && explicit.value.organization_id !== id) changeFilter('project', '')
 })
@@ -83,16 +88,12 @@ async function refresh() {
   loading.value = Boolean(id)
   if (!id) return
   try {
-    const result = await listRuns(id)
+    const [result, documents] = await Promise.allSettled([listRuns(id), listDefinitions(id)])
     if (current !== revision) return
-    if (result.status === 200) runs.value = result.body.items
-    else error.value = errorText(apiCode(result.body) || 'unknown')
-    const documents = await listDefinitions(id)
-    if (current !== revision) return
-    if (documents.status === 200) definitions.value = documents.body.items
-    else definitionError.value = errorText(apiCode(documents.body) || 'unknown')
-  } catch {
-    if (current === revision) error.value = errorText('network')
+    if (result.status === 'fulfilled' && result.value.status === 200) runs.value = result.value.body.items
+    else error.value = errorText(result.status === 'fulfilled' ? apiCode(result.value.body) || 'unknown' : 'network')
+    if (documents.status === 'fulfilled' && documents.value.status === 200) definitions.value = documents.value.body.items
+    else definitionError.value = errorText(documents.status === 'fulfilled' ? apiCode(documents.value.body) || 'unknown' : 'network')
   } finally {
     if (current === revision) loading.value = false
   }
@@ -112,11 +113,16 @@ async function discover() {
   const id = project.value.id
   pending.value = true
   definitionError.value = ''
+  discoveryFailures.value = []
   try {
     const result = await discoverDefinitions(session.csrf, id, `refs/heads/${discoverName.value.trim()}`)
     if (project.value?.id !== id) return
-    if (result.status === 200) await refresh()
-    else definitionError.value = errorText(apiCode(result.body) || 'unknown')
+    if (result.status !== 200) {
+      definitionError.value = errorText(apiCode(result.body) || 'unknown')
+      return
+    }
+    discoveryFailures.value = result.body.failures ?? []
+    await refresh()
   } catch {
     if (project.value?.id === id) definitionError.value = errorText('network')
   } finally {
@@ -131,10 +137,11 @@ async function toggleDefinition(item: PipelineDefinition) {
   definitionError.value = ''
   try {
     const result = await setDefinitionEnabled(session.csrf, id, item.id, !item.enabled)
+    if (project.value?.id !== id) return
     if (result.status === 200) await refresh()
     else definitionError.value = errorText(apiCode(result.body) || 'unknown')
   } catch {
-    definitionError.value = errorText('network')
+    if (project.value?.id === id) definitionError.value = errorText('network')
   } finally {
     pending.value = false
   }
@@ -147,7 +154,10 @@ async function started(id: string) {
 
 <template>
   <AuthGate>
-    <section :aria-busy="loading || pending">
+    <section
+      class="pipeline-list-page"
+      :aria-busy="loading || pending"
+    >
       <header class="page-head">
         <div>
           <h1>{{ t('engine.title') }}</h1><p class="summary">
@@ -159,7 +169,7 @@ async function started(id: string) {
           class="row-actions"
         >
           <AppButton
-            :pending="pending"
+            :disabled="loading || pending"
             @click="startRun"
           >
             <AppIcon name="play" />{{ t('engine.run') }}
@@ -232,8 +242,8 @@ async function started(id: string) {
             </option>
           </select>
         </div>
-        <section class="card">
-          <header class="page-head">
+        <section class="card definition-card">
+          <header class="definition-head">
             <div>
               <h2>{{ t('engine.launch.definitions') }}</h2>
               <p class="summary">
@@ -242,12 +252,14 @@ async function started(id: string) {
             </div>
             <form
               v-if="writable"
-              class="row-actions"
+              class="definition-discovery"
               @submit.prevent="discover"
             >
               <input
                 v-model="discoverName"
                 class="app-control"
+                required
+                :disabled="pending"
                 :aria-label="t('engine.launch.branch')"
               >
               <AppButton
@@ -266,56 +278,74 @@ async function started(id: string) {
           >
             {{ definitionError }}
           </p>
+          <ul
+            v-if="discoveryFailures.length"
+            class="alert"
+            role="status"
+          >
+            <li
+              v-for="(failure, index) in discoveryFailures"
+              :key="index"
+            >
+              <strong v-if="failure.file">{{ failure.file }} · </strong>{{ failure.message }}
+            </li>
+          </ul>
           <p
             v-if="!loading && !definitions.length && !definitionError"
             class="dashboard-empty"
           >
             {{ t('engine.launch.noDefinitions') }}
           </p>
-          <table
+          <div
             v-else-if="definitions.length"
-            class="runner-table"
+            class="table-wrap definition-table"
           >
-            <thead>
-              <tr>
-                <th scope="col">
-                  {{ t('engine.launch.definition') }}
-                </th>
-                <th scope="col">
-                  {{ t('engine.launch.source') }}
-                </th>
-                <th scope="col">
-                  {{ t('engine.status') }}
-                </th>
-                <th scope="col">
-                  {{ t('engine.launch.commit') }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="item in definitions"
-                :key="item.id"
-              >
-                <td>{{ item.name }}<span class="summary"> {{ item.path }}</span></td>
-                <td>{{ item.source }}</td>
-                <td>
-                  <AppButton
-                    v-if="writable"
-                    variant="ghost"
-                    :disabled="pending"
-                    @click="toggleDefinition(item)"
-                  >
-                    {{ item.missing ? t('engine.launch.missing') : item.enabled ? t('engine.launch.enabled') : t('engine.launch.disabled') }}
-                  </AppButton>
-                  <span v-else>{{ item.missing ? t('engine.launch.missing') : item.enabled ? t('engine.launch.enabled') : t('engine.launch.disabled') }}</span>
-                </td>
-                <td class="mono">
-                  {{ item.commit_sha?.slice(0, 8) || '—' }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+            <table class="runner-table">
+              <thead>
+                <tr>
+                  <th scope="col">
+                    {{ t('engine.launch.definition') }}
+                  </th>
+                  <th scope="col">
+                    {{ t('engine.launch.source') }}
+                  </th>
+                  <th scope="col">
+                    {{ t('engine.status') }}
+                  </th>
+                  <th scope="col">
+                    {{ t('engine.launch.commit') }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="item in definitions"
+                  :key="item.id"
+                >
+                  <td>
+                    <strong>{{ item.name }}</strong><div class="caption mono">
+                      {{ item.path }}
+                    </div>
+                  </td>
+                  <td>{{ item.source }}</td>
+                  <td>
+                    <AppButton
+                      v-if="writable && !item.missing"
+                      variant="secondary"
+                      :disabled="pending"
+                      @click="toggleDefinition(item)"
+                    >
+                      {{ item.missing ? t('engine.launch.missing') : item.enabled ? t('engine.launch.enabled') : t('engine.launch.disabled') }}
+                    </AppButton>
+                    <span v-else>{{ item.missing ? t('engine.launch.missing') : item.enabled ? t('engine.launch.enabled') : t('engine.launch.disabled') }}</span>
+                  </td>
+                  <td class="mono">
+                    {{ item.commit_sha?.slice(0, 8) || '—' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
         <SkeletonBlock v-if="loading" />
         <div

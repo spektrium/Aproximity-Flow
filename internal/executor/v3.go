@@ -2,9 +2,13 @@ package executor
 
 import (
 	"context"
-	"os"
+	"fmt"
+	"io"
+	"path"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/modules"
@@ -24,6 +28,8 @@ type Plan struct {
 	Prior          []StepState
 	Plugins        string
 	Files          modules.Artifacts
+	Log            io.Writer
+	FinalContext   context.Context
 }
 
 // StepState is durable metadata for one step. A finished step is not repeated.
@@ -112,7 +118,10 @@ func RunPlan(ctx context.Context, base runctx.Context, plan Plan) Report {
 		}
 	}
 	run.primary = message
-	finalCtx := context.WithoutCancel(ctx)
+	finalCtx := plan.FinalContext
+	if finalCtx == nil {
+		finalCtx = context.WithoutCancel(ctx)
+	}
 	timeout := plan.FinallyTimeout
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
@@ -122,9 +131,12 @@ func RunPlan(ctx context.Context, base runctx.Context, plan Plan) Report {
 	}
 	finalCtx, cancel := context.WithTimeout(finalCtx, timeout)
 	defer cancel()
-	run.emit("hook", "started", "finally", "", "", "")
-	finalStatus, finalMessage := run.sequence(finalCtx, finally)
-	run.emit("hook", "completed", "finally", "", "", finalStatus)
+	finalStatus, finalMessage := "", ""
+	if status != "unknown" {
+		run.emit("hook", "started", "finally", "", "", "")
+		finalStatus, finalMessage = run.sequence(finalCtx, finally)
+		run.emit("hook", "completed", "finally", "", "", finalStatus)
+	}
 	if finalStatus != "succeeded" && finalStatus != "" {
 		run.finalErr = finalMessage
 	}
@@ -241,7 +253,7 @@ func (run *planRun) one(ctx context.Context, step compiler.Step) (string, string
 		status, message := run.sequence(ctx, phaseChildren(step.Children, false))
 		if status == "succeeded" {
 			status, message = run.nestedFinally(ctx, step)
-		} else {
+		} else if status != "unknown" {
 			_, _ = run.nestedFinally(ctx, step)
 		}
 		run.finish(step, status, 0, message, nil, nil, started)
@@ -252,17 +264,24 @@ func (run *planRun) one(ctx context.Context, step compiler.Step) (string, string
 
 func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.Time) (string, string) {
 	env := run.stepEnv(step)
+	dir := firstText(step.Workdir, run.plan.Workdir)
+	if remote, ok := run.ctx.(*runctx.SSH); ok && dir == "" {
+		dir = remote.Workdir
+	}
 	outputFile := ""
 	if len(step.OutputDecls) > 0 {
-		file, err := os.CreateTemp("", "aflow-output-*")
-		if err != nil {
+		name := ".aflow-output-" + uuid.NewString()
+		outputFile = path.Join(dir, name)
+		if err := run.ctx.WriteFile(ctx, outputFile, []byte("\n"), 0o600); err != nil {
 			run.finish(step, "failed", 0, "could not create the output file", nil, nil, started)
 			return "failed", "could not create the output file"
 		}
-		outputFile = file.Name()
-		file.Close()
-		defer os.Remove(outputFile)
-		env["AFLOW_OUTPUT"] = outputFile
+		defer func() {
+			cleanupCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer stop()
+			_ = run.ctx.Remove(cleanupCtx, outputFile)
+		}()
+		env["AFLOW_OUTPUT"] = "./" + name
 	}
 	shell := step.Shell
 	if shell == "" {
@@ -272,10 +291,18 @@ func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.
 		shell = "sh"
 	}
 	timeout := time.Duration(step.StepTimeout) * time.Second
-	ran, err := run.ctx.Execute(ctx, runctx.Exec{Shell: shell, Script: step.Run, Dir: firstText(step.Workdir, run.plan.Workdir), Env: env, Timeout: timeout})
+	ran, err := run.ctx.Execute(ctx, runctx.Exec{Shell: shell, Script: step.Run, Dir: dir, Env: env, Timeout: timeout})
+	if run.plan.Log != nil {
+		_, _ = run.plan.Log.Write(ran.Stdout)
+		_, _ = run.plan.Log.Write(ran.Stderr)
+	}
 	if ctx.Err() != nil {
-		run.finish(step, "canceled", ran.ExitCode, "the job was canceled", nil, nil, started)
-		return "canceled", "the job was canceled"
+		status := "canceled"
+		if ran.Unknown {
+			status = "unknown"
+		}
+		run.finish(step, status, ran.ExitCode, "the job was interrupted", nil, nil, started)
+		return status, "the job was interrupted"
 	}
 	if ran.Unknown || (err != nil && ran.ExitCode == 0 && !step.ContinueOnError) {
 		run.finish(step, "unknown", ran.ExitCode, "the command result is unknown", nil, nil, started)
@@ -285,7 +312,15 @@ func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.
 		run.finish(step, "failed", ran.ExitCode, "the command failed", nil, nil, started)
 		return "failed", "the command failed"
 	}
-	outputs, sensitive := readOutputFile(outputFile, step.OutputDecls)
+	var body []byte
+	if outputFile != "" {
+		body, err = run.ctx.ReadFile(ctx, outputFile, 64<<10)
+		if err != nil {
+			run.finish(step, "failed", 0, "could not read the output file", nil, nil, started)
+			return "failed", "could not read the output file"
+		}
+	}
+	outputs, sensitive := parseOutputFile(body, step.OutputDecls)
 	run.keep(step.ID, outputs)
 	run.finish(step, "succeeded", 0, "", outputs, sensitive, started)
 	return "succeeded", ""
@@ -326,6 +361,9 @@ func (run *planRun) module(ctx context.Context, step compiler.Step, started time
 		defer cancel()
 	}
 	result, err := modules.Execute(moduleCtx, call)
+	if run.plan.Log != nil && result.Logs != "" {
+		_, _ = io.WriteString(run.plan.Log, result.Logs)
+	}
 	if ctx.Err() != nil {
 		status := "canceled"
 		if result.Unknown || step.SideEffect == "write" || step.SideEffect == "unknown" {
@@ -379,10 +417,10 @@ func (run *planRun) session(ctx context.Context, step compiler.Step, started tim
 	previous := run.ctx
 	run.ctx = remote
 	status, message := run.sequence(ctx, phaseChildren(step.Children, false))
-	if status != "succeeded" {
-		_, _ = run.nestedFinally(context.WithoutCancel(ctx), step)
-	} else {
+	if status == "succeeded" {
 		status, message = run.nestedFinally(ctx, step)
+	} else if status != "unknown" {
+		_, _ = run.nestedFinally(ctx, step)
 	}
 	run.ctx = previous
 	_ = remote.Cleanup(context.WithoutCancel(ctx))
@@ -397,7 +435,11 @@ func (run *planRun) nestedFinally(ctx context.Context, step compiler.Step) (stri
 		return "succeeded", ""
 	}
 	timeout := 5 * time.Minute
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	base := run.plan.FinalContext
+	if base == nil {
+		base = context.WithoutCancel(ctx)
+	}
+	ctx, cancel := context.WithTimeout(base, timeout)
 	defer cancel()
 	return run.sequence(ctx, children)
 }
@@ -487,6 +529,9 @@ func (run *planRun) record(step compiler.Step, status string, exit int, message 
 func (run *planRun) emit(group, kind, step, module, version, message string) {
 	run.seq++
 	run.events = append(run.events, Event{Sequence: run.seq, Kind: group + "." + kind, Step: step, Module: module, Version: version, Context: message})
+	if run.plan.Log != nil {
+		fmt.Fprintf(run.plan.Log, "[%s.%s] %s %s\n", group, kind, step, module)
+	}
 }
 
 func splitPhases(steps []compiler.Step) (primary, after, finally []compiler.Step) {
@@ -566,14 +611,7 @@ type errText string
 
 func (e errText) Error() string { return string(e) }
 
-func readOutputFile(path string, decls []compiler.OutputDecl) (map[string]string, map[string]bool) {
-	if path == "" {
-		return nil, nil
-	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil
-	}
+func parseOutputFile(body []byte, decls []compiler.OutputDecl) (map[string]string, map[string]bool) {
 	want := map[string]compiler.OutputDecl{}
 	for _, decl := range decls {
 		want[decl.Name] = decl

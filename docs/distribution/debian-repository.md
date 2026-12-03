@@ -16,7 +16,7 @@ export ARTIFACTORY_TOKEN=...
 export DEBIAN_REPOSITORY=debian-local
 export DEBIAN_DISTRIBUTION=bookworm
 export DEBIAN_COMPONENT=main
-VERSION=0.3.0 make publish-deb
+VERSION=0.2.0 make publish-deb
 ```
 
 После загрузки скрипт запрашивает `dists/bookworm/InRelease`, а если его нет — `Release`. Отсутствие обоих файлов останавливает публикацию. `trusted=yes` не используется.

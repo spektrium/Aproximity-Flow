@@ -850,7 +850,11 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		if err := tx.QueryRow(ctx, `SELECT install_id FROM platform_meta WHERE id = 1`).Scan(&instanceID); err != nil {
 			return err
 		}
-		grant = &Grant{InstanceID: instanceID, RunnerID: runner.ID, AttemptID: attemptID, LeaseID: leaseID, JobID: jobID, JobName: name, PipelineID: pipelineID, FencingEpoch: epoch, ExpiresAt: expires, Image: spec.Image, Steps: spec.Steps, TimeoutSeconds: spec.TimeoutSeconds, Repository: spec.Repository, SHA: spec.SHA, Artifacts: spec.Artifacts, Files: spec.Files, UseDocker: spec.UseDocker}
+		spec.InstanceID, spec.RunnerID = instanceID, runner.ID
+		spec.AttemptID, spec.LeaseID = attemptID, leaseID
+		spec.JobID, spec.JobName, spec.PipelineID = jobID, name, pipelineID
+		spec.FencingEpoch, spec.ExpiresAt = epoch, expires
+		grant = &spec
 		return nil
 	})
 	if errors.Is(err, errCollisionConsumed) {

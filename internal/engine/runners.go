@@ -277,7 +277,8 @@ func (s *Store) HeartbeatSession(ctx context.Context, token, version string, pro
 		}
 		if _, err := tx.Exec(ctx, `UPDATE runners SET last_heartbeat = $2, version = $3, status = $4,
 			session_id = $5, session_draining = $6, protocol_floor = $7, executor_healthy = $8,
-			module_abi = COALESCE($9, module_abi) WHERE id = $1`, runner.ID, now, version, status, currentSession, draining, protocol, executorHealthy, moduleABI); err != nil {
+			module_abi = COALESCE($9, CASE WHEN session_id IS DISTINCT FROM $5 THEN 0 ELSE module_abi END)
+			WHERE id = $1`, runner.ID, now, version, status, currentSession, draining, protocol, executorHealthy, moduleABI); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE runner_credentials SET expires_at = $2 WHERE runner_id = $1 AND expires_at IS NOT NULL`, runner.ID, now.Add(CredentialTTL))

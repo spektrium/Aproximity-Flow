@@ -48,13 +48,20 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 		DefinitionID uuid.UUID `json:"definition_id"`
 		Ref          string    `json:"ref"`
 	}
-	if !readJSON(w, r, &body) || body.DefinitionID == uuid.Nil || h.Store.Documents == nil {
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.DefinitionID == uuid.Nil || h.Store.Documents == nil {
 		h.fail(w, r, ErrInvalid)
 		return
 	}
 	def, err := h.Store.Documents.GetDefinition(r.Context(), actor, projectID, body.DefinitionID)
 	if err != nil {
 		h.fail(w, r, err)
+		return
+	}
+	if !def.Enabled || def.Missing {
+		h.fail(w, r, ErrConflict)
 		return
 	}
 	meta := RunMeta{Trigger: "manual", serverTrust: true, DefinitionID: def.ID}
@@ -65,7 +72,7 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sha, repository, err := h.Store.Resolve(r.Context(), projectID, body.Ref)
-		if err != nil || !exactSHA(sha) {
+		if err != nil || !exactSHA(sha) || repository == "" {
 			h.fail(w, r, ErrRefUnresolved)
 			return
 		}

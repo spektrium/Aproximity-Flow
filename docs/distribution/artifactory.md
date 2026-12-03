@@ -10,10 +10,10 @@
 export ARTIFACTORY_URL=https://artifactory.example/artifactory
 export ARTIFACTORY_TOKEN=...
 export GENERIC_REPOSITORY=flow-generic
-VERSION=0.3.0 RELEASE_CHANNEL=stable make publish-release
+VERSION=0.2.0 RELEASE_CHANNEL=testing RELEASE_SIGNING_PUBLIC_KEY_FILE="$PWD/keys/release-public.pem" make publish-release
 ```
 
-Токен передаётся заголовком. Скрипт не включает `set -x` и не печатает токен. Объект в `releases/0.3.0/` при ответе 200 не заменяется. Файл `stable/manifest.json` — указатель канала и может быть обновлён.
+Токен передаётся заголовком. Скрипт проверяет подпись, канал, версию и файлы по подписанным контрольным суммам. Объекты версии загружаются только при ответе 404 на проверку наличия. Манифест версии публикуется после файлов, затем обновляется указатель `testing/manifest.json`.
 
 На сервере Flow:
 

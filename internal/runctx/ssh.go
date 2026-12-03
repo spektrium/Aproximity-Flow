@@ -1,7 +1,6 @@
 package runctx
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -125,7 +124,7 @@ func (s *SSH) Execute(ctx context.Context, req Exec) (Result, error) {
 	if req.Dir != "" || len(req.Env) > 0 || s.Workdir != "" || len(s.Env) > 0 {
 		command = remotePrefix(s, req) + command
 	}
-	var stdout, stderr bytes.Buffer
+	var stdout, stderr OutputBuffer
 	session.Stdout = &stdout
 	session.Stderr = &stderr
 	if req.Stdin != nil {
@@ -136,7 +135,7 @@ func (s *SSH) Execute(ctx context.Context, req Exec) (Result, error) {
 	select {
 	case <-ctx.Done():
 		_ = session.Close()
-		return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Unknown: true}, ctx.Err()
+		return Result{Unknown: true}, ctx.Err()
 	case err := <-done:
 		result := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 		if err == nil {
@@ -344,7 +343,7 @@ func sftpPath(path string) (string, error) {
 }
 
 func envName(key string) bool {
-	if key == "" || strings.HasPrefix(key, "AFLOW_") && key != "AFLOW_SSH_CONFIG" {
+	if key == "" || strings.HasPrefix(key, "AFLOW_") && key != "AFLOW_SSH_CONFIG" && key != "AFLOW_OUTPUT" {
 		return false
 	}
 	for i, r := range key {

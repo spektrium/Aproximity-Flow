@@ -13,7 +13,7 @@ export function getRun(id: string) {
   return getJSON<PipelineRun>(`/api/v1/pipelines/${id}`)
 }
 
-export function createRun(csrf: string, projectID: string, body: { inputs?: Record<string, unknown>; ref?: string; definition_id?: string } = {}) {
+export function createRun(csrf: string, projectID: string, body: { inputs?: Record<string, unknown>; ref?: string; definition_id?: string; expected_sha?: string } = {}) {
   return sendJSON<PipelineRun>(`/api/v1/projects/${projectID}/pipelines`, 'POST', body, csrf)
 }
 

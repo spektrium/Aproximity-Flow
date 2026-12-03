@@ -501,6 +501,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List pipeline documents in a project
+         * @description Discovery and deletion update these rows. Run history stays.
+         */
+        get: operations["listPipelineDefinitions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/definitions/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read pipeline documents from one resolved commit
+         * @description Does not create a run. Paths are .flow.yaml, .flow/pipeline.yaml, and .flow/pipelines/*.yaml.
+         *     A path that is no longer in the commit is marked missing. Its runs stay.
+         */
+        post: operations["discoverPipelineDefinitions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/definitions/{definitionID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enable or disable one pipeline document */
+        post: operations["setPipelineDefinitionEnabled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/launch-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a launch without creating a run
+         * @description Returns the commit, trust decision, input schema, runner tags, a short source preview,
+         *     and the names of protected variables. Values are not included.
+         */
+        post: operations["previewPipelineLaunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/pipelines": {
         parameters: {
             query?: never;
@@ -515,8 +594,10 @@ export interface paths {
          * Queue the latest snapshot, or a version 2 plan specialized with inputs
          * @description A version 2 document that is manual-only does not start from a Git push.
          *     Inputs are validated with the same rules as CI Lint and apply only to this run.
-         *     Secret values are not inputs. sha, repository, ref, and protected are rejected:
-         *     protected status is computed from the linked repository policy.
+         *     Secret values are not inputs. sha, repository, and protected are rejected.
+         *     ref is optional and is only a lookup key. The server resolves it through
+         *     the linked Git host. A client SHA is never stored. Protected status
+         *     still comes from the repository policy, the caller's role, and that proof.
          *     The same Idempotency-Key returns the existing run.
          */
         post: operations["createPipelineRun"];
@@ -852,7 +933,7 @@ export interface components {
             /** @description Name from the immutable snapshot. */
             name?: string;
             sha?: string;
-            /** @description Git branch or tag ref recorded by the push webhook. */
+            /** @description Git branch or tag ref recorded for this run. */
             ref?: string;
             /** @enum {string} */
             trigger?: "manual" | "webhook" | "rerun" | "schedule";
@@ -1089,16 +1170,39 @@ export interface components {
             /** @enum {string} */
             role: "admin" | "write" | "read";
         };
+        PipelineDefinition: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            path: string;
+            name: string;
+            description?: string;
+            /** @enum {string} */
+            source: "git" | "managed";
+            enabled: boolean;
+            missing: boolean;
+            /** Format: uuid */
+            snapshot_id?: string;
+            commit_sha?: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         /**
          * @description sha, repository, and protected are not properties of this request.
          *     ref asks the server to resolve a branch or tag. It does not grant protection.
          *     definition_id selects one pipeline document. A git document is read at the resolved commit.
          */
         PipelineRunRequest: {
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description Pipeline document to launch. Omit it to use the latest configuration snapshot.
+             */
             definition_id?: string;
             /** @description Branch or tag ref to resolve, for example refs/heads/main. Omit it to start without a Git identity. */
             ref?: string;
+            /** @description Optional SHA from Git launch preview. The server resolves the ref again and returns 409 if it has changed. */
+            expected_sha?: string;
             /** @description Typed version 2 inputs. Omitted keys use defaults. Null is rejected. The active configuration is unchanged. */
             inputs?: {
                 [key: string]: unknown;
@@ -2159,6 +2263,139 @@ export interface operations {
             };
             /** @description The project has no linked repository. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listPipelineDefinitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project's documents. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["PipelineDefinition"][];
+                    };
+                };
+            };
+            /** @description The project is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    discoverPipelineDefinitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ref: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The documents found at the commit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The Git host did not confirm the ref or the files could not be read. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setPipelineDefinitionEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+                definitionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The updated document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The caller cannot maintain the project. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewPipelineLaunch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    definition_id: string;
+                    ref?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The resolved launch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The ref or the Git file could not be confirmed. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

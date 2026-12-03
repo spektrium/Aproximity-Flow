@@ -16,7 +16,7 @@
 ```sh
 make help
 make test
-VERSION=0.3.0 RELEASE_CHANNEL=stable RELEASE_BASE_URL=https://artifacts.example/artifactory/flow-generic make release
+VERSION=0.2.0 RELEASE_CHANNEL=testing RELEASE_BASE_URL=https://artifacts.example/artifactory/flow-generic make release
 ```
 
 `make release` кладёт бинарники, пакеты, `SHA256SUMS`, `sbom.spdx.json` и `manifest.json` в `dist/release/`. Каталог `dist/` не коммитится.
@@ -25,7 +25,7 @@ VERSION=0.3.0 RELEASE_CHANNEL=stable RELEASE_BASE_URL=https://artifacts.example/
 
 ```sh
 make keys
-VERSION=0.3.0 RELEASE_CHANNEL=stable RELEASE_BASE_URL=https://artifacts.example/artifactory/flow-generic \
+VERSION=0.2.0 RELEASE_CHANNEL=testing RELEASE_BASE_URL=https://artifacts.example/artifactory/flow-generic \
   RELEASE_SIGNING_KEY_FILE=$PWD/keys/release-private.pem make release
 RELEASE_SIGNING_PUBLIC_KEY_FILE=$PWD/keys/release-public.pem make verify-release
 ```
@@ -34,9 +34,13 @@ RELEASE_SIGNING_PUBLIC_KEY_FILE=$PWD/keys/release-public.pem make verify-release
 
 ## Параметры
 
-`VERSION`, `REVISION`, `CHANNEL`, `CREATED`, `TARGET_ARCH`, `TARGET_PLATFORMS`, `REGISTRY`, `IMAGE_NAMESPACE`, `ARTIFACTORY_URL`, `DEBIAN_REPOSITORY`, `GENERIC_REPOSITORY`, `RELEASE_CHANNEL`, `RELEASE_BASE_URL`.
+`VERSION`, `REVISION`, `CHANNEL`, `CREATED`, `TARGET_ARCH`, `TARGET_PLATFORMS`, `REGISTRY`, `IMAGE_NAMESPACE`, `ARTIFACTORY_URL`, `DEBIAN_REPOSITORY`, `GENERIC_REPOSITORY`, `RELEASE_CHANNEL`, `RELEASE_BASE_URL`, `BUILD_CA_FILE`.
 
 `CREATED` — время сборки в метке OCI и в бинарнике, формат `2026-12-03T16:08:00Z`. Пустое значение метку времени в бинарник не пишет. Для повторяемой сборки задайте одно и то же значение.
+
+`make images` собирает локальные образы. Если сборка через прокси требует дополнительного доверенного CA, передайте `BUILD_CA_FILE` с путём к PEM-bundle. BuildKit использует его при загрузке зависимостей без добавления файла в итоговый образ.
+
+`make verify-release` проверяет подпись и сверяет фактические бинарники и DEB с подписанными размером и SHA-256. `SHA256SUMS` переносим вместе с каталогом `dist/release/` и проверяется из его корня. Ручной workflow GitHub Actions сохраняет результат сборки в Actions artifacts. Публикация в registry и Artifactory выполняется отдельной командой.
 
 Учётные данные в Makefile не записаны. Публикация читает `REGISTRY_USERNAME`, `REGISTRY_TOKEN` и `ARTIFACTORY_TOKEN` из окружения.
 
