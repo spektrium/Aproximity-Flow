@@ -9,6 +9,7 @@ import IntegrationDetailView from '../pages/IntegrationDetailView.vue'
 import IntegrationsView from '../pages/IntegrationsView.vue'
 import NewIntegrationView from '../pages/NewIntegrationView.vue'
 import LoginView from '../pages/LoginView.vue'
+import ModulesView from '../pages/ModulesView.vue'
 import PipelinesView from '../pages/PipelinesView.vue'
 import OrganizationView from '../pages/OrganizationView.vue'
 import OrganizationsView from '../pages/OrganizationsView.vue'
@@ -39,6 +40,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects/import', name: 'project-import', component: ImportProjectView },
   { path: '/projects/:id/settings', name: 'project-settings', component: ProjectSettingsView },
   { path: '/configuration', name: 'configuration', component: ConfigurationView },
+  { path: '/modules', name: 'modules', component: ModulesView },
   { path: '/pipelines', name: 'pipelines', component: PipelinesView },
   { path: '/pipelines/:id', name: 'pipeline', component: () => import('../pages/PipelineDetailView.vue') },
   { path: '/jobs/:id', name: 'job', component: () => import('../pages/JobView.vue') },

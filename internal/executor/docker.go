@@ -46,6 +46,9 @@ type Spec struct {
 	UseDocker      bool
 	CheckoutUser   string
 	CheckoutSecret string
+	// Hold keeps the container alive so version 3 can run one process per step.
+	// Version 1 and 2 leave it false and keep a single shell script.
+	Hold bool
 }
 
 // Policy is the operator's limit for every job on this runner.

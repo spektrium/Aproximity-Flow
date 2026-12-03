@@ -2,6 +2,10 @@ export const messages = {
   en: {
     polish: {
       pipelineYaml: 'Pipeline YAML', integrations: 'Integrations', access: 'Users & access', settings: 'Settings',
+    modules: {
+      caption: 'Automation', title: 'Modules', summary: 'Built-in modules from the runner registry. External plugins appear only after an organization allowlist pins their digest.',
+      search: 'Search', all: 'All', empty: 'No module matches.', contexts: 'Contexts', effect: 'Side effect', inputs: 'Parameters', example: 'YAML', copy: 'Copy YAML', required: 'required', secret: 'secret',
+    },
       projectPipelines: 'Project pipelines', projectSettings: 'Project settings',
       pipelineGraph: 'Pipeline graph', graphView: 'Graph view', stages: 'Stages',
       fullscreenGraph: 'Fullscreen graph', fullscreenLogs: 'Fullscreen logs', exitFullscreen: 'Exit fullscreen',
@@ -500,7 +504,7 @@ export const messages = {
       unprotectedRun: 'Protected resources withheld',
       launch: {
         title: 'Run pipeline',
-        summary: 'Choose a document and a branch or tag. The server resolves the commit and checks inputs. This form cannot grant protection.',
+        summary: 'Choose a document. A saved document launches from its snapshot. A Git document also needs a branch or tag. The server resolves that commit and checks inputs. This form cannot grant protection.',
         definitions: 'Pipeline documents',
         definitionsSummary: 'A project can keep several documents. Discovery reads them from a commit and does not start a run.',
         definition: 'Document',
@@ -561,6 +565,10 @@ export const messages = {
   ru: {
     polish: {
       pipelineYaml: 'YAML пайплайна', integrations: 'Интеграции', access: 'Пользователи и доступ', settings: 'Настройки',
+    modules: {
+      caption: 'Автоматизация', title: 'Модули', summary: 'Встроенные модули из реестра раннера. Внешний плагин появляется только после того, как организация зафиксирует его digest.',
+      search: 'Поиск', all: 'Все', empty: 'Нет подходящего модуля.', contexts: 'Контексты', effect: 'Побочный эффект', inputs: 'Параметры', example: 'YAML', copy: 'Копировать YAML', required: 'обязательный', secret: 'секрет',
+    },
       projectPipelines: 'Пайплайны проекта', projectSettings: 'Настройки проекта',
       pipelineGraph: 'Граф пайплайна', graphView: 'Вид графа', stages: 'Стадии',
       fullscreenGraph: 'Граф на весь экран', fullscreenLogs: 'Журнал на весь экран', exitFullscreen: 'Выйти из полноэкранного режима',
@@ -1059,7 +1067,7 @@ export const messages = {
       unprotectedRun: 'Защищённые ресурсы не выданы',
       launch: {
         title: 'Запуск пайплайна',
-        summary: 'Выберите документ и ветку или тег. Сервер определит коммит и проверит inputs. Форма не выдаёт защиту.',
+        summary: 'Выберите документ. Сохранённый документ запускается из своего снимка. Документу из Git нужны ветка или тег. Сервер определит коммит и проверит inputs. Форма не выдаёт защиту.',
         definitions: 'Документы пайплайна',
         definitionsSummary: 'В проекте может быть несколько документов. Обнаружение читает их из коммита и не создаёт запуск.',
         definition: 'Документ',

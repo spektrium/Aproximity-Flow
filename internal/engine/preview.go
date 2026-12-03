@@ -59,8 +59,8 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 	}
 	meta := RunMeta{Trigger: "manual", serverTrust: true, DefinitionID: def.ID}
 	source := ""
-	if body.Ref != "" {
-		if !validRequestedRef(body.Ref) || h.Store.Resolve == nil {
+	if def.Source == "git" {
+		if body.Ref == "" || !validRequestedRef(body.Ref) || h.Store.Resolve == nil || h.Store.ReadFile == nil {
 			h.fail(w, r, ErrRefUnresolved)
 			return
 		}
@@ -70,12 +70,6 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		meta.Ref, meta.SHA, meta.Repository, meta.Verified = body.Ref, sha, repository, true
-	}
-	if def.Source == "git" {
-		if !meta.Verified || h.Store.ReadFile == nil {
-			h.fail(w, r, ErrRefUnresolved)
-			return
-		}
 		source, err = h.Store.ReadFile(r.Context(), projectID, meta.SHA, def.Path)
 		if err != nil {
 			h.fail(w, r, ErrRefUnresolved)

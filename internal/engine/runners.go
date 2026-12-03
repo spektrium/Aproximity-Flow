@@ -225,11 +225,12 @@ func (s *Store) ReleaseSession(ctx context.Context, token string) error {
 
 // Heartbeat records connectivity for v1 runners.
 func (s *Store) Heartbeat(ctx context.Context, token, version string, protocol int) error {
-	return s.HeartbeatSession(ctx, token, version, protocol, false, nil)
+	return s.HeartbeatSession(ctx, token, version, protocol, false, nil, nil)
 }
 
 // HeartbeatSession claims or renews a live process incarnation.
-func (s *Store) HeartbeatSession(ctx context.Context, token, version string, protocol int, draining bool, executorHealthy *bool) error {
+// moduleABI is omitted by a runner that has not seen module_abi_max from this server.
+func (s *Store) HeartbeatSession(ctx context.Context, token, version string, protocol int, draining bool, executorHealthy *bool, moduleABI *int) error {
 	session := runnerauth.Session(ctx)
 	if protocol != ProtocolVersion && protocol != CurrentProtocolVersion {
 		return ErrUnsupported
@@ -275,7 +276,8 @@ func (s *Store) HeartbeatSession(ctx context.Context, token, version string, pro
 			currentSession = &session
 		}
 		if _, err := tx.Exec(ctx, `UPDATE runners SET last_heartbeat = $2, version = $3, status = $4,
-			session_id = $5, session_draining = $6, protocol_floor = $7, executor_healthy = $8 WHERE id = $1`, runner.ID, now, version, status, currentSession, draining, protocol, executorHealthy); err != nil {
+			session_id = $5, session_draining = $6, protocol_floor = $7, executor_healthy = $8,
+			module_abi = COALESCE($9, module_abi) WHERE id = $1`, runner.ID, now, version, status, currentSession, draining, protocol, executorHealthy, moduleABI); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE runner_credentials SET expires_at = $2 WHERE runner_id = $1 AND expires_at IS NOT NULL`, runner.ID, now.Add(CredentialTTL))

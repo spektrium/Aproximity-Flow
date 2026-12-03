@@ -68,6 +68,7 @@ var catalog = []Feature{
 	{ID: "schedules", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
 	{ID: "queue", Status: StatusPlanned, Enabled: false, Dependencies: []string{"jobs"}},
 	{ID: "configuration", Status: StatusImplemented, Enabled: true, Dependencies: []string{"projects"}},
+	{ID: "modules", Status: StatusImplemented, Enabled: true, Dependencies: []string{"pipelines"}},
 	{ID: "audit", Status: StatusPlanned, Enabled: false, Dependencies: []string{"identity"}},
 	{ID: "analytics", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
 }

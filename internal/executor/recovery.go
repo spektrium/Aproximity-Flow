@@ -112,7 +112,11 @@ func (d Docker) Launch(ctx context.Context, owner Ownership, spec Spec) (possibl
 		}
 	}
 	args := []string{"--log-driver", "local", "--log-opt", "max-size=16m", "--log-opt", "max-file=2"}
-	job := configuredJobArgs(owner.job(), owner.volume(), spec, owner.flags("job"), "exec 2>&1\n"+script(spec.Steps), d.Policy)
+	command := "exec 2>&1\n" + script(spec.Steps)
+	if spec.Hold {
+		command = "exec 2>&1\nwhile [ ! -f /tmp/aflow-stop ]; do sleep 1; done\n"
+	}
+	job := configuredJobArgs(owner.job(), owner.volume(), spec, owner.flags("job"), command, d.Policy)
 	args = append(args, job[1:]...)
 	if err := d.createJob(ctx, spec.Image, args); err != nil {
 		return false, err

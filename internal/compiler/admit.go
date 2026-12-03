@@ -56,7 +56,7 @@ func (t *Triggers) automatic() bool {
 // An empty string means the delivery may start it. Version 1 keeps the
 // historical behavior and starts on every push.
 func AdmitWebhook(snapshot Snapshot, ref string) string {
-	if snapshot.CompilerVersion != "2" {
+	if snapshot.CompilerVersion != "2" && snapshot.CompilerVersion != "3" {
 		return ""
 	}
 	if snapshot.Triggers == nil || !snapshot.Triggers.automatic() {
