@@ -36,7 +36,8 @@
 | `go run ./cmd/flow lint examples/release/check.yaml` и `examples/release/artifactory.yaml` | PASS |
 | `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` в `web/` | PASS. Node v22.23.5. ESLint без замечаний после правки разметки. Vitest: 8 файлов, 15 тестов |
 | Сборка и публикация образов, `docker compose pull`, чистая Debian/Ubuntu, установка пакета, systemd, регистрация на живом сервере, Artifactory, приватный APT, свой CA, обновление занятого раннера, перезапуск во время задачи, закрытая сеть | NOT RUN. `docker` отсутствует |
-| Браузер: мастер установки и страница дистрибуции | NOT RUN в этой среде. GitHub Actions `browser` на `8d33ef5`: 11 прошло, запуск пайплайна ждал кнопку Run. Окно Resolve отправляло `refs/heads/main` и для документа Flow. Для такого документа ветка больше не отправляется |
+| Браузер в этой среде | NOT RUN. PostgreSQL и сервер здесь не поднимались |
+| GitHub Actions `go`, `web`, `browser` на `06b8800` | PASS. Playwright: 12 тестов |
 
 Собранный DEB не считается установленным. Описанный образ не считается запущенным production.
 
