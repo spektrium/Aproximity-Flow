@@ -302,6 +302,11 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
               <div class="run-meta">
                 <StatusBadge :status="run.status" />
                 <span
+                  v-if="run.trust_reason"
+                  class="metadata-chip"
+                  :title="run.trust_reason"
+                >{{ run.protected ? t('engine.protectedRun') : t('engine.unprotectedRun') }}</span>
+                <span
                   v-if="deliveredRef"
                   class="metadata-chip metadata-ref"
                   :title="run.ref"

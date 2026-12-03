@@ -85,7 +85,7 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 			}
 			existing.CreatedAt = now
 		}
-		if err := s.syncSchedules(ctx, actor, projectID, existing.ID, existing.Snapshot); err != nil {
+		if err := s.syncSchedules(ctx, actor, projectID, existing.ID, existing.Snapshot, canProtect(project.Role)); err != nil {
 			return Record{}, err
 		}
 		return existing, nil
@@ -99,7 +99,7 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 		uuid.New(), actor, record.ID.String(), requestID, record.CreatedAt); err != nil {
 		return Record{}, err
 	}
-	if err := s.syncSchedules(ctx, actor, projectID, record.ID, snapshot); err != nil {
+	if err := s.syncSchedules(ctx, actor, projectID, record.ID, snapshot, canProtect(project.Role)); err != nil {
 		return Record{}, err
 	}
 	return record, nil
@@ -156,6 +156,10 @@ func (s *Store) scan(row pgx.Row) (Record, error) {
 		return Record{}, err
 	}
 	return record, nil
+}
+
+func canProtect(role string) bool {
+	return role == "owner" || role == "admin"
 }
 
 func canMaintain(role string) bool {

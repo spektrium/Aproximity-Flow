@@ -207,8 +207,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 16 {
-		log.Error("schema migration 00016 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 17 {
+		log.Error("schema migration 00017 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -221,6 +221,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
 	queue.Changed = connections.Publish
 	queue.Checkout = connections.CheckoutMaterial
+	queue.Resolve = connections.ResolveRef
+	queue.Contains = connections.ContainsCommit
 	catalog := &distribution.Service{
 		Pool: pool, Env: distribution.Env{
 			DistributionURL: cfg.RunnerDistributionURL, ManifestURL: cfg.RunnerManifestURL, Channel: cfg.RunnerReleaseChannel,

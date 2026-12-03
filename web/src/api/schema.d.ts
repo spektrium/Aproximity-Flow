@@ -855,7 +855,11 @@ export interface components {
             /** @description Git branch or tag ref recorded by the push webhook. */
             ref?: string;
             /** @enum {string} */
-            trigger?: "manual" | "webhook" | "rerun";
+            trigger?: "manual" | "webhook" | "rerun" | "schedule";
+            /** @description Server decision. Protected variables and the trusted Docker socket require this. */
+            protected?: boolean;
+            /** @description Stable code for the trust decision. It does not contain a secret. */
+            trust_reason?: string;
             /** @description Display name for a local user or login from the signed webhook. */
             initiator?: string;
             status: string;
@@ -1084,10 +1088,12 @@ export interface components {
             role: "admin" | "write" | "read";
         };
         /**
-         * @description sha, repository, ref, and protected are not properties of this request.
-         *     A client cannot grant protected status or choose the Git identity.
+         * @description sha, repository, and protected are not properties of this request.
+         *     ref asks the server to resolve a branch or tag. It does not grant protection.
          */
         PipelineRunRequest: {
+            /** @description Branch or tag ref to resolve, for example refs/heads/main. Omit it to start without a Git identity. */
+            ref?: string;
             /** @description Typed version 2 inputs. Omitted keys use defaults. Null is rejected. The active configuration is unchanged. */
             inputs?: {
                 [key: string]: unknown;

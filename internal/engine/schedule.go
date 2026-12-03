@@ -16,7 +16,7 @@ import (
 // key includes the schedule id, so two schedules in the same minute do not share a run.
 func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, project_id, snapshot_id, cron, timezone, actor_id
+		SELECT id, project_id, snapshot_id, cron, timezone, actor_id, git_ref, trust_authorized
 		FROM pipeline_schedules
 		WHERE active`)
 	if err != nil {
@@ -27,17 +27,19 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 	}
 	defer rows.Close()
 	type saved struct {
-		id       uuid.UUID
-		project  uuid.UUID
-		snapshot uuid.UUID
-		cron     string
-		timezone string
-		actor    uuid.UUID
+		id         uuid.UUID
+		project    uuid.UUID
+		snapshot   uuid.UUID
+		cron       string
+		timezone   string
+		actor      uuid.UUID
+		ref        string
+		authorized bool
 	}
 	var items []saved
 	for rows.Next() {
 		var item saved
-		if err := rows.Scan(&item.id, &item.project, &item.snapshot, &item.cron, &item.timezone, &item.actor); err != nil {
+		if err := rows.Scan(&item.id, &item.project, &item.snapshot, &item.cron, &item.timezone, &item.actor, &item.ref, &item.authorized); err != nil {
 			if log != nil {
 				log.Error("schedule", "error", err.Error())
 			}
@@ -69,11 +71,22 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 		// The occurrence id is the schedule row and the UTC instant. Local time
 		// is only used to decide whether the cron matches and to display it.
 		// Reserving the minute and inserting the run share one transaction.
-		_, _, err = s.CreateRun(ctx, item.actor, item.project, occurrenceKey(item.id, minute), "schedule", RunMeta{
-			Trigger:    "schedule",
-			SnapshotID: item.snapshot,
-			occurrence: &scheduleOccurrence{id: item.id, minute: minute.UTC(), snapshot: item.snapshot, next: nextAt},
-		})
+		meta := RunMeta{
+			Trigger:            "schedule",
+			SnapshotID:         item.snapshot,
+			Ref:                item.ref,
+			ScheduleAuthorized: item.authorized,
+			occurrence:         &scheduleOccurrence{id: item.id, minute: minute.UTC(), snapshot: item.snapshot, next: nextAt},
+		}
+		if item.ref != "" && s.Resolve != nil {
+			sha, repository, err := s.Resolve(ctx, item.project, item.ref)
+			if err == nil && exactSHA(sha) && repository != "" {
+				meta.SHA = sha
+				meta.Repository = repository
+				meta.Verified = true
+			}
+		}
+		_, _, err = s.CreateRun(ctx, item.actor, item.project, occurrenceKey(item.id, minute), "schedule", meta)
 		if errors.Is(err, errOccurrenceHeld) || err == nil {
 			continue
 		}

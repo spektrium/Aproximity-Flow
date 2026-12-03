@@ -724,8 +724,10 @@ paths:
       description: |
         A version 2 document that is manual-only does not start from a Git push.
         Inputs are validated with the same rules as CI Lint and apply only to this run.
-        Secret values are not inputs. sha, repository, ref, and protected are rejected:
-        protected status is computed from the linked repository policy.
+        Secret values are not inputs. sha, repository, and protected are rejected.
+        ref is optional and is only a lookup key. The server resolves it through
+        the linked Git host. A client SHA is never stored. Protected status
+        still comes from the repository policy, the caller's role, and that proof.
         The same Idempotency-Key returns the existing run.
       parameters:
         - $ref: "#/components/parameters/UUID"
@@ -1231,10 +1233,16 @@ components:
         sha: { type: string }
         ref:
           type: string
-          description: Git branch or tag ref recorded by the push webhook.
+          description: Git branch or tag ref recorded for this run.
         trigger:
           type: string
-          enum: [manual, webhook, rerun]
+          enum: [manual, webhook, rerun, schedule]
+        protected:
+          type: boolean
+          description: Server decision. Protected variables and the trusted Docker socket require this.
+        trust_reason:
+          type: string
+          description: Stable code for the trust decision. It does not contain a secret.
         initiator:
           type: string
           description: Display name for a local user or login from the signed webhook.
@@ -1645,9 +1653,12 @@ components:
     PipelineRunRequest:
       type: object
       description: |
-        sha, repository, ref, and protected are not properties of this request.
-        A client cannot grant protected status or choose the Git identity.
+        sha, repository, and protected are not properties of this request.
+        ref asks the server to resolve a branch or tag. It does not grant protection.
       properties:
+        ref:
+          type: string
+          description: Branch or tag ref to resolve, for example refs/heads/main. Omit it to start without a Git identity.
         inputs:
           type: object
           additionalProperties: true

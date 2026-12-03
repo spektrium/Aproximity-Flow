@@ -81,17 +81,37 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Protected, repository, SHA, and ref are not accepted from the client.
-	// Unknown fields are rejected by readJSON, so a spoofed identity is a 400.
+	// Protected, repository, and SHA are not accepted from the client.
+	// ref is a lookup key. The server resolves it and does not trust a client SHA.
 	meta := RunMeta{Trigger: "manual", serverTrust: true}
 	if r.ContentLength != 0 {
 		var body struct {
 			Inputs map[string]json.RawMessage `json:"inputs"`
+			Ref    string                     `json:"ref"`
 		}
 		if !readJSON(w, r, &body) {
 			return
 		}
 		meta.Inputs = body.Inputs
+		if body.Ref != "" {
+			if !validRequestedRef(body.Ref) {
+				h.fail(w, r, ErrInvalid)
+				return
+			}
+			if h.Store.Resolve == nil {
+				h.fail(w, r, ErrRefUnresolved)
+				return
+			}
+			sha, repository, err := h.Store.Resolve(r.Context(), projectID, body.Ref)
+			if err != nil || !exactSHA(sha) || repository == "" {
+				h.fail(w, r, ErrRefUnresolved)
+				return
+			}
+			meta.Ref = body.Ref
+			meta.SHA = sha
+			meta.Repository = repository
+			meta.Verified = true
+		}
 	}
 	key := r.Header.Get("Idempotency-Key")
 	if len(key) > 256 || strings.HasPrefix(key, "webhook:") || strings.HasPrefix(key, "rerun:") {
@@ -679,6 +699,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusConflict, "confirm_unknown", "The previous command might still be running. Confirm the retry after checking its side effects.")
 	case errors.Is(err, ErrInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+	case errors.Is(err, ErrRefUnresolved):
+		httpx.WriteError(w, r, http.StatusConflict, "ref_unresolved", "The Git host did not confirm that ref.")
 	case errors.Is(err, ErrUnauthenticated):
 		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
 	case errors.Is(err, ErrUnsupported):

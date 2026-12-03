@@ -9,7 +9,7 @@ The test needs `docker info` to succeed and the daemon socket to be usable by th
 - PostgreSQL is reachable and migrations through `00014_trust_and_snapshots.sql` are applied.
 - The runner process is registered as protected, with tags `linux` and `trusted-docker`.
 - That process has `AFLOW_TRUSTED_DOCKER=true` and `AFLOW_DOCKER_SOCKET` set to the daemon socket. `deploy/runner/compose.trusted.yaml` is the explicit form. The ordinary `deploy/runner/compose.yaml` must not receive the socket.
-- An organization owner has set the repository protected refs to the exact ref under test, for example `refs/heads/main`. A manual HTTP run is never protected and must not be used for this build.
+- An organization owner has set the repository protected refs to the exact ref under test, for example `refs/heads/main`. A manual HTTP run is protected only when that owner asks for the ref and the Git host resolves it. The in-process harness in this test still passes `Protected` directly and does not call Git.
 - A second runner, not protected and without `trusted-docker`, is enrolled. It must not acquire the job.
 
 ## Isolated registry

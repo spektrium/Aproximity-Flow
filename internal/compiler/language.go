@@ -19,6 +19,7 @@ var (
 	envNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 	inputName      = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 	cronField      = regexp.MustCompile(`^[0-9*/,\-]+$`)
+	scheduleRef    = regexp.MustCompile(`^refs/(heads|tags)/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$`)
 )
 
 // ResolvedInput is one pipeline input after defaults and run overrides.
@@ -438,7 +439,7 @@ func decodeSchedule(node *yaml.Node) ([]Schedule, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := rejectKeys(pairs, path, map[string]struct{}{"cron": {}, "timezone": {}}, map[string]string{
+		if err := rejectKeys(pairs, path, map[string]struct{}{"cron": {}, "timezone": {}, "ref": {}}, map[string]string{
 			"misfire": "Missed minutes are skipped. This build does not replay them and does not accept another policy.",
 		}); err != nil {
 			return nil, err
@@ -465,14 +466,34 @@ func decodeSchedule(node *yaml.Node) ([]Schedule, error) {
 				return nil, fail(path+".timezone", zone.line, "invalid", "The timezone is not recognized.")
 			}
 		}
+		ref := ""
+		if item, ok := fields["ref"]; ok {
+			ref, err = boundedString(item.node, path+".ref", 256)
+			if err != nil {
+				return nil, err
+			}
+			if !validScheduleRef(ref) {
+				return nil, fail(path+".ref", item.line, "invalid", "Use a branch or tag ref, for example refs/heads/main.")
+			}
+		}
 		for _, earlier := range out {
-			if earlier.Cron == cron && earlier.Timezone == timezone {
+			if earlier.Cron == cron && earlier.Timezone == timezone && earlier.Ref == ref {
 				return nil, fail(path, item.Line, "duplicate", "That cron and timezone are already scheduled.")
 			}
 		}
-		out = append(out, Schedule{Cron: cron, Timezone: timezone})
+		out = append(out, Schedule{Cron: cron, Timezone: timezone, Ref: ref})
 	}
 	return out, nil
+}
+
+func validScheduleRef(ref string) bool {
+	if strings.Contains(ref, "..") || strings.Contains(ref, "//") || strings.HasSuffix(ref, "/") || strings.HasSuffix(ref, ".lock") {
+		return false
+	}
+	if strings.Contains(ref, "refs/pull/") {
+		return false
+	}
+	return scheduleRef.MatchString(ref)
 }
 
 func validCron(value string) bool {
