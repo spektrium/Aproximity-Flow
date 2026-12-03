@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/modules"
 	"aproximity.dev/flow/internal/platform/httpx"
 )
 
@@ -25,6 +26,7 @@ type Handler struct {
 func (h *Handler) Mount(r chi.Router) {
 	r.Group(func(protected chi.Router) {
 		protected.Use(h.requireSession)
+		protected.Get("/modules", h.moduleCatalog)
 		protected.Get("/projects/{id}/pipeline", h.latest)
 		protected.Get("/projects/{id}/definitions", h.definitions)
 		protected.Group(func(write chi.Router) {
@@ -35,6 +37,13 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/projects/{id}/definitions/{definitionID}", h.enableDefinition)
 		})
 	})
+}
+
+func (h *Handler) moduleCatalog(w http.ResponseWriter, r *http.Request) {
+	if _, ok := actorFrom(r); !ok {
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": modules.Builtin()})
 }
 
 func (h *Handler) lint(w http.ResponseWriter, r *http.Request) {

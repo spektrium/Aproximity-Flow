@@ -22,10 +22,11 @@ import (
 )
 
 type protocol struct {
-	server  *url.URL
-	token   string
-	session uuid.UUID
-	http    *http.Client
+	server       *url.URL
+	token        string
+	session      uuid.UUID
+	http         *http.Client
+	advertiseABI bool
 }
 
 func newProtocol(cfg configFile) (*protocol, error) {

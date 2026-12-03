@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/executor"
 	"aproximity.dev/flow/internal/platform/buildinfo"
@@ -27,24 +28,25 @@ var errCancelRequested = errors.New("server requested cancellation")
 var errJobTimeout = errors.New("job execution deadline reached")
 
 type execution struct {
-	Claim         uuid.UUID `json:"claim"`
-	Instance      uuid.UUID `json:"instance,omitzero"`
-	Runner        uuid.UUID `json:"runner,omitzero"`
-	Pipeline      uuid.UUID `json:"pipeline,omitzero"`
-	Job           uuid.UUID `json:"job,omitzero"`
-	Attempt       uuid.UUID `json:"attempt,omitzero"`
-	Lease         uuid.UUID `json:"lease,omitzero"`
-	Epoch         int64     `json:"epoch,omitempty"`
-	LaunchIntent  bool      `json:"launch_intent,omitempty"`
-	Deadline      time.Time `json:"deadline,omitzero"`
-	Result        string    `json:"result,omitempty"`
-	Acknowledged  bool      `json:"acknowledged,omitempty"`
-	LogSeq        int64     `json:"log_sequence,omitempty"`
-	LogOffset     int64     `json:"log_offset,omitempty"`
-	LogPending    int       `json:"log_pending,omitempty"`
-	Artifacts     []string  `json:"artifacts,omitempty"`
-	ArtifactsDone []string  `json:"artifacts_done,omitempty"`
-	ArtifactsSent bool      `json:"artifacts_sent,omitempty"`
+	Claim         uuid.UUID            `json:"claim"`
+	Instance      uuid.UUID            `json:"instance,omitzero"`
+	Runner        uuid.UUID            `json:"runner,omitzero"`
+	Pipeline      uuid.UUID            `json:"pipeline,omitzero"`
+	Job           uuid.UUID            `json:"job,omitzero"`
+	Attempt       uuid.UUID            `json:"attempt,omitzero"`
+	Lease         uuid.UUID            `json:"lease,omitzero"`
+	Epoch         int64                `json:"epoch,omitempty"`
+	LaunchIntent  bool                 `json:"launch_intent,omitempty"`
+	Deadline      time.Time            `json:"deadline,omitzero"`
+	Result        string               `json:"result,omitempty"`
+	Acknowledged  bool                 `json:"acknowledged,omitempty"`
+	LogSeq        int64                `json:"log_sequence,omitempty"`
+	LogOffset     int64                `json:"log_offset,omitempty"`
+	LogPending    int                  `json:"log_pending,omitempty"`
+	Artifacts     []string             `json:"artifacts,omitempty"`
+	ArtifactsDone []string             `json:"artifacts_done,omitempty"`
+	ArtifactsSent bool                 `json:"artifacts_sent,omitempty"`
+	Journal       []executor.StepState `json:"journal,omitempty"`
 }
 
 func (e *execution) save(path string) error {
@@ -69,7 +71,10 @@ func loadExecution(path string) (*execution, error) {
 	if rec.Attempt != uuid.Nil && (rec.Instance == uuid.Nil || rec.Runner == uuid.Nil || rec.Lease == uuid.Nil || rec.Epoch < 1) {
 		return nil, errors.New("incomplete runner assignment state")
 	}
-	if rec.Result != "" && rec.Result != "succeeded" && rec.Result != "failed" && rec.Result != "canceled" {
+	if rec.Result != "" && rec.Result != "succeeded" && rec.Result != "failed" && rec.Result != "canceled" && rec.Result != "unknown" {
+		return nil, errors.New("invalid saved job result")
+	}
+	if len(rec.Journal) > 128 {
 		return nil, errors.New("invalid saved job result")
 	}
 	if len(rec.Artifacts) > 20 || len(rec.ArtifactsDone) > 20 {
@@ -210,13 +215,21 @@ func (p *protocol) heartbeat(ctx context.Context, draining bool) (time.Duration,
 	requestCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
 	var info struct {
-		Compatible  bool `json:"compatible"`
-		ProtocolMax int  `json:"protocol_max"`
-		Interval    int  `json:"heartbeat_seconds"`
+		Compatible   bool `json:"compatible"`
+		ProtocolMax  int  `json:"protocol_max"`
+		Interval     int  `json:"heartbeat_seconds"`
+		ModuleABIMax int  `json:"module_abi_max"`
 	}
-	err := p.call(requestCtx, "heartbeat", nil, map[string]any{
+	body := map[string]any{
 		"version": buildinfo.Version, "protocol": engine.CurrentProtocolVersion, "draining": draining, "executor_healthy": healthy,
-	}, true, uuid.Nil, &info)
+	}
+	if p.advertiseABI {
+		body["module_abi"] = 1
+	}
+	err := p.call(requestCtx, "heartbeat", nil, body, true, uuid.Nil, &info)
+	if err == nil && info.ModuleABIMax >= 1 {
+		p.advertiseABI = true
+	}
 	if errors.Is(err, errEmpty) || (err == nil && (!info.Compatible || info.ProtocolMax < engine.CurrentProtocolVersion)) {
 		return 0, &responseError{status: 409, code: "unsupported"}
 	}
@@ -380,9 +393,11 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		rec.Deadline = time.Now().Add(time.Duration(grant.TimeoutSeconds) * time.Second)
 		prepareCtx, stopPrepare := context.WithDeadline(runCtx, rec.Deadline)
 		defer stopPrepare()
-		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret}
-		for _, step := range grant.Steps {
-			spec.Steps = append(spec.Steps, executor.Step{Name: step.Name, Run: step.Run})
+		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret, Hold: grant.Language == "3"}
+		if grant.Language != "3" {
+			for _, step := range grant.Steps {
+				spec.Steps = append(spec.Steps, executor.Step{Name: step.Name, Run: step.Run})
+			}
 		}
 		rec.Artifacts = append([]string{}, grant.Artifacts...)
 		var downloadedFiles []string
@@ -486,6 +501,32 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			fmt.Fprintln(stderr, "Docker launch did not return success; inspecting the assignment before taking further action")
 		}
 	}
+	// Recovery after launch does not acquire a grant. Version 1 and 2 keep
+	// watching the container that is already running. A nil grant must not
+	// be read here.
+	if version3Plan(grant, rec) {
+		report := executor.RunPlan(runCtx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
+			Steps: grant.Steps, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell,
+			FinallyTimeout: time.Duration(grant.FinallyTimeoutSeconds) * time.Second,
+			Secrets:        grantSecrets(grant), Prior: rec.Journal,
+		})
+		rec.Journal = report.Records
+		rec.Result = report.Status
+		if rec.Result == "" {
+			rec.Result = "failed"
+		}
+		if err := rec.save(path); err != nil {
+			return err
+		}
+		for _, event := range report.Events {
+			fmt.Fprintf(file.file, "%s %s %s\n", event.Kind, event.Step, event.Module)
+		}
+		stopCtx, stop := context.WithTimeout(context.WithoutCancel(runCtx), 20*time.Second)
+		if err := docker.ReleaseHold(stopCtx, owner); err != nil {
+			fmt.Fprintln(stderr, "held container did not observe the stop file")
+		}
+		stop()
+	}
 	captureCtx, stopCapture := context.WithCancel(ctx)
 	defer stopCapture()
 	uploadCtx, stopUpload := context.WithCancel(ctx)
@@ -508,10 +549,15 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		return observeErr
 	}
 	result := "failed"
-	if errors.Is(cause, errCancelRequested) {
-		result = "canceled"
-	} else if cause == nil && container.ExitCode == 0 {
-		result = "succeeded"
+	switch rec.Result {
+	case "succeeded", "failed", "canceled", "unknown":
+		result = rec.Result
+	default:
+		if errors.Is(cause, errCancelRequested) {
+			result = "canceled"
+		} else if cause == nil && container.ExitCode == 0 {
+			result = "succeeded"
+		}
 	}
 	if result == "succeeded" && len(rec.Artifacts) > 0 && !rec.ArtifactsSent {
 		for _, artifactPath := range rec.Artifacts {
@@ -728,6 +774,42 @@ func maintainLease(ctx context.Context, p *protocol, lease uuid.UUID, epoch int6
 		}
 		deadline = sent.Add(time.Duration(value.TTLSeconds) * time.Second)
 	}
+}
+
+// version3Plan reports whether this assignment still has to run its version 3
+// steps. A recovered launch has no grant: the container is already running,
+// and reading the grant would crash the runner.
+func version3Plan(grant *engine.Grant, rec *execution) bool {
+	return grant != nil && grant.Language == "3" && rec != nil && rec.Result == ""
+}
+
+func lockedSet(keys []string) map[string]struct{} {
+	out := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		out[key] = struct{}{}
+	}
+	return out
+}
+
+func grantSecrets(grant *engine.Grant) map[string]string {
+	names := map[string]struct{}{}
+	var walk func(steps []compiler.Step)
+	walk = func(steps []compiler.Step) {
+		for _, step := range steps {
+			for _, ref := range step.SecretRefs {
+				names[ref.Name] = struct{}{}
+			}
+			walk(step.Children)
+		}
+	}
+	walk(grant.Steps)
+	out := map[string]string{}
+	for name := range names {
+		if value, ok := grant.Env[name]; ok {
+			out[name] = value
+		}
+	}
+	return out
 }
 
 func isSessionBusy(err error) bool {

@@ -61,30 +61,36 @@ type needRef struct {
 }
 
 type draft struct {
-	name         string
-	display      string
-	description  string
-	stage        string
-	image        string
-	tags         []string
-	timeout      time.Duration
-	needs        []needRef
-	needsSet     bool
-	manual       bool
-	blocking     bool
-	confirmation string
-	allowFailure bool
-	steps        []Step
-	artifacts    []string
-	dotenv       []string
-	axes         []axis
-	ifExpr       string
-	env          map[string]string
-	line         int
-	skip         bool
-	skipReason   string
-	matrix       map[string]exprValue
-	fromMatrix   bool
+	name           string
+	display        string
+	description    string
+	stage          string
+	image          string
+	tags           []string
+	timeout        time.Duration
+	needs          []needRef
+	needsSet       bool
+	manual         bool
+	blocking       bool
+	confirmation   string
+	allowFailure   bool
+	steps          []Step
+	artifacts      []string
+	dotenv         []string
+	axes           []axis
+	ifExpr         string
+	env            map[string]string
+	line           int
+	skip           bool
+	skipReason     string
+	matrix         map[string]exprValue
+	fromMatrix     bool
+	language       string
+	shell          string
+	workdir        string
+	finallyTimeout time.Duration
+	outputs        []JobOutput
+	capabilities   []string
 }
 
 type v2defaults struct {
@@ -1449,7 +1455,7 @@ func expandDrafts(jobs map[string]*draft) error {
 			clone.fromMatrix = true
 			clone.needs = append([]needRef{}, job.needs...)
 			clone.tags = append([]string{}, job.tags...)
-			clone.steps = append([]Step{}, job.steps...)
+			clone.steps = cloneSteps(job.steps)
 			clone.artifacts = append([]string{}, job.artifacts...)
 			clone.dotenv = append([]string{}, job.dotenv...)
 			clone.env = cloneEnv(job.env)
@@ -1525,6 +1531,9 @@ func specialize(job *draft, env exprEnv) error {
 		resolved[key] = value
 	}
 	job.env = resolved
+	if job.language == "3" {
+		return specializeV3(job, env)
+	}
 	if len(job.steps) > 0 && len(resolved) > 0 {
 		job.steps[0].Env = cloneEnv(resolved)
 	}
@@ -1653,14 +1662,26 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 			for _, need := range job.needs {
 				needs = append(needs, need.job)
 			}
-			steps := append([]Step{}, job.steps...)
-			ordered = append(ordered, Job{
+			steps := cloneSteps(job.steps)
+			orderedJob := Job{
 				Name: name, Stage: job.stage, Image: job.image, Tags: nonNil(job.tags),
 				TimeoutSeconds: int(job.timeout / time.Second), Needs: nonNil(needs),
 				Manual: job.manual, Optional: job.manual && !job.blocking, AllowFailure: job.allowFailure,
 				Steps: steps, Artifacts: nonNil(job.artifacts), Dotenv: nonNil(job.dotenv), Display: job.display, Description: job.description,
 				Confirmation: job.confirmation, Skip: job.skip, SkipReason: job.skipReason,
-			})
+			}
+			if job.language == "3" {
+				orderedJob.Language = "3"
+				orderedJob.Env = cloneEnv(job.env)
+				orderedJob.Shell = job.shell
+				orderedJob.Workdir = job.workdir
+				if job.finallyTimeout > 0 {
+					orderedJob.FinallyTimeoutSeconds = int(job.finallyTimeout / time.Second)
+				}
+				orderedJob.Outputs = append([]JobOutput{}, job.outputs...)
+				orderedJob.Capabilities = append([]string{}, job.capabilities...)
+			}
+			ordered = append(ordered, orderedJob)
 		}
 	}
 	return ordered

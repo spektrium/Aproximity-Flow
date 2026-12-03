@@ -1,10 +1,10 @@
 # Состояние
 
-Фазы 00–09 выполнены. Фазы 10–11 не начаты. Упаковка и установка описаны в [ADR 0019](docs/adr/0019-release-packaging.md). Git-подключения и дистрибуция раннеров — в [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md). Как поднять сервер: [README.md](README.md).
+Фазы 00–09 выполнены. Фазы 10–11 не начаты. Упаковка и установка описаны в [ADR 0020](docs/adr/0020-release-packaging.md). Git-подключения и дистрибуция раннеров — в [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md). Как поднять сервер: [README.md](README.md).
 
 ## Упаковка и установка — 2026-12-03
 
-Новой миграции нет. Сервер по-прежнему требует схему 18. Второй CLI и второй каталог состояния не добавлялись: пакет ставит `/usr/bin/aproximity-runner`, identity остаётся `/etc/aflow/runner.json`, журнал — `/var/lib/aflow`.
+Упаковка новой миграции не добавляет. Вместе с языком версии 3 сервер требует схему 19. Второй CLI и второй каталог состояния не добавлялись: пакет ставит `/usr/bin/aproximity-runner`, identity остаётся `/etc/aflow/runner.json`, журнал — `/var/lib/aflow`.
 
 ### Что уже было
 
@@ -42,6 +42,36 @@
 Собранный DEB не считается установленным. Описанный образ не считается запущенным production.
 
 Сборка и пакет — `c78d1c4`. Интерфейс — `25d5e71`. Ревизия в проверенном бинарнике осталась `307ea4320fb2`: `make release` был запущен до коммита, и `-X` взял тогдашний `HEAD`.
+
+## Язык пайплайна версии 3 и модули — 2026-12-03
+
+Решение — [ADR 0019](docs/adr/0019-pipeline-language-v3.md). Спецификация — [docs/pipeline/v3/specification.md](docs/pipeline/v3/specification.md). Компилятор, очередь и протокол раннера не заменялись. Протокол остаётся 2. Новый сигнал — `module_abi`.
+
+Сделано:
+
+- Документ `version: 3` компилируется тем же снимком. Версии 1 и 2 сохраняют прежние digest. Шаг содержит `run` или `uses`.
+- `defaults` и хуки `before`, `after`, `finally`. Пустой список отключает унаследованный хук. `inherit: true` дополняет его. `after` только после успеха основной последовательности. `finally` имеет отдельный timeout и не заменяет прежнюю ошибку.
+- Реестр встроенных модулей 1.0.0: SSH, Docker, Compose, Ansible, Terraform, OpenTofu, файлы, HTTP, Git, секреты, артефакты, уведомления. `GET /api/v1/modules` отдаёт этот реестр. Страница Modules читает его.
+- Локальный контекст и SSH-контекст. Вложенный SSH отклонён. Потерянная удалённая команда остаётся `unknown` и не повторяется.
+- Раннер версии 3 держит контейнер и выполняет шаги по одному. Старый раннер с `module_abi` 0 версию 3 не получает.
+- Секрет в плане — ссылка. Файл секрета пишется вне workspace и удаляется при cleanup.
+
+Миграция `00019_module_abi.sql`. Сервер требует схему 19.
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| `go test ./internal/... ./cmd/...` | PASS |
+| `go test ./internal/compiler/ -run TestVersion1DigestStaysPut` | PASS. Digest `c5f34ede8e059cb7ecf5a0ccd5b229ded7ba48c274a487da17bef9fd5564e30d` не изменился |
+| Локальные хуки, граница shell, finally при ошибке, отмене и timeout, запрет повтора завершённого и unknown шага | PASS. `go test ./internal/executor/` |
+| SSH в процессе: ключ, неверный host key, SFTP upload, вложенный `run`, quoting, обрыв без повтора, секрет вне workspace, symlink | PASS. Настоящий docker, Ansible, Terraform, OpenTofu, Compose и registry в этой среде не запускались |
+| Docker, Compose, Ansible, Terraform, OpenTofu, внешний plugin на живом раннере | NOT RUN |
+| `go test ./cmd/runner/ -count=1` | PASS после исправления. `TestRecoveryDoesNotReadAMissingGrant` |
+| `npx playwright test --project=engine` | PASS. Сохранённый документ открывает окно запуска, Resolve читает снимок без Git ref, Run создаёт Run #1, отмена и повтор проходят. Тот же тест падал в CI на `105965e` и на `main` `307ea43`: окно отправляло ветку для сохранённого документа |
+| `go test -tags=integration` | FAIL в CI на `ba00b9a`: `TestRunnerProcessRecoversDockerWithoutRepeatingCommand` падал с nil pointer в `observeAssignment`, потому что восстановление после запуска контейнера не получает grant. Пустой grant больше не входит в план версии 3. Повторный прогон integration в этой среде NOT RUN: docker нет |
+| `npm run typecheck`, `npm run lint`, `npm test` в `web/` | PASS. Vitest: 8 файлов, 15 тестов. Страница Modules в браузере не открывалась |
+| Редактор YAML с подсказками модулей и дерево шагов в инспекторе | NOT RUN. Каталог модулей добавлен, автодополнение редактора нет |
 
 ## Документы пайплайна и окно запуска — 2026-12-03
 

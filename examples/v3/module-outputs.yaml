@@ -1,0 +1,21 @@
+# A step output is a file of KEY=VALUE lines, not a shell script.
+# The next step reads it from env. The value is not pasted into the script.
+# Prerequisites: module ABI 1.
+# Expected result: the second step sees digest abc.
+# Limitations: only declared output names are kept. Sensitive outputs are not shown in the ordinary record.
+version: 3
+name: Outputs
+jobs:
+  work:
+    image: alpine:3.22
+    steps:
+      - id: build
+        name: Build
+        run: echo digest=abc > "$AFLOW_OUTPUT"
+        outputs:
+          digest:
+            type: string
+      - name: Publish
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: test "$DIGEST" = abc

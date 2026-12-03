@@ -1,0 +1,24 @@
+# ssh.session opens one remote context. Nested steps run there.
+# A nested SSH session is rejected. Host keys are not learned from the network.
+# Prerequisites: module ABI 1, a reachable SSH server, a pinned host key, and a protected secret SSH_KEY.
+# Required tools: none on the remote beyond a POSIX sh. Docker is the remote daemon when a docker module is nested.
+# Credentials: secrets.SSH_KEY. The value is not stored in the plan.
+# Expected result: the remote command runs once. A lost connection is unknown and is not retried.
+# Limitations: closing the channel does not prove remote processes exited. Cancellation can leave an unknown result.
+version: 3
+name: Remote
+jobs:
+  deploy:
+    image: alpine:3.22
+    steps:
+      - name: Remote
+        uses: ssh.session@1
+        with:
+          host: server.example.com
+          user: deploy
+          pinned_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          auth:
+            private_key: ${{ secrets.SSH_KEY }}
+        steps:
+          - name: Host
+            run: hostname

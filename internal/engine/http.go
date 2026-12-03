@@ -101,19 +101,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 				h.fail(w, r, ErrInvalid)
 				return
 			}
-			if h.Store.Resolve == nil {
-				h.fail(w, r, ErrRefUnresolved)
-				return
-			}
-			sha, repository, err := h.Store.Resolve(r.Context(), projectID, body.Ref)
-			if err != nil || !exactSHA(sha) || repository == "" {
-				h.fail(w, r, ErrRefUnresolved)
-				return
-			}
 			meta.Ref = body.Ref
-			meta.SHA = sha
-			meta.Repository = repository
-			meta.Verified = true
 		}
 	}
 	if meta.DefinitionID != uuid.Nil {
@@ -131,8 +119,11 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if def.Source == "git" {
-			if !meta.Verified || h.Store.ReadFile == nil {
+			if h.Store.ReadFile == nil {
 				h.fail(w, r, ErrRefUnresolved)
+				return
+			}
+			if !h.bindRef(w, r, projectID, &meta) {
 				return
 			}
 			source, err := h.Store.ReadFile(r.Context(), projectID, meta.SHA, def.Path)
@@ -147,7 +138,12 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 			}
 			meta.DefinitionID = saved.ID
 			meta.SnapshotID = record.ID
+		} else {
+			// A saved document launches from its snapshot. A branch name is not a commit.
+			meta.Ref = ""
 		}
+	} else if meta.Ref != "" && !h.bindRef(w, r, projectID, &meta) {
+		return
 	}
 	key := r.Header.Get("Idempotency-Key")
 	if len(key) > 256 || strings.HasPrefix(key, "webhook:") || strings.HasPrefix(key, "rerun:") {
@@ -164,6 +160,23 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	httpx.WriteJSON(w, status, run)
+}
+
+// bindRef turns a requested ref into the commit the server just resolved.
+func (h *Handler) bindRef(w http.ResponseWriter, r *http.Request, projectID uuid.UUID, meta *RunMeta) bool {
+	if meta.Ref == "" || h.Store.Resolve == nil {
+		h.fail(w, r, ErrRefUnresolved)
+		return false
+	}
+	sha, repository, err := h.Store.Resolve(r.Context(), projectID, meta.Ref)
+	if err != nil || !exactSHA(sha) || repository == "" {
+		h.fail(w, r, ErrRefUnresolved)
+		return false
+	}
+	meta.SHA = sha
+	meta.Repository = repository
+	meta.Verified = true
+	return true
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -492,17 +505,19 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		Protocol        int    `json:"protocol"`
 		Draining        bool   `json:"draining"`
 		ExecutorHealthy *bool  `json:"executor_healthy"`
+		ModuleABI       *int   `json:"module_abi"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if err := h.Store.HeartbeatSession(r.Context(), token, body.Version, body.Protocol, body.Draining, body.ExecutorHealthy); err != nil {
+	if err := h.Store.HeartbeatSession(r.Context(), token, body.Version, body.Protocol, body.Draining, body.ExecutorHealthy, body.ModuleABI); err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	if body.Protocol == CurrentProtocolVersion {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"protocol_min": ProtocolVersion, "protocol_max": CurrentProtocolVersion, "compatible": true,
+			"module_abi_max":    1,
 			"heartbeat_seconds": int(h.Store.heartbeatEvery() / time.Second), "lease_ttl_seconds": int(h.Store.leaseFor() / time.Second),
 			"maintenance": h.Draining != nil && h.Draining.Load(), "server_version": buildinfo.Version,
 		})

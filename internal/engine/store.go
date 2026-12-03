@@ -106,26 +106,31 @@ type Attempt struct {
 
 // Grant is the work a runner acquired.
 type Grant struct {
-	InstanceID     uuid.UUID         `json:"instance_id"`
-	RunnerID       uuid.UUID         `json:"runner_id"`
-	AttemptID      uuid.UUID         `json:"attempt_id"`
-	LeaseID        uuid.UUID         `json:"lease_id"`
-	JobID          uuid.UUID         `json:"job_id"`
-	JobName        string            `json:"job_name"`
-	PipelineID     uuid.UUID         `json:"pipeline_id"`
-	FencingEpoch   int64             `json:"fencing_epoch"`
-	ExpiresAt      time.Time         `json:"expires_at"`
-	Image          string            `json:"image"`
-	Steps          []compiler.Step   `json:"steps"`
-	TimeoutSeconds int               `json:"timeout_seconds"`
-	Repository     string            `json:"repository,omitempty"`
-	SHA            string            `json:"sha,omitempty"`
-	Env            map[string]string `json:"env,omitempty"`
-	Artifacts      []string          `json:"artifacts,omitempty"`
-	Files          []GrantFile       `json:"files,omitempty"`
-	UseDocker      bool              `json:"use_docker,omitempty"`
-	CheckoutUser   string            `json:"checkout_user,omitempty"`
-	CheckoutSecret string            `json:"checkout_secret,omitempty"`
+	InstanceID            uuid.UUID         `json:"instance_id"`
+	RunnerID              uuid.UUID         `json:"runner_id"`
+	AttemptID             uuid.UUID         `json:"attempt_id"`
+	LeaseID               uuid.UUID         `json:"lease_id"`
+	JobID                 uuid.UUID         `json:"job_id"`
+	JobName               string            `json:"job_name"`
+	PipelineID            uuid.UUID         `json:"pipeline_id"`
+	FencingEpoch          int64             `json:"fencing_epoch"`
+	ExpiresAt             time.Time         `json:"expires_at"`
+	Image                 string            `json:"image"`
+	Steps                 []compiler.Step   `json:"steps"`
+	TimeoutSeconds        int               `json:"timeout_seconds"`
+	Repository            string            `json:"repository,omitempty"`
+	SHA                   string            `json:"sha,omitempty"`
+	Env                   map[string]string `json:"env,omitempty"`
+	Artifacts             []string          `json:"artifacts,omitempty"`
+	Files                 []GrantFile       `json:"files,omitempty"`
+	UseDocker             bool              `json:"use_docker,omitempty"`
+	CheckoutUser          string            `json:"checkout_user,omitempty"`
+	CheckoutSecret        string            `json:"checkout_secret,omitempty"`
+	Language              string            `json:"language,omitempty"`
+	JobEnv                map[string]string `json:"job_env,omitempty"`
+	Shell                 string            `json:"shell,omitempty"`
+	FinallyTimeoutSeconds int               `json:"finally_timeout_seconds,omitempty"`
+	Locked                []string          `json:"locked,omitempty"`
 }
 
 // GrantFile is one artifact from a needed job. Dotenv marks a KEY=VALUE file.
@@ -191,6 +196,7 @@ type Runner struct {
 	Administrative    string     `json:"administrative_state,omitempty"`
 	Capacity          string     `json:"capacity_state,omitempty"`
 	Protocol          int        `json:"protocol_version,omitempty"`
+	ModuleABI         int        `json:"module_abi,omitempty"`
 	ActiveAttempts    *int       `json:"active_attempts,omitempty"`
 	AvailableSlots    *int       `json:"available_slots,omitempty"`
 	ServerEndpoint    string     `json:"server_endpoint,omitempty"`
@@ -748,10 +754,11 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 				WHERE j.pipeline_id = pr.id AND j.status = 'queued' AND j.cancel_requested = false
 				AND j.protected = $3
 				`+runnerJobMatch("j", "pr")+`
+				`+runnerModuleMatch()+`
 			)
 			ORDER BY pr.created_at, pr.id
 			FOR UPDATE OF pr
-			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected).Scan(&pipelineID)
+			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected, runner.ModuleABI).Scan(&pipelineID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -765,9 +772,10 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			WHERE j.pipeline_id = $1 AND j.status = 'queued' AND j.cancel_requested = false
 			AND j.protected = $3
 			`+runnerJobMatch("j", "pr")+`
+			`+runnerModuleMatch()+`
 			ORDER BY j.created_at, j.name
 			FOR UPDATE OF j
-			LIMIT 1`, pipelineID, runner.Tags, runner.Protected).Scan(&jobID, &name, &version, &jobProtected)
+			LIMIT 1`, pipelineID, runner.Tags, runner.Protected, runner.ModuleABI).Scan(&jobID, &name, &version, &jobProtected)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -951,12 +959,12 @@ func (s *Store) Renew(ctx context.Context, token string, leaseID uuid.UUID, epoc
 // Finish records a terminal result. A repeated result is idempotent. A stale epoch is rejected.
 func (s *Store) Finish(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, result string) error {
 	switch result {
-	case "succeeded", "failed", "canceled":
+	case "succeeded", "failed", "canceled", "unknown":
 	default:
 		return ErrInvalid
 	}
 	err := s.touchAttempt(ctx, token, attemptID, epoch, func(tx pgx.Tx, attempt attemptRow, now time.Time) error {
-		if attempt.Status == "succeeded" || attempt.Status == "failed" || attempt.Status == "canceled" || attempt.Status == "lost" {
+		if attempt.Status == "succeeded" || attempt.Status == "failed" || attempt.Status == "canceled" || attempt.Status == "unknown" || attempt.Status == "lost" {
 			if attempt.Result == result && attempt.Status != "lost" {
 				return nil
 			}
@@ -1121,10 +1129,10 @@ func (s *Store) authenticatedRunner(ctx context.Context, tx pgx.Tx, token string
 	hash := identity.TokenHash(token)
 	err := tx.QueryRow(ctx, `
 		SELECT r.id, r.organization_id, r.name, r.tags, r.concurrency, r.status, r.protected, r.draining, r.version, r.executor,
-		       r.session_id, r.session_draining, r.protocol_floor, r.last_heartbeat, r.executor_healthy
+		       r.session_id, r.session_draining, r.protocol_floor, r.last_heartbeat, r.executor_healthy, r.module_abi
 		FROM runners r JOIN runner_credentials c ON c.runner_id = r.id
 		WHERE c.token_hash = $1
-		FOR UPDATE OF r`, hash).Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status, &runner.Protected, &runner.Draining, &runner.Version, &runner.Executor, &runner.SessionID, &runner.SessionDraining, &runner.ProtocolFloor, &runner.LastHeartbeat, &runner.ExecutorHealthy)
+		FOR UPDATE OF r`, hash).Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status, &runner.Protected, &runner.Draining, &runner.Version, &runner.Executor, &runner.SessionID, &runner.SessionDraining, &runner.ProtocolFloor, &runner.LastHeartbeat, &runner.ExecutorHealthy, &runner.ModuleABI)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Runner{}, ErrUnauthenticated
 	}
@@ -1198,15 +1206,22 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 	if env == nil {
 		env = map[string]string{}
 	}
-	// The job environment is stored on the first step. Later steps do not add variables.
-	// Project variables, including protected ones, stay ahead of the plan.
-	if len(grant.Steps) > 0 {
-		for key, value := range grant.Steps[0].Env {
-			if _, exists := env[key]; exists {
-				continue
-			}
-			env[key] = value
+	for key := range env {
+		grant.Locked = append(grant.Locked, key)
+	}
+	// Version 3 stores the job environment on the job. Version 1 and 2 store it on
+	// the first step. Project variables, including protected ones, stay ahead of the plan.
+	overlay := map[string]string{}
+	if grant.Language == "3" {
+		overlay = grant.JobEnv
+	} else if len(grant.Steps) > 0 {
+		overlay = grant.Steps[0].Env
+	}
+	for key, value := range overlay {
+		if _, exists := env[key]; exists {
+			continue
 		}
+		env[key] = value
 	}
 	if len(env) > 0 {
 		grant.Env = env
@@ -1234,6 +1249,10 @@ func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner R
 	grant.Artifacts = spec.Artifacts
 	grant.Files = spec.Files
 	grant.UseDocker = spec.UseDocker
+	grant.Language = spec.Language
+	grant.JobEnv = spec.JobEnv
+	grant.Shell = spec.Shell
+	grant.FinallyTimeoutSeconds = spec.FinallyTimeoutSeconds
 	return nil
 }
 
@@ -1272,6 +1291,10 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 				continue
 			}
 			spec.Artifacts = append([]string{}, job.Artifacts...)
+			spec.Language = job.Language
+			spec.JobEnv = job.Env
+			spec.Shell = job.Shell
+			spec.FinallyTimeoutSeconds = job.FinallyTimeoutSeconds
 			files, err := s.dependencyFiles(ctx, tx, pipelineID, dependencies, job.Dotenv)
 			if err != nil {
 				return Grant{}, err

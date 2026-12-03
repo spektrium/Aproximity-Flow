@@ -65,7 +65,7 @@ func Build(in Input) (distribution.Manifest, error) {
 		manifest.ServerVersions = []string{in.Version}
 	}
 	if len(manifest.SupportedLanguages) == 0 {
-		manifest.SupportedLanguages = []string{"1", "2"}
+		manifest.SupportedLanguages = []string{"1", "2", "3"}
 	}
 	if len(manifest.Requirements) == 0 {
 		manifest.Requirements = []string{"Docker is required to execute jobs", "PostgreSQL is required by the server"}

@@ -1,0 +1,16 @@
+# Version 3 runs each step in its own shell. The workspace stays.
+# Prerequisites: a runner that advertises module ABI 1 and an image the runner can pull.
+# Required tools: sh inside the job image.
+# Credentials: none.
+# Expected result: the job succeeds and the workspace file message contains hello.
+# Limitations: shell aliases and export do not cross steps. Use env or AFLOW_OUTPUT.
+version: 3
+name: Hello
+jobs:
+  hello:
+    image: alpine:3.22
+    steps:
+      - name: Write
+        run: echo hello > message
+      - name: Read
+        run: test "$(cat message)" = hello
