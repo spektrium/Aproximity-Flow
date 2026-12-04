@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"aproximity.dev/flow/internal/distribution"
 	"aproximity.dev/flow/internal/release"
@@ -40,6 +41,7 @@ func manifest(args []string) int {
 	flags := map[string]string{}
 	var images []string
 	var servers []string
+	var platforms []string
 	for i := 0; i < len(args); i++ {
 		if !strings.HasPrefix(args[i], "--") || i+1 >= len(args) {
 			fmt.Fprintln(os.Stderr, "invalid release arguments")
@@ -53,6 +55,8 @@ func manifest(args []string) int {
 			images = append(images, value)
 		case "server-version":
 			servers = append(servers, value)
+		case "image-platform":
+			platforms = append(platforms, value)
 		default:
 			flags[key] = value
 		}
@@ -88,6 +92,14 @@ func manifest(args []string) int {
 		}
 		notes = string(payload)
 	}
+	var releasedAt time.Time
+	if flags["released-at"] != "" {
+		releasedAt, err = time.Parse(time.RFC3339, flags["released-at"])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "released-at must be RFC3339")
+			return 2
+		}
+	}
 	protocol := 2
 	if flags["protocol"] != "" && flags["protocol"] != "2" {
 		fmt.Fprintln(os.Stderr, "protocol must be 2")
@@ -95,7 +107,8 @@ func manifest(args []string) int {
 	}
 	built, err := release.Build(release.Input{
 		Version: flags["version"], Channel: flags["channel"], Commit: flags["commit"], Notes: notes,
-		Protocol: protocol, ServerVersions: servers, BaseURL: flags["base-url"], Files: files, Images: oci,
+		Protocol: protocol, ServerVersions: servers, BaseURL: flags["base-url"], Files: files, Images: oci, ReleasedAt: releasedAt,
+		ImagePlatforms: platforms, ModuleABI: flags["module-abi"] == "1",
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
@@ -140,8 +153,16 @@ func manifest(args []string) int {
 
 func collect(root, version string) ([]release.File, error) {
 	var files []release.File
-	for _, arch := range []string{"amd64", "arm64"} {
-		for _, kind := range []string{"binary", "deb"} {
+	for _, platform := range []struct {
+		arch  string
+		kinds []string
+	}{
+		{"amd64", []string{"binary", "deb"}},
+		{"arm64", []string{"binary", "deb"}},
+		{"any", []string{"deployment-server", "deployment-runner", "sbom", "release-notes"}},
+	} {
+		arch := platform.arch
+		for _, kind := range platform.kinds {
 			relative, err := release.ArtifactPath(version, "linux", arch, kind)
 			if err != nil {
 				return nil, err

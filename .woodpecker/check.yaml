@@ -1,0 +1,44 @@
+labels:
+  aflow-tier: check
+
+when:
+  - event: pull_request
+  - event: push
+    branch: main
+  - event: manual
+  - event: tag
+    ref: refs/tags/v*
+
+steps:
+  - name: release-inputs
+    image: golang:1.27.4-bookworm
+    when:
+      - event: manual
+        branch: main
+        evaluate: 'CI_REPO_TRUSTED_VOLUMES == "true" && AFLOW_CI_ACTION == "release"'
+      - event: tag
+        ref: refs/tags/v*
+        evaluate: 'CI_REPO_TRUSTED_VOLUMES == "true"'
+    commands:
+      - sh scripts/ci/prepare-release.sh
+
+  - name: backend
+    image: golang:1.27.4-bookworm
+    commands:
+      - go mod verify
+      - make test
+      - bash scripts/ci/validate-config.sh source
+
+  - name: frontend
+    image: node:24.22.3-bookworm
+    commands:
+      - npm --prefix web ci
+      - npm --prefix web run typecheck
+      - npm --prefix web run lint
+      - npm --prefix web test
+      - npm --prefix web run build
+
+  - name: compose
+    image: docker:27.5.1-cli
+    commands:
+      - sh scripts/ci/validate-config.sh compose

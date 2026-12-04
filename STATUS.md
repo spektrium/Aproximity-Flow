@@ -2,6 +2,23 @@
 
 Фазы 00–09 выполнены. Фазы 10–11 не начаты. Упаковка и установка описаны в [ADR 0020](docs/adr/0020-release-packaging.md). Git-подключения и дистрибуция раннеров — в [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md). Как поднять сервер: [README.md](README.md).
 
+## Woodpecker bootstrap — 2026-12-04
+
+- Добавлены независимые check, integration и release workflow. Публикация через JFrog закрепляет OCI digest, сверяет DEB и Generic после загрузки и переключает подписанный канал последним. [Подключение и приёмка](docs/ci/woodpecker.md)
+- Архивы Compose для сервера и раннера используют готовые образы версии. Архивы, метаданные и SBOM включены в подписанный манифест и список SHA256. [Установка](docs/ci/bootstrap-deployment.md)
+- Для проверки на целевой инфраструктуре нужны приватный release-репозиторий, выделенный Docker agent и JFrog с отдельными правами для immutable paths и каналов. [Порядок выпуска](docs/ci/release-process.md)
+
+| Проверка | Результат |
+|---|---|
+| Go tests, vet, проверка модулей, lockfile, TypeScript, ESLint, 15 Vitest, production build, примеры, shell и Compose | PASS |
+| Woodpecker CLI 3.21.0 `lint --strict`, выбор версии для manual/tag и отклонение обычного push | PASS локально |
+| Docker и PostgreSQL 18.7, интеграционные тесты | PASS, 32 теста. Опциональный soak — NOT RUN |
+| Сборка runner binaries и DEB для amd64/arm64, установка и upgrade amd64 DEB в Debian | PASS локально |
+| Production Compose, PostgreSQL TLS, миграции, frontend, Docker runner, задача и скачивание артефакта | PASS на локальных образах аудита `0.2.0` |
+| Эталонный OCI archive, Buildx multiarch index, digest, signing, bundles, SHA256 и отказы публикации | PASS на локальном TLS registry и имитации API Generic/DEB |
+| Полная сборка новых OCI-образов Flow через Buildx | BLOCKED, хост Docker исчерпал место на native snapshotter |
+| Webhook/агенты реального Woodpecker, реальные JFrog permissions, APT GPG и установка на чистых VM | NOT RUN, требуют staging-инфраструктуру |
+
 ## Аудит перед `0.2.0` — 2026-12-03
 
 Проверены изменения `e4c9b2b`–`ec73194` и правки аудита. Сервер требует схему 19. Новых миграций аудит не добавляет.

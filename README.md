@@ -68,7 +68,13 @@ docker compose up -d
 
 Сервер по умолчанию доступен на `127.0.0.1:8080`. Compose включает TLS для PostgreSQL и оставляет его порт во внутренней сети. Для внешней базы с TLS используйте `compose.external-db.yaml`. Для локальной базы без TLS предусмотрен отдельный development Compose. [Установка сервера](docs/installation/server-docker.md)
 
-Сборка артефактов на отдельной машине описана в [инструкции](docs/development/local-build.md). Для тестового `0.2.0` используйте `VERSION=0.2.0` и `RELEASE_CHANNEL=testing`. Результаты приёмки описаны в [STATUS.md](STATUS.md).
+Сервер и раннер можно установить из скачанных Compose-архивов, а раннер также из APT или DEB. [Развёртывание без исходников](docs/ci/bootstrap-deployment.md)
+
+## Выпуск через Woodpecker и JFrog
+
+Woodpecker независимо собирает Flow, прогоняет проверки и публикует контейнеры, DEB-пакеты и подписанные deployment bundles. Обычный push и PR проходят check. Ручной выпуск публикуется в `testing`, защищённый тег `vX.Y.Z` — в `stable`. [Подключение Woodpecker](docs/ci/woodpecker.md) · [Настройка JFrog](docs/ci/jfrog-setup.md) · [Порядок выпуска](docs/ci/release-process.md)
+
+Для разработки доступны [локальные команды сборки](docs/development/local-build.md). Результаты приёмки записаны в [STATUS.md](STATUS.md).
 
 ## Установка для разработки
 

@@ -209,12 +209,22 @@ jobs:
 	if err != nil {
 		t.Fatal(err)
 	}
+	var linkStatus string
 	awaitRunner(t, ctx, 60*time.Second, func() bool {
 		tail, err := os.ReadFile(filepath.Join(dir, "runner.log"))
-		return err == nil && strings.Contains(string(tail), "declared artifact was not a regular workspace file")
+		if err != nil || !strings.Contains(string(tail), "declared artifact was not a regular workspace file") {
+			return false
+		}
+		linkStatus = statusOf(runJobs(t, queue, actor, linkRun.ID), "link")
+		switch linkStatus {
+		case "failed", "succeeded", "canceled", "unknown":
+			return true
+		default:
+			return false
+		}
 	})
-	if statusOf(runJobs(t, queue, actor, linkRun.ID), "link") != "failed" {
-		t.Fatal("symlink artifact was accepted")
+	if linkStatus != "failed" {
+		t.Fatalf("expected the server to record an artifact failure, got %s", linkStatus)
 	}
 	if tail, err := os.ReadFile(filepath.Join(dir, "runner.log")); err == nil {
 		t.Logf("runner log:\n%s", tail)
