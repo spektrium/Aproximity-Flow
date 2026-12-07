@@ -1,112 +1,102 @@
-# PR #10 — Completion and live acceptance plan
+# PR #10 — v0.3.0 release completion and post-merge stabilization
 
-**Status:** working checklist, not a claim of completion.  
-**Target:** finish this PR as a coherent, deployable increment, then soak-test it before merge.  
-**Scope:** PR #10 (environments, approvals, service containers, network profiles, S3, path filters, PostgreSQL queue). Do not expand into cache, outputs, PR webhooks, native Infisical, Kubernetes or general HA in this PR.
+**Release objective:** finish the started work and close known release-blocking gaps in PR #10, perform mandatory automated and short live smoke tests, **merge PR #10 into `main`**, and **tag the merged main commit as `v0.3.0`**. Then deploy that immutable release to the test homelab for extended soak testing and fix discoveries through small follow-up PRs and patch tags (`v0.3.1`, `v0.3.2`, ...).
 
-## Definition of done
+**Important:** v0.3.0 is an initial test/beta release, **not** a declaration of production readiness. Do not spend 7–14 days soaking the PR branch before merging. Never merge with known critical security/data-loss/duplicate-execution defects just to meet a date.
 
-- [ ] CI green at the **final** HEAD, including Go unit/race/integration, frontend typecheck/lint/tests/build and browser checks.
-- [ ] Schema 20 migration tested on a fresh database **and** a copy of a pre-PR database; restart/rollback readiness documented. Never assume down-migration is safe.
-- [ ] One reproducible live acceptance environment (Docker daemon, PostgreSQL, Redis, TLS reverse proxy, private registry, S3-compatible bucket, server, two runner installations). Record exact image digests/commits and test evidence.
-- [ ] Every applicable scenario below has a recorded PASS or a documented blocker with owner, remediation and retest. No unchecked mandatory scenario is called complete.
-- [ ] No regressions in existing v1/v2 pipelines and protocol-1 runner behavior.
-- [ ] Security review completed for secrets, permissions, Docker socket, SSRF and network isolation.
-- [ ] Operator docs explain deployment, upgrades, backup/restore, failure recovery and known limitations.
-- [ ] Soak period completed with objective metrics and zero unresolved P0/P1 issues; merge only after review.
+## Release workflow and gates
 
-## P0 — Finish and verify what this PR already introduces
+1. **Finish PR #10 (target: roughly one week, not a hard deadline).** Fix all P0 blockers in the checklist below; document intentional nonblocking limitations. Keep unrelated features out.
+2. **Pre-merge gate:** final HEAD CI green; fresh and upgrade DB migration checks; short live smoke covering a job, service, cancel/restart, private registry, S3, and approval/lock; no open P0 or release-blocking P1; documentation and reviewer sign-off.
+3. **Merge PR #10 into `main`** after gate passes. Do not merge or tag automatically from a checklist; require the maintainer's explicit decision.
+4. **Release `v0.3.0`:** tag the exact merged `main` commit, create a release/changelog noting known limitations, build immutable images and .deb artifacts using Woodpecker, push to JFrog and record digests/checksums. Never move an existing release tag.
+5. **Post-release testing:** deploy **those exact tagged artifacts** to disposable/test VMs. Run extended integration, failure injection and soak tests for 7–14+ days. File GitHub issues for failures with repro, expected/actual behavior, version/digest, logs and severity.
+6. **Fixes:** one focused fix per PR into `main`, CI + targeted regression, then new immutable patch tag (`v0.3.1` etc.). Keep `v0.3.0` unchanged and keep Woodpecker as independent build/recovery path.
 
-### 1. Service containers and networking
-- [ ] PostgreSQL and Redis sidecars: start, DNS alias, health/readiness, job connection, clean teardown on success/failure/cancel/timeout.
-- [ ] Pull service images from a **private registry**. Current PR notes explicitly say service pull does not perform registry login. Implement safe, scoped registry credentials if this is a supported requirement; otherwise mark private service images unsupported and do not claim acceptance.
-- [ ] Pull failure, missing image, invalid credentials, image timeout and daemon restart produce explicit terminal states and actionable logs.
-- [ ] Concurrent attempts have separate networks, aliases, containers and ownership labels; no cross-job data exposure.
-- [ ] Cancel, runner crash and server restart do not leak orphaned networks/containers; recovery only removes resources belonging to the attempt.
-- [ ] Validate network profiles with real reachability tests: `internal` cannot reach Technitium, JFrog, Proxmox or Internet; checkout helper and runner-host SSH can still use their documented routes. `restricted` must fail closed, never silently degrade.
-- [ ] Verify Docker socket grants are server-controlled and restricted to authorized protected jobs/trusted runners. A socket grant is effectively host-level privilege: document this explicitly.
-- [ ] Upgrade an older protocol-1 runner: ordinary jobs still run; service/internal-network jobs are rejected or routed correctly without hanging.
+## Definition of done **before merge** (release blockers)
 
-### 2. Queue, leases, approvals, deployments
-- [ ] Test two simultaneous servers claiming jobs: no duplicate leases or execution; queue fairness under contention.
-- [ ] Kill runner during a normal job and during an external deployment; verify correct fencing, terminal/unknown state, and **no automatic replay of uncertain side effects**.
-- [ ] Test server restart, PostgreSQL reconnect and missed LISTEN/NOTIFY wakeups; sweeper eventually resumes work.
-- [ ] Approval requires correct user/environment permission, snapshot/commit/payload/policy binding; reject, expiry, revocation and policy change invalidate approval as documented.
-- [ ] Pending approval consumes no runner slot; two deployments to one environment serialize, unrelated environments can progress.
-- [ ] Unknown deployment holds lock; audited force release works and UI/operator docs explain the danger of an external action still running.
-- [ ] Rollback creates a **new run** of a saved snapshot, subject to current policy; never present it as an automatic undo of Ansible/OpenTofu or database changes.
-- [ ] Deployment health check: success/failure/timeout, redirects, metadata/link-local/loopback and DNS rebinding considerations. Private addresses are reachable by design; document SSRF exposure and enforce explicit trust/allowlisting where appropriate.
-- [ ] Review admin endpoints for authentication, authorization, audit and tenant/project boundaries.
+- [ ] CI green at final HEAD: Go unit/race/integration, frontend typecheck/lint/tests/build and relevant browser tests.
+- [ ] Schema 20 migration works on fresh PostgreSQL and a copy of pre-PR DB; backup/restore and rollback strategy documented (do not assume safe down migration).
+- [ ] Service containers work with PostgreSQL/Redis, readiness, DNS aliases, isolated attempt resources, cleanup on success/fail/cancel/timeout and runner restart. **Private service image authentication** is completed if required for v0.3.0, or explicitly unsupported with a test and clear docs; never claim it works without evidence.
+- [ ] Network profile behavior and security boundaries are verified, including `restricted` failing closed and trusted Docker socket restrictions.
+- [ ] Queue leases/fencing/cancellation/reconnection and approval/lock flows have regression tests; uncertain external deployments never automatically replay.
+- [ ] S3 artifact upload/download/checksum and local→S3 migration smoke tests pass; credentials remain server-side.
+- [ ] Protected variables/refs, permissions, webhook idempotency and path-filter fail-closed behavior pass.
+- [ ] Live short smoke under HTTPS proxy: echo success/failure, service-container integration, cancel/restart, S3, approval + serialized deployment, runner reconnect.
+- [ ] No unresolved P0 or release-blocking P1 defects. Nonblocking known limitations are listed in release notes.
+- [ ] Maintainer reviews evidence and explicitly authorizes merge and tag.
 
-### 3. S3 artifacts and migration
-- [ ] Real S3-compatible upload/download through TLS, checksum verification, multi-file artifacts and restart during upload.
-- [ ] Test interrupted uploads, retries, object tampering, missing objects, quotas, max size, retention and concurrent readers.
-- [ ] Test local→S3 migration dry-run, copy, checksum, metadata switch, restart mid-migration, repeat/idempotence and recovery; original local bytes must remain until independently cleaned up.
-- [ ] Runners never receive S3 credentials; credentials never appear in logs, artifact contents or error responses.
-- [ ] Verify artifact access control across projects/runs/attempts and symlink/path traversal rejection.
+## Detailed PR implementation and test checklist
 
-### 4. Git events, path filters and trust
-- [ ] Complete diff on push triggers expected jobs; unrelated paths skip jobs.
-- [ ] Missing/truncated/force-push/provider-error diff: ordinary CI follows documented fallback; environment jobs fail closed. Verify pagination limitation and provider API behavior.
-- [ ] Duplicate webhook delivery does not create duplicate runs; manual-only pipeline is not started by mirror push.
-- [ ] Protected refs, protected variables, manual launches and service/Docker-socket permissions are decided by the server, not YAML or client-supplied flags.
-- [ ] Explicitly document that pull_request delivery is NOT implemented in this PR; do not imply it works.
+### Services, registry and networks
+- [ ] PostgreSQL and Redis sidecars: start, health/readiness, alias resolution, job access, and teardown on all exit paths.
+- [ ] Support scoped authentication for private JFrog service-image pulls if v0.3.0 requires it; ensure no credential exposure. Otherwise explicitly exclude this capability from release and verify predictable error.
+- [ ] Missing image, auth failure, pull timeout, Docker daemon restart and cancellation produce actionable errors and no leaked attempt-owned containers/networks.
+- [ ] Concurrent attempts cannot share networks, aliases, sidecars or private data.
+- [ ] Live network reachability: `internal` has no route to Internet/Technitium/JFrog/Proxmox; checkout helper and runner-host SSH behave as documented; `restricted` fails closed.
+- [ ] Docker socket access is server-authorized only for protected runs/trusted runners, and documented as effectively host-level privilege.
+- [ ] Old runners without service ABI do not hang or execute incompatible jobs.
 
-### 5. Reverse proxy, runner upgrade and deployment
-- [ ] HTTPS proxy: login/session, runner registration, long-poll, websocket/streaming logs if used, artifact upload/download, webhooks and proxy restart.
-- [ ] Verify proxy timeouts, forwarded headers, secure cookies and TLS trust bundle without disabling certificate verification.
-- [ ] Upgrade .deb runner and Docker runner while preserving identity, registration and reconnect behavior; validate mixed-version compatibility.
-- [ ] Test fresh compose deployment with persistent PostgreSQL/storage volumes and documented environment variables.
-- [ ] Rehearse PostgreSQL backup/restore and S3/local artifact restore; confirm the platform comes back without duplicate external deployments.
+### Queue, approvals and deployments
+- [ ] Parallel claims do not duplicate work; PostgreSQL reconnect, lost notification, sweeper and runner/server restarts recover correctly.
+- [ ] Expired lease is fenced; unknown external side effects are not replayed; unknown environment lock stays held until audited operator release.
+- [ ] Approvals bind to snapshot, commit, payload and policy revision; reject/expiry/revocation and permission changes are enforced.
+- [ ] Awaiting approval consumes no runner slot; same-environment deployments serialize.
+- [ ] Deployment health check handles success/failure/timeout; review SSRF/DNS-rebinding and authorization boundaries.
+- [ ] Rollback is labeled **new run of saved snapshot**, not automatic Ansible/OpenTofu rollback.
+- [ ] Review administrative operations for authentication, authorization and audit trail.
 
-## P1 — Real homelab end-to-end acceptance (must run before declaring the PR production-capable)
+### Artifacts, trust and Git
+- [ ] S3 TLS upload/download/checksum and interrupted-upload behavior tested; runners never receive S3 keys.
+- [ ] Local→S3 dry-run, migration, idempotence, checksum, restart/recovery and retained source tested.
+- [ ] Artifact access across projects and attempts, symlink/path traversal and size limits tested.
+- [ ] Complete push diff/path filters; missing diff fallback for CI and fail-closed for environment jobs; duplicate webhook dedupe; manual-only pipelines not triggered by mirror push.
+- [ ] Protected refs/variables and Docker grants decided by server, never by YAML or client.
+- [ ] Document PR webhook delivery as **not implemented** in v0.3.0 unless actually completed.
 
-- [ ] Echo pipeline: success, nonzero exit, manual cancel, timeout, parallel jobs and dependencies.
-- [ ] PostgreSQL-backed integration test using a service container; verify data isolation.
-- [ ] Pull a private build image and a private service image from JFrog; build/push a test image using a deliberately trusted runner.
-- [ ] Ansible against a disposable Ubuntu VM over SSH: idempotent rerun, failure, cancellation and secret masking.
-- [ ] Read a least-privileged test secret from Infisical via existing Ansible/CLI mechanism; do not add native integration in this PR.
-- [ ] Create and reconcile a disposable Technitium DNS record; verify API result and cleanup.
-- [ ] Protected environment: approval → serialized deployment → health check → audit record → rollback-as-new-run.
-- [ ] Record execution logs, expected vs actual, versions, screenshots where useful, and links to CI runs in an acceptance report.
+### Packaging and operator readiness
+- [ ] Fresh Compose deployment, persistent DB and artifact storage, TLS proxy, log streams, artifact streaming, webhooks and session behavior.
+- [ ] Docker and .deb runner install/upgrade/reconnect with mixed-version compatibility.
+- [ ] Backup/restore rehearsal, release build provenance, immutable JFrog image digests and .deb checksums.
+- [ ] Release notes: limitations, migrations, required config, manual recovery of unknown locks, network security caveats.
+- [ ] Record evidence: commit, runner version, scenario, PASS/FAIL, run/log URL, issue/owner.
 
-## Suggested one-week implementation schedule (estimate, not guarantee)
+## Suggested implementation week
 
-**Day 1:** baseline CI, reproducible stack, migration and smoke tests; triage blockers.  
-**Day 2:** service lifecycle, private registry auth, network reachability and cleanup.  
-**Day 3:** leases, approvals, locks, cancel/restart and protected permissions.  
-**Day 4:** live S3, migrations, artifacts, path filters and trust boundary tests.  
-**Day 5:** reverse proxy, .deb/Docker runner upgrade, end-to-end homelab tests.  
-**Days 6–7:** fix failures, rerun full suite, documentation, review and acceptance evidence.
+**Day 1:** baseline CI, migration, smoke environment, identify release blockers.  
+**Day 2:** service lifecycle, registry pulls, network security and cleanup.  
+**Day 3:** queue, cancel/restart, leases, approvals and locks.  
+**Day 4:** S3, artifacts, Git filters, trust/permissions and upgrade tests.  
+**Day 5:** HTTPS proxy, Compose/.deb, complete release smoke and documentation.  
+**Days 6–7:** repair failures, rerun regressions, review; if release gates pass, **merge to main and cut v0.3.0**. If not, extend PR and report blockers.
 
-If blockers remain, extend the PR rather than checking items without evidence. A week is a planning target, not a release deadline.
+## After merge and v0.3.0 — extended testing, not PR blockers
 
-## Soak testing after implementation
+- [ ] Deploy exact v0.3.0 images/.deb from JFrog to disposable homelab VMs.
+- [ ] Run echo pipelines: success, failure, cancel, timeout, parallel jobs, manual approvals and dependencies.
+- [ ] Integration test with PostgreSQL/Redis service containers, including concurrency and cleanup.
+- [ ] JFrog private build/service image pulls, build and push from a dedicated trusted runner.
+- [ ] Ansible SSH to disposable Ubuntu VM: idempotency, failure, cancellation and secret masking.
+- [ ] Fetch least-privileged test secret from Infisical; create/reconcile/remove disposable Technitium DNS record.
+- [ ] Test protected environment approval, deployment, health, unknown lock recovery and rollback-as-new-run.
+- [ ] Periodically restart runner/server/proxy, interrupt network, simulate S3 failure; monitor duplicate side effects, stuck leases, orphan containers/networks, locks, checksum failures and reconnect latency.
+- [ ] Collect results for 7–14+ days; issues go into **v0.3.x stabilization** backlog. Fix in separate PRs and publish v0.3.1+ patch releases, without rewriting v0.3.0.
 
-Run on isolated/noncritical infrastructure for **at least 7–14 days** before treating this as reliable for real deployments:
-- Daily scheduled and push pipelines; multiple concurrent jobs, services and artifacts.
-- Periodic controlled runner/server/proxy restarts and network interruptions.
-- Track: stuck queued/leased/unknown jobs, duplicate side effects, leaked Docker resources, orphaned locks, artifact checksum failures, credential leaks, recovery time and runner reconnect failures.
-- Define and document operator actions for every `unknown` state; never force-release a deployment lock blindly.
-- Zero unresolved P0/P1 incidents at end of soak; re-run regression tests after every fix.
+## Release evidence table
 
-## Out of scope — track as separate follow-up PRs
+| Gate / scenario | Commit / artifact digest | Result | Evidence URL | Issue / owner |
+|---|---|---|---|---|
+| Pre-merge CI + migration | | NOT RUN | | |
+| Service containers + registry | | NOT RUN | | |
+| Cancel/restart + leases | | NOT RUN | | |
+| S3 + permissions | | NOT RUN | | |
+| Approval/locks + TLS proxy | | NOT RUN | | |
+| Merge main + tag v0.3.0 | | NOT DONE | | |
+| Post-release Ansible/Infisical/Technitium | | NOT RUN | | |
+| Post-release soak 7–14+ days | | NOT STARTED | | |
 
-- Pull request webhook delivery and full pre-merge CI.
-- Job outputs, retry policies, caches, richer expression evaluation.
-- Native Infisical provider, native JFrog integration, Kubernetes executor.
-- True multi-server HA/shared artifact architecture.
-- Enforced `restricted` network policy beyond current fail-closed behavior.
+## Separate future PRs (not required for v0.3.0 unless a release-blocking dependency emerges)
 
-## Acceptance evidence template
+Pull request event delivery; job outputs; retry policies; caches; richer expressions; native Infisical/JFrog integration; Kubernetes executor; multi-server HA; enforcement of `restricted` network policy beyond documented fail-closed behavior.
 
-| Scenario | Commit / runner version | Environment | Result | Evidence URL | Issue / owner |
-|---|---|---|---|---|---|
-| Service container + private pull | | | NOT RUN | | |
-| Cancel + daemon restart | | | NOT RUN | | |
-| Unknown lease + audited release | | | NOT RUN | | |
-| Live S3 migration + recovery | | | NOT RUN | | |
-| TLS proxy + runner upgrade | | | NOT RUN | | |
-| Ansible + Infisical + Technitium | | | NOT RUN | | |
-
-**Reference:** PR #10 description, `docs/deployment.md`, `docs/adr/0021-deployments-and-execution.md`, `docs/pipeline/specification.md`. This is an acceptance plan, not proof that tests were executed.
+**References:** PR #10, `docs/deployment.md`, `docs/adr/0021-deployments-and-execution.md`, `docs/pipeline/specification.md`. No acceptance test is marked passed without execution evidence.
