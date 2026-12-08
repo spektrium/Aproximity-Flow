@@ -17,7 +17,7 @@ Schema phase stays `00`. One rollback drops `variables` and leaves runs, logs, a
 
 ## Первый этап редизайна
 
-Схема 20 добавляет `variables.description` с пустым значением по умолчанию. Существующие значения, ciphertext, ключи и флаг `protected` сохраняются. Откат миграции удаляет описания. Обновлённый сервер требует схему 20.
+Схема 20 добавляет `variables.description` с пустым значением по умолчанию. Существующие значения, ciphertext, ключи и флаг `protected` сохраняются. Откат миграции удаляет описания. Для этого изменения нужна схема 20 или выше.
 
 - `GET` и `POST /api/v1/projects/{id}/variables` возвращают `description` и `has_value`. Создание принимает необязательное `description` до 1024 байт UTF-8. Ответы для защищённой записи опускают `value`.
 - `PATCH /api/v1/projects/{id}/variables/{variableID}` принимает `name`, `description` или оба поля. Операция не требует расшифровки и не записывает ciphertext. Имя остаётся уникальным в проекте.
