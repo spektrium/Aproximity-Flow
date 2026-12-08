@@ -38,9 +38,20 @@ func talk(t *testing.T, image, provider string) {
 	}
 	name := strings.TrimSpace(string(out))
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	published, err := exec.Command("docker", "port", name, "3000/tcp").Output()
-	if err != nil {
-		t.Fatal(err)
+	// The port can be absent while the daemon populates the container's
+	// network state, even after docker run -d returned the container ID.
+	deadline := time.Now().Add(10 * time.Second)
+	var published []byte
+	for {
+		published, err = exec.Command("docker", "port", name, "3000/tcp").CombinedOutput()
+		if err == nil && strings.HasPrefix(strings.TrimSpace(string(published)), "127.0.0.1:") {
+			break
+		}
+		if time.Now().After(deadline) {
+			logs, _ := exec.Command("docker", "logs", "--tail", "20", name).CombinedOutput()
+			t.Fatalf("published port for %s: %v %s\n%s", provider, err, published, logs)
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 	base := "http://" + strings.TrimSpace(string(published))
 	waitReady(t, base+"/api/v1/version")
