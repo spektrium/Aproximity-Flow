@@ -2,19 +2,24 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useI18n } from 'vue-i18n'
+import type { JobAttempt } from '../api/logs'
+import StatusBadge from './StatusBadge.vue'
 import { parseAnsi } from '../logs/ansi'
 import { useFullscreen } from '../composables/fullscreen'
 import AppIcon from './AppIcon.vue'
 import IconButton from './IconButton.vue'
 
 const { t } = useI18n()
-const props = defineProps<{ lines: { number: number; text: string; gap: boolean }[]; follow: boolean; download?: string }>()
-const emit = defineEmits<{ follow: [value: boolean] }>()
+const props = defineProps<{ lines: { number: number; text: string; gap: boolean }[]; follow: boolean; download?: string; jobName: string; attempt?: JobAttempt; copying: boolean }>()
+const emit = defineEmits<{ follow: [value: boolean]; copy: [] }>()
 const viewer = ref<HTMLElement>()
 const { expanded, fallback, toggle } = useFullscreen(viewer)
 const scroller = ref<HTMLElement>()
 const query = ref('')
 const match = ref(-1)
+const numbered = ref(true)
+let previousTop = 0
+let normalPosition: { top: number; left: number } | undefined
 const caseSensitive = ref(false)
 const wrapped = ref(false)
 const folded = ref(true)
@@ -46,7 +51,12 @@ const hits = computed(() => {
   return visible.value.flatMap((line, index) => {
     if (line.gap) return []
     const plain = parseAnsi(line.text).map(span => span.text).join('')
-    return normalize(plain).includes(text) ? [index] : []
+    const lineText = normalize(plain)
+    const matches: number[] = []
+    for (let found = lineText.indexOf(text); found !== -1; found = lineText.indexOf(text, found + text.length)) {
+      matches.push(index)
+    }
+    return matches
   })
 })
 const activeMatch = computed(() => hits.value[match.value])
@@ -76,14 +86,36 @@ function measure(element: unknown) {
   if (element instanceof HTMLElement) virtualizer.value.measureElement(element)
 }
 function followEnd() {
-  if (props.follow && scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
+  if (!props.follow || !scroller.value) return
+  scroller.value.scrollTop = scroller.value.scrollHeight
+  previousTop = scroller.value.scrollTop
 }
-watch([() => visible.value.length, () => props.follow], followEnd, { flush: 'post', immediate: true })
-watch([wrapped, expanded], async () => {
+watch([() => visible.value.at(-1)?.text, () => visible.value.length, () => props.follow], followEnd, { flush: 'post', immediate: true })
+watch([wrapped, numbered, expanded], async ([, , full], [, , wasFull]) => {
   await nextTick()
   virtualizer.value.measure()
-  followEnd()
+  await nextTick()
+  if (wasFull && !full && normalPosition && scroller.value) {
+    scroller.value.scrollTo(normalPosition)
+    previousTop = scroller.value.scrollTop
+    normalPosition = undefined
+  } else {
+    followEnd()
+  }
 })
+async function toggleFullscreen() {
+  if (!expanded.value && scroller.value) {
+    normalPosition = { top: scroller.value.scrollTop, left: scroller.value.scrollLeft }
+  }
+  await toggle()
+}
+function trackScroll() {
+  const scrolled = scroller.value
+  if (!scrolled) return
+  const top = scrolled.scrollTop
+  if (props.follow && top < previousTop && scrolled.scrollHeight - top - scrolled.clientHeight > 8) emit('follow', false)
+  previousTop = top
+}
 watch([query, caseSensitive, () => hits.value.length], () => { match.value = -1 })
 
 function jump(direction: number) {
@@ -92,9 +124,6 @@ function jump(direction: number) {
   const base = match.value === -1 && direction === -1 ? 0 : match.value
   match.value = (base + direction + hits.value.length) % hits.value.length
   if (activeMatch.value !== undefined) virtualizer.value.scrollToIndex(activeMatch.value, { align: 'center' })
-}
-function stopFollowing() {
-  if (props.follow) emit('follow', false)
 }
 function toggleGroups() {
   folded.value = !folded.value
@@ -109,29 +138,38 @@ function toggleGroups() {
     :data-expanded="fallback"
     :aria-label="t('engine.logs')"
   >
+    <header
+      v-if="expanded"
+      class="log-fullscreen-heading"
+    >
+      <h2 :title="jobName">
+        {{ jobName }}
+      </h2>
+      <template v-if="attempt">
+        <StatusBadge :status="attempt.status" />
+        <span class="caption">{{ t('logs.attempt') }} #{{ attempt.number }}</span>
+      </template>
+    </header>
     <div class="log-tools">
-      <label class="log-filter">
-        <AppIcon
-          name="search"
-          :size="14"
-        />
-        <input
-          v-model="query"
-          class="app-control log-search"
-          :aria-label="t('logs.search')"
-          :placeholder="t('logs.search')"
-          @keydown.enter="jump($event.shiftKey ? -1 : 1)"
-        >
-      </label>
-      <span
-        v-if="query.trim()"
-        class="caption log-matches"
-        aria-live="polite"
-      >{{ match >= 0 ? match + 1 : 0 }}/{{ hits.length }}</span>
-      <div class="tool-group">
+      <div
+        class="tool-group log-search-group"
+        role="group"
+        :aria-label="t('logs.search')"
+      >
+        <label class="log-filter">
+          <AppIcon name="search" />
+          <input
+            v-model="query"
+            class="app-control log-search"
+            :aria-label="t('logs.search')"
+            :placeholder="t('logs.search')"
+            @keydown.enter="jump($event.shiftKey ? -1 : 1)"
+          >
+        </label>
         <button
           type="button"
           class="icon-button case-toggle"
+          data-size="sm"
           :title="t('polish.caseSensitive')"
           :aria-label="t('polish.caseSensitive')"
           :aria-pressed="caseSensitive"
@@ -140,56 +178,87 @@ function toggleGroups() {
           Aa
         </button>
         <IconButton
+          size="sm"
           icon="up"
           :label="t('logs.prev')"
           :disabled="!hits.length"
           @click="jump(-1)"
         />
         <IconButton
+          size="sm"
           icon="bottom"
           :label="t('logs.next')"
           :disabled="!hits.length"
           @click="jump(1)"
         />
+        <span
+          class="caption log-matches"
+          aria-live="polite"
+        >{{ query.trim() ? `${match + 1}/${hits.length}` : '' }}</span>
       </div>
       <slot />
-      <div class="tool-group">
+      <div
+        class="tool-group"
+        role="group"
+        :aria-label="t('logs.display')"
+      >
         <IconButton
+          v-if="hasGroups"
+          size="sm"
           icon="list"
           :label="t('logs.fold')"
           :pressed="folded"
-          :disabled="!hasGroups"
           @click="toggleGroups"
         />
         <IconButton
+          size="sm"
+          icon="numbers"
+          :label="t('logs.lineNumbers')"
+          :pressed="numbered"
+          @click="numbered = !numbered"
+        />
+        <IconButton
+          size="sm"
           icon="wrap"
           :label="t('polish.wrap')"
           :pressed="wrapped"
           @click="wrapped = !wrapped"
         />
         <IconButton
+          size="sm"
           icon="bottom"
           :label="t('logs.follow')"
           :pressed="follow"
           @click="emit('follow', !follow)"
         />
       </div>
-      <div class="tool-group">
+      <div
+        class="tool-group"
+        role="group"
+        :aria-label="t('logs.export')"
+      >
+        <IconButton
+          size="sm"
+          icon="copy"
+          :label="t('logs.copy')"
+          :disabled="!download"
+          :pending="copying"
+          @click="emit('copy')"
+        />
         <a
           v-if="download"
           :href="download"
           class="icon-button"
+          data-size="sm"
           :title="t('logs.download')"
           :aria-label="t('logs.download')"
-        ><AppIcon
-          name="download"
-          :size="15"
-        /></a>
+        ><AppIcon name="download" /></a>
         <IconButton
+          size="sm"
           :icon="expanded ? 'minimize' : 'fit'"
           :label="t(expanded ? 'polish.exitFullscreen' : 'polish.fullscreenLogs')"
           :pressed="expanded"
-          @click="toggle"
+          @click="toggleFullscreen"
         />
       </div>
     </div>
@@ -199,9 +268,7 @@ function toggleGroups() {
       :data-wrap="wrapped"
       tabindex="0"
       :aria-label="t('engine.logs')"
-      @wheel.passive="stopFollowing"
-      @touchmove.passive="stopFollowing"
-      @keydown.page-up="stopFollowing"
+      @scroll.passive="trackScroll"
     >
       <div
         class="log-spacer"
@@ -217,7 +284,11 @@ function toggleGroups() {
           :data-group="row.line.group"
           :style="{ transform: `translateY(${row.start}px)` }"
         >
-          <span class="log-number">{{ row.line.gap ? '' : row.line.number }}</span>
+          <span
+            v-if="numbered"
+            class="log-number"
+            aria-hidden="true"
+          >{{ row.line.gap ? '' : row.line.number }}</span>
           <span
             v-if="row.line.gap"
             class="log-gap"

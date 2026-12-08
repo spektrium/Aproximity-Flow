@@ -109,7 +109,7 @@ test('matches the production layout across themes, locales and widths', async ({
   expect(errors).toEqual([])
 })
 
-test('manages variables and protected secrets through the drawer', async ({ page }) => {
+test('manages variables and protected secrets through the drawer', async ({ page, context }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.addInitScript(() => {
     localStorage.setItem('aflow.locale', 'en')
@@ -119,8 +119,11 @@ test('manages variables and protected secrets through the drawer', async ({ page
   const { project } = await createProject(page, 'variable-settings')
   const endpoint = `/api/v1/projects/${project.id}/variables`
   const settings = `/projects/${project.id}/settings`
-  await page.goto(settings)
-  await page.getByRole('tab', { name: 'Variables' }).click()
+  await page.goto(settings + '?tab=variables')
+  await expect(page).toHaveURL(`/projects/${project.id}/pipelines/variables`)
+  const navigation = page.getByRole('region', { name: 'Project', exact: true })
+  await expect(navigation.getByRole('button', { name: 'Project pipelines' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(navigation.getByRole('link', { name: 'Variables' })).toHaveAttribute('aria-current', 'page')
   const add = page.getByRole('button', { name: 'Add variable' })
   await expect(page.getByText('No variables in this project.')).toBeVisible()
   await add.click()
@@ -158,7 +161,6 @@ test('manages variables and protected secrets through the drawer', async ({ page
   })
   expect(long.status()).toBe(201)
   await page.reload()
-  await page.getByRole('tab', { name: 'Variables' }).click()
   const rows = page.getByRole('rowgroup').last().getByRole('row')
   await expect(rows).toHaveCount(2)
   const first = (await rows.nth(0).boundingBox())!
@@ -172,8 +174,26 @@ test('manages variables and protected secrets through the drawer', async ({ page
   await search.clear()
   await search.blur()
   await screenshot(page, 'variables-after-light-en-1440.png')
+  const baseline = process.env.AFLOW_E2E_POLISH_BASELINE
+  if (baseline) {
+    const baselineContext = await context.browser()!.newContext({
+      storageState: await context.storageState(),
+      viewport: page.viewportSize() ?? undefined,
+    })
+    const before = await baselineContext.newPage()
+    await before.addInitScript(() => {
+      localStorage.setItem('aflow.locale', 'en')
+      localStorage.setItem('aflow.theme', 'light')
+    })
+    await before.goto(baseline + settings)
+    await before.getByRole('tab', { name: 'Variables' }).click()
+    await expect(before.getByRole('rowgroup').last().getByRole('row')).toHaveCount(2)
+    await before.screenshot({ path: test.info().outputPath('variables-before-light-en-1440.png'), animations: 'disabled' })
+    await baselineContext.close()
+  }
 
-  await page.getByRole('tab', { name: 'Secrets' }).click()
+  await navigation.getByRole('link', { name: 'Secrets' }).click()
+  await expect(page).toHaveURL(`/projects/${project.id}/pipelines/secrets`)
   await page.getByRole('button', { name: 'Add secret' }).click()
   await drawer.getByLabel('Name', { exact: true }).fill('DEPLOY_TOKEN')
   await drawer.getByLabel('Value', { exact: true }).fill('example-initial-token')
@@ -221,4 +241,41 @@ test('manages variables and protected secrets through the drawer', async ({ page
   await expect(drawer).toContainText('DEPLOY_TOKEN')
   await drawer.getByRole('button', { name: 'Удалить' }).click()
   await expect(page.getByText('В этом проекте нет защищённых секретов.')).toBeVisible()
+})
+
+test('keeps production pages within the viewport in English and Russian', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.addInitScript(() => {
+    localStorage.setItem('aflow.locale', localStorage.getItem('aflow.locale') ?? 'en')
+    localStorage.setItem('aflow.theme', localStorage.getItem('aflow.theme') ?? 'light')
+  })
+  await signIn(page)
+  const { organization, project } = await createProject(page, 'layout')
+  const projectPath = `/projects/${project.id}`
+  const paths = [
+    '/', '/projects', '/organizations', `/organizations/${organization.id}`, '/profile',
+    '/admin/users', '/admin/integrations', '/admin/integrations/new', '/projects/import',
+    '/admin/distribution', '/system', '/runners', '/runners/new', '/configuration', '/modules',
+    '/artifacts', `/pipelines?project=${project.id}`, `${projectPath}/settings`,
+    `${projectPath}/pipelines/variables`, `${projectPath}/pipelines/secrets`,
+  ]
+  for (const [locale, theme] of [['en', 'light'], ['ru', 'dark']] as const) {
+    await page.evaluate(([language, color]) => {
+      localStorage.setItem('aflow.locale', language)
+      localStorage.setItem('aflow.theme', color)
+    }, [locale, theme])
+    for (const path of paths) {
+      await page.goto(path)
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      await expect(page.locator('#content h1')).toBeVisible()
+      for (const width of [1920, 1440, 1280, 1024, 768, 390]) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect.poll(async () => page.evaluate(() => {
+          const content = document.querySelector('#content')!
+          return Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth)
+        }), { message: `${path} at ${width}px, ${locale}/${theme}` }).toBeLessThanOrEqual(1)
+      }
+    }
+  }
 })

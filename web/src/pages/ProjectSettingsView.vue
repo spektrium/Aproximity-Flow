@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import ErrorState from '../components/ErrorState.vue'
 import FormField from '../components/FormField.vue'
 import {
   apiCode,
@@ -17,7 +19,6 @@ import {
   type Project,
   type ProjectMember,
 } from '../api/identity'
-import VariableList from '../components/VariableList.vue'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
@@ -35,14 +36,15 @@ const missing = ref(false)
 const fields = ref<Record<string, string>>({})
 const removeID = ref('')
 const manage = computed(() => canManage(project.value?.role ?? ''))
-const writeVariables = computed(() => manage.value || project.value?.role === 'write')
 const later = ['git', 'runners', 'triggers', 'webhooks', 'retention']
 
 async function refresh() {
+  const id = String(route.params.id)
   error.value = ''
   missing.value = false
   try {
-    const result = await getProject(String(route.params.id))
+    const result = await getProject(id)
+    if (id !== route.params.id) return
     if (result.status === 404) {
       missing.value = true
       return
@@ -54,13 +56,15 @@ async function refresh() {
     project.value = result.body.project
     members.value = result.body.members ?? []
   } catch {
-    error.value = errorText('network')
+    if (id === route.params.id) error.value = errorText('network')
   }
 }
 
-onMounted(() => {
+watch(() => route.params.id, () => {
+  project.value = null
+  members.value = []
   void refresh()
-})
+}, { immediate: true })
 
 async function grant() {
   if (pending.value || !project.value) return
@@ -114,7 +118,13 @@ async function confirmRevoke() {
       >
         {{ t('identity.notFound') }}
       </p>
-      <template v-else-if="project">
+      <ErrorState
+        v-else-if="!project && error"
+        :message="error"
+        @retry="refresh"
+      />
+      <SkeletonBlock v-else-if="!project" />
+      <template v-else>
         <header class="page-head">
           <div>
             <h1>{{ project.name }}</h1>
@@ -144,12 +154,6 @@ async function confirmRevoke() {
               value="permissions"
             >
               {{ t('identity.permissions') }}
-            </TabsTrigger>
-            <TabsTrigger value="variables">
-              {{ t('variables.title') }}
-            </TabsTrigger>
-            <TabsTrigger value="secrets">
-              {{ t('variables.secrets') }}
             </TabsTrigger>
           </TabsList>
           <TabsContent
@@ -247,28 +251,6 @@ async function confirmRevoke() {
                 </AppButton>
               </li>
             </ul>
-          </TabsContent>
-          <TabsContent
-            class="panel"
-            value="variables"
-          >
-            <VariableList
-              v-if="project"
-              :project-id="project.id"
-              :secret="false"
-              :writable="writeVariables"
-            />
-          </TabsContent>
-          <TabsContent
-            class="panel"
-            value="secrets"
-          >
-            <VariableList
-              v-if="project"
-              :project-id="project.id"
-              :secret="true"
-              :writable="writeVariables"
-            />
           </TabsContent>
         </TabsRoot>
       </template>

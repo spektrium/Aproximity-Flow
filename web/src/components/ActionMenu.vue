@@ -5,6 +5,7 @@ import AppIcon from './AppIcon.vue'
 defineProps<{
   label: string
   icon?: string
+  size?: 'xs' | 'sm' | 'md' | 'lg'
   disabled?: boolean
   items: { id: string; label: string; icon: string; disabled?: boolean; hint?: string }[]
 }>()
@@ -15,6 +16,7 @@ defineEmits<{ select: [id: string] }>()
   <DropdownMenuRoot>
     <DropdownMenuTrigger
       class="icon-button menu-trigger"
+      :data-size="size"
       :aria-label="label"
       :title="label"
       :disabled="disabled"

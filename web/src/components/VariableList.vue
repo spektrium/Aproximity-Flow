@@ -12,7 +12,7 @@ import { deleteVariable, listVariables, type ProjectVariable } from '../api/vari
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
-const props = defineProps<{ projectId: string; secret: boolean; writable: boolean }>()
+const props = defineProps<{ projectId: string; secret: boolean; writable: boolean; pageHeading?: boolean }>()
 const { t } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
@@ -117,7 +117,9 @@ async function remove() {
   >
     <header class="variable-list-header">
       <div>
-        <h2>{{ t(secret ? 'variables.secrets' : 'variables.title') }}</h2>
+        <component :is="pageHeading ? 'h1' : 'h2'">
+          {{ t(secret ? 'variables.secrets' : 'variables.title') }}
+        </component>
         <p class="summary">
           {{ t(secret ? 'variables.secretSummary' : 'variables.summary') }}
         </p>
@@ -374,7 +376,8 @@ async function remove() {
   flex-wrap: wrap;
   gap: 12px;
 }
-.variable-list-header h2 { margin: 0 0 4px; font-size: 17px; }
+.variable-list-header :is(h1, h2) { margin: 0 0 4px; font-size: 17px; }
+.variable-list-header h1 { font-size: 23px; }
 .variable-list-header .summary { margin: 0; }
 .variable-list-toolbar { margin-block: 16px 10px; align-items: center; }
 .variable-search { display: flex; align-items: center; gap: 8px; width: min(320px, 100%); color: var(--af-muted); }

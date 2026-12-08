@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { createProject, signIn } from './support'
 
-test('keeps logs scoped to the selected job and searches real output', async ({ page }) => {
+test('keeps logs scoped to the selected job and searches real output', async ({ page, context }) => {
   await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await signIn(page)
   const { organization, project, headers } = await createProject(page, 'logs')
   const tags = [project.name]
@@ -19,6 +20,11 @@ jobs:
     stage: test
     needs: [alpha]
     steps: [{name: Check beta, run: echo beta}]
+  manual-release:
+    stage: test
+    needs: [alpha]
+    when: manual
+    steps: [{run: echo release}]
 `
   expect((await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })).status()).toBe(201)
   const created = await page.request.post(`/api/v1/projects/${project.id}/pipelines`, { headers, data: {} })
@@ -31,7 +37,9 @@ jobs:
   expect(enrolled.status()).toBe(201)
   const credential = await enrolled.json()
   const bearer = { Authorization: `Bearer ${credential.token}` }
-  let activeLease: { attempt_id: string; fencing_epoch: number } | undefined
+  const archived = 'Archived attempt\r\n\x1b[31m***\x1b[0m\n'
+  const historicalLines = Array.from({ length: 160 }, (_, index) => `historical ${index + 1}\n`).join('')
+  let failedLease: { attempt_id: string; fencing_epoch: number } | undefined
   for (const index of [0, 1]) {
     const acquired = await page.request.post('/runner/v1/acquire', { headers: bearer })
     expect(acquired.status()).toBe(200)
@@ -44,7 +52,13 @@ jobs:
       expect(uploaded.ok()).toBeTruthy()
     }
     if (grant.job_name === 'beta') {
-      activeLease = lease
+      failedLease = lease
+      const uploaded = await page.request.post('/runner/v1/logs', {
+        headers: bearer,
+        data: { ...lease, sequence: 4, data: Buffer.from(archived + historicalLines).toString('base64') },
+      })
+      expect(uploaded.ok()).toBeTruthy()
+      expect((await page.request.post('/runner/v1/finish', { headers: bearer, data: { ...lease, result: 'failed' } })).ok()).toBeTruthy()
       continue
     }
     const finish = await page.request.post('/runner/v1/finish', { headers: bearer, data: { ...lease, result: 'succeeded' } })
@@ -56,35 +70,129 @@ jobs:
   await expect(log).toContainText('Job: alpha')
   await expect(page.locator('.log-gap')).toContainText('missing sequence')
   await expect(log.locator('.log-line').filter({ hasText: 'line two' })).toHaveCount(1)
-  expect(activeLease).toBeDefined()
-  const stream = page.waitForResponse(response => response.url().includes(`/attempts/${activeLease!.attempt_id}/logs/stream`))
+  expect(failedLease).toBeDefined()
   await page.locator('.graph-select').filter({ hasText: 'beta' }).click()
-  expect((await stream).status()).toBe(200)
+  const inspector = page.locator('.job-inspector')
+  await expect(inspector.locator('.inspector-heading')).toContainText('Failed')
+  const baseline = process.env.AFLOW_E2E_POLISH_BASELINE
+  if (baseline) {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.evaluate(() => localStorage.setItem('aflow.theme', 'dark'))
+    const path = `/pipelines/${run.id}?job=${new URL(page.url()).searchParams.get('job')}`
+    const baselineContext = await context.browser()!.newContext({
+      storageState: await context.storageState(),
+      viewport: page.viewportSize() ?? undefined,
+    })
+    const before = await baselineContext.newPage()
+    await before.goto(baseline + path)
+    await before.evaluate(() => localStorage.setItem('aflow.theme', 'dark'))
+    await before.reload()
+    await expect(before.locator('.log-screen')).toContainText('historical 160')
+    await before.screenshot({ path: test.info().outputPath('pipeline-before.png'), animations: 'disabled' })
+    await baselineContext.close()
+    await page.reload()
+    await expect(log).toContainText('historical 160')
+    await page.screenshot({ path: test.info().outputPath('pipeline-after.png'), animations: 'disabled' })
+  }
+  await inspector.getByRole('button', { name: 'Retry' }).click()
+  const retry = page.getByRole('dialog')
+  if (await retry.isVisible()) await retry.getByRole('button', { name: 'Retry' }).click()
+  const acquired = await page.request.post('/runner/v1/acquire', { headers: bearer })
+  expect(acquired.status()).toBe(200)
+  const grant = await acquired.json()
+  expect(grant.job_name).toBe('beta')
+  const activeLease = { attempt_id: grant.attempt_id, fencing_epoch: grant.fencing_epoch }
+  expect((await page.request.post('/runner/v1/start', { headers: bearer, data: activeLease })).ok()).toBeTruthy()
+
+  const attempts = inspector.getByRole('combobox', { name: 'Attempt' })
+  await expect(attempts.locator('option')).toHaveCount(2)
+  await attempts.selectOption(activeLease.attempt_id)
+  await expect(inspector.locator('.inspector-heading')).toContainText('Running')
+  const longLiveLog = Array.from({ length: 150 }, (_, index) => `live record ${index}\n`).join('')
   const live = await page.request.post('/runner/v1/logs', {
     headers: bearer,
-    data: { ...activeLease, sequence: 4, data: Buffer.from('live output\n').toString('base64') },
+    data: { ...activeLease, sequence: 4, data: Buffer.from(longLiveLog + 'live output\n').toString('base64') },
   })
   expect(live.ok()).toBeTruthy()
   await expect(log).toContainText('live output')
+  await log.evaluate(element => { element.scrollTop = 0 })
+  const follow = inspector.getByRole('button', { name: 'Follow' })
+  await expect(follow).toHaveAttribute('aria-pressed', 'false')
+  expect((await page.request.post('/runner/v1/logs', { headers: bearer, data: {
+    ...activeLease, sequence: 5, data: Buffer.from('new record\n').toString('base64'),
+  } })).ok()).toBeTruthy()
+  await expect.poll(() => log.evaluate(element => element.scrollTop)).toBe(0)
+  await follow.click()
+  await expect(log).toContainText('new record')
   await expect(page.locator('.inspector-heading')).toContainText('Running')
   expect((await page.request.post('/runner/v1/finish', { headers: bearer, data: { ...activeLease, result: 'succeeded' } })).ok()).toBeTruthy()
-  await expect(log).toContainText('Job: beta')
+  await expect(inspector.locator('.inspector-heading')).toContainText('Succeeded')
+  await attempts.selectOption(failedLease!.attempt_id)
+  await expect(inspector.locator('.inspector-heading')).toContainText('Failed')
+  await expect(log).toContainText('historical 160')
   await expect(log).not.toContainText('Job: alpha')
+  await expect(log).not.toContainText('Archived attempt')
   await page.getByRole('textbox', { name: 'Search logs' }).fill('line two')
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(log.locator('[data-match="true"]')).toContainText('line two')
+  await inspector.getByRole('button', { name: 'Copy logs' }).click()
+  await expect(page.getByText('Logs copied.')).toBeVisible()
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText())
+  expect(clipboard).toContain('Job: beta')
+  expect(clipboard.replace(/\r\n/g, '\n')).toContain('Archived attempt\n***\n')
+  expect(clipboard).toContain(historicalLines)
+  expect(clipboard).not.toContain('live output')
+  expect(clipboard).not.toContain('missing sequence')
+  expect(clipboard).not.toContain('\x1b')
+  await page.locator('.toast').getByRole('button', { name: 'Close' }).click()
+  await inspector.getByRole('button', { name: 'Line numbers' }).click()
+  await expect(log.locator('.log-number')).toHaveCount(0)
   await page.getByRole('button', { name: 'Match case' }).click()
   await page.getByRole('textbox', { name: 'Search logs' }).fill('LINE TWO')
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: 'Wrap lines' }).click()
   await expect(log).toHaveAttribute('data-wrap', 'true')
+  const logPosition = await log.evaluate(element => element.scrollTop)
   await page.getByRole('button', { name: 'Fullscreen logs' }).click()
   await expect(page.getByRole('button', { name: 'Exit fullscreen' })).toBeVisible()
+  await expect(page.locator('.log-fullscreen-heading')).toContainText('Attempt #1')
+  await expect(page.locator('.log-fullscreen-heading')).toContainText('Failed')
+  await inspector.getByRole('button', { name: 'Copy logs' }).click()
+  await expect(inspector.locator('.log-viewer .toast')).toContainText('Logs copied.')
+  await inspector.locator('.toast').getByRole('button', { name: 'Close' }).click()
   await page.getByRole('button', { name: 'Exit fullscreen' }).click()
+  await expect.poll(() => log.evaluate(element => element.scrollTop)).toBe(logPosition)
+  await page.route(url => url.pathname === `/api/v1/attempts/${failedLease!.attempt_id}/logs` && url.searchParams.get('after') === '0',
+    route => route.fulfill({ status: 403, json: { code: 'forbidden' } }), { times: 1 })
+  await inspector.getByRole('button', { name: 'Copy logs' }).click()
+  await expect(page.getByText('The browser could not copy the log. Try downloading it.')).toBeVisible()
   await page.getByRole('tab', { name: 'Steps' }).click()
   await expect(page.getByText('Check beta')).toBeVisible()
   await page.getByRole('tablist', { name: 'Job inspector' }).getByRole('tab', { name: 'Logs' }).click()
+  const logControls = await inspector.locator('.log-tools .icon-button').evaluateAll(controls => controls.map(button => {
+    const bounds = button.getBoundingClientRect()
+    const glyph = button.querySelector('svg')?.getBoundingClientRect()
+    return {
+      width: bounds.width,
+      height: bounds.height,
+      offset: glyph ? Math.abs((glyph.y + glyph.height / 2) - (bounds.y + bounds.height / 2)) : 0,
+    }
+  }))
+  expect(logControls.every(control => control.width === 30 && control.height === 30 && control.offset <= 1)).toBeTruthy()
   const downloading = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Download' }).click()
   expect((await downloading).suggestedFilename()).toContain('.log')
+  const manual = page.locator('.graph-job').filter({ hasText: 'manual-release' })
+  await manual.getByRole('button', { name: 'Run manual' }).click()
+  const released = await page.request.post('/runner/v1/acquire', { headers: bearer })
+  expect(released.status()).toBe(200)
+  const release = await released.json()
+  expect(release.job_name).toBe('manual-release')
+  const releaseLease = { attempt_id: release.attempt_id, fencing_epoch: release.fencing_epoch }
+  expect((await page.request.post('/runner/v1/start', { headers: bearer, data: releaseLease })).ok()).toBeTruthy()
+  expect((await page.request.post('/runner/v1/finish', { headers: bearer, data: { ...releaseLease, result: 'succeeded' } })).ok()).toBeTruthy()
+  await expect(page.locator('.run-meta')).toContainText('Succeeded')
+  await inspector.getByRole('link', { name: 'Open job' }).click()
+  await expect(page).toHaveURL(new RegExp(`attempt=${failedLease!.attempt_id}`))
+  await expect(log).toContainText('historical 160')
 })
