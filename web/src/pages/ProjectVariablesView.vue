@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import AuthGate from '../components/AuthGate.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
+import ErrorState from '../components/ErrorState.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
+import VariableList from '../components/VariableList.vue'
+import { apiCode, canManage, getProject, type Project } from '../api/identity'
+import { useIdentityText } from '../composables/identityText'
+import { useSessionStore } from '../stores/session'
+
+const route = useRoute()
+const session = useSessionStore()
+const { t } = useI18n()
+const { errorText } = useIdentityText()
+const project = ref<Project>()
+const error = ref('')
+const retry = ref(0)
+const secret = computed(() => route.name === 'project-secrets')
+const title = computed(() => t(secret.value ? 'variables.secrets' : 'variables.title'))
+const writable = computed(() => canManage(project.value?.role ?? '') || project.value?.role === 'write')
+
+watch([() => route.params.id, () => session.user?.id, retry], async ([id, userID], _, onCleanup) => {
+  project.value = undefined
+  error.value = ''
+  if (typeof id !== 'string' || !userID) return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const response = await getProject(id)
+    if (!current) return
+    if (response.status === 200 && response.body?.project) project.value = response.body.project
+    else error.value = response.status === 404 ? t('identity.notFound') : errorText(apiCode(response.body) || 'unknown')
+  } catch {
+    if (current) error.value = errorText('network')
+  }
+}, { immediate: true })
+</script>
+
+<template>
+  <AuthGate>
+    <section>
+      <ErrorState
+        v-if="error"
+        :message="error"
+        @retry="retry++"
+      />
+      <SkeletonBlock v-else-if="!project" />
+      <template v-else>
+        <Breadcrumbs
+          :items="[
+            { label: t('nav.projects'), to: '/projects' },
+            { label: project.name, to: `/projects/${project.id}/settings` },
+            { label: t('nav.pipelines'), to: `/pipelines?project=${project.id}#runs` },
+            { label: title },
+          ]"
+        />
+        <div class="panel">
+          <VariableList
+            :project-id="project.id"
+            :secret="secret"
+            :writable="writable"
+            page-heading
+          />
+        </div>
+      </template>
+    </section>
+  </AuthGate>
+</template>

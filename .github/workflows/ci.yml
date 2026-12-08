@@ -98,6 +98,7 @@ jobs:
           AFLOW_WEB_DIR: web/dist
           AFLOW_BOOTSTRAP_TOKEN: local-bootstrap-token
         run: |
+          export AFLOW_CREDENTIAL_KEY="$(openssl rand -base64 32)"
           ./bin/aproximity-server > "${RUNNER_TEMP}/aflow-server.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT

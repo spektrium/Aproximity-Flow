@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { JobRun } from '../api/engine'
 import { runningDuration, formatDuration } from '../composables/runTime'
@@ -12,6 +12,7 @@ import StatusIcon from './StatusIcon.vue'
 const props = defineProps<{ stages: string[]; jobs: JobRun[]; selected: string; writable: boolean; pending: boolean; now: number }>()
 defineEmits<{ select: [id: string]; play: [id: string]; retry: [id: string] }>()
 const { t, locale } = useI18n()
+const marker = useId()
 const graph = ref<HTMLElement>()
 const { expanded, fallback, toggle } = useFullscreen(graph)
 const mode = ref<'dag' | 'stages'>('dag')
@@ -21,7 +22,7 @@ const scale = ref(1)
 const gap = 36
 const rowHeight = 44
 const header = 37
-const width = computed(() => Math.max(168, Math.min(290, Math.floor((available.value - 40 - (props.stages.length - 1) * gap) / Math.max(1, props.stages.length)))))
+const width = computed(() => Math.max(168, Math.min(290, Math.floor((available.value - 40 - (groups.value.length - 1) * gap) / Math.max(1, groups.value.length)))))
 const groups = computed(() => props.stages.map(name => ({
   name,
   jobs: props.jobs.filter(job => job.stage === name),
@@ -77,6 +78,16 @@ function fit() {
 function finished(jobs: JobRun[]) {
   return jobs.filter(job => ['succeeded', 'failed', 'skipped', 'canceled', 'unknown'].includes(job.status)).length
 }
+function succeeded(jobs: JobRun[]) {
+  return jobs.filter(job => job.status === 'succeeded').length
+}
+function stageProgress(jobs: JobRun[]) {
+  return t('redesign.stageProgress', {
+    done: finished(jobs),
+    total: jobs.length,
+    succeeded: succeeded(jobs),
+  })
+}
 function duration(job: JobRun) {
   const attempt = job.attempts.at(-1)
   return formatDuration(runningDuration(attempt?.created_at, attempt?.finished_at, job.status === 'running', props.now), locale.value)
@@ -101,14 +112,18 @@ function duration(job: JobRun) {
         >
           <AppButton
             variant="ghost"
+            size="sm"
             :pressed="mode === 'dag'"
+            :title="t('polish.graphView') + ' · DAG'"
             @click="mode = 'dag'"
           >
             DAG
           </AppButton>
           <AppButton
             variant="ghost"
+            size="sm"
             :pressed="mode === 'stages'"
+            :title="t('polish.stages')"
             @click="mode = 'stages'"
           >
             {{ t('polish.stages') }}
@@ -116,25 +131,36 @@ function duration(job: JobRun) {
         </div>
         <div class="tool-group">
           <IconButton
+            size="sm"
             icon="minus"
             :label="t('redesign.zoomOut')"
             :disabled="mode === 'stages' || scale <= .32"
             @click="scale = Math.max(.32, scale - .15)"
           />
           <IconButton
+            size="sm"
             icon="plus"
             :label="t('redesign.zoomIn')"
             :disabled="mode === 'stages' || scale >= 1.4"
             @click="scale = Math.min(1.4, scale + .15)"
           />
           <IconButton
+            size="sm"
             icon="fit"
             :label="t('redesign.graphFit')"
             :disabled="mode === 'stages'"
             @click="fit"
           />
+          <IconButton
+            size="sm"
+            icon="refresh"
+            :label="t('redesign.zoomReset')"
+            :disabled="mode === 'stages' || scale === 1"
+            @click="scale = 1"
+          />
         </div>
         <IconButton
+          size="sm"
           :icon="expanded ? 'minimize' : 'fit'"
           :label="t(expanded ? 'polish.exitFullscreen' : 'polish.fullscreenGraph')"
           :pressed="expanded"
@@ -163,7 +189,7 @@ function duration(job: JobRun) {
         >
           <defs>
             <marker
-              id="pipeline-arrow"
+              :id="marker"
               viewBox="0 0 8 8"
               refX="7"
               refY="4"
@@ -186,7 +212,7 @@ function duration(job: JobRun) {
             fill="none"
             stroke="currentColor"
             stroke-width="1.25"
-            marker-end="url(#pipeline-arrow)"
+            :marker-end="`url(#${marker})`"
           />
         </svg>
         <div
@@ -201,8 +227,14 @@ function duration(job: JobRun) {
             :data-complete="stage.jobs.every(job => job.status === 'succeeded')"
           >
             <h2>
-              {{ stage.name }}
-              <span :title="t('redesign.stageProgress', { done: finished(stage.jobs), total: stage.jobs.length })">
+              <strong
+                class="graph-stage-name"
+                :title="stage.name"
+              >{{ stage.name }}</strong>
+              <span
+                :title="stageProgress(stage.jobs)"
+                :aria-label="stageProgress(stage.jobs)"
+              >
                 {{ finished(stage.jobs) }}/{{ stage.jobs.length }}
               </span>
             </h2>
@@ -223,22 +255,29 @@ function duration(job: JobRun) {
                 <span><strong :title="job.name">{{ job.name }}</strong><small>{{ t(`engine.state.${job.status}`) }}</small></span>
                 <span class="graph-duration">{{ duration(job) }}</span>
               </button>
-              <IconButton
-                v-if="job.status === 'manual' && writable"
-                class="graph-play"
-                icon="play"
-                :disabled="pending"
-                :label="t('engine.play')"
-                @click="$emit('play', job.id)"
-              />
-              <IconButton
-                v-if="job.status === 'failed' && writable"
-                class="graph-play"
-                icon="refresh"
-                :disabled="pending"
-                :label="t('engine.retry')"
-                @click="$emit('retry', job.id)"
-              />
+              <div
+                v-if="writable"
+                class="graph-actions"
+              >
+                <IconButton
+                  v-if="job.status === 'manual'"
+                  class="graph-play"
+                  size="xs"
+                  icon="play"
+                  :disabled="pending"
+                  :label="t('engine.play')"
+                  @click="$emit('play', job.id)"
+                />
+                <IconButton
+                  v-if="['failed', 'unknown', 'canceled'].includes(job.status)"
+                  class="graph-play"
+                  size="xs"
+                  icon="refresh"
+                  :disabled="pending"
+                  :label="t('engine.retry')"
+                  @click="$emit('retry', job.id)"
+                />
+              </div>
             </article>
           </section>
         </div>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { routes } from '../router'
+import { createAppRouter, routes } from '../router'
+import { createMemoryHistory } from 'vue-router'
 
 describe('production routes', () => {
   it('keeps unimplemented screens out of the product router', () => {
@@ -20,6 +21,12 @@ describe('production routes', () => {
       '/projects',
       '/projects/import',
       '/projects/:id/settings',
+      '/projects/:id/pipelines/variables',
+      '/projects/:id/settings/variables',
+      '/projects/:id/variables',
+      '/projects/:id/pipelines/secrets',
+      '/projects/:id/settings/secrets',
+      '/projects/:id/secrets',
       '/configuration',
       '/modules',
       '/pipelines',
@@ -34,5 +41,19 @@ describe('production routes', () => {
       '/:pathMatch(.*)*',
     ])
     expect(routes.map((route) => route.path)).not.toContain('/schedules')
+  })
+})
+
+describe('project CI/CD navigation', () => {
+  it.each([
+    ['/projects/demo/settings/variables', 'variables'],
+    ['/projects/demo/variables', 'variables'],
+    ['/projects/demo/settings?tab=secrets', 'secrets'],
+    ['/projects/demo/settings#variables', 'variables'],
+  ])('redirects %s to the canonical project route', async (path, section) => {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push(path)
+    expect(router.currentRoute.value.path).toBe(`/projects/demo/pipelines/${section}`)
+    expect(router.currentRoute.value.params.id).toBe('demo')
   })
 })

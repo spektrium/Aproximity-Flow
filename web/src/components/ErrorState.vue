@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import AppButton from './AppButton.vue'
 
-defineProps<{ pending?: boolean }>()
+defineProps<{ pending?: boolean; message?: string }>()
 defineEmits<{ retry: [] }>()
 const { t } = useI18n()
 </script>
@@ -14,7 +14,7 @@ const { t } = useI18n()
   >
     <div>
       <h2>{{ t('preview.errorTitle') }}</h2>
-      <p>{{ t('preview.errorBody') }}</p>
+      <p>{{ message ?? t('preview.errorBody') }}</p>
     </div>
     <AppButton
       variant="secondary"

@@ -1,4 +1,17 @@
 -- +goose Up
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF to_regclass('environments') IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'variables'::regclass AND attname = 'description' AND NOT attisdropped
+    ) THEN
+        RAISE EXCEPTION 'Pre-release deployment schema detected. Restore the backup from before 00020_deployments before upgrading.';
+    END IF;
+END
+$$;
+-- +goose StatementEnd
+
 -- Deployment management extends the existing queue. It does not add a second scheduler.
 
 ALTER TABLE runners ADD COLUMN service_abi integer NOT NULL DEFAULT 0;

@@ -14,3 +14,13 @@ Phase 08 connects the existing login, import, runner, pipeline, and log path and
 
 ## Consequences
 Schema phase stays `00`. One rollback drops `variables` and leaves runs, logs, and Git connections in place. A server without the credential key can store plain variables and cannot store or reveal protected ones.
+
+## Первый этап редизайна
+
+Схема 20 добавляет `variables.description` с пустым значением по умолчанию. Существующие значения, ciphertext, ключи и флаг `protected` сохраняются. Откат миграции удаляет описания. Обновлённый сервер требует схему 20.
+
+- `GET` и `POST /api/v1/projects/{id}/variables` возвращают `description` и `has_value`. Создание принимает необязательное `description` до 1024 байт UTF-8. Ответы для защищённой записи опускают `value`.
+- `PATCH /api/v1/projects/{id}/variables/{variableID}` принимает `name`, `description` или оба поля. Операция не требует расшифровки и не записывает ciphertext. Имя остаётся уникальным в проекте.
+- `PUT /api/v1/projects/{id}/variables/{variableID}/value` требует `value` и заменяет только значение. Для секрета оно шифруется заново. Обе операции требуют сессию, CSRF и право записи, ограничивают запись проектом и добавляют событие аудита в одной транзакции с изменением.
+- Обычное значение допускает LF и CRLF. API и сервер передают текст как есть. Ограничения на размер и защищённые значения сохранены.
+- Во время аудита обнаружено, что раннер v3 берёт ссылки `secrets.NAME` из объединённого окружения. Исправление контракта требует согласованного изменения выдачи секретов и протокола раннера. Файловые секреты и новые правила доступа относятся к следующему этапу.

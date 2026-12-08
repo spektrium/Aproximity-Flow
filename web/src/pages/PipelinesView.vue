@@ -39,6 +39,8 @@ const explicit = computed(() => allProjects.value.find(project => project.id ===
 const projects = computed(() => allProjects.value.filter(project => project.organization_id === (explicit.value?.organization_id ?? workspace.selected)))
 const project = computed(() => explicit.value ?? projects.value[0])
 const writable = computed(() => Boolean(project.value && (canManage(project.value.role) || project.value.role === 'write')))
+const showConfigurations = computed(() => route.hash !== '#runs')
+const showRuns = computed(() => route.hash !== '#configurations')
 const status = computed(() => options.find(item => item === route.query.status) ?? '')
 const search = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
 const visible = computed(() => {
@@ -48,7 +50,7 @@ const visible = computed(() => {
       || (status.value === 'running' && ['created', 'queued', 'running'].includes(run.status))
       || (status.value === 'failed' && run.status === 'failed')
       || (status.value === 'manual' && (run.status === 'blocked' || run.jobs.some(job => job.status === 'manual')))
-    return matchesStatus && (!keyword || [String(run.number), run.sha, run.name].some(value => value?.toLowerCase().includes(keyword)))
+    return matchesStatus && (!keyword || [String(run.number), run.sha, run.name, run.ref].some(value => value?.toLowerCase().includes(keyword)))
   })
 })
 let revision = 0
@@ -61,7 +63,7 @@ watch(() => project.value?.id, () => {
   void refresh()
 })
 watch(() => workspace.selected, (id, previous) => {
-  if (previous && explicit.value && explicit.value.organization_id !== id) changeFilter('project', '')
+  if (previous && explicit.value && explicit.value.organization_id !== id && route.name === 'pipelines') changeFilter('project', '')
 })
 
 async function loadProjects() {
@@ -160,7 +162,7 @@ async function started(id: string) {
     >
       <header class="page-head">
         <div>
-          <h1>{{ t('engine.title') }}</h1><p class="summary">
+          <h1>{{ t(showRuns && showConfigurations ? 'engine.title' : showRuns ? 'polish.projectSections.runs' : 'polish.projectSections.configurations') }}</h1><p class="summary">
             {{ t('engine.summary') }}
           </p>
         </div>
@@ -242,7 +244,10 @@ async function started(id: string) {
             </option>
           </select>
         </div>
-        <section class="card definition-card">
+        <section
+          v-if="showConfigurations"
+          class="card definition-card"
+        >
           <header class="definition-head">
             <div>
               <h2>{{ t('engine.launch.definitions') }}</h2>
@@ -331,6 +336,7 @@ async function started(id: string) {
                   <td>
                     <AppButton
                       v-if="writable && !item.missing"
+                      size="sm"
                       variant="secondary"
                       :disabled="pending"
                       @click="toggleDefinition(item)"
@@ -349,8 +355,8 @@ async function started(id: string) {
         </section>
         <SkeletonBlock v-if="loading" />
         <div
-          v-else
-          class="pipeline-panel table-wrap"
+          v-else-if="showRuns"
+          class="pipeline-panel table-wrap pipeline-history"
         >
           <table
             v-if="visible.length"
@@ -385,11 +391,20 @@ async function started(id: string) {
                   >#{{ run.number }}</RouterLink><strong
                     v-if="run.name"
                     class="pipeline-list-name"
+                    :title="run.name"
                   >{{ run.name }}</strong>
                 </td>
                 <td><StatusBadge :status="run.status" /></td>
-                <td class="mono">
+                <td
+                  class="mono"
+                  :title="run.sha"
+                >
                   {{ run.sha?.slice(0, 8) || '—' }}
+                  <span
+                    v-if="run.ref"
+                    class="pipeline-list-ref"
+                    :title="run.ref"
+                  >{{ run.ref.replace(/^refs\/(heads|tags)\//, '') }}</span>
                 </td>
                 <td>{{ run.jobs.length }}</td>
                 <td>{{ formatDuration(elapsedSeconds(run.created_at, run.finished_at), locale) }}</td>

@@ -32,24 +32,26 @@ watch(() => props.job.id, async (id, _, onCleanup) => {
     const result = await jobContext(id)
     if (current && result.status === 200) context.value = result.body
   } catch {
-    context.value = null
+    if (current) context.value = null
   }
 }, { immediate: true })
 
 watch(() => props.job.attempts, attempts => {
   if (!attempts.some(item => item.id === attemptID.value)) attemptID.value = attempts.at(-1)?.id ?? ''
 }, { immediate: true })
-watch([tab, () => props.job.id, () => props.projectId], async ([active, id, project], _, onCleanup) => {
+watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id, project], _, onCleanup) => {
   if (active !== 'artifacts') return
+  files.value = []
+  failed.value = false
+  loading.value = false
+  if (!id) return
   let current = true
   onCleanup(() => { current = false })
   loading.value = true
-  failed.value = false
-  files.value = []
   try {
     const response = await listArtifacts(project)
     if (!current) return
-    if (response.status === 200) files.value = response.body.items.filter(file => file.job_id === id)
+    if (response.status === 200) files.value = response.body.items.filter(file => file.attempt_id === id)
     else failed.value = true
   } catch {
     if (current) failed.value = true
@@ -63,8 +65,10 @@ watch([tab, () => props.job.id, () => props.projectId], async ([active, id, proj
   <section class="pipeline-panel job-inspector">
     <header class="inspector-heading">
       <div class="inspector-identity">
-        <h2>{{ job.name }}</h2>
-        <StatusBadge :status="job.status" />
+        <h2 :title="job.name">
+          {{ job.name }}
+        </h2>
+        <StatusBadge :status="attempt?.status ?? job.status" />
       </div>
       <span class="inspector-duration caption"><AppIcon
         name="clock"
@@ -73,11 +77,11 @@ watch([tab, () => props.job.id, () => props.projectId], async ([active, id, proj
       <span
         v-if="attempt?.runner"
         class="inspector-runner caption"
-        :title="t('redesign.runner')"
+        :title="attempt.runner"
       ><AppIcon
         name="runners"
         :size="13"
-      />{{ attempt.runner }}</span>
+      /><span>{{ attempt.runner }}</span></span>
       <label
         v-if="job.attempts.length"
         class="attempt-control"
@@ -94,29 +98,34 @@ watch([tab, () => props.job.id, () => props.projectId], async ([active, id, proj
           >#{{ item.number }} · {{ t(`engine.state.${item.status}`) }}</option>
         </select>
       </label>
-      <IconButton
-        v-if="writable && job.status === 'manual'"
-        icon="play"
-        :disabled="pending"
-        :label="t('engine.play')"
-        @click="emit('play', job.id)"
-      />
-      <IconButton
-        v-if="writable && ['failed', 'unknown', 'canceled'].includes(job.status)"
-        icon="refresh"
-        :disabled="pending"
-        :label="t('engine.retry')"
-        @click="emit('retry', job.id)"
-      />
-      <RouterLink
-        class="icon-button"
-        :to="{ name: 'job', params: { id: job.id } }"
-        :aria-label="t('redesign.openJob')"
-        :title="t('redesign.openJob')"
-      ><AppIcon
-        name="external"
-        :size="15"
-      /></RouterLink>
+      <div class="inspector-actions">
+        <IconButton
+          v-if="writable && job.status === 'manual'"
+          size="sm"
+          icon="play"
+          :disabled="pending"
+          :label="t('engine.play')"
+          @click="emit('play', job.id)"
+        />
+        <IconButton
+          v-if="writable && ['failed', 'unknown', 'canceled'].includes(job.status)"
+          size="sm"
+          icon="refresh"
+          :disabled="pending"
+          :label="t('engine.retry')"
+          @click="emit('retry', job.id)"
+        />
+        <RouterLink
+          class="icon-button"
+          data-size="sm"
+          :to="{ name: 'job', params: { id: job.id }, query: { attempt: attempt?.id, project: projectId } }"
+          :aria-label="t('redesign.openJob')"
+          :title="t('redesign.openJob')"
+        ><AppIcon
+          name="external"
+          :size="15"
+        /></RouterLink>
+      </div>
     </header>
     <TabsRoot
       v-model="tab"
@@ -143,6 +152,7 @@ watch([tab, () => props.job.id, () => props.projectId], async ([active, id, proj
         <LogPanel
           v-model:attempt-id="attemptID"
           :attempts="job.attempts"
+          :job-name="job.name"
           :show-attempt-selector="false"
         />
       </TabsContent>

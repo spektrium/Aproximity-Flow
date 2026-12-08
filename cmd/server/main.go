@@ -245,8 +245,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 20 {
-		log.Error("schema migration 00020 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 21 {
+		log.Error("schema migration 00021 is required", "schema_version", schemaVersion)
 		return 1
 	}
 

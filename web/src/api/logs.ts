@@ -32,8 +32,8 @@ export interface JobDetail {
   attempts: JobAttempt[]
 }
 
-export function readLogs(attemptID: string, after = 0) {
-  return getJSON<LogPage>(`/api/v1/attempts/${attemptID}/logs?after=${after}`)
+export function readLogs(attemptID: string, after = 0, signal?: AbortSignal) {
+  return getJSON<LogPage>(`/api/v1/attempts/${attemptID}/logs?after=${after}`, signal)
 }
 
 export function getJob(id: string) {

@@ -41,6 +41,16 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects', name: 'projects', component: ProjectsView },
   { path: '/projects/import', name: 'project-import', component: ImportProjectView },
   { path: '/projects/:id/settings', name: 'project-settings', component: ProjectSettingsView },
+  {
+    path: '/projects/:id/pipelines/variables', name: 'project-variables',
+    component: () => import('../pages/ProjectVariablesView.vue'),
+  },
+  ...['/projects/:id/settings/variables', '/projects/:id/variables'].map(path => ({ path, redirect: { name: 'project-variables' } })),
+  {
+    path: '/projects/:id/pipelines/secrets', name: 'project-secrets',
+    component: () => import('../pages/ProjectVariablesView.vue'),
+  },
+  ...['/projects/:id/settings/secrets', '/projects/:id/secrets'].map(path => ({ path, redirect: { name: 'project-secrets' } })),
   { path: '/configuration', name: 'configuration', component: ConfigurationView },
   { path: '/modules', name: 'modules', component: ModulesView },
   { path: '/pipelines', name: 'pipelines', component: PipelinesView },
@@ -56,5 +66,14 @@ export const routes: RouteRecordRaw[] = [
 ]
 
 export function createAppRouter(history = createWebHistory()) {
-  return createRouter({ history, routes })
+  const router = createRouter({ history, routes })
+  router.beforeEach(to => {
+    if (to.name !== 'project-settings') return
+    const section = to.query.tab ?? to.hash.slice(1)
+    if (section !== 'variables' && section !== 'secrets') return
+    const query = { ...to.query }
+    delete query.tab
+    return { name: section === 'variables' ? 'project-variables' : 'project-secrets', params: to.params, query, replace: true }
+  })
+  return router
 }

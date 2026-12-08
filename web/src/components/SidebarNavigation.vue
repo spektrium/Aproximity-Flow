@@ -14,11 +14,11 @@ const route = useRoute()
 const session = useSessionStore()
 const workspace = useWorkspaceStore()
 const directProject = ref<Project>()
-const project = computed(() => props.project ?? directProject.value)
+const project = computed(() => projectID.value ? directProject.value : props.project)
 const storedKey = 'aflow.navigation.groups'
 const defaults: Record<string, boolean> = {
   workspace: true, cicd: true, infrastructure: true, administration: true,
-  pipelines: true, configuration: false, runners: false, integrations: false, access: true, settings: false,
+  projectPipelines: true, pipelines: true, configuration: false, runners: false, integrations: false, access: true, settings: false,
 }
 function readExpanded() {
   try {
@@ -32,7 +32,12 @@ function readExpanded() {
   return defaults
 }
 const expanded = ref(readExpanded())
-const projectID = computed(() => route.name === 'project-settings' ? String(route.params.id) : typeof route.query.project === 'string' ? route.query.project : '')
+const projectRoute = computed(() => ['project-settings', 'project-variables', 'project-secrets'].includes(String(route.name)))
+const projectID = computed(() => projectRoute.value ? String(route.params.id) : ['pipelines', 'job'].includes(String(route.name)) && typeof route.query.project === 'string' ? route.query.project : '')
+const projectPipelineRoute = computed(() => ['project-variables', 'project-secrets', 'pipeline', 'job'].includes(String(route.name)) || (route.name === 'pipelines' && !!projectID.value))
+watch(() => route.fullPath, () => {
+  if (projectPipelineRoute.value) expanded.value.projectPipelines = true
+}, { immediate: true })
 watch([projectID, () => session.user?.id], async ([id, userID], _, onCleanup) => {
   directProject.value = undefined
   if (!id || !userID) return
@@ -64,7 +69,7 @@ const groups = computed(() => {
     label: t(`dashboard.filters.${filter}`),
     icon: filter === 'all' ? 'list' : filter === 'running' ? 'clock' : filter === 'failed' ? 'close' : 'play',
     to: { name: 'pipelines', query: { project: typeof route.query.project === 'string' ? route.query.project : undefined, status: filter === 'all' ? undefined : filter } },
-    active: pipeline && (route.name === 'pipelines' ? selectedFilter === filter : filter === 'all'),
+    active: pipeline && !projectID.value && !props.project && (route.name === 'pipelines' ? selectedFilter === filter : filter === 'all'),
   }))
   const items = (group: string, children: NavItem[]) => ({
     id: group, label: t(`shell.groups.${group}`), children, active: children.some(item => item.active),
@@ -72,7 +77,7 @@ const groups = computed(() => {
   return [
     items('workspace', [
       path('dashboard', t('dashboard.title'), 'dashboard', '/'),
-      path('projects', t('nav.projects'), 'folder', '/projects', route.path === '/projects' || route.name === 'project-settings'),
+      path('projects', t('nav.projects'), 'folder', '/projects', route.path === '/projects'),
       ...(workspace.organizations.some(org => canManage(org.role)) ? [path('import', t('git.importTitle'), 'plus', '/projects/import', route.name === 'project-import')] : []),
     ]),
     items('cicd', [
@@ -138,13 +143,45 @@ function toggle(id: string) {
         <AppIcon name="folder" /><strong :title="project.name">{{ project.name }}</strong>
       </div>
       <div class="nav-branch">
-        <RouterLink
-          class="nav-link"
-          :to="{ name: 'pipelines', query: { project: project.id } }"
-          :aria-current="route.name === 'pipelines' && route.query.project === project.id ? 'page' : undefined"
+        <button
+          type="button"
+          class="nav-link section-toggle"
+          :data-active="projectPipelineRoute"
+          :aria-expanded="!compact && expanded.projectPipelines"
+          aria-controls="sidebar-project-pipelines"
+          :title="t('polish.projectPipelines')"
+          @click="toggle('projectPipelines')"
         >
-          <AppIcon name="pipeline" /><span>{{ t('polish.projectPipelines') }}</span>
-        </RouterLink>
+          <AppIcon name="pipeline" /><span class="nav-text">{{ t('polish.projectPipelines') }}</span><AppIcon
+            name="down"
+            class="nav-caret"
+            :size="13"
+          />
+        </button>
+        <div
+          v-show="!compact && expanded.projectPipelines"
+          id="sidebar-project-pipelines"
+          class="nav-branch"
+        >
+          <RouterLink
+            v-for="sectionName in ['runs', 'configurations']"
+            :key="sectionName"
+            class="nav-link"
+            :to="{ name: 'pipelines', query: { project: project.id }, hash: '#' + sectionName }"
+            :aria-current="route.name === 'pipelines' && (route.hash || '#runs') === '#' + sectionName ? 'page' : undefined"
+          >
+            <AppIcon :name="sectionName === 'runs' ? 'list' : 'file'" /><span>{{ t('polish.projectSections.' + sectionName) }}</span>
+          </RouterLink>
+          <RouterLink
+            v-for="sectionName in ['variables', 'secrets']"
+            :key="sectionName"
+            class="nav-link"
+            :to="{ name: 'project-' + sectionName, params: { id: project.id } }"
+            :aria-current="route.name === 'project-' + sectionName ? 'page' : undefined"
+          >
+            <AppIcon :name="sectionName === 'variables' ? 'code' : 'key'" /><span>{{ t(sectionName === 'variables' ? 'variables.title' : 'variables.secrets') }}</span>
+          </RouterLink>
+        </div>
         <RouterLink
           class="nav-link"
           :to="{ name: 'project-settings', params: { id: project.id } }"

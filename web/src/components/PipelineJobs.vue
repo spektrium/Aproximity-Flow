@@ -93,7 +93,10 @@ function act(action: string, id: string) {
           @click="$emit('select', job.id)"
         >
           <StatusIcon :status="job.status" />
-          <span class="job-row-name">{{ job.name }}</span>
+          <span
+            class="job-row-name"
+            :title="job.name"
+          >{{ job.name }}</span>
           <small
             v-if="job.status === 'manual'"
             class="job-row-manual"
@@ -101,6 +104,7 @@ function act(action: string, id: string) {
           <small v-else>{{ duration(job) }}</small>
         </button>
         <ActionMenu
+          size="sm"
           :label="t('polish.jobActions', { job: job.name })"
           :items="actions(job)"
           @select="act($event, job.id)"

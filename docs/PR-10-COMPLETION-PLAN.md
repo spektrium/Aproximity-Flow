@@ -16,7 +16,7 @@
 ## Definition of done **before merge** (release blockers)
 
 - [ ] CI green at final HEAD: Go unit/race/integration, frontend typecheck/lint/tests/build and relevant browser tests.
-- [ ] Schema 20 migration works on fresh PostgreSQL and a copy of pre-PR DB; backup/restore and rollback strategy documented (do not assume safe down migration).
+- [ ] Schema 21 migration works on fresh PostgreSQL and a copy of pre-PR DB; backup/restore and rollback strategy documented (do not assume safe down migration).
 - [ ] Service containers work with PostgreSQL/Redis, readiness, DNS aliases, isolated attempt resources, cleanup on success/fail/cancel/timeout and runner restart. **Private service image authentication** is completed if required for v0.3.0, or explicitly unsupported with a test and clear docs; never claim it works without evidence.
 - [ ] Network profile behavior and security boundaries are verified, including `restricted` failing closed and trusted Docker socket restrictions.
 - [ ] Queue leases/fencing/cancellation/reconnection and approval/lock flows have regression tests; uncertain external deployments never automatically replay.

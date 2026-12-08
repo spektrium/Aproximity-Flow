@@ -25,4 +25,4 @@ Protected refs, protected project variables, the PostgreSQL queue, leases, fenci
 
 ## Consequences
 
-Schema 20 is required. A runner that does not advertise `service_abi` 1 does not receive jobs with services or an internal network. Documents that do not use the new keys keep their digests.
+Schema 21 is required. A runner that does not advertise `service_abi` 1 does not receive jobs with services or an internal network. Documents that do not use the new keys keep their digests.
