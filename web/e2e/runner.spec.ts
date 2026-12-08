@@ -16,8 +16,11 @@ test('registers a runner, verifies the heartbeat and revokes it', async ({ page 
   await wizard.getByLabel('Name').fill(name)
   await wizard.getByLabel('Tags').fill('linux')
   await wizard.getByRole('button', { name: 'Continue' }).click()
-  await expect(wizard.getByLabel('Server URL')).toHaveValue(/^http:/)
-  await expect(wizard.getByText('This endpoint sends runner credentials over cleartext HTTP.')).toBeVisible()
+  const protocol = new URL(page.url()).protocol
+  await expect(wizard.getByLabel('Server URL')).toHaveValue(new RegExp(`^${protocol}`))
+  const cleartextWarning = wizard.getByText('This endpoint sends runner credentials over cleartext HTTP.')
+  if (protocol === 'http:') await expect(cleartextWarning).toBeVisible()
+  else await expect(cleartextWarning).toBeHidden()
   await screenshot(page, 'runner-connection.png')
   await wizard.getByRole('button', { name: 'Generate token' }).click()
   const token = wizard.locator('#enrollment-token')

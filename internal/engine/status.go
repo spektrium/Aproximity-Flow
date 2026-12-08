@@ -21,6 +21,7 @@ func PipelineStatus(jobs []JobFact, cancelRequested bool) string {
 	unknown := false
 	requiredFailed := false
 	blockingManual := false
+	waiting := false
 	for _, job := range jobs {
 		switch job.Status {
 		case "leased", "running":
@@ -31,14 +32,16 @@ func PipelineStatus(jobs []JobFact, cancelRequested bool) string {
 			pending = true
 		case "unknown":
 			unknown = true
-		case "failed":
+		case "failed", "approval_rejected", "approval_expired":
 			if !job.AllowFailure {
 				requiredFailed = true
 			}
-		case "manual":
-			if job.Manual && !job.Optional {
+		case "manual", "awaiting_approval":
+			if !job.Optional {
 				blockingManual = true
 			}
+		case "waiting_lock":
+			waiting = true
 		}
 	}
 	switch {
@@ -52,7 +55,7 @@ func PipelineStatus(jobs []JobFact, cancelRequested bool) string {
 		return "canceled"
 	case requiredFailed:
 		return "failed"
-	case blockingManual:
+	case waiting, blockingManual:
 		return "blocked"
 	case pending:
 		return "queued"

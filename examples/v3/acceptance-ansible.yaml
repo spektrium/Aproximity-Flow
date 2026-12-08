@@ -1,0 +1,33 @@
+# Supported Ansible steps. There is no syntax-check keyword.
+# ansible.lint is the read-only check. check: true is ansible-playbook --check.
+# A later playbook step without check is the apply. It is not safe to retry.
+# The environment name does not approve the run. Approval is an environment policy.
+# This file compiles. It was not executed against an inventory.
+version: 3
+name: ansible
+jobs:
+  configure:
+    image: alpine:3.22
+    environment: production
+    concurrency: production
+    steps:
+      - name: Lint
+        uses: ansible.lint@1
+        with:
+          playbook: site.yml
+      - name: Inventory
+        uses: ansible.inventory@1
+        with:
+          inventory: hosts.ini
+      - name: Check
+        uses: ansible.playbook@1
+        with:
+          playbook: site.yml
+          inventory: hosts.ini
+          check: true
+          diff: true
+      - name: Apply
+        uses: ansible.playbook@1
+        with:
+          playbook: site.yml
+          inventory: hosts.ini

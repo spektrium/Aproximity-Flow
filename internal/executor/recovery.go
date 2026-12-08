@@ -94,6 +94,9 @@ func (d Docker) Launch(ctx context.Context, owner Ownership, spec Spec) (possibl
 			return false, err
 		}
 	}
+	if err := d.PrepareServices(ctx, owner, &spec); err != nil {
+		return false, err
+	}
 	for _, file := range spec.Files {
 		if file.From != "" {
 			source, err := os.Open(file.From)
@@ -204,6 +207,18 @@ func (d Docker) Stop(ctx context.Context, owner Ownership) (*Container, error) {
 			return nil, err
 		}
 	}
+	raw, err := d.output(ctx, "container", "ls", "--filter", "label=aflow.attempt="+owner.Attempt.String(), "--filter", "label=aflow.resource=service", "--format", "{{.Names}}")
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range strings.Fields(string(raw)) {
+		if err := d.ownedService(ctx, owner, name); err != nil {
+			return nil, err
+		}
+		if err := d.exec(ctx, "stop", "--time", "10", name); err != nil {
+			return nil, err
+		}
+	}
 	return d.Inspect(ctx, owner)
 }
 
@@ -223,6 +238,9 @@ func (d Docker) CleanupOwned(ctx context.Context, owner Ownership) error {
 		if err := d.exec(ctx, "container", "rm", container.ID); err != nil {
 			return err
 		}
+	}
+	if err := d.CleanupServices(ctx, owner); err != nil {
+		return err
 	}
 	volume, err := d.volumeExists(ctx, owner)
 	if err != nil || !volume {

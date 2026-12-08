@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import type { JobRun } from '../api/engine'
 import { listArtifacts, type ArtifactFile } from '../api/artifacts'
+import { jobContext, type JobContext } from '../api/deployments'
 import { formatDuration, formatStamp, runningDuration } from '../composables/runTime'
 import AppIcon from './AppIcon.vue'
 import IconButton from './IconButton.vue'
@@ -21,6 +22,19 @@ const duration = computed(() => formatDuration(runningDuration(attempt.value?.cr
 const files = ref<ArtifactFile[]>([])
 const loading = ref(false)
 const failed = ref(false)
+const context = ref<JobContext | null>(null)
+
+watch(() => props.job.id, async (id, _, onCleanup) => {
+  context.value = null
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const result = await jobContext(id)
+    if (current && result.status === 200) context.value = result.body
+  } catch {
+    if (current) context.value = null
+  }
+}, { immediate: true })
 
 watch(() => props.job.attempts, attempts => {
   if (!attempts.some(item => item.id === attemptID.value)) attemptID.value = attempts.at(-1)?.id ?? ''
@@ -184,6 +198,24 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           </div>
           <div v-if="attempt?.finished_at">
             <dt>{{ t('engine.finished') }}</dt><dd>{{ formatStamp(attempt.finished_at, locale) }}</dd>
+          </div>
+          <div v-if="context?.environment">
+            <dt>{{ t('deployments.title') }}</dt><dd>{{ context.environment }}</dd>
+          </div>
+          <div v-if="context?.network">
+            <dt>{{ t('deployments.network') }}</dt><dd>{{ context.network }} · {{ context.network_enforced || 'runner' }}</dd>
+          </div>
+          <div v-if="context?.approval">
+            <dt>{{ t('deployments.approvals') }}</dt><dd>{{ context.approval.status }}</dd>
+          </div>
+          <div v-if="context?.deployment">
+            <dt>{{ t('deployments.result') }}</dt><dd>{{ context.deployment.result }} · {{ context.deployment.health }}</dd>
+          </div>
+          <div v-if="context && Array.isArray(context.services) && context.services.length">
+            <dt>{{ t('polish.steps') }}</dt><dd>{{ context.services.length }}</dd>
+          </div>
+          <div v-if="context?.reason">
+            <dt>{{ t('deployments.health') }}</dt><dd>{{ context.reason }}</dd>
           </div>
         </dl>
       </TabsContent>

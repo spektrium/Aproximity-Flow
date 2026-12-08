@@ -92,7 +92,7 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	if listed.Code != http.StatusOK || strings.Contains(listed.Body.String(), "supersecretvalue") || !strings.Contains(listed.Body.String(), "blue") {
 		t.Fatalf("list %d %s", listed.Code, listed.Body.String())
 	}
-	// Run the additive migration against rows made by the preceding schema.
+	// Reapply the latest migration and verify that it preserves existing variables.
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}

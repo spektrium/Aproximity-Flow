@@ -33,11 +33,13 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Group(func(protected chi.Router) {
 		protected.Use(h.requireSession)
 		protected.Get("/projects/{id}/artifacts", h.list)
+		protected.Get("/instance/storage", h.storage)
 		protected.Get("/artifacts/{id}", h.download)
 		protected.Get("/projects/{id}/caches/{name}", h.cache)
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
 			write.Delete("/artifacts/{id}", h.delete)
+			write.Post("/instance/storage/migrate", h.migrate)
 			write.Put("/projects/{id}/caches/{name}", h.putCache)
 		})
 	})
@@ -47,6 +49,54 @@ func (h *Handler) Mount(r chi.Router) {
 func (h *Handler) MountProtocol(r chi.Router) {
 	r.Post("/runner/v1/artifacts", h.upload)
 	r.Get("/runner/v1/artifacts/{id}", h.runnerDownload)
+}
+
+func (h *Handler) storage(w http.ResponseWriter, r *http.Request) {
+	backend := "local"
+	if h.Store != nil {
+		backend = h.Store.backend()
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"backend": backend})
+}
+
+func (h *Handler) migrate(w http.ResponseWriter, r *http.Request) {
+	user, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	if user.PlatformRole != "admin" {
+		httpx.WriteError(w, r, http.StatusForbidden, "forbidden", "You do not have permission for this action.")
+		return
+	}
+	var body struct {
+		DryRun bool `json:"dry_run"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+		return
+	}
+	report, err := h.Store.Migrate(r.Context(), body.DryRun)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, report)
+}
+
+func (h *Handler) user(w http.ResponseWriter, r *http.Request) (identity.User, bool) {
+	cookie, err := r.Cookie(identity.SessionCookie)
+	if err != nil || cookie.Value == "" {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
+		return identity.User{}, false
+	}
+	user, _, err := h.Store.Accounts.LookupSession(r.Context(), cookie.Value)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
+		return identity.User{}, false
+	}
+	return user, true
 }
 
 func (h *Handler) runnerDownload(w http.ResponseWriter, r *http.Request) {

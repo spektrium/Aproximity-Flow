@@ -484,7 +484,14 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 			continue
 		}
 		snapshot, err := s.Documents.StoredSnapshot(ctx, *item.SnapshotID)
-		if err != nil || compiler.AdmitWebhook(snapshot, meta.Ref) != "" {
+		if err != nil {
+			continue
+		}
+		var diff compiler.Diff
+		if len(meta.Diff) > 0 {
+			_ = json.Unmarshal(meta.Diff, &diff)
+		}
+		if compiler.AdmitDelivery(snapshot, meta.Ref, diff).Reason != "" {
 			continue
 		}
 		next := meta
@@ -569,13 +576,18 @@ func (s *Store) Publish(ctx context.Context, pipelineID uuid.UUID) {
 func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string, *uuid.UUID, engine.RunMeta, error) {
 	var payload struct {
 		After  string `json:"after"`
+		Before string `json:"before"`
 		Ref    string `json:"ref"`
+		Forced bool   `json:"forced"`
+		Size   int    `json:"size"`
 		Sender struct {
 			Login string `json:"login"`
 		} `json:"sender"`
 		Repository struct {
-			ID int64 `json:"id"`
+			ID       int64  `json:"id"`
+			FullName string `json:"full_name"`
 		} `json:"repository"`
+		Commits []pushCommit `json:"commits"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil || payload.Repository.ID == 0 {
 		return "", nil, engine.RunMeta{}, ErrInvalid
@@ -614,6 +626,14 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 	if len(payload.Sender.Login) <= 128 {
 		meta.Initiator = payload.Sender.Login
 	}
+	diff := diffFromPush(payload.Before, payload.After, payload.Forced, payload.Size, payload.Commits)
+	if !diff.Known {
+		owner, name := splitFullName(payload.Repository.FullName)
+		if resolved, err := s.compareDiff(ctx, conn, owner, name, payload.Before, payload.After); err == nil {
+			diff = resolved
+		}
+	}
+	meta.Diff = encodeDiff(diff)
 	return "accepted", &projectID, meta, nil
 }
 

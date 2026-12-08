@@ -18,6 +18,7 @@ const known: Record<string, string> = {
   '/admin/integrations/new': 'integrations',
   '/projects/import': 'integrations',
   '/admin/distribution': 'runner.distribution',
+  '/admin/infrastructure': 'deployments',
   '/admin/users': 'identity',
   '/admin/audit': 'audit',
   '/admin/features': 'platform.features',

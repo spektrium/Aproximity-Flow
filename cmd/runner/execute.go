@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -212,6 +213,13 @@ func runAgent(signalCtx context.Context, cfg configFile, stderr io.Writer) error
 	return nil
 }
 
+func servicePids(value int) string {
+	if value <= 0 {
+		return ""
+	}
+	return strconv.Itoa(value)
+}
+
 func (p *protocol) heartbeat(ctx context.Context, draining bool) (time.Duration, error) {
 	healthy := dockerHealthy(ctx)
 	requestCtx, stop := context.WithTimeout(ctx, 5*time.Second)
@@ -228,6 +236,7 @@ func (p *protocol) heartbeat(ctx context.Context, draining bool) (time.Duration,
 	if p.advertiseABI.Load() {
 		body["module_abi"] = 1
 	}
+	body["service_abi"] = 1
 	err := p.call(requestCtx, "heartbeat", nil, body, true, uuid.Nil, &info)
 	if err == nil && info.ModuleABIMax >= 1 {
 		p.advertiseABI.Store(true)
@@ -400,19 +409,71 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		rec.Deadline = time.Now().Add(time.Duration(grant.TimeoutSeconds) * time.Second)
 		prepareCtx, stopPrepare := context.WithDeadline(runCtx, rec.Deadline)
 		defer stopPrepare()
-		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret, Hold: grant.Language == "3"}
-		if grant.Language != "3" {
-			for _, step := range grant.Steps {
-				spec.Steps = append(spec.Steps, executor.Step{Name: step.Name, Run: step.Run})
-			}
-		}
-		rec.Artifacts = append([]string{}, grant.Artifacts...)
 		var downloadedFiles []string
 		defer func() {
 			for _, name := range downloadedFiles {
 				os.Remove(name)
 			}
 		}()
+		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret, Hold: grant.Language == "3", NetworkMode: grant.NetworkEnforced, DNS: append([]string{}, grant.DNS...)}
+		for _, service := range grant.Services {
+			timeout := time.Duration(service.StartupTimeout) * time.Second
+			spec.Services = append(spec.Services, executor.Service{
+				Name: service.Name, Image: service.Image, Env: service.Env, Command: service.Command, Entrypoint: service.Entrypoint,
+				HealthCommand: service.HealthCommand, StartupTimeout: timeout, CPUs: service.CPUs, Memory: service.Memory,
+				Pids: servicePids(service.Pids), Aliases: service.Aliases,
+			})
+		}
+		if grant.JobCA != "" {
+			ca, err := os.CreateTemp("", "aflow-ca-*")
+			if err != nil {
+				return errors.New("could not store the job CA bundle")
+			}
+			if _, err := ca.WriteString(grant.JobCA); err != nil {
+				ca.Close()
+				return errors.New("could not store the job CA bundle")
+			}
+			ca.Close()
+			downloadedFiles = append(downloadedFiles, ca.Name())
+			spec.CAPath = ca.Name()
+			if spec.Env == nil {
+				spec.Env = map[string]string{}
+			}
+			for _, key := range []string{"SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO", "CURL_CA_BUNDLE"} {
+				if _, exists := spec.Env[key]; !exists {
+					spec.Env[key] = "/etc/ssl/aflow-ca.pem"
+				}
+			}
+		}
+		if grant.KnownHosts != "" {
+			hosts, err := os.CreateTemp("", "aflow-known-hosts-*")
+			if err != nil {
+				return errors.New("could not store SSH known hosts")
+			}
+			if _, err := hosts.WriteString(grant.KnownHosts); err != nil {
+				hosts.Close()
+				return errors.New("could not store SSH known hosts")
+			}
+			hosts.Close()
+			downloadedFiles = append(downloadedFiles, hosts.Name())
+			spec.KnownHosts = hosts.Name()
+		}
+		if spec.Env == nil {
+			spec.Env = map[string]string{}
+		}
+		for key, value := range map[string]string{"HTTP_PROXY": grant.HTTPProxy, "HTTPS_PROXY": grant.HTTPSProxy, "NO_PROXY": grant.NoProxy} {
+			if value != "" {
+				if _, exists := spec.Env[key]; !exists {
+					spec.Env[key] = value
+				}
+			}
+		}
+		if grant.Language != "3" {
+			for _, step := range grant.Steps {
+				spec.Steps = append(spec.Steps, executor.Step{Name: step.Name, Run: step.Run})
+			}
+		}
+		rec.Artifacts = append([]string{}, grant.Artifacts...)
 		for _, file := range grant.Files {
 			downloaded, err := os.CreateTemp("", "aflow-artifact-*")
 			if err != nil {

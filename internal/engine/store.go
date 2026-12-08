@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/deploy"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/runnerauth"
 )
@@ -36,7 +37,9 @@ type Store struct {
 	Contains func(ctx context.Context, projectID uuid.UUID, ref, sha string) (bool, error)
 	// Documents stores pipeline definitions. ReadFile reads one path at a commit.
 	Documents *compiler.Store
-	ReadFile  func(ctx context.Context, projectID uuid.UUID, sha, path string) (string, error)
+	// Deploy applies environment, approval, and lock policy inside the queue transaction.
+	Deploy   *deploy.Service
+	ReadFile func(ctx context.Context, projectID uuid.UUID, sha, path string) (string, error)
 	// ScheduleFault runs inside the schedule transaction after the occurrence is reserved
 	// and before the run is inserted. A returned error rolls the reservation back.
 	ScheduleFault func(context.Context) error
@@ -106,31 +109,39 @@ type Attempt struct {
 
 // Grant is the work a runner acquired.
 type Grant struct {
-	InstanceID            uuid.UUID         `json:"instance_id"`
-	RunnerID              uuid.UUID         `json:"runner_id"`
-	AttemptID             uuid.UUID         `json:"attempt_id"`
-	LeaseID               uuid.UUID         `json:"lease_id"`
-	JobID                 uuid.UUID         `json:"job_id"`
-	JobName               string            `json:"job_name"`
-	PipelineID            uuid.UUID         `json:"pipeline_id"`
-	FencingEpoch          int64             `json:"fencing_epoch"`
-	ExpiresAt             time.Time         `json:"expires_at"`
-	Image                 string            `json:"image"`
-	Steps                 []compiler.Step   `json:"steps"`
-	TimeoutSeconds        int               `json:"timeout_seconds"`
-	Repository            string            `json:"repository,omitempty"`
-	SHA                   string            `json:"sha,omitempty"`
-	Env                   map[string]string `json:"env,omitempty"`
-	Artifacts             []string          `json:"artifacts,omitempty"`
-	Files                 []GrantFile       `json:"files,omitempty"`
-	UseDocker             bool              `json:"use_docker,omitempty"`
-	CheckoutUser          string            `json:"checkout_user,omitempty"`
-	CheckoutSecret        string            `json:"checkout_secret,omitempty"`
-	Language              string            `json:"language,omitempty"`
-	JobEnv                map[string]string `json:"job_env,omitempty"`
-	Shell                 string            `json:"shell,omitempty"`
-	FinallyTimeoutSeconds int               `json:"finally_timeout_seconds,omitempty"`
-	Locked                []string          `json:"locked,omitempty"`
+	InstanceID            uuid.UUID          `json:"instance_id"`
+	RunnerID              uuid.UUID          `json:"runner_id"`
+	AttemptID             uuid.UUID          `json:"attempt_id"`
+	LeaseID               uuid.UUID          `json:"lease_id"`
+	JobID                 uuid.UUID          `json:"job_id"`
+	JobName               string             `json:"job_name"`
+	PipelineID            uuid.UUID          `json:"pipeline_id"`
+	FencingEpoch          int64              `json:"fencing_epoch"`
+	ExpiresAt             time.Time          `json:"expires_at"`
+	Image                 string             `json:"image"`
+	Steps                 []compiler.Step    `json:"steps"`
+	TimeoutSeconds        int                `json:"timeout_seconds"`
+	Repository            string             `json:"repository,omitempty"`
+	SHA                   string             `json:"sha,omitempty"`
+	Env                   map[string]string  `json:"env,omitempty"`
+	Artifacts             []string           `json:"artifacts,omitempty"`
+	Files                 []GrantFile        `json:"files,omitempty"`
+	UseDocker             bool               `json:"use_docker,omitempty"`
+	CheckoutUser          string             `json:"checkout_user,omitempty"`
+	CheckoutSecret        string             `json:"checkout_secret,omitempty"`
+	Language              string             `json:"language,omitempty"`
+	JobEnv                map[string]string  `json:"job_env,omitempty"`
+	Shell                 string             `json:"shell,omitempty"`
+	FinallyTimeoutSeconds int                `json:"finally_timeout_seconds,omitempty"`
+	Locked                []string           `json:"locked,omitempty"`
+	Services              []compiler.Service `json:"services,omitempty"`
+	NetworkEnforced       string             `json:"network_enforced,omitempty"`
+	JobCA                 string             `json:"job_ca,omitempty"`
+	HTTPProxy             string             `json:"http_proxy,omitempty"`
+	HTTPSProxy            string             `json:"https_proxy,omitempty"`
+	NoProxy               string             `json:"no_proxy,omitempty"`
+	DNS                   []string           `json:"dns,omitempty"`
+	KnownHosts            string             `json:"known_hosts,omitempty"`
 }
 
 // GrantFile is one artifact from a needed job. Dotenv marks a KEY=VALUE file.
@@ -172,6 +183,10 @@ type RunMeta struct {
 	OriginalTrigger    string
 	DefinitionID       uuid.UUID
 	occurrence         *scheduleOccurrence
+	// Diff is the resolved path-filter evidence. The pipeline file does not supply it.
+	Diff json.RawMessage
+	// RollbackOf links a new run to the deployment it is asked to replace.
+	RollbackOf uuid.UUID
 }
 
 // Runner is a queue consumer for one organization. It does not execute containers.
@@ -197,6 +212,7 @@ type Runner struct {
 	Capacity          string     `json:"capacity_state,omitempty"`
 	Protocol          int        `json:"protocol_version,omitempty"`
 	ModuleABI         int        `json:"module_abi,omitempty"`
+	ServiceABI        int        `json:"service_abi,omitempty"`
 	ActiveAttempts    *int       `json:"active_attempts,omitempty"`
 	AvailableSlots    *int       `json:"available_slots,omitempty"`
 	ServerEndpoint    string     `json:"server_endpoint,omitempty"`
@@ -423,8 +439,15 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 				snapshot = resolved
 			}
 		}
+		var diff compiler.Diff
+		if len(meta.Diff) > 0 {
+			if err := json.Unmarshal(meta.Diff, &diff); err != nil {
+				return err
+			}
+		}
+		admission := compiler.AdmitDelivery(snapshot, meta.Ref, diff)
 		if meta.Trigger == "webhook" {
-			if reason := compiler.AdmitWebhook(snapshot, meta.Ref); reason != "" {
+			if reason := admission.Reason; reason != "" {
 				tag, err := tx.Exec(ctx, `
 					INSERT INTO webhook_deliveries (id, integration_id, delivery_id, event, detail, pipeline_id, created_at)
 					VALUES ($1, $2, $3, 'push', $4, NULL, $5)
@@ -454,6 +477,27 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator, reason, protected, nullableUUID(meta.DefinitionID)); err != nil {
 			return err
+		}
+		if meta.RollbackOf != uuid.Nil {
+			if _, err := tx.Exec(ctx, `UPDATE pipeline_runs SET rollback_of = $2 WHERE id = $1`, runID, meta.RollbackOf); err != nil {
+				return err
+			}
+		}
+		if len(meta.Diff) > 0 || admission.Warning != "" {
+			recorded := meta.Diff
+			if len(recorded) == 0 {
+				recorded = []byte(`{}`)
+			}
+			var stored map[string]any
+			if json.Unmarshal(recorded, &stored) == nil && admission.Warning != "" {
+				stored["warning"] = admission.Warning
+				if encoded, err := json.Marshal(stored); err == nil {
+					recorded = encoded
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE pipeline_runs SET diff_resolution = $2::jsonb WHERE id = $1`, runID, string(recorded)); err != nil {
+				return err
+			}
 		}
 		trustResult := "denied"
 		if protected {
@@ -489,11 +533,36 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 				job.Steps = []compiler.Step{}
 			}
 			steps, _ := json.Marshal(job.Steps)
+			jobID := uuid.New()
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO job_runs (id, pipeline_id, name, stage, status, manual, optional, allow_failure, needs, tags, image, steps, timeout_seconds, protected, version, cancel_requested, created_at, finished_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12::jsonb, $13, $14, 1, false, $15, $16)`,
-				uuid.New(), runID, job.Name, job.Stage, status, job.Manual, job.Optional, job.AllowFailure, string(needs), string(tags), job.Image, string(steps), job.TimeoutSeconds, protected, now, finished); err != nil {
+				jobID, runID, job.Name, job.Stage, status, job.Manual, job.Optional, job.AllowFailure, string(needs), string(tags), job.Image, string(steps), job.TimeoutSeconds, protected, now, finished); err != nil {
 				return err
+			}
+			if s.Deploy != nil && status != "skipped" {
+				services, _ := json.Marshal(job.Services)
+				if err := s.Deploy.Bind(ctx, tx, deploy.Plan{
+					JobID: jobID, ProjectID: projectID, PipelineID: runID, Actor: actor, SnapshotID: snapshotID,
+					ActorRole: meta.ActorRole, JobName: job.Name, Image: job.Image, Environment: job.Environment,
+					Concurrency: job.Concurrency, Network: job.Network, Trigger: meta.Trigger, Ref: meta.Ref, SHA: meta.SHA,
+					Manual: job.Manual, RunProtected: protected, Steps: steps, Services: services, Changes: job.Changes,
+				}); err != nil {
+					return err
+				}
+				decided, err := s.Deploy.Place(ctx, tx, jobID, status)
+				if err != nil {
+					return err
+				}
+				if decided != status {
+					var decidedFinished *time.Time
+					if deploy.TerminalStatus(decided) {
+						decidedFinished = &now
+					}
+					if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = $2, finished_at = $3 WHERE id = $1`, jobID, decided, decidedFinished); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		if err := s.outbox(ctx, tx, runID, "pipeline.queued", now); err != nil {
@@ -605,8 +674,16 @@ func (s *Store) Play(ctx context.Context, actor, jobID uuid.UUID, requestID stri
 		if !satisfied(job, jobs) {
 			return ErrConflict
 		}
+		next := "queued"
+		if s.Deploy != nil {
+			decided, err := s.Deploy.Place(ctx, tx, job.ID, "queued")
+			if err != nil {
+				return err
+			}
+			next = decided
+		}
 		now := s.now()
-		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'queued', version = version + 1 WHERE id = $1 AND version = $2 AND status = 'manual'`, job.ID, job.Version)
+		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = $3, version = version + 1 WHERE id = $1 AND version = $2 AND status = 'manual'`, job.ID, job.Version, next)
 		if err != nil {
 			return err
 		}
@@ -632,12 +709,38 @@ func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID 
 			if !confirmUnknown {
 				return ErrConfirmUnknown
 			}
-		case "failed", "canceled":
+		case "failed", "canceled", "approval_rejected", "approval_expired":
 		default:
 			return ErrConflict
 		}
+		var protected bool
+		var projectID uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT j.protected, pr.project_id FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id WHERE j.id = $1`, job.ID).Scan(&protected, &projectID); err != nil {
+			return err
+		}
+		if protected {
+			project, err := s.Accounts.GetProject(ctx, actor, projectID)
+			if err != nil {
+				return err
+			}
+			if !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected) {
+				return identity.ErrForbidden
+			}
+		}
+		next := "queued"
+		if s.Deploy != nil {
+			decided, err := s.Deploy.Place(ctx, tx, job.ID, "queued")
+			if err != nil {
+				return err
+			}
+			next = decided
+		}
 		now := s.now()
-		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'queued', cancel_requested = false, finished_at = NULL, version = version + 1 WHERE id = $1 AND version = $2`, job.ID, job.Version)
+		var finished *time.Time
+		if deploy.TerminalStatus(next) {
+			finished = &now
+		}
+		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = $3, cancel_requested = false, finished_at = $4, version = version + 1 WHERE id = $1 AND version = $2`, job.ID, job.Version, next, finished)
 		if err != nil {
 			return err
 		}
@@ -722,6 +825,9 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			if err := s.fillGrant(ctx, tx, existing, runner); err != nil {
 				return err
 			}
+			if err := s.recheckLease(ctx, tx, existing, now); err != nil {
+				return err
+			}
 			grant = existing
 			return nil
 		}
@@ -743,7 +849,14 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		var pipelineID uuid.UUID
 		var name string
 		var version int
-		err = tx.QueryRow(ctx, `
+		// Skip a pipeline another claim already holds so a second server can take a different run.
+		// If every matching run is locked, wait: that run can still contain another queued job.
+		claimPipeline := func(skipLocked bool) error {
+			lock := "FOR UPDATE OF pr"
+			if skipLocked {
+				lock += " SKIP LOCKED"
+			}
+			return tx.QueryRow(ctx, `
 			SELECT pr.id
 			FROM pipeline_runs pr
 			JOIN projects p ON p.id = pr.project_id
@@ -755,10 +868,16 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 				AND j.protected = $3
 				`+runnerJobMatch("j", "pr")+`
 				`+runnerModuleMatch()+`
+				`+runnerServiceMatch("j")+`
 			)
 			ORDER BY pr.created_at, pr.id
-			FOR UPDATE OF pr
-			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected, runner.ModuleABI).Scan(&pipelineID)
+			`+lock+`
+			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI).Scan(&pipelineID)
+		}
+		err = claimPipeline(true)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = claimPipeline(false)
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -773,9 +892,10 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			AND j.protected = $3
 			`+runnerJobMatch("j", "pr")+`
 			`+runnerModuleMatch()+`
+			`+runnerServiceMatch("j")+`
 			ORDER BY j.created_at, j.name
-			FOR UPDATE OF j
-			LIMIT 1`, pipelineID, runner.Tags, runner.Protected, runner.ModuleABI).Scan(&jobID, &name, &version, &jobProtected)
+			FOR UPDATE OF j SKIP LOCKED
+			LIMIT 1`, pipelineID, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI).Scan(&jobID, &name, &version, &jobProtected)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -797,6 +917,20 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			return commitResult{err: errCollisionConsumed}
 		}
 		if err != nil {
+			return err
+		}
+		spec.JobID = jobID
+		if err := s.applyDeployment(ctx, tx, &spec); err != nil {
+			if errors.Is(err, deploy.ErrRevoked) || errors.Is(err, deploy.ErrForbidden) {
+				now = s.now()
+				if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', finished_at = $2, version = version + 1 WHERE id = $1 AND version = $3 AND status = 'queued'`, jobID, now, version); err != nil {
+					return err
+				}
+				if err := s.settle(ctx, tx, pipelineID, now); err != nil {
+					return err
+				}
+				return commitResult{err: errCollisionConsumed}
+			}
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'leased', version = version + 1 WHERE id = $1 AND version = $2 AND status = 'queued'`, jobID, version)
@@ -837,6 +971,11 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 				INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
 				VALUES ($1, NULL, 'engine.protected_grant', $2, 'ok', '', $3)`,
 				uuid.New(), attemptID.String(), now); err != nil {
+				return err
+			}
+		}
+		if s.Deploy != nil {
+			if err := s.Deploy.OpenDeployment(ctx, tx, jobID, attemptID); err != nil {
 				return err
 			}
 		}
@@ -885,7 +1024,10 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 		if err != nil || grant == nil {
 			return err
 		}
-		return s.fillGrant(ctx, tx, grant, runner)
+		if err := s.fillGrant(ctx, tx, grant, runner); err != nil {
+			return err
+		}
+		return s.recheckLease(ctx, tx, grant, s.now())
 	})
 	if err != nil || grant == nil {
 		return grant, err
@@ -917,6 +1059,17 @@ func (s *Store) Start(ctx context.Context, token string, attemptID uuid.UUID, ep
 				return err
 			}
 			return commitResult{ErrStale}
+		}
+		if s.Deploy != nil {
+			if _, err := s.Deploy.Credentials(ctx, tx, attempt.JobID); err != nil {
+				if errors.Is(err, deploy.ErrRevoked) || errors.Is(err, deploy.ErrForbidden) {
+					if err := s.finishLocked(ctx, tx, attempt, now, "failed"); err != nil {
+						return err
+					}
+					return commitResult{ErrStale}
+				}
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE job_attempts SET status = 'running' WHERE id = $1`, attempt.ID); err != nil {
 			return err
@@ -1003,6 +1156,11 @@ func (s *Store) finishLocked(ctx context.Context, tx pgx.Tx, attempt attemptRow,
 	if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = $2, finished_at = $3, version = version + 1 WHERE id = $1`, attempt.JobID, result, now); err != nil {
 		return err
 	}
+	if s.Deploy != nil {
+		if err := s.Deploy.Finish(ctx, tx, attempt.JobID, attempt.ID, result); err != nil {
+			return err
+		}
+	}
 	if err := s.settle(ctx, tx, attempt.PipelineID, now); err != nil {
 		return err
 	}
@@ -1059,6 +1217,11 @@ func (s *Store) lose(ctx context.Context, tx pgx.Tx, attempt attemptRow, now tim
 	}
 	if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'unknown', finished_at = $2, version = version + 1 WHERE id = $1`, attempt.JobID, now); err != nil {
 		return err
+	}
+	if s.Deploy != nil {
+		if err := s.Deploy.Finish(ctx, tx, attempt.JobID, attempt.ID, "unknown"); err != nil {
+			return err
+		}
 	}
 	if err := s.settle(ctx, tx, attempt.PipelineID, now); err != nil {
 		return err
@@ -1133,10 +1296,10 @@ func (s *Store) authenticatedRunner(ctx context.Context, tx pgx.Tx, token string
 	hash := identity.TokenHash(token)
 	err := tx.QueryRow(ctx, `
 		SELECT r.id, r.organization_id, r.name, r.tags, r.concurrency, r.status, r.protected, r.draining, r.version, r.executor,
-		       r.session_id, r.session_draining, r.protocol_floor, r.last_heartbeat, r.executor_healthy, r.module_abi
+		       r.session_id, r.session_draining, r.protocol_floor, r.last_heartbeat, r.executor_healthy, r.module_abi, r.service_abi
 		FROM runners r JOIN runner_credentials c ON c.runner_id = r.id
 		WHERE c.token_hash = $1
-		FOR UPDATE OF r`, hash).Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status, &runner.Protected, &runner.Draining, &runner.Version, &runner.Executor, &runner.SessionID, &runner.SessionDraining, &runner.ProtocolFloor, &runner.LastHeartbeat, &runner.ExecutorHealthy, &runner.ModuleABI)
+		FOR UPDATE OF r`, hash).Scan(&runner.ID, &runner.Organization, &runner.Name, &tags, &runner.Concurrency, &runner.Status, &runner.Protected, &runner.Draining, &runner.Version, &runner.Executor, &runner.SessionID, &runner.SessionDraining, &runner.ProtocolFloor, &runner.LastHeartbeat, &runner.ExecutorHealthy, &runner.ModuleABI, &runner.ServiceABI)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Runner{}, ErrUnauthenticated
 	}
@@ -1200,18 +1363,21 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 
 func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 	env := map[string]string{}
+	for key, value := range grant.Env {
+		env[key] = value
+	}
 	if s.Environment != nil {
 		loaded, err := s.Environment(ctx, grant.JobID)
 		if err != nil {
 			return err
 		}
-		env = loaded
-	}
-	if env == nil {
-		env = map[string]string{}
-	}
-	for key := range env {
-		grant.Locked = append(grant.Locked, key)
+		for key, value := range loaded {
+			if _, exists := env[key]; exists {
+				continue
+			}
+			env[key] = value
+			grant.Locked = append(grant.Locked, key)
+		}
 	}
 	// Version 3 stores the job environment on the job. Version 1 and 2 store it on
 	// the first step. Project variables, including protected ones, stay ahead of the plan.
@@ -1229,6 +1395,59 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 	}
 	if len(env) > 0 {
 		grant.Env = env
+	}
+	return nil
+}
+
+func (s *Store) applyDeployment(ctx context.Context, tx pgx.Tx, grant *Grant) error {
+	if s.Deploy == nil || grant == nil {
+		return nil
+	}
+	creds, err := s.Deploy.Credentials(ctx, tx, grant.JobID)
+	if err != nil {
+		return err
+	}
+	if grant.Env == nil {
+		grant.Env = map[string]string{}
+	}
+	for key, value := range creds.Env {
+		grant.Env[key] = value
+	}
+	grant.Locked = append(grant.Locked, creds.Locked...)
+	grant.Services = creds.Services
+	grant.NetworkEnforced = creds.NetworkEnforced
+	grant.JobCA = creds.JobCA
+	grant.HTTPProxy = creds.HTTPProxy
+	grant.HTTPSProxy = creds.HTTPSProxy
+	grant.NoProxy = creds.NoProxy
+	grant.DNS = append([]string{}, creds.DNS...)
+	grant.KnownHosts = creds.KnownHosts
+	return nil
+}
+
+func (s *Store) recheckLease(ctx context.Context, tx pgx.Tx, grant *Grant, now time.Time) error {
+	if s.Deploy == nil || grant == nil {
+		return nil
+	}
+	var status string
+	if err := tx.QueryRow(ctx, `SELECT status FROM job_runs WHERE id = $1`, grant.JobID).Scan(&status); err != nil {
+		return err
+	}
+	if status != "leased" {
+		return nil
+	}
+	if err := s.applyDeployment(ctx, tx, grant); err != nil {
+		if errors.Is(err, deploy.ErrRevoked) || errors.Is(err, deploy.ErrForbidden) {
+			attempt, loadErr := s.attempt(ctx, tx, grant.AttemptID)
+			if loadErr != nil {
+				return loadErr
+			}
+			if err := s.finishLocked(ctx, tx, attempt, now, "failed"); err != nil {
+				return err
+			}
+			return commitResult{err: errCollisionConsumed}
+		}
+		return err
 	}
 	return nil
 }
@@ -1437,8 +1656,15 @@ func (s *Store) settle(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, now
 			if next == "" {
 				continue
 			}
+			if s.Deploy != nil && next != "skipped" {
+				decided, err := s.Deploy.Place(ctx, tx, job.ID, next)
+				if err != nil {
+					return err
+				}
+				next = decided
+			}
 			var finished *time.Time
-			if next == "skipped" {
+			if next == "skipped" || deploy.TerminalStatus(next) {
 				finished = &now
 			}
 			if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = $2, finished_at = $3, version = version + 1 WHERE id = $1 AND version = $4`, job.ID, next, finished, job.Version); err != nil {
@@ -1465,7 +1691,7 @@ func satisfied(job jobRow, jobs []jobRow) bool {
 		}
 		switch other.Status {
 		case "succeeded", "skipped":
-		case "failed":
+		case "failed", "approval_rejected", "approval_expired":
 			if !other.AllowFailure {
 				return false
 			}
@@ -1479,7 +1705,7 @@ func satisfied(job jobRow, jobs []jobRow) bool {
 func blocked(job jobRow, byName map[string]jobRow) bool {
 	for _, need := range job.Needs {
 		other := byName[need]
-		if other.Status == "canceled" || (other.Status == "failed" && !other.AllowFailure) || other.Status == "skipped" {
+		if other.Status == "canceled" || other.Status == "skipped" || ((other.Status == "failed" || other.Status == "approval_rejected" || other.Status == "approval_expired") && !other.AllowFailure) {
 			return true
 		}
 	}
@@ -1712,6 +1938,9 @@ func (s *Store) notifyAttempt(ctx context.Context, attemptID uuid.UUID) {
 }
 
 func (s *Store) outbox(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, kind string, now time.Time) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_notify('aflow_queue', $1)`, pipelineID.String()); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO event_outbox (id, pipeline_id, kind, payload, created_at) VALUES ($1, $2, $3, '{}'::jsonb, $4)`, uuid.New(), pipelineID, kind, now)
 	return err
 }

@@ -50,6 +50,30 @@ type Spec struct {
 	// Hold keeps the container alive so version 3 can run one process per step.
 	// Version 1 and 2 leave it false and keep a single shell script.
 	Hold bool
+	// Services run on this attempt's network and are not shared with other jobs.
+	Services []Service
+	// NetworkMode is internal when the server enforced an internal profile.
+	// NetworkName is the attempt network the job joins. Empty keeps the runner policy.
+	NetworkMode string
+	NetworkName string
+	DNS         []string
+	CAPath      string
+	KnownHosts  string
+}
+
+// Service is one container that exists only for this attempt.
+type Service struct {
+	Name           string
+	Image          string
+	Env            map[string]string
+	Command        []string
+	Entrypoint     []string
+	HealthCommand  []string
+	StartupTimeout time.Duration
+	CPUs           string
+	Memory         string
+	Pids           string
+	Aliases        []string
 }
 
 // Policy is the operator's limit for every job on this runner.
@@ -209,6 +233,9 @@ func configuredJobArgs(name, volume string, spec Spec, labels []string, command 
 	if policy.Network == "bridge" {
 		network = "bridge"
 	}
+	if spec.NetworkName != "" {
+		network = spec.NetworkName
+	}
 	if policy.CPUs != "" {
 		cpus = policy.CPUs
 	}
@@ -230,6 +257,15 @@ func configuredJobArgs(name, volume string, spec Spec, labels []string, command 
 	}
 	if spec.UseDocker && policy.Socket != "" {
 		args = append(args, "-v", policy.Socket+":"+policy.Socket)
+	}
+	for _, address := range spec.DNS {
+		args = append(args, "--dns", address)
+	}
+	if spec.CAPath != "" {
+		args = append(args, "-v", spec.CAPath+":/etc/ssl/aflow-ca.pem:ro")
+	}
+	if spec.KnownHosts != "" {
+		args = append(args, "-v", spec.KnownHosts+":/etc/ssh/ssh_known_hosts:ro")
 	}
 	args = append(args, labels...)
 	names := make([]string, 0, len(spec.Env))

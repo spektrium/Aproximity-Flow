@@ -17,8 +17,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"aproximity.dev/flow/internal/artifacts"
 	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/deploy"
 	"aproximity.dev/flow/internal/distribution"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/git"
@@ -242,8 +245,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 20 {
-		log.Error("schema migration 00020 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 21 {
+		log.Error("schema migration 00021 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -253,6 +256,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		return 1
 	}
 	queue := &engine.Store{Pool: pool, Accounts: accounts, LeaseFor: cfg.RunnerLeaseTTL, HeartbeatFor: cfg.RunnerHeartbeatTTL, HeartbeatEvery: cfg.RunnerHeartbeatInterval}
+	deployments := &deploy.Service{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey}
+	queue.Deploy = deployments
 	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
 	queue.Changed = connections.Publish
 	queue.Checkout = connections.CheckoutMaterial
@@ -279,11 +284,19 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		log.Error("artifact directory failed", "error", err.Error())
 		return 1
 	}
-	blobs := &artifacts.Store{Pool: pool, Accounts: accounts, Root: filesRoot, MaxStream: cfg.ArtifactMaxBytes, MaxProject: cfg.ArtifactQuota}
+	blobs := &artifacts.Store{Pool: pool, Accounts: accounts, Root: filesRoot, MaxStream: cfg.ArtifactMaxBytes, MaxProject: cfg.ArtifactQuota, Backend: cfg.StorageBackend}
+	if cfg.StorageBackend == "s3" {
+		remote, err := artifacts.OpenS3(cfg.S3Endpoint, cfg.S3Bucket, cfg.S3Region, cfg.S3Prefix, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3CAFile, cfg.S3PathStyle)
+		if err != nil {
+			log.Error("s3 storage setup failed", "error", err.Error())
+			return 1
+		}
+		blobs.Remote = remote
+	}
 	if err := blobs.Sweep(ctx); err != nil {
 		log.Warn("artifact sweep skipped", "error", err.Error())
 	}
-	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey}
+	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, AdditionalLogMasks: deployments.LogMasks}
 	queue.Environment = projectVariables.ForJob
 	spool := &logs.Store{Pool: pool, Accounts: accounts, Redact: func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
 		out, err := projectVariables.Redact(ctx, attemptID, payload)
@@ -299,6 +312,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		stopRecovery()
 		<-recoveryDone
 	}()
+	go listenQueue(recoveryCtx, pool, queue, log)
 	go func() {
 		defer close(recoveryDone)
 		ticker := time.NewTicker(5 * time.Second)
@@ -333,6 +347,19 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Git:       &git.Handler{Store: connections, Log: log},
 		Variables: &variables.Handler{Store: projectVariables, Log: log},
 		Artifacts: &artifacts.Handler{Store: blobs, Log: log, StreamTimeout: cfg.StreamTimeout},
+		Deployments: &deploy.Handler{Store: deployments, Log: log, Launch: func(ctx context.Context, actor, environmentID, deploymentID uuid.UUID, requestID string) (uuid.UUID, error) {
+			run, err := queue.Rollback(ctx, actor, environmentID, deploymentID, requestID)
+			if errors.Is(err, engine.ErrConfirmUnknown) || errors.Is(err, engine.ErrConflict) {
+				return uuid.Nil, deploy.ErrConflict
+			}
+			if errors.Is(err, identity.ErrForbidden) {
+				return uuid.Nil, deploy.ErrForbidden
+			}
+			if errors.Is(err, engine.ErrNotFound) {
+				return uuid.Nil, deploy.ErrNotFound
+			}
+			return run.ID, err
+		}},
 		Distribution: &distribution.Handler{Service: catalog, Accounts: accounts, Log: log, Authenticate: func(r *http.Request) error {
 			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if !ok || strings.TrimSpace(token) == "" {
@@ -391,6 +418,39 @@ func sweepExecutions(ctx context.Context, queue *engine.Store, log *slog.Logger)
 		log.Warn("runner sweep failed", "error", err.Error())
 	} else if offline > 0 {
 		log.Info("runner heartbeat expired", "count", offline)
+	}
+	if err := queue.ExpireApprovals(sweepCtx); err != nil && ctx.Err() == nil {
+		log.Warn("approval expiry failed", "error", err.Error())
+	}
+}
+
+func listenQueue(ctx context.Context, pool *pgxpool.Pool, queue *engine.Store, log *slog.Logger) {
+	for ctx.Err() == nil {
+		conn, err := pool.Acquire(ctx)
+		if err != nil {
+			return
+		}
+		if _, err := conn.Exec(ctx, `LISTEN aflow_queue`); err != nil {
+			conn.Release()
+			log.Warn("queue notification listen failed", "error", err.Error())
+			return
+		}
+		for ctx.Err() == nil {
+			wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+			_, err := conn.Conn().WaitForNotification(wait)
+			cancel()
+			if ctx.Err() != nil {
+				conn.Release()
+				return
+			}
+			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+				conn.Release()
+				break
+			}
+			if err == nil {
+				sweepExecutions(ctx, queue, log)
+			}
+		}
 	}
 }
 

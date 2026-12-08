@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import ArtifactsView from '../pages/ArtifactsView.vue'
+import EnvironmentsView from '../pages/EnvironmentsView.vue'
+import InfrastructureView from '../pages/InfrastructureView.vue'
 import ConfigurationView from '../pages/ConfigurationView.vue'
 import DeliveriesView from '../pages/DeliveriesView.vue'
 import HomeView from '../pages/HomeView.vue'
@@ -55,6 +57,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/pipelines/:id', name: 'pipeline', component: () => import('../pages/PipelineDetailView.vue') },
   { path: '/jobs/:id', name: 'job', component: () => import('../pages/JobView.vue') },
   { path: '/artifacts', name: 'artifacts', component: ArtifactsView },
+  { path: '/environments', name: 'environments', component: EnvironmentsView },
+  { path: '/admin/infrastructure', name: 'infrastructure', component: InfrastructureView },
   { path: '/runners', name: 'runners', component: RunnersView },
   { path: '/runners/new', name: 'runner-new', component: RunnersView },
   { path: '/runners/:id', name: 'runner-detail', component: RunnersView },

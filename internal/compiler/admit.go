@@ -21,7 +21,8 @@ type PushTrigger struct {
 
 // RefFilter is a branch list for a pull request trigger.
 type RefFilter struct {
-	Branches []string `json:"branches,omitempty"`
+	Branches []string    `json:"branches,omitempty"`
+	Paths    *PathFilter `json:"paths,omitempty"`
 }
 
 // PathFilter is recorded for the plan. This build cannot see a diff, so a
@@ -52,10 +53,14 @@ func (t *Triggers) automatic() bool {
 	return t.Push != nil || t.PullRequest != nil || t.Tag != nil || len(t.Schedule) > 0
 }
 
-// AdmitWebhook reports why a push delivery must not start this plan.
-// An empty string means the delivery may start it. Version 1 keeps the
-// historical behavior and starts on every push.
+// AdmitWebhook reports why a push delivery must not start this plan when no
+// diff has been resolved. An empty string means the delivery may start it.
+// Version 1 keeps the historical behavior and starts on every push.
 func AdmitWebhook(snapshot Snapshot, ref string) string {
+	return AdmitDelivery(snapshot, ref, Diff{}).Reason
+}
+
+func admitRef(snapshot Snapshot, ref string) string {
 	if snapshot.CompilerVersion != "2" && snapshot.CompilerVersion != "3" {
 		return ""
 	}
@@ -68,9 +73,6 @@ func AdmitWebhook(snapshot Snapshot, ref string) string {
 			return "pull_request_not_delivered"
 		}
 		return "manual_only"
-	}
-	if triggers.Paths {
-		return "path_filter_unavailable"
 	}
 	if strings.HasPrefix(ref, "refs/tags/") {
 		if triggers.Tag == nil {

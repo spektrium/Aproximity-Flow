@@ -1,6 +1,56 @@
 # Состояние
 
-Фазы 00–09 выполнены. Фазы 10–11 не начаты. Упаковка и установка описаны в [ADR 0020](docs/adr/0020-release-packaging.md). Git-подключения и дистрибуция раннеров — в [ADR 0016](docs/adr/0016-git-providers-and-runner-distribution.md). Как поднять сервер: [README.md](README.md).
+Фазы 00–09 выполнены. Окружения, согласования, блокировки, сервисные контейнеры, сетевые профили, хранилище S3 и path-фильтры добавлены в ту же очередь. Сервер требует схему 21 (`00021_deployments.sql`). Решение — [ADR 0021](docs/adr/0021-deployments-and-execution.md). Описание — [docs/deployment.md](docs/deployment.md). Упаковка — [ADR 0020](docs/adr/0020-release-packaging.md). Как поднять сервер: [README.md](README.md).
+
+## Приёмка ADR 0021 — 2026-12-03
+
+Заключение: **BLOCKED**. Автоматические проверки, которые эта среда может выполнить, прошли. Обязательные живые сценарии — reverse proxy с TLS, сервисные контейнеры, S3, обновление пакета раннера и реальное развёртывание — не запускались. `docker` в среде нет. Следующий крупный этап не начат.
+
+`isolated`, `services-only` и `internal` — это Docker `--internal` на сети попытки. Это не доступ к корпоративной или домашней сети. Checkout идёт по `bridge`. `ssh.session` набирает процесс раннера. Сокет Docker, если выдан отдельно, говорит с демоном хоста. `restricted` не применяется. Таблица — [docs/deployment.md](docs/deployment.md).
+
+Проверка `healthcheck_url` больше не ходит на metadata, link-local и loopback, не следует редиректу и не использует прокси процесса. Частный адрес развёртывания по-прежнему запрашивается. `image_digest` и `artifact_refs` не заполняются. Повтор снимка не отменяет внешнее применение. Блокировка при `unknown` не снимается сама. Принудительное снятие пишет `deploy.lock.force_release`. Старый раннер без service ABI 1 не получает задачу с сервисами или профилем `internal`.
+
+| Проверка | Результат |
+|---|---|
+| `go test ./...` и `go vet ./...` | PASS |
+| `go test -race ./...` | PASS, 37s |
+| `npm run typecheck`, `lint`, `test`, `build` | PASS. Vitest 15. Предупреждение Vite о чанке больше 500 КБ |
+| Интеграция PostgreSQL 16, полный пакет | FAIL пакета: 7 тестов требуют Docker и в этой среде его нет. Остальные тесты пакета не упали |
+| `TestMigrationReadinessRollback`, очередь, обычная задача на protocol 1, `-count=1` | PASS, 1.244s |
+| GitHub Actions `go`, `web`, `browser` на `ea939c5` | PASS. Push и pull_request, все 6 проверок. На `df4bd3c` pull_request `go` падал: тест симлинка читал журнал раньше, чем finish записал `failed` |
+| Сеть попытки, PostgreSQL/Redis service, Nginx/Traefik TLS, живой S3, DEB и Docker update раннера, Ansible, OpenTofu, Artifactory, SSH | NOT RUN |
+| Примеры `examples/v3/acceptance-*.yaml` | PASS компиляции. Исполнение NOT RUN |
+
+Примеры используют существующие модули. `ansible-playbook --syntax-check` отдельным модулем нет: в примере `ansible.lint` и `ansible.playbook` с `check: true`. Checksum плана OpenTofu читается только из шага той же задачи, поэтому окружение закрывает и plan, и apply. Pull образа сервиса не получает login реестра.
+
+## Окружения и выполнение — 2026-12-03
+
+Аудит кода, а не документации: защищённые ref и секреты, ручной и плановый доверенный запуск, доверие раннера, очередь PostgreSQL, lease и fencing, журналы с sequence и offset, локальные артефакты и дедупликация webhook и расписаний уже были реализованы. Сеть задачи была частичной (`none`, пока политика раннера не ставит `bridge`). Несколько экземпляров возможны на общей базе, но локальный каталог артефактов не общий, и это не заявка HA. Окружения, согласования, записи развёртывания, блокировки, сервисные контейнеры, профили сети, свой CA, S3 и вычисление path-фильтров отсутствовали.
+
+Сделано в этой ветке: сущность окружения и разрешения `pipeline.run`, `pipeline.run_protected`, `pipeline.retry`, `environment.deploy`, `environment.approve`, `environment.manage`, `secret.manage`, `runner.manage`. Согласование — отдельная строка и не занимает слот раннера. Блокировка окружения не снимается истечением lease. Откат — новый запуск. Сервисные контейнеры принадлежат попытке. Профили `isolated`, `services-only` и `internal` включают Docker `--internal`. `restricted` виден и не принудительно применяется. S3 проверяет checksum повторным чтением. Миграция не удаляет исходный файл.
+
+| Проверка | Результат |
+|---|---|
+| `go test ./internal/... ./cmd/...` и `go vet ./...` | PASS на коммите этой ветки |
+| GitHub Actions `go` на `3760b29` | FAIL: `TestMigrationReadinessRollback` ждал 19 миграций, схема уже 20 |
+| GitHub Actions `go` и `web` на `82d77ee` | PASS |
+| GitHub Actions `browser` на `82d77ee` | FAIL: `logs.spec.ts` получил 204 на первом `POST /runner/v1/acquire`. Пустой список сервисов сериализовался как JSON `null`, и обычная задача требовала service ABI 1 |
+| `AFLOW_TEST_DATABASE_URL=postgres://flow:flow@127.0.0.1:5432/flow?sslmode=disable go test -tags=integration -count=1 -run 'TestMigrationReadinessRollback\|TestOrdinaryJobsStayQueuedWhenDeploymentsAreAttached\|TestEngineQueueAndLeases\|TestLogsAreChunked' ./tests/integration` | PASS, 0.810s, PostgreSQL 16. Обычные alpha и beta берутся раннером с protocol 1 |
+| GitHub Actions `go` на `77b49ba` | Один прогон FAIL: `TestConcurrentAcquireTakesDistinctJobs`. `SKIP LOCKED` на строке запуска пропускал второй `acquire`, пока первый держал блокировку. Второй прогон того же коммита и `browser` прошли |
+| `go test -tags=integration -count=20 -run 'TestConcurrentAcquireTakesDistinctJobs\|TestEngineQueueAndLeases\|TestOrdinaryJobsStayQueuedWhenDeploymentsAreAttached' ./tests/integration` | PASS, 13.1s, PostgreSQL 16. Свободный запуск берётся через `SKIP LOCKED`; если все подходящие запуски заняты, claim ждёт и берёт соседнюю задачу |
+| Интеграция PostgreSQL, Redis, Docker, живой Git, Artifactory, SSH, Ansible, OpenTofu, private network, restart раннера с сервисами, multipart и миграция на живой S3 | NOT RUN в этой среде, если ниже не сказано иное |
+| Сценарии 1–28 из задания | NOT RUN, кроме модульных проверок path-фильтров, политики допуска, S3-клиента на httptest и существующих тестов компилятора и очереди |
+| Браузерные снимки новых экранов | NOT RUN: сервер с PostgreSQL в этой сессии не поднимался |
+
+Не утверждается, что Flow безопаснее GitLab или Woodpecker.
+
+## Аудит перед `0.2.0` — 2026-12-03
+
+## Подготовка к v0.3.0
+
+- Кандидат #10 синхронизирован с `main` и #11. Описания переменных занимают схему 20, развёртывания — 21. Прогоны PostgreSQL проверили новое развёртывание схемы и обновление с сохранением существующих переменных.
+- Защищённые значения окружения выдаются защищённым запускам и маскируются по назначенному окружению попытки. Попытка с живой арендой блокирует ротацию выданного секрета. Политика раннера без внешней сети сохраняется при наличии sidecar-контейнеров.
+- Docker-прогон подтвердил PostgreSQL и Redis с проверками готовности и DNS-алиасами, отсутствие внешнего маршрута по флагу сети и очистку после успеха. TLS-загрузка, multipart и перенос с диска прошли на SeaweedFS 4.57. Локальный прогон HTTPS-прокси с запрещённым прямым HTTP для раннера прошёл. Приёмка приватного JFrog, обновления пакета и отказов на целевой инфраструктуре остаётся в [чеклисте приёмки](docs/PR-10-COMPLETION-PLAN.md).
 
 ## Полировка интерфейса и навигация CI/CD — 2026-12-08
 

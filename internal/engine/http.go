@@ -530,11 +530,12 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		Draining        bool   `json:"draining"`
 		ExecutorHealthy *bool  `json:"executor_healthy"`
 		ModuleABI       *int   `json:"module_abi"`
+		ServiceABI      *int   `json:"service_abi"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if err := h.Store.HeartbeatSession(r.Context(), token, body.Version, body.Protocol, body.Draining, body.ExecutorHealthy, body.ModuleABI); err != nil {
+	if err := h.Store.HeartbeatSession(r.Context(), token, body.Version, body.Protocol, body.Draining, body.ExecutorHealthy, body.ModuleABI, body.ServiceABI); err != nil {
 		h.fail(w, r, err)
 		return
 	}

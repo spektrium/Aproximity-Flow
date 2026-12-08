@@ -225,12 +225,13 @@ func (s *Store) ReleaseSession(ctx context.Context, token string) error {
 
 // Heartbeat records connectivity for v1 runners.
 func (s *Store) Heartbeat(ctx context.Context, token, version string, protocol int) error {
-	return s.HeartbeatSession(ctx, token, version, protocol, false, nil, nil)
+	return s.HeartbeatSession(ctx, token, version, protocol, false, nil, nil, nil)
 }
 
 // HeartbeatSession claims or renews a live process incarnation.
 // moduleABI is omitted by a runner that has not seen module_abi_max from this server.
-func (s *Store) HeartbeatSession(ctx context.Context, token, version string, protocol int, draining bool, executorHealthy *bool, moduleABI *int) error {
+// serviceABI is omitted by a runner that does not implement service containers.
+func (s *Store) HeartbeatSession(ctx context.Context, token, version string, protocol int, draining bool, executorHealthy *bool, moduleABI, serviceABI *int) error {
 	session := runnerauth.Session(ctx)
 	if protocol != ProtocolVersion && protocol != CurrentProtocolVersion {
 		return ErrUnsupported
@@ -277,8 +278,9 @@ func (s *Store) HeartbeatSession(ctx context.Context, token, version string, pro
 		}
 		if _, err := tx.Exec(ctx, `UPDATE runners SET last_heartbeat = $2, version = $3, status = $4,
 			session_id = $5, session_draining = $6, protocol_floor = $7, executor_healthy = $8,
-			module_abi = COALESCE($9, CASE WHEN session_id IS DISTINCT FROM $5 THEN 0 ELSE module_abi END)
-			WHERE id = $1`, runner.ID, now, version, status, currentSession, draining, protocol, executorHealthy, moduleABI); err != nil {
+			module_abi = COALESCE($9, CASE WHEN session_id IS DISTINCT FROM $5 THEN 0 ELSE module_abi END),
+			service_abi = COALESCE($10, CASE WHEN session_id IS DISTINCT FROM $5 THEN 0 ELSE service_abi END)
+			WHERE id = $1`, runner.ID, now, version, status, currentSession, draining, protocol, executorHealthy, moduleABI, serviceABI); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE runner_credentials SET expires_at = $2 WHERE runner_id = $1 AND expires_at IS NOT NULL`, runner.ID, now.Add(CredentialTTL))

@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"aproximity.dev/flow/internal/identity"
 )
 
 // requestedRef is the only ref shape a caller may ask the server to resolve.
@@ -40,7 +42,7 @@ func (s *Store) protection(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, 
 	if meta.Trigger == "pull_request" || strings.HasPrefix(meta.Ref, "refs/pull/") || meta.OriginalTrigger == "pull_request" {
 		return false, "pull_request", nil
 	}
-	if meta.Trigger != "schedule" && meta.Trigger != "webhook" && meta.Trigger != "rerun" && !meta.serverTrust {
+	if meta.Trigger != "schedule" && meta.Trigger != "webhook" && meta.Trigger != "rerun" && meta.Trigger != "rollback" && !meta.serverTrust {
 		if meta.Protected {
 			return true, "in_process", nil
 		}
@@ -114,7 +116,7 @@ func trustDecision(in trustFacts) (bool, string) {
 		if !in.ActorCanProtect {
 			return false, "actor_not_authorized"
 		}
-	case "rerun":
+	case "rerun", "rollback":
 		if in.Ref == "" || !in.Verified {
 			return false, "commit_not_verified"
 		}
@@ -146,7 +148,7 @@ func trustDecision(in trustFacts) (bool, string) {
 }
 
 func canProtect(role string) bool {
-	return role == "owner" || role == "admin"
+	return identity.RoleAllows(role, identity.PermPipelineRunProtected)
 }
 
 func exactSHA(sha string) bool {
