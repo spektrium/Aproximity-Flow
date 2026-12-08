@@ -183,6 +183,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.NotFound(w, r)
 	case errors.Is(err, ErrForbidden), errors.Is(err, identity.ErrForbidden):
 		httpx.WriteError(w, r, http.StatusForbidden, "forbidden", "You do not have permission for this action.")
+	case errors.Is(err, ErrSecretInUse):
+		httpx.WriteError(w, r, http.StatusConflict, "secret_in_use", "Wait for the protected jobs to finish before changing the secret.")
 	case errors.Is(err, ErrConflict):
 		httpx.WriteError(w, r, http.StatusConflict, "conflict", "That variable already exists.")
 	case errors.Is(err, ErrInvalid):

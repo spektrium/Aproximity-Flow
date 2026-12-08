@@ -193,6 +193,20 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 		t.Fatalf("log %+v %v", page, err)
 	}
 
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		path := base + secretID
+		if method == http.MethodPut {
+			path += "/value"
+		}
+		result := call(t, handler, method, path, map[string]string{"value": "newdeploymenttoken"}, adminCookies, csrf)
+		if result.Code != http.StatusConflict || !strings.Contains(result.Body.String(), "secret_in_use") {
+			t.Fatalf("active attempt: %s %d %s", method, result.Code, result.Body.String())
+		}
+	}
+	if err := queue.Finish(ctx, vault, closed.AttemptID, closed.FencingEpoch, "succeeded"); err != nil {
+		t.Fatal(err)
+	}
+
 	replaced := call(t, handler, http.MethodPut, base+secretID+"/value", map[string]string{"value": "newdeploymenttoken"}, adminCookies, csrf)
 	if replaced.Code != http.StatusOK || strings.Contains(replaced.Body.String(), `"value"`) ||
 		strings.Contains(replaced.Body.String(), "newdeploymenttoken") || !strings.Contains(replaced.Body.String(), "Deployment credentials") {

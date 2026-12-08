@@ -140,10 +140,9 @@ func (s *Store) ReplaceValue(ctx context.Context, actor, projectID, id uuid.UUID
 	}
 	var item Variable
 	err := s.tx(ctx, func(tx pgx.Tx) error {
-		var protected bool
-		err := tx.QueryRow(ctx, `SELECT protected FROM variables WHERE project_id = $1 AND id = $2 FOR UPDATE`, projectID, id).Scan(&protected)
+		protected, err := lockValueForChange(ctx, tx, projectID, id)
 		if err != nil {
-			return writeError(err)
+			return err
 		}
 		stored, sealed, kid, err := s.encodeValue(value, protected)
 		if err != nil {
@@ -183,15 +182,42 @@ func (s *Store) Delete(ctx context.Context, actor, projectID, id uuid.UUID, requ
 		return err
 	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM variables WHERE id = $1 AND project_id = $2`, id, projectID)
-		if err != nil {
+		if _, err := lockValueForChange(ctx, tx, projectID, id); err != nil {
 			return err
 		}
-		if tag.RowsAffected() != 1 {
-			return ErrNotFound
+		if _, err := tx.Exec(ctx, `DELETE FROM variables WHERE id = $1 AND project_id = $2`, id, projectID); err != nil {
+			return err
 		}
 		return audit(ctx, tx, actor, projectID, id, "variables.delete", requestID, s.now())
 	})
+}
+
+// Keep the last issued value available to the log redactor while protected
+// attempts can append logs. A grant loads values with a shared lock after its
+// attempt is committed, so it cannot load the prior value during a mutation.
+func lockValueForChange(ctx context.Context, tx pgx.Tx, projectID, id uuid.UUID) (bool, error) {
+	var protected bool
+	if err := tx.QueryRow(ctx, `SELECT protected FROM variables WHERE project_id = $1 AND id = $2 FOR UPDATE`, projectID, id).Scan(&protected); err != nil {
+		return false, writeError(err)
+	}
+	if !protected {
+		return false, nil
+	}
+	var active bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM job_attempts a
+			JOIN job_runs j ON j.id = a.job_id
+			JOIN pipeline_runs r ON r.id = j.pipeline_id
+			WHERE r.project_id = $1 AND j.protected AND a.status IN ('leased', 'running')
+		)`, projectID).Scan(&active)
+	if err != nil {
+		return false, err
+	}
+	if active {
+		return false, ErrSecretInUse
+	}
+	return true, nil
 }
 
 func (s *Store) checkWrite(ctx context.Context, actor, projectID uuid.UUID) error {
@@ -250,7 +276,7 @@ func (s *Store) Redact(ctx context.Context, attemptID uuid.UUID, payload []byte)
 }
 
 func (s *Store) environment(ctx context.Context, projectID uuid.UUID, protected bool) (map[string]string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT name, value, ciphertext, protected FROM variables WHERE project_id = $1 ORDER BY name`, projectID)
+	rows, err := s.Pool.Query(ctx, `SELECT name, value, ciphertext, protected FROM variables WHERE project_id = $1 ORDER BY name FOR SHARE`, projectID)
 	if err != nil {
 		return nil, err
 	}
