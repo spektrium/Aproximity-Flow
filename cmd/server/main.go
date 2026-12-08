@@ -296,7 +296,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	if err := blobs.Sweep(ctx); err != nil {
 		log.Warn("artifact sweep skipped", "error", err.Error())
 	}
-	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey}
+	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, AdditionalLogMasks: deployments.LogMasks}
 	queue.Environment = projectVariables.ForJob
 	spool := &logs.Store{Pool: pool, Accounts: accounts, Redact: func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
 		out, err := projectVariables.Redact(ctx, attemptID, payload)

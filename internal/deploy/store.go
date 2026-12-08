@@ -313,7 +313,7 @@ func (s *Service) Credentials(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (
 			return Credential{}, ErrRevoked
 		}
 	}
-	values, locked, err := s.environmentEnv(ctx, tx, env.ID)
+	values, locked, err := s.environmentEnv(ctx, tx, env.ID, runProtected)
 	if err != nil {
 		return Credential{}, err
 	}
@@ -605,8 +605,8 @@ func (s *Service) approverIDs(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (
 	return ids, rows.Err()
 }
 
-func (s *Service) environmentEnv(ctx context.Context, tx pgx.Tx, envID uuid.UUID) (map[string]string, []string, error) {
-	rows, err := tx.Query(ctx, `SELECT name, value, ciphertext, protected FROM environment_variables WHERE environment_id = $1`, envID)
+func (s *Service) environmentEnv(ctx context.Context, tx pgx.Tx, envID uuid.UUID, allowProtected bool) (map[string]string, []string, error) {
+	rows, err := tx.Query(ctx, `SELECT name, value, ciphertext, protected FROM environment_variables WHERE environment_id = $1 ORDER BY name FOR SHARE`, envID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -621,6 +621,9 @@ func (s *Service) environmentEnv(ctx context.Context, tx pgx.Tx, envID uuid.UUID
 			return nil, nil, err
 		}
 		if protected {
+			if !allowProtected {
+				continue
+			}
 			opened, err := variables.OpenBox(s.Key, ciphertext)
 			if err != nil {
 				return nil, nil, err
@@ -634,6 +637,33 @@ func (s *Service) environmentEnv(ctx context.Context, tx pgx.Tx, envID uuid.UUID
 		values[name] = plain
 	}
 	return values, locked, rows.Err()
+}
+
+// LogMasks returns protected values from the environment assigned to the attempt.
+func (s *Service) LogMasks(ctx context.Context, attemptID uuid.UUID) ([]string, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT v.ciphertext FROM deployments d
+		JOIN environment_variables v ON v.environment_id = d.environment_id AND v.protected
+		WHERE d.attempt_id = $1`, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var masks []string
+	for rows.Next() {
+		var ciphertext []byte
+		if err := rows.Scan(&ciphertext); err != nil {
+			return nil, err
+		}
+		value, err := variables.OpenBox(s.Key, ciphertext)
+		if err != nil {
+			return nil, err
+		}
+		if len(value) != 0 {
+			masks = append(masks, string(value))
+		}
+	}
+	return masks, rows.Err()
 }
 
 type rowQuery interface {

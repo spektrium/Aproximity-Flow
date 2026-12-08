@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"aproximity.dev/flow/internal/platform/db"
 	"aproximity.dev/flow/internal/platform/health"
 	"aproximity.dev/flow/internal/server"
+	"aproximity.dev/flow/internal/variables"
 )
 
 func TestOrdinaryJobsStayQueuedWhenDeploymentsAreAttached(t *testing.T) {
@@ -156,4 +158,96 @@ func acquireJob(t *testing.T, handler http.Handler, token string) struct {
 		t.Fatal(err)
 	}
 	return grant
+}
+
+func TestEnvironmentSecretsFollowProtectionAndStayMaskedUntilFinish(t *testing.T) {
+	const document = `version: 3
+jobs:
+  ship:
+    image: alpine:3.22
+    environment: staging
+    steps:
+      - run: echo job
+`
+	queue, actor, project, ordinary := engineFixture(t, document)
+	ctx := t.Context()
+	key := make([]byte, 32)
+	service := &deploy.Service{Pool: queue.Pool, Accounts: queue.Accounts, Key: key}
+	queue.Deploy = service
+	configured, err := service.CreateEnvironment(ctx, actor, project, deploy.Environment{Name: "staging", Kind: "testing"}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"ENV_MODE": "fixture", "ENV_TOKEN": "overlapping-test-secret"} {
+		if err := service.PutVariable(ctx, actor, configured.ID, name, value, name == "ENV_TOKEN", "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored := &variables.Store{Pool: queue.Pool, Accounts: queue.Accounts, Key: key, AdditionalLogMasks: service.LogMasks}
+	queue.Environment = stored.ForJob
+	if _, err := stored.Create(ctx, actor, project, "SHORT_TOKEN", "overlapping", true, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	member, err := queue.Accounts.GetProject(ctx, actor, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, enrollment, _, err := queue.CreateEnrollment(ctx, actor, member.OrganizationID, "protected", nil, 1, true, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	protected, _, err := queue.Enroll(ctx, enrollment, "test", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.Pool.Exec(ctx, "UPDATE runners SET module_abi = 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	run, _, err := queue.CreateRun(ctx, actor, project, "", "ordinary", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, err := queue.Acquire(ctx, ordinary[0])
+	if err != nil || open == nil || open.PipelineID != run.ID {
+		t.Fatalf("ordinary lease: %v", err)
+	}
+	if open.Env["ENV_MODE"] != "fixture" || open.Env["ENV_TOKEN"] != "" {
+		t.Fatal("ordinary lease received the wrong environment values")
+	}
+	if err := queue.Start(ctx, ordinary[0], open.AttemptID, open.FencingEpoch); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Finish(ctx, ordinary[0], open.AttemptID, open.FencingEpoch, "succeeded"); err != nil {
+		t.Fatal(err)
+	}
+
+	run, _, err = queue.CreateRun(ctx, actor, project, "", "protected", engine.RunMeta{Protected: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, err := queue.Acquire(ctx, protected)
+	if err != nil || closed == nil || closed.PipelineID != run.ID {
+		t.Fatalf("protected lease: %v", err)
+	}
+	if closed.Env["ENV_TOKEN"] != "overlapping-test-secret" {
+		t.Fatal("protected lease did not receive the scoped secret")
+	}
+	masked, err := stored.Redact(ctx, closed.AttemptID, []byte("value=overlapping-test-secret"))
+	if err != nil || string(masked) != "value=***" {
+		t.Fatal("protected environment secret was not fully masked")
+	}
+	if err := service.PutVariable(ctx, actor, configured.ID, "ENV_TOKEN", "replacement-fixture", true, "test"); !errors.Is(err, deploy.ErrConflict) {
+		t.Fatalf("replaced a secret issued to an active deployment: %v", err)
+	}
+	if err := queue.Start(ctx, protected, closed.AttemptID, closed.FencingEpoch); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Finish(ctx, protected, closed.AttemptID, closed.FencingEpoch, "succeeded"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.PutVariable(ctx, actor, configured.ID, "ENV_TOKEN", "replacement-fixture", true, "test"); err != nil {
+		t.Fatal(err)
+	}
 }

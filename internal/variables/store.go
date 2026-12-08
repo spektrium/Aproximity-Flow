@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,10 +23,11 @@ var namePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 
 // Store keeps project variables and seals secrets before storing them.
 type Store struct {
-	Pool     *pgxpool.Pool
-	Accounts *identity.Service
-	Key      []byte
-	Now      func() time.Time
+	Pool               *pgxpool.Pool
+	Accounts           *identity.Service
+	Key                []byte
+	Now                func() time.Time
+	AdditionalLogMasks func(context.Context, uuid.UUID) ([]string, error)
 }
 
 // Variable is a public variable. A protected value is omitted.
@@ -268,11 +270,24 @@ func (s *Store) Redact(ctx context.Context, attemptID uuid.UUID, payload []byte)
 	if err != nil {
 		return nil, err
 	}
-	text := string(payload)
-	for _, secret := range secrets {
-		text = strings.ReplaceAll(text, secret, "***")
+	if s.AdditionalLogMasks != nil {
+		masks, err := s.AdditionalLogMasks(ctx, attemptID)
+		if err != nil {
+			return nil, err
+		}
+		secrets = append(secrets, masks...)
 	}
-	return []byte(text), nil
+	if len(secrets) == 0 {
+		return payload, nil
+	}
+	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+	pairs := make([]string, 0, len(secrets)*2)
+	for _, secret := range secrets {
+		if secret != "" {
+			pairs = append(pairs, secret, "***")
+		}
+	}
+	return []byte(strings.NewReplacer(pairs...).Replace(string(payload))), nil
 }
 
 func (s *Store) environment(ctx context.Context, projectID uuid.UUID, protected bool) (map[string]string, error) {

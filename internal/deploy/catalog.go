@@ -282,7 +282,7 @@ func (s *Service) PutVariable(ctx context.Context, actor, id uuid.UUID, name, va
 	if !identity.RoleAllows(current.role, identity.PermSecretManage) && !identity.RoleAllows(current.role, identity.PermEnvironmentManage) {
 		return ErrForbidden
 	}
-	if !secretName(name) || strings.ContainsAny(value, "\r\n") || len(value) == 0 || len(value) > 4096 {
+	if !secretName(name) || strings.ContainsAny(value, "\x00\r\n") || len(value) == 0 || len(value) > 4096 || (protected && len(value) < 8) {
 		return ErrInvalid
 	}
 	var ciphertext []byte
@@ -302,7 +302,24 @@ func (s *Service) PutVariable(ctx context.Context, actor, id uuid.UUID, name, va
 	}
 	now := s.now()
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
+		var priorProtected bool
+		err := tx.QueryRow(ctx, `
+			SELECT protected FROM environment_variables WHERE environment_id = $1 AND name = $2 FOR UPDATE`, id, name).Scan(&priorProtected)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if priorProtected {
+			var active bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM deployments d JOIN job_attempts a ON a.id = d.attempt_id
+				WHERE d.environment_id = $1 AND a.status IN ('leased','running'))`, id).Scan(&active); err != nil {
+				return err
+			}
+			if active {
+				return ErrConflict
+			}
+		}
+		_, err = tx.Exec(ctx, `
 			INSERT INTO environment_variables (id, environment_id, name, value, ciphertext, key_id, protected, created_by, created_at, updated_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)
 			ON CONFLICT (environment_id, name) DO UPDATE SET value = EXCLUDED.value, ciphertext = EXCLUDED.ciphertext, key_id = EXCLUDED.key_id, protected = EXCLUDED.protected, updated_at = EXCLUDED.updated_at`,

@@ -24,7 +24,7 @@ func (d Docker) PrepareServices(ctx context.Context, owner Ownership, spec *Spec
 	if spec == nil || (len(spec.Services) == 0 && spec.NetworkMode != "internal") {
 		return nil
 	}
-	if err := d.ensureNetwork(ctx, owner, spec.NetworkMode == "internal"); err != nil {
+	if err := d.ensureNetwork(ctx, owner, spec.NetworkMode == "internal" || d.Policy.Network != "bridge"); err != nil {
 		return err
 	}
 	spec.NetworkName = owner.network()
@@ -124,8 +124,7 @@ func (d Docker) ensureService(ctx context.Context, owner Ownership, spec *Spec, 
 		return err
 	}
 	if err := d.exec(ctx, "container", "start", name); err != nil {
-		detail := d.serviceLog(ctx, name)
-		return fmt.Errorf("service %s did not start: %s", service.Name, detail)
+		return fmt.Errorf("service %s did not start", service.Name)
 	}
 	return d.waitHealthy(ctx, name, service)
 }
@@ -150,14 +149,14 @@ func (d Docker) waitHealthy(ctx context.Context, name string, service Service) e
 	deadline := time.Now().Add(timeout)
 	for {
 		if time.Now().After(deadline) {
-			return fmt.Errorf("service %s did not become ready within %s: %s", service.Name, timeout, d.serviceLog(ctx, name))
+			return fmt.Errorf("service %s did not become ready within %s", service.Name, timeout)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		running, err := d.output(ctx, "container", "inspect", "--format", "{{.State.Running}}", name)
 		if err != nil || strings.TrimSpace(string(running)) != "true" {
-			return fmt.Errorf("service %s stopped during startup: %s", service.Name, d.serviceLog(ctx, name))
+			return fmt.Errorf("service %s stopped during startup", service.Name)
 		}
 		if len(service.HealthCommand) == 0 {
 			return nil
@@ -174,21 +173,6 @@ func (d Docker) waitHealthy(ctx context.Context, name string, service Service) e
 		case <-time.After(time.Second):
 		}
 	}
-}
-
-func (d Docker) serviceLog(ctx context.Context, name string) string {
-	logCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	raw, err := d.output(logCtx, "logs", "--tail", "40", name)
-	if err != nil && len(raw) == 0 {
-		return "no service log"
-	}
-	text := string(raw)
-	if len(text) > 4096 {
-		text = text[len(text)-4096:]
-	}
-	text = strings.ReplaceAll(text, "\n", " ")
-	return text
 }
 
 // CleanupServices removes this attempt's service containers and network.

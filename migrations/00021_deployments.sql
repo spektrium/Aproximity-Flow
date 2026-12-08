@@ -154,6 +154,7 @@ CREATE TABLE deployments (
 );
 
 CREATE INDEX deployments_environment_idx ON deployments (environment_id, created_at DESC);
+CREATE INDEX deployments_attempt_idx ON deployments (attempt_id);
 
 ALTER TABLE pipeline_runs
     ADD CONSTRAINT pipeline_runs_rollback_fk FOREIGN KEY (rollback_of) REFERENCES deployments (id);
