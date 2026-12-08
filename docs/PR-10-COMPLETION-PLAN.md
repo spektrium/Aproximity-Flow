@@ -15,7 +15,7 @@
 
 ## Merge order
 
-PR #11 owns schema `00020_variable_descriptions.sql`. This branch includes that work so the combined candidate can be tested. Merge #11 first, then refresh #10 against the resulting `main` and confirm its head checks. Deployments use `00021_deployments.sql`. A database that ran the original unreleased deployment migration under version 20 needs a restore from its pre-migration backup or a separately reviewed data-preserving migration. The new migration rejects that old layout.
+PR #11 owns schema `00020_variable_descriptions.sql`. This branch includes that work so the combined candidate can be tested. Merge #11 first using a merge commit to preserve its ancestry, then confirm #10 head checks against the resulting `main`. A squash merge of #11 requires resolving overlapping changes on #10 again. Deployments use `00021_deployments.sql`. A database that ran the original unreleased deployment migration under version 20 needs a restore from its pre-migration backup or a separately reviewed data-preserving migration. The new migration rejects that old layout.
 
 ## Definition of done **before merge** (release blockers)
 
@@ -93,7 +93,7 @@ PR #11 owns schema `00020_variable_descriptions.sql`. This branch includes that 
 | Fresh PostgreSQL and upgrade from the variable schema | Combined candidate | PASS | Migration readiness and protected variables tests | Final remote CI still required |
 | PostgreSQL and Redis service smoke | Combined candidate | PASS | Real Docker, aliases, readiness, private network and cleanup after success | Private pulls, failure and restart coverage remain open |
 | Cancel/restart + leases | | NOT RUN | | |
-| S3 + permissions | | NOT RUN | | |
+| S3 TLS upload, multipart and local migration | Combined candidate | PASS | Real SeaweedFS 4.57 with fixture credentials and trusted TLS. Read-back checksums and retained local source verified | Failure injection and the release bucket remain open |
 | Approval and environment lock | Combined candidate | PASS | PostgreSQL leaves an unapproved deployment unleased, then serializes two approved deployments of the same environment | HTTPS proxy and restart acceptance remain open |
 | Environment secret access and redaction | Combined candidate | PASS | PostgreSQL leases confirm protected-only delivery, log masking and rotation conflict while active | HTTPS reverse-proxy smoke remains open |
 | Merge main + tag v0.3.0 | | NOT DONE | | |
