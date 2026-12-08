@@ -25,15 +25,15 @@ interface Result<T> {
   requestID: string
 }
 
-export async function getJSON<T>(path: string): Promise<Result<T>> {
-  return requestJSON<T>(path, 'GET')
+export async function getJSON<T>(path: string, signal?: AbortSignal): Promise<Result<T>> {
+  return requestJSON<T>(path, 'GET', undefined, undefined, undefined, signal)
 }
 
 export async function sendJSON<T>(path: string, method: string, body: unknown, csrf: string, idempotencyKey?: string): Promise<Result<T>> {
   return requestJSON<T>(path, method, body, csrf, idempotencyKey)
 }
 
-async function requestJSON<T>(path: string, method: string, body?: unknown, csrf?: string, idempotencyKey?: string): Promise<Result<T>> {
+async function requestJSON<T>(path: string, method: string, body?: unknown, csrf?: string, idempotencyKey?: string, signal?: AbortSignal): Promise<Result<T>> {
   let response: Response
   try {
     const headers: Record<string, string> = { Accept: 'application/json' }
@@ -42,6 +42,7 @@ async function requestJSON<T>(path: string, method: string, body?: unknown, csrf
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     response = await fetch(path, {
       method,
+      signal,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: 'no-store',

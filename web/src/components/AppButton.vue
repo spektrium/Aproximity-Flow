@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
 withDefaults(defineProps<{
+  size?: 'xs' | 'sm' | 'md' | 'lg'
   type?: 'button' | 'submit'
   variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost'
   pending?: boolean
   disabled?: boolean
   pressed?: boolean
 }>(), {
-  type: 'button', variant: 'primary', pending: false, disabled: false, pressed: undefined,
+  size: 'md', type: 'button', variant: 'primary', pending: false, disabled: false, pressed: undefined,
 })
 </script>
 
@@ -15,6 +16,7 @@ withDefaults(defineProps<{
   <button
     :type="type"
     class="btn"
+    :data-size="size"
     :data-variant="variant"
     :data-pending="pending"
     :disabled="disabled || pending"

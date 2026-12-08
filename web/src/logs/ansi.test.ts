@@ -16,7 +16,7 @@ describe('log text', () => {
       global: { plugins: [i18n] },
       props: {
         lines: [{ number: 1, text: '<img src=x onerror=alert(1)>', gap: false }],
-        follow: false,
+        follow: false, jobName: 'fixture', copying: false,
       },
     })
     expect(wrapper.find('img').exists()).toBe(false)
@@ -31,7 +31,7 @@ describe('log text', () => {
           { number: 1, text: 'first', gap: false },
           { number: 3, text: '', gap: true },
         ],
-        follow: false,
+        follow: false, jobName: 'fixture', copying: false,
       },
     })
     expect(wrapper.text()).toContain('missing')

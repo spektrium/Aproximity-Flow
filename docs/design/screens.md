@@ -68,9 +68,12 @@
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
 ## Project settings — `/projects/:id/settings`
-- Компоновка: General/Git/Variables/Secrets/Runners/Triggers/Webhooks/Permissions/Retention.
-- Действия: Save, test, archive.
-- Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
+
+Вкладки «Общие» и «Доступ». Администрирование Git-подключений и раннеров остаётся в своих глобальных разделах.
+
+## Project CI/CD variables — `/projects/:id/pipelines/variables` и `/projects/:id/pipelines/secrets`
+
+Навигация проекта открывает «Запуски», «Конфигурации», «Переменные» и «Секреты». Обе страницы значений используют общую таблицу и Drawer. Старые ссылки из настроек перенаправляются с сохранением идентификатора проекта.
 
 ## Runner detail — `/runners/:id`
 - Компоновка: Overview/Jobs/Configuration/Activity/Metrics/Security.

@@ -32,15 +32,30 @@ func talk(t *testing.T, image, provider string) {
 		"-e", "GITEA__server__HTTP_PORT=3000",
 		"-e", "GITEA__server__DISABLE_SSH=true",
 		image)
-	out, err := cmd.CombinedOutput()
+	// docker run can pull the image on a cold CI runner. Its progress goes
+	// to stderr; only stdout contains the container identifier.
+	var startup bytes.Buffer
+	cmd.Stderr = &startup
+	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("start %s: %v %s", provider, err, out)
+		t.Fatalf("start %s: %v %s", provider, err, startup.String())
 	}
 	name := strings.TrimSpace(string(out))
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
-	published, err := exec.Command("docker", "port", name, "3000/tcp").Output()
-	if err != nil {
-		t.Fatal(err)
+	// The port can be absent while the daemon populates the container's
+	// network state, even after docker run -d returned the container ID.
+	deadline := time.Now().Add(10 * time.Second)
+	var published []byte
+	for {
+		published, err = exec.Command("docker", "port", name, "3000/tcp").CombinedOutput()
+		if err == nil && strings.HasPrefix(strings.TrimSpace(string(published)), "127.0.0.1:") {
+			break
+		}
+		if time.Now().After(deadline) {
+			logs, _ := exec.Command("docker", "logs", "--tail", "20", name).CombinedOutput()
+			t.Fatalf("published port for %s: %v %s\n%s", provider, err, published, logs)
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 	base := "http://" + strings.TrimSpace(string(published))
 	waitReady(t, base+"/api/v1/version")

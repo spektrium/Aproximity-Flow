@@ -3,9 +3,57 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LogViewer from './LogViewer.vue'
 import { logDownloadURL, readLogs, type JobAttempt, type LogChunk } from '../api/logs'
+import { collectLog, LogTooLarge } from '../logs/export'
+import { useToasts } from '../stores/toasts'
 
-const props = withDefaults(defineProps<{ attempts: JobAttempt[]; showAttemptSelector?: boolean }>(), { showAttemptSelector: true })
+const props = withDefaults(defineProps<{ attempts: JobAttempt[]; jobName: string; showAttemptSelector?: boolean }>(), { showAttemptSelector: true })
 const { t } = useI18n()
+const toasts = useToasts()
+const copying = ref(false)
+let copyRequest: AbortController | undefined
+
+function cancelCopy() {
+  copyRequest?.abort()
+  copyRequest = undefined
+  copying.value = false
+}
+
+async function copyLogs() {
+  if (copying.value || !attemptID.value) return
+  const request = new AbortController()
+  copyRequest = request
+  copying.value = true
+  let oversized = false
+  try {
+    if (!navigator.clipboard) throw new Error('clipboard')
+    // Start the clipboard operation in the click handler on browsers that
+    // require transient activation while the log is fetched.
+    const text = collectLog(attemptID.value, request.signal).catch(error => {
+      oversized = error instanceof LogTooLarge
+      throw error
+    })
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+      const blob = text.then(value => new Blob([value], { type: 'text/plain' }))
+      void blob.catch(() => {})
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })])
+    } else {
+      await navigator.clipboard.writeText(await text)
+    }
+    if (!request.signal.aborted) {
+      toasts.push('success', t('logs.copied'))
+    }
+  } catch {
+    if (!request.signal.aborted) {
+      toasts.push('error', t(oversized ? 'logs.copyTooLarge' : 'logs.copyError'))
+    }
+  } finally {
+    if (copyRequest === request) {
+      request.abort()
+      copyRequest = undefined
+      copying.value = false
+    }
+  }
+}
 const attemptID = defineModel<string>('attemptId', { default: '' })
 const follow = ref(true)
 const lines = ref<{ number: number; text: string; gap: boolean }[]>([])
@@ -31,6 +79,7 @@ watch(active, () => {
   }
 })
 onUnmounted(() => {
+  cancelCopy()
   revision++
   closeStream()
 })
@@ -41,6 +90,9 @@ function closeStream() {
 }
 
 function reload() {
+  cancelCopy()
+  follow.value = true
+  loading.value = false
   revision++
   closeStream()
   lines.value = []
@@ -49,7 +101,7 @@ function reload() {
   partial = false
   gapBefore = 0
   error.value = ''
-  if (attemptID.value) void sync(attemptID.value, revision)
+  if (current.value) void sync(current.value.id, revision)
 }
 
 function append(chunk: LogChunk) {
@@ -145,7 +197,11 @@ function connect(id: string) {
         :key="attemptID"
         :lines="lines"
         :follow="follow"
-        :download="attemptID ? logDownloadURL(attemptID) : ''"
+        :download="current ? logDownloadURL(current.id) : ''"
+        :job-name="jobName"
+        :attempt="current"
+        :copying="copying"
+        @copy="copyLogs"
         @follow="follow = $event"
       >
         <label

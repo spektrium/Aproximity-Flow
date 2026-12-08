@@ -5,6 +5,9 @@ defineProps<{
   open: boolean
   title: string
   description?: string
+  contentClass?: string
+  returnFocus?: HTMLElement | null
+  closeDisabled?: boolean
 }>()
 defineEmits<{ 'update:open': [boolean] }>()
 </script>
@@ -15,6 +18,9 @@ defineEmits<{ 'update:open': [boolean] }>()
     :open="open"
     :title="title"
     :description="description"
+    :content-class="contentClass"
+    :return-focus="returnFocus"
+    :close-disabled="closeDisabled"
     @update:open="$emit('update:open', $event)"
   >
     <slot />

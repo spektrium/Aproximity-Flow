@@ -3,17 +3,29 @@ import { getJSON, sendJSON } from './client'
 export interface ProjectVariable {
   id: string
   name: string
+  description: string
+  has_value: boolean
   value?: string
   protected: boolean
   updated_at: string
 }
 
+export type VariableMetadata = Pick<ProjectVariable, 'name' | 'description'>
+
 export function listVariables(projectID: string) {
   return getJSON<{ items: ProjectVariable[] }>(`/api/v1/projects/${projectID}/variables`)
 }
 
-export function createVariable(csrf: string, projectID: string, name: string, value: string, protectedValue: boolean) {
-  return sendJSON<ProjectVariable>(`/api/v1/projects/${projectID}/variables`, 'POST', { name, value, protected: protectedValue }, csrf)
+export function createVariable(csrf: string, projectID: string, data: VariableMetadata & { value: string; protected: boolean }) {
+  return sendJSON<ProjectVariable>(`/api/v1/projects/${projectID}/variables`, 'POST', data, csrf)
+}
+
+export function updateVariable(csrf: string, projectID: string, id: string, data: Partial<VariableMetadata>) {
+  return sendJSON<ProjectVariable>(`/api/v1/projects/${projectID}/variables/${id}`, 'PATCH', data, csrf)
+}
+
+export function replaceVariableValue(csrf: string, projectID: string, id: string, value: string) {
+  return sendJSON<ProjectVariable>(`/api/v1/projects/${projectID}/variables/${id}/value`, 'PUT', { value }, csrf)
 }
 
 export function deleteVariable(csrf: string, projectID: string, id: string) {

@@ -10,13 +10,22 @@ import {
 } from 'reka-ui'
 import AppIcon from './AppIcon.vue'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   title: string
   description?: string
+  contentClass?: string
+  returnFocus?: HTMLElement | null
+  closeDisabled?: boolean
   variant?: 'modal' | 'drawer' | 'panel'
 }>()
 defineEmits<{ 'update:open': [boolean] }>()
+
+function restoreFocus(event: Event) {
+  if (!props.returnFocus?.isConnected) return
+  event.preventDefault()
+  props.returnFocus.focus()
+}
 </script>
 
 <template>
@@ -31,11 +40,14 @@ defineEmits<{ 'update:open': [boolean] }>()
       />
       <DialogContent
         class="modal-content"
+        :class="contentClass"
         :data-variant="variant ?? 'modal'"
+        @close-auto-focus="restoreFocus"
       >
         <DialogClose
           v-if="variant === 'drawer'"
           class="icon-button drawer-close"
+          :disabled="closeDisabled"
           :aria-label="$t('shell.close')"
           :title="$t('shell.close')"
         >

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { createProject, preference, signIn } from './support'
+import { createProject, csrfHeader, preference, screenshot, signIn } from './support'
 
 const source = `version: 1
 name: Release to production
@@ -107,4 +107,175 @@ test('matches the production layout across themes, locales and widths', async ({
   await page.keyboard.press('Escape')
   await expect(page.getByRole('navigation', { name: 'Пространство' })).not.toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('manages variables and protected secrets through the drawer', async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    localStorage.setItem('aflow.locale', 'en')
+    localStorage.setItem('aflow.theme', 'light')
+  })
+  await signIn(page)
+  const { project } = await createProject(page, 'variable-settings')
+  const endpoint = `/api/v1/projects/${project.id}/variables`
+  const settings = `/projects/${project.id}/settings`
+  await page.goto(settings + '?tab=variables')
+  await expect(page).toHaveURL(`/projects/${project.id}/pipelines/variables`)
+  const navigation = page.getByRole('region', { name: 'Project', exact: true })
+  await expect(navigation.getByRole('button', { name: 'Project pipelines' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(navigation.getByRole('link', { name: 'Variables' })).toHaveAttribute('aria-current', 'page')
+  const add = page.getByRole('button', { name: 'Add variable' })
+  await expect(page.getByText('No variables in this project.')).toBeVisible()
+  await add.click()
+  const drawer = page.getByRole('dialog')
+  await drawer.getByLabel('Name', { exact: true }).fill('DEPLOY_CONFIG')
+  const editor = drawer.getByLabel('Value', { exact: true })
+  await editor.fill('unfinished')
+  await page.keyboard.press('Escape')
+  await expect(drawer.getByRole('button', { name: 'Keep editing' })).toBeFocused()
+  await drawer.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(editor).toBeFocused()
+  await drawer.getByLabel('Description').fill('Example deployment configuration')
+  // DOM textareas expose LF, while the application's stored value preserves pasted CRLF.
+  const multiline = '  team: platform\r\nregion: example\n'
+  await editor.clear()
+  await editor.evaluate((input, text) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', text)
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, multiline)
+  await expect(drawer.getByText(/Lines: 3/)).toBeVisible()
+  await drawer.getByRole('button', { name: 'Save' }).click()
+  await expect(drawer).toBeHidden()
+  await expect(add).toBeFocused()
+  const list = await page.request.get(endpoint)
+  expect((await list.json()).items[0].value).toBe(multiline)
+  await page.getByRole('button', { name: 'View value of DEPLOY_CONFIG' }).click()
+  await expect(drawer.locator('pre').evaluate(element => element.textContent)).resolves.toBe(multiline)
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+
+  const long = await page.request.post(endpoint, {
+    headers: await csrfHeader(page),
+    data: { name: 'LONG_CONFIG', value: 'sample-'.repeat(500), description: 'Long value fixture', protected: false },
+  })
+  expect(long.status()).toBe(201)
+  await page.reload()
+  const rows = page.getByRole('rowgroup').last().getByRole('row')
+  await expect(rows).toHaveCount(2)
+  const first = (await rows.nth(0).boundingBox())!
+  const second = (await rows.nth(1).boundingBox())!
+  expect(first.height).toBe(second.height)
+  const search = page.getByRole('searchbox', { name: 'Search name or description' })
+  await search.fill('deployment')
+  await expect(rows).toHaveCount(1)
+  await search.fill('no matching variable')
+  await expect(page.getByText('No matching entries.')).toBeVisible()
+  await search.clear()
+  await search.blur()
+  await screenshot(page, 'variables-after-light-en-1440.png')
+  const baseline = process.env.AFLOW_E2E_POLISH_BASELINE
+  if (baseline) {
+    const baselineContext = await context.browser()!.newContext({
+      storageState: await context.storageState(),
+      viewport: page.viewportSize() ?? undefined,
+    })
+    const before = await baselineContext.newPage()
+    await before.addInitScript(() => {
+      localStorage.setItem('aflow.locale', 'en')
+      localStorage.setItem('aflow.theme', 'light')
+    })
+    await before.goto(baseline + settings)
+    await before.getByRole('tab', { name: 'Variables' }).click()
+    await expect(before.getByRole('rowgroup').last().getByRole('row')).toHaveCount(2)
+    await before.screenshot({ path: test.info().outputPath('variables-before-light-en-1440.png'), animations: 'disabled' })
+    await baselineContext.close()
+  }
+
+  await navigation.getByRole('link', { name: 'Secrets' }).click()
+  await expect(page).toHaveURL(`/projects/${project.id}/pipelines/secrets`)
+  await page.getByRole('button', { name: 'Add secret' }).click()
+  await drawer.getByLabel('Name', { exact: true }).fill('DEPLOY_TOKEN')
+  await drawer.getByLabel('Value', { exact: true }).fill('example-initial-token')
+  await drawer.getByRole('button', { name: 'Save' }).click()
+  await expect(drawer).toBeHidden()
+  await page.getByRole('button', { name: 'Edit DEPLOY_TOKEN' }).click()
+  await expect(drawer.getByLabel('Value', { exact: true })).toHaveCount(0)
+  await drawer.getByLabel('Description').fill('Test deployment token')
+  await drawer.getByRole('button', { name: 'Save' }).click()
+  await expect(drawer).toBeHidden()
+  await page.getByRole('button', { name: 'Replace value of DEPLOY_TOKEN' }).click()
+  await expect(drawer.getByLabel('Value', { exact: true })).toHaveValue('')
+  await drawer.getByLabel('Value', { exact: true }).fill('example-replacement-token')
+  await drawer.getByRole('button', { name: 'Save' }).click()
+  await expect(drawer).toBeHidden()
+  const secretList = await page.request.get(endpoint)
+  const secret = (await secretList.json()).items.find((item: { name: string }) => item.name === 'DEPLOY_TOKEN')
+  expect(secret).toMatchObject({ description: 'Test deployment token', has_value: true, protected: true })
+  expect(secret).not.toHaveProperty('value')
+
+  await page.getByRole('button', { name: 'Edit DEPLOY_TOKEN' }).click()
+  for (const width of [1920, 1440, 1024, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(async () => {
+      const bounds = (await drawer.boundingBox())!
+      return [Math.round(bounds.width), Math.round(bounds.x + bounds.width)]
+    }).toEqual([width === 390 ? width : 560, width])
+    expect(await page.locator('#content').evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+  }
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+  await preference(page, 'Dark')
+  await preference(page, 'RU')
+  await page.getByRole('button', { name: 'Редактировать DEPLOY_TOKEN' }).click()
+  await expect(drawer.getByRole('heading', { name: 'Редактировать секрет' })).toBeVisible()
+  await screenshot(page, 'secret-drawer-after-dark-ru-390.png')
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await screenshot(page, 'secrets-after-dark-ru-1440.png')
+  const actions = page.getByRole('button', { name: 'Действия для DEPLOY_TOKEN' })
+  await actions.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Удалить' }).click()
+  await expect(drawer).toContainText('DEPLOY_TOKEN')
+  await drawer.getByRole('button', { name: 'Удалить' }).click()
+  await expect(page.getByText('В этом проекте нет защищённых секретов.')).toBeVisible()
+})
+
+test('keeps production pages within the viewport in English and Russian', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.addInitScript(() => {
+    localStorage.setItem('aflow.locale', localStorage.getItem('aflow.locale') ?? 'en')
+    localStorage.setItem('aflow.theme', localStorage.getItem('aflow.theme') ?? 'light')
+  })
+  await signIn(page)
+  const { organization, project } = await createProject(page, 'layout')
+  const projectPath = `/projects/${project.id}`
+  const paths = [
+    '/', '/projects', '/organizations', `/organizations/${organization.id}`, '/profile',
+    '/admin/users', '/admin/integrations', '/admin/integrations/new', '/projects/import',
+    '/admin/distribution', '/system', '/runners', '/runners/new', '/configuration', '/modules',
+    '/artifacts', `/pipelines?project=${project.id}`, `${projectPath}/settings`,
+    `${projectPath}/pipelines/variables`, `${projectPath}/pipelines/secrets`,
+  ]
+  for (const [locale, theme] of [['en', 'light'], ['ru', 'dark']] as const) {
+    await page.evaluate(([language, color]) => {
+      localStorage.setItem('aflow.locale', language)
+      localStorage.setItem('aflow.theme', color)
+    }, [locale, theme])
+    for (const path of paths) {
+      await page.goto(path)
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      await expect(page.locator('#content h1')).toBeVisible()
+      for (const width of [1920, 1440, 1280, 1024, 768, 390]) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect.poll(async () => page.evaluate(() => {
+          const content = document.querySelector('#content')!
+          return Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth)
+        }), { message: `${path} at ${width}px, ${locale}/${theme}` }).toBeLessThanOrEqual(1)
+      }
+    }
+  }
 })
