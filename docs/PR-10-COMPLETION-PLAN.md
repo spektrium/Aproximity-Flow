@@ -13,6 +13,10 @@
 5. **Post-release testing:** deploy **those exact tagged artifacts** to disposable/test VMs. Run extended integration, failure injection and soak tests for 7–14+ days. File GitHub issues for failures with repro, expected/actual behavior, version/digest, logs and severity.
 6. **Fixes:** one focused fix per PR into `main`, CI + targeted regression, then new immutable patch tag (`v0.3.1` etc.). Keep `v0.3.0` unchanged and keep Woodpecker as independent build/recovery path.
 
+## Merge order
+
+PR #11 owns schema `00020_variable_descriptions.sql`. This branch includes that work so the combined candidate can be tested. Merge #11 first, then refresh #10 against the resulting `main` and confirm its head checks. Deployments use `00021_deployments.sql`. A database that ran the original unreleased deployment migration under version 20 needs a restore from its pre-migration backup or a separately reviewed data-preserving migration. The new migration rejects that old layout.
+
 ## Definition of done **before merge** (release blockers)
 
 - [ ] CI green at final HEAD: Go unit/race/integration, frontend typecheck/lint/tests/build and relevant browser tests.
@@ -63,12 +67,12 @@
 
 ## Suggested implementation week
 
-**Day 1:** baseline CI, migration, smoke environment, identify release blockers.  
-**Day 2:** service lifecycle, registry pulls, network security and cleanup.  
-**Day 3:** queue, cancel/restart, leases, approvals and locks.  
-**Day 4:** S3, artifacts, Git filters, trust/permissions and upgrade tests.  
-**Day 5:** HTTPS proxy, Compose/.deb, complete release smoke and documentation.  
-**Days 6–7:** repair failures, rerun regressions, review; if release gates pass, **merge to main and cut v0.3.0**. If not, extend PR and report blockers.
+1. Establish baseline CI, migration and the smoke environment.
+2. Exercise services, registry pulls, network security and cleanup.
+3. Exercise cancellation, restart, leases, approvals and locks.
+4. Exercise S3, artifacts, Git filters, permissions and upgrades.
+5. Complete HTTPS proxy, Compose and Debian package smoke tests.
+6. Rerun regressions and review the evidence before the maintainer decides whether to merge and tag.
 
 ## After merge and v0.3.0 — extended testing, not PR blockers
 
@@ -86,11 +90,11 @@
 
 | Gate / scenario | Commit / artifact digest | Result | Evidence URL | Issue / owner |
 |---|---|---|---|---|
-| Pre-merge CI + migration | | NOT RUN | | |
-| Service containers + registry | | NOT RUN | | |
+| Fresh PostgreSQL and upgrade from the variable schema | Combined candidate | PASS | Migration readiness and protected variables tests | Final remote CI still required |
+| PostgreSQL and Redis service smoke | Combined candidate | PASS | Real Docker, aliases, readiness, private network and cleanup after success | Private pulls, failure and restart coverage remain open |
 | Cancel/restart + leases | | NOT RUN | | |
 | S3 + permissions | | NOT RUN | | |
-| Approval/locks + TLS proxy | | NOT RUN | | |
+| Environment secret access and redaction | Combined candidate | PASS | PostgreSQL leases confirm protected-only delivery, log masking and rotation conflict while active | HTTPS reverse-proxy and live approval/lock smoke remain open |
 | Merge main + tag v0.3.0 | | NOT DONE | | |
 | Post-release Ansible/Infisical/Technitium | | NOT RUN | | |
 | Post-release soak 7–14+ days | | NOT STARTED | | |

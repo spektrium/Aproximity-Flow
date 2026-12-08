@@ -14,6 +14,8 @@ jobs:
 
 The server stores that request on the job and resolves the name when the job becomes ready. Renaming the job does not change the environment. A pipeline file cannot set `protected`.
 
+Protected environment values are issued only to protected runs and masked in the logs of the associated deployment attempt. A protected value cannot be replaced while an attempt for that environment is leased or running.
+
 Approval is required only when `approval_policy.required_count` is greater than zero. The gate is a row in `approvals`, linked to the run, job, environment, snapshot, commit, payload digest, and policy revision. The job stays `awaiting_approval` and is not leased. Reject, expiry, and a changed payload or policy stop the deployment. Revocation is accepted until the attempt is leased.
 
 The deployment row is created at lease time. `health` remains `unknown` until a configured `deployment_policy.healthcheck_url` completes. A successful job does not mark the environment healthy. The server performs that GET itself. It refuses a metadata name, a link-local address, and a loopback address, does not follow redirects, and does not use the process proxy. A public address and a private address such as `10.0.0.0/8` are still fetched: the check is aimed at the deployment and is not an isolation boundary. `image_digest` and `artifact_refs` on the deployment row stay empty in this build.
@@ -42,6 +44,8 @@ What an internal attempt network does and does not reach:
 | Artifactory, Proxmox API, other private HTTP | The job container has no route. | A trusted Docker socket, when granted, talks to the daemon on the host. The daemon is not inside the attempt network. |
 | SSH managed hosts | A command inside the job container has no route. | `ssh.session` is dialed by the runner process on the host network. The profile does not close that dial. |
 | Internet | The job container and service containers have no default route. | Checkout, the runner heartbeat, and an SSH session from the runner still use their own paths. |
+
+A job with sidecars on a runner configured with `AFLOW_JOB_NETWORK=none` uses an internal attempt network. It can reach its own sidecars. The runner setting still prevents egress from that network. Service startup failures report the service and failed phase without embedding raw container logs. Private service-image registry authentication is unsupported in this release.
 
 A trusted Docker socket is a separate grant. `--cap-drop ALL` does not isolate a process that already has that socket. Live reachability of these paths was not executed in the acceptance run: this table is the code path, not a packet capture.
 
