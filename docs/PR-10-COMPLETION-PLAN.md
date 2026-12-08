@@ -91,12 +91,14 @@ PR #11 owns schema `00020_variable_descriptions.sql`. This branch includes that 
 | Gate / scenario | Commit / artifact digest | Result | Evidence URL | Issue / owner |
 |---|---|---|---|---|
 | Fresh PostgreSQL and upgrade from the variable schema | Combined candidate | PASS | Migration readiness, protected variables, restore into a fresh database and rejection of the old pre-release schema | Final remote CI still required |
-| PostgreSQL and Redis service smoke | Combined candidate | PASS | Real Docker, aliases, readiness, private network and cleanup after success | Private pulls, failure and restart coverage remain open |
-| Cancel/restart + leases | | NOT RUN | | |
+| PostgreSQL and Redis service smoke | Combined candidate | PASS | Real Docker, aliases, readiness and internal network. Cleanup verified after success, job failure, cancellation and service startup timeout | Private pull failure and runner restart with active services remain open |
+| Cancel/restart + leases | Combined candidate | PASS | Integration suite covers lease handling, cancellation and process restart with a running Docker job | Restart with active sidecars still needs its own acceptance check |
 | S3 TLS upload, multipart and local migration | Combined candidate | PASS | Real SeaweedFS 4.57 with fixture credentials and trusted TLS. Read-back checksums and retained local source verified | Failure injection and the release bucket remain open |
 | HTTPS reverse-proxy smoke | Combined candidate | PASS | Local trusted proxy with direct runner HTTP disabled. Browser registration, heartbeat, job cancellation, retry, live logs and download exercised | Production proxy and webhook delivery on the release environment remain open |
 | Approval and environment lock | Combined candidate | PASS | PostgreSQL leaves an unapproved deployment unleased, then serializes two approved deployments of the same environment | Production proxy and restart acceptance remain open |
 | Environment secret access and redaction | Combined candidate | PASS | PostgreSQL leases confirm protected-only delivery, log masking and rotation conflict while active | Production proxy acceptance remains open |
+| Environment and infrastructure screens | Combined candidate | PASS | Browser smoke created and archived an environment and loaded network and storage settings | Uses a disposable local instance |
+| Debian runner package upgrade | Source-built amd64 packages | PASS | Debian 13 container upgraded from main to the combined candidate with dpkg. Runner version, identity file contents, owner and mode checked | Published packages and systemd service restart on a host remain open |
 | Merge main + tag v0.3.0 | | NOT DONE | | |
 | Post-release Ansible/Infisical/Technitium | | NOT RUN | | |
 | Post-release soak 7–14+ days | | NOT STARTED | | |
