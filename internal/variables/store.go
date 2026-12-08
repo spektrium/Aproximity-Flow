@@ -2,6 +2,7 @@ package variables
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"aproximity.dev/flow/internal/identity"
@@ -18,7 +20,7 @@ const maxVariables = 50
 
 var namePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 
-// Store keeps project variables. Protected values are sealed and never returned.
+// Store keeps project variables and seals secrets before storing them.
 type Store struct {
 	Pool     *pgxpool.Pool
 	Accounts *identity.Service
@@ -28,11 +30,13 @@ type Store struct {
 
 // Variable is a public variable. A protected value is omitted.
 type Variable struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	Value     string    `json:"value,omitempty"`
-	Protected bool      `json:"protected"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	HasValue    bool      `json:"has_value"`
+	Value       string    `json:"value,omitempty"`
+	Protected   bool      `json:"protected"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 func (s *Store) now() time.Time {
@@ -44,31 +48,21 @@ func (s *Store) now() time.Time {
 
 // Create stores a plain value or a sealed secret.
 func (s *Store) Create(ctx context.Context, actor, projectID uuid.UUID, name, value string, protected bool, requestID string) (Variable, error) {
-	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	return s.create(ctx, actor, projectID, name, value, "", protected, requestID)
+}
+
+func (s *Store) create(ctx context.Context, actor, projectID uuid.UUID, name, value, description string, protected bool, requestID string) (Variable, error) {
+	if err := s.checkWrite(ctx, actor, projectID); err != nil {
+		return Variable{}, err
+	}
+	if !nameOK(name) || !descriptionOK(description) {
+		return Variable{}, ErrInvalid
+	}
+	stored, sealed, kid, err := s.encodeValue(value, protected)
 	if err != nil {
 		return Variable{}, err
 	}
-	if !identity.CanWriteProject(project.Role, project.Role) {
-		return Variable{}, identity.ErrForbidden
-	}
-	if !namePattern.MatchString(name) || strings.HasPrefix(name, "AFLOW_") || !valueOK(value, protected) {
-		return Variable{}, ErrInvalid
-	}
-	var sealed []byte
-	stored := value
-	kid := ""
-	if protected {
-		if len(s.Key) != 32 {
-			return Variable{}, ErrUnavailable
-		}
-		sealed, err = seal(s.Key, []byte(value))
-		if err != nil {
-			return Variable{}, err
-		}
-		stored = ""
-		kid = keyID(s.Key)
-	}
-	item := Variable{ID: uuid.New(), Name: name, Protected: protected, UpdatedAt: s.now()}
+	item := Variable{ID: uuid.New(), Name: name, Description: description, HasValue: true, Protected: protected, UpdatedAt: s.now()}
 	if !protected {
 		item.Value = value
 	}
@@ -80,20 +74,14 @@ func (s *Store) Create(ctx context.Context, actor, projectID uuid.UUID, name, va
 		if count >= maxVariables {
 			return ErrInvalid
 		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO variables (id, project_id, name, value, ciphertext, key_id, protected, created_by, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
-			item.ID, projectID, name, stored, sealed, kid, protected, actor, item.UpdatedAt); err != nil {
-			if strings.Contains(err.Error(), "unique") {
-				return ErrConflict
-			}
-			return err
-		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
-			VALUES ($1, $2, 'variables.create', $3, 'ok', $4, $5)`,
-			uuid.New(), actor, projectID.String()+"/"+name, requestID, item.UpdatedAt)
-		return err
+			INSERT INTO variables (id, project_id, name, value, ciphertext, key_id, protected, created_by, created_at, updated_at, description)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)`,
+			item.ID, projectID, name, stored, sealed, kid, protected, actor, item.UpdatedAt, description)
+		if err != nil {
+			return writeError(err)
+		}
+		return audit(ctx, tx, actor, projectID, item.ID, "variables.create", requestID, item.UpdatedAt)
 	})
 	return item, err
 }
@@ -104,7 +92,8 @@ func (s *Store) List(ctx context.Context, actor, projectID uuid.UUID) ([]Variabl
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, name, value, protected, updated_at
+		SELECT id, name, description, CASE WHEN protected THEN '' ELSE value END,
+			(ciphertext IS NOT NULL OR value <> ''), protected, updated_at
 		FROM variables WHERE project_id = $1 ORDER BY name`, projectID)
 	if err != nil {
 		return nil, err
@@ -113,25 +102,85 @@ func (s *Store) List(ctx context.Context, actor, projectID uuid.UUID) ([]Variabl
 	items := []Variable{}
 	for rows.Next() {
 		var item Variable
-		if err := rows.Scan(&item.ID, &item.Name, &item.Value, &item.Protected, &item.UpdatedAt); err != nil {
+		if err := scanVariable(rows, &item); err != nil {
 			return nil, err
-		}
-		if item.Protected {
-			item.Value = ""
 		}
 		items = append(items, item)
 	}
 	return items, rows.Err()
 }
 
+// UpdateMetadata edits the name and description without reading or rewriting the stored value.
+func (s *Store) UpdateMetadata(ctx context.Context, actor, projectID, id uuid.UUID, name, description *string, requestID string) (Variable, error) {
+	if err := s.checkWrite(ctx, actor, projectID); err != nil {
+		return Variable{}, err
+	}
+	if (name == nil && description == nil) || (name != nil && !nameOK(*name)) || (description != nil && !descriptionOK(*description)) {
+		return Variable{}, ErrInvalid
+	}
+	var item Variable
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		row := tx.QueryRow(ctx, `
+			UPDATE variables SET name = COALESCE($3, name), description = COALESCE($4, description), updated_at = $5
+			WHERE project_id = $1 AND id = $2
+			RETURNING id, name, description, CASE WHEN protected THEN '' ELSE value END,
+				(ciphertext IS NOT NULL OR value <> ''), protected, updated_at`, projectID, id, name, description, s.now())
+		if err := scanVariable(row, &item); err != nil {
+			return writeError(err)
+		}
+		return audit(ctx, tx, actor, projectID, id, "variables.update", requestID, item.UpdatedAt)
+	})
+	return item, err
+}
+
+// ReplaceValue changes only the value, retaining the protection of the record.
+func (s *Store) ReplaceValue(ctx context.Context, actor, projectID, id uuid.UUID, value, requestID string) (Variable, error) {
+	if err := s.checkWrite(ctx, actor, projectID); err != nil {
+		return Variable{}, err
+	}
+	var item Variable
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		var protected bool
+		err := tx.QueryRow(ctx, `SELECT protected FROM variables WHERE project_id = $1 AND id = $2 FOR UPDATE`, projectID, id).Scan(&protected)
+		if err != nil {
+			return writeError(err)
+		}
+		stored, sealed, kid, err := s.encodeValue(value, protected)
+		if err != nil {
+			return err
+		}
+		row := tx.QueryRow(ctx, `
+			UPDATE variables SET value = $3, ciphertext = $4, key_id = $5, updated_at = $6
+			WHERE project_id = $1 AND id = $2
+			RETURNING id, name, description, CASE WHEN protected THEN '' ELSE value END,
+				(ciphertext IS NOT NULL OR value <> ''), protected, updated_at`, projectID, id, stored, sealed, kid, s.now())
+		if err := scanVariable(row, &item); err != nil {
+			return writeError(err)
+		}
+		return audit(ctx, tx, actor, projectID, id, "variables.replace_value", requestID, item.UpdatedAt)
+	})
+	return item, err
+}
+
+func scanVariable(row pgx.Row, item *Variable) error {
+	return row.Scan(&item.ID, &item.Name, &item.Description, &item.Value, &item.HasValue, &item.Protected, &item.UpdatedAt)
+}
+
+func writeError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	var dbErr *pgconn.PgError
+	if errors.As(err, &dbErr) && dbErr.ConstraintName == "variables_name_unique" {
+		return ErrConflict
+	}
+	return err
+}
+
 // Delete removes one variable inside the project.
 func (s *Store) Delete(ctx context.Context, actor, projectID, id uuid.UUID, requestID string) error {
-	project, err := s.Accounts.GetProject(ctx, actor, projectID)
-	if err != nil {
+	if err := s.checkWrite(ctx, actor, projectID); err != nil {
 		return err
-	}
-	if !identity.CanWriteProject(project.Role, project.Role) {
-		return identity.ErrForbidden
 	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `DELETE FROM variables WHERE id = $1 AND project_id = $2`, id, projectID)
@@ -141,12 +190,26 @@ func (s *Store) Delete(ctx context.Context, actor, projectID, id uuid.UUID, requ
 		if tag.RowsAffected() != 1 {
 			return ErrNotFound
 		}
-		_, err = tx.Exec(ctx, `
-			INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
-			VALUES ($1, $2, 'variables.delete', $3, 'ok', $4, $5)`,
-			uuid.New(), actor, projectID.String()+"/"+id.String(), requestID, s.now())
-		return err
+		return audit(ctx, tx, actor, projectID, id, "variables.delete", requestID, s.now())
 	})
+}
+
+func (s *Store) checkWrite(ctx context.Context, actor, projectID uuid.UUID) error {
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
+		return err
+	}
+	if !identity.CanWriteProject(project.Role, project.Role) {
+		return identity.ErrForbidden
+	}
+	return nil
+}
+
+func audit(ctx context.Context, tx pgx.Tx, actor, projectID, id uuid.UUID, action, requestID string, at time.Time) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
+		VALUES ($1, $2, $3, $4, 'ok', $5, $6)`, uuid.New(), actor, action, projectID.String()+"/"+id.String(), requestID, at)
+	return err
 }
 
 // ForJob returns the environment for one job. Protected secrets are included only for a protected job.
@@ -238,14 +301,29 @@ func (s *Store) secrets(ctx context.Context, projectID uuid.UUID) ([]string, err
 	return secrets, rows.Err()
 }
 
-func valueOK(value string, protected bool) bool {
-	if strings.ContainsAny(value, "\x00\r\n") || !utf8.ValidString(value) {
-		return false
+func nameOK(name string) bool {
+	return namePattern.MatchString(name) && !strings.HasPrefix(name, "AFLOW_")
+}
+
+func descriptionOK(description string) bool {
+	return len(description) <= 1024 && !strings.ContainsRune(description, 0) && utf8.ValidString(description)
+}
+
+func (s *Store) encodeValue(value string, protected bool) (string, []byte, string, error) {
+	if len(value) < 1 || len(value) > 4096 || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
+		return "", nil, "", ErrInvalid
 	}
-	if protected {
-		return len(value) >= 8 && len(value) <= 4096
+	if !protected {
+		return value, nil, "", nil
 	}
-	return len(value) >= 1 && len(value) <= 4096
+	if len(value) < 8 || strings.ContainsAny(value, "\r\n") {
+		return "", nil, "", ErrInvalid
+	}
+	if len(s.Key) != 32 {
+		return "", nil, "", ErrUnavailable
+	}
+	sealed, err := seal(s.Key, []byte(value))
+	return "", sealed, keyID(s.Key), err
 }
 
 func (s *Store) tx(ctx context.Context, fn func(pgx.Tx) error) error {

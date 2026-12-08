@@ -35,6 +35,7 @@ const missing = ref(false)
 const fields = ref<Record<string, string>>({})
 const removeID = ref('')
 const manage = computed(() => canManage(project.value?.role ?? ''))
+const writeVariables = computed(() => manage.value || project.value?.role === 'write')
 const later = ['git', 'runners', 'triggers', 'webhooks', 'retention']
 
 async function refresh() {
@@ -255,7 +256,7 @@ async function confirmRevoke() {
               v-if="project"
               :project-id="project.id"
               :secret="false"
-              :writable="manage"
+              :writable="writeVariables"
             />
           </TabsContent>
           <TabsContent
@@ -266,7 +267,7 @@ async function confirmRevoke() {
               v-if="project"
               :project-id="project.id"
               :secret="true"
-              :writable="manage"
+              :writable="writeVariables"
             />
           </TabsContent>
         </TabsRoot>

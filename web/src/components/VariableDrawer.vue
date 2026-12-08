@@ -1,0 +1,377 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import AppButton from './AppButton.vue'
+import AppDrawer from './AppDrawer.vue'
+import FormField from './FormField.vue'
+import { APIClientError } from '../api/client'
+import { apiCode } from '../api/identity'
+import { createVariable, replaceVariableValue, updateVariable, type ProjectVariable, type VariableMetadata } from '../api/variables'
+import { useIdentityText } from '../composables/identityText'
+import { useSessionStore } from '../stores/session'
+
+type Mode = 'create' | 'edit' | 'replace' | 'view'
+const props = defineProps<{
+  open: boolean
+  mode: Mode
+  item: ProjectVariable | null
+  projectId: string
+  secret: boolean
+  returnFocus: HTMLElement | null
+}>()
+const emit = defineEmits<{ close: []; saved: [ProjectVariable] }>()
+const { t, locale } = useI18n()
+const { errorText } = useIdentityText()
+const session = useSessionStore()
+const name = ref('')
+const description = ref('')
+const value = ref('')
+const pending = ref(false)
+const error = ref('')
+const discarding = ref(false)
+const keepEditing = ref<InstanceType<typeof AppButton> | null>(null)
+let lastFocused: HTMLElement | null = null
+
+const viewOnly = computed(() => props.mode === 'view')
+const editingMetadata = computed(() => props.mode === 'create' || props.mode === 'edit')
+const editingValue = computed(() => props.mode === 'create' || props.mode === 'replace')
+const originalValue = computed(() => props.mode === 'replace' && !props.secret ? props.item?.value ?? '' : '')
+const dirty = computed(() => name.value !== (props.item?.name ?? '') ||
+  description.value !== (props.item?.description ?? '') || value.value !== originalValue.value)
+
+const normalized = (text: string) => text.replace(/\r\n?/g, '\n')
+const displayValue = computed(() => normalized(value.value))
+const characters = computed(() => Array.from(value.value).length)
+const lines = computed(() => value.value === '' ? 0 : displayValue.value.split('\n').length)
+const bytes = (text: string) => new TextEncoder().encode(text).length
+const limits = computed(() => t(props.secret ? 'variables.secretLimits' : 'variables.plainLimits'))
+
+watch(() => props.open, (open) => {
+  if (!open) {
+    value.value = ''
+    return
+  }
+  name.value = props.item?.name ?? ''
+  description.value = props.item?.description ?? ''
+  value.value = originalValue.value
+  error.value = ''
+  discarding.value = false
+  lastFocused = null
+})
+
+function rawOffset(offset: number) {
+  let index = 0
+  for (let position = 0; position < offset; position++) {
+    index += value.value.startsWith('\r\n', index) ? 2 : 1
+  }
+  return index
+}
+
+function paste(event: ClipboardEvent) {
+  const pasted = event.clipboardData?.getData('text/plain')
+  if (!pasted || !pasted.includes('\r')) return
+  const input = event.target as HTMLTextAreaElement
+  const start = input.selectionStart
+  const end = input.selectionEnd
+  event.preventDefault()
+  value.value = value.value.slice(0, rawOffset(start)) + pasted + value.value.slice(rawOffset(end))
+  input.setRangeText(normalized(pasted), start, end, 'end')
+}
+
+function editValue(event: Event) {
+  const previous = displayValue.value
+  const current = (event.target as HTMLTextAreaElement).value
+  // The DOM uses LF. Keep the original line endings outside the edited range.
+  let start = 0
+  while (start < previous.length && start < current.length && previous[start] === current[start]) start++
+  let suffix = 0
+  while (suffix < previous.length - start && suffix < current.length - start &&
+    previous[previous.length - suffix - 1] === current[current.length - suffix - 1]) suffix++
+  value.value = value.value.slice(0, rawOffset(start)) + current.slice(start, current.length - suffix) +
+    value.value.slice(rawOffset(previous.length - suffix))
+}
+
+async function requestClose() {
+  if (pending.value) return
+  if (viewOnly.value || !dirty.value) {
+    emit('close')
+    return
+  }
+  if (discarding.value) return
+  lastFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  discarding.value = true
+  await nextTick()
+  keepEditing.value?.$el.focus()
+}
+
+async function continueEditing() {
+  discarding.value = false
+  await nextTick()
+  lastFocused?.focus()
+}
+
+async function save() {
+  if (viewOnly.value || pending.value || discarding.value || !dirty.value) return
+  error.value = ''
+  if (editingMetadata.value && bytes(description.value) > 1024) {
+    error.value = t('variables.descriptionLimit')
+    return
+  }
+  if (editingValue.value && (value.value.includes('\0') || bytes(value.value) > 4096 ||
+    bytes(value.value) < (props.secret ? 8 : 1) || (props.secret && /[\r\n]/.test(value.value)))) {
+    error.value = limits.value
+    return
+  }
+  const projectId = props.projectId
+  pending.value = true
+  try {
+    const data = { name: name.value, description: description.value }
+    let result
+    if (props.mode === 'create') {
+      result = await createVariable(session.csrf, projectId, { ...data, value: value.value, protected: props.secret })
+    } else if (props.item && props.mode === 'edit') {
+      const changes: Partial<VariableMetadata> = {}
+      if (data.name !== props.item.name) changes.name = data.name
+      if (data.description !== props.item.description) changes.description = data.description
+      result = await updateVariable(session.csrf, projectId, props.item.id, changes)
+    } else if (props.item) {
+      result = await replaceVariableValue(session.csrf, projectId, props.item.id, value.value)
+    }
+    if (projectId !== props.projectId || !props.open) return
+    if (result && (result.status === 200 || result.status === 201)) {
+      emit('saved', result.body)
+      return
+    }
+    error.value = errorText(apiCode(result?.body) || 'unknown')
+  } catch (failure) {
+    error.value = errorText(failure instanceof APIClientError ? failure.code : 'unknown')
+  } finally {
+    pending.value = false
+  }
+}
+</script>
+
+<template>
+  <AppDrawer
+    :open="open"
+    :title="t(`variables.${mode}${secret ? 'Secret' : 'Variable'}`)"
+    :description="viewOnly ? item?.name : t(secret ? 'variables.secretSummary' : 'variables.summary')"
+    :return-focus="returnFocus"
+    :close-disabled="pending"
+    content-class="variable-drawer"
+    @update:open="requestClose"
+  >
+    <form
+      class="variable-editor"
+      :aria-busy="pending"
+      @submit.prevent="save"
+    >
+      <div class="variable-editor-body">
+        <pre
+          v-if="viewOnly"
+          class="variable-full-value"
+        >{{ item?.value }}</pre>
+        <template v-else>
+          <fieldset :disabled="pending || discarding">
+            <template v-if="editingMetadata">
+              <FormField
+                :label="t('variables.name')"
+                name="variable-editor-name"
+              >
+                <input
+                  id="variable-editor-name"
+                  v-model="name"
+                  required
+                  pattern="[A-Z_][A-Z0-9_]{0,63}"
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+              </FormField>
+              <FormField
+                :label="t('variables.description')"
+                name="variable-editor-description"
+              >
+                <input
+                  id="variable-editor-description"
+                  v-model="description"
+                >
+              </FormField>
+            </template>
+            <template v-if="editingValue">
+              <FormField
+                :label="t('variables.value')"
+                name="variable-editor-value"
+              >
+                <textarea
+                  id="variable-editor-value"
+                  :value="displayValue"
+                  aria-describedby="variable-editor-value-hint"
+                  required
+                  rows="7"
+                  autocomplete="off"
+                  spellcheck="false"
+                  @input="editValue"
+                  @paste="paste"
+                />
+              </FormField>
+              <p
+                id="variable-editor-value-hint"
+                class="summary variable-value-hint"
+              >
+                {{ limits }} · {{ t('variables.valueCount', { lines, characters }) }}
+              </p>
+            </template>
+            <dl class="variable-metadata">
+              <dt>{{ t('variables.type') }}</dt>
+              <dd>{{ t('variables.typeVariable') }}</dd>
+              <dt>{{ t('variables.environment') }}</dt>
+              <dd>{{ t('variables.allEnvironments') }}</dd>
+              <dt>{{ t('variables.access') }}</dt>
+              <dd>{{ t(secret ? 'variables.protectedAccess' : 'variables.allJobs') }}</dd>
+              <template v-if="item">
+                <dt>{{ t('variables.updated') }}</dt>
+                <dd>{{ new Date(item.updated_at).toLocaleString(locale) }}</dd>
+                <template v-if="secret">
+                  <dt>{{ t('variables.value') }}</dt>
+                  <dd>{{ t(item.has_value ? 'variables.hidden' : 'variables.noValue') }}</dd>
+                </template>
+              </template>
+            </dl>
+          </fieldset>
+          <p
+            v-if="error"
+            class="alert"
+            role="alert"
+          >
+            {{ error }}
+          </p>
+        </template>
+      </div>
+      <footer class="variable-editor-footer">
+        <template v-if="discarding">
+          <p role="alert">
+            {{ t('variables.discardQuestion') }}
+          </p>
+          <AppButton
+            ref="keepEditing"
+            variant="secondary"
+            @click="continueEditing"
+          >
+            {{ t('variables.keepEditing') }}
+          </AppButton>
+          <AppButton
+            variant="danger"
+            @click="emit('close')"
+          >
+            {{ t('variables.discard') }}
+          </AppButton>
+        </template>
+        <template v-else>
+          <AppButton
+            variant="secondary"
+            :disabled="pending"
+            @click="requestClose"
+          >
+            {{ t(viewOnly ? 'shell.close' : 'identity.cancel') }}
+          </AppButton>
+          <AppButton
+            v-if="!viewOnly"
+            type="submit"
+            :disabled="!dirty"
+            :pending="pending"
+          >
+            {{ t('variables.save') }}
+          </AppButton>
+        </template>
+      </footer>
+    </form>
+  </AppDrawer>
+</template>
+
+<style scoped>
+:global(.modal-content[data-variant="drawer"].variable-drawer) {
+  inset: 0 0 0 auto;
+  width: min(560px, 100%);
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 20px 20px 0;
+  animation: variable-drawer-in 160ms ease-out;
+}
+
+:global(.modal-content[data-variant="drawer"].variable-drawer[data-state="closed"]) {
+  animation: variable-drawer-out 160ms ease-in;
+}
+
+@keyframes variable-drawer-in {
+  from { transform: translateX(100%); }
+}
+
+@keyframes variable-drawer-out {
+  to { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :global(.modal-content[data-variant="drawer"].variable-drawer),
+  :global(.modal-content[data-variant="drawer"].variable-drawer[data-state="closed"]) {
+    animation: none;
+  }
+}
+
+.variable-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.variable-editor-body {
+  flex: 1;
+  overflow: auto;
+  padding: 12px 3px;
+  margin-inline: -3px;
+}
+
+.variable-editor fieldset {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+}
+
+.variable-editor textarea { resize: vertical; }
+.variable-value-hint { margin: -4px 0 0; }
+
+.variable-metadata {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.variable-metadata dt { color: var(--af-muted); }
+.variable-metadata dd { margin: 0; overflow-wrap: anywhere; }
+
+.variable-full-value {
+  margin: 0;
+  padding: 12px;
+  background: var(--af-subtle);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.variable-editor-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--af-border);
+  padding-block: 12px;
+}
+
+.variable-editor-footer p { width: 100%; margin: 0; }
+</style>

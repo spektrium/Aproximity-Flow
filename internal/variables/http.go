@@ -29,6 +29,8 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
 			write.Post("/projects/{id}/variables", h.create)
+			write.Patch("/projects/{id}/variables/{variableID}", h.updateMetadata)
+			write.Put("/projects/{id}/variables/{variableID}/value", h.replaceValue)
 			write.Delete("/projects/{id}/variables/{variableID}", h.delete)
 		})
 	})
@@ -67,19 +69,81 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name      string `json:"name"`
-		Value     string `json:"value"`
-		Protected bool   `json:"protected"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Value       string `json:"value"`
+		Protected   bool   `json:"protected"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	item, err := h.Store.Create(r.Context(), actor, projectID, body.Name, body.Value, body.Protected, httpx.RequestID(r.Context()))
+	item, err := h.Store.create(r.Context(), actor, projectID, body.Name, body.Value, body.Description, body.Protected, httpx.RequestID(r.Context()))
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) updateMetadata(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	projectID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	variableID, ok := pathID(w, r, "variableID")
+	if !ok {
+		return
+	}
+	var body struct {
+		Name        *string `json:"name"`
+		Description *string `json:"description"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	item, err := h.Store.UpdateMetadata(r.Context(), actor, projectID, variableID, body.Name, body.Description, httpx.RequestID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) replaceValue(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	projectID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	variableID, ok := pathID(w, r, "variableID")
+	if !ok {
+		return
+	}
+	var body struct {
+		Value string `json:"value"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	item, err := h.Store.ReplaceValue(r.Context(), actor, projectID, variableID, body.Value, httpx.RequestID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
