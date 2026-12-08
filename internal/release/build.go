@@ -40,6 +40,8 @@ type Input struct {
 	BaseURL            string
 	Files              []File
 	Images             []distribution.Image
+	ImagePlatforms     []string
+	ModuleABI          bool
 	ReleasedAt         time.Time
 }
 
@@ -72,6 +74,12 @@ func Build(in Input) (distribution.Manifest, error) {
 	}
 	if len(manifest.Requirements) == 0 {
 		manifest.Requirements = []string{"Docker is required to execute jobs", "PostgreSQL is required by the server"}
+	}
+	if in.ModuleABI {
+		manifest.Requirements = append(manifest.Requirements, "Module ABI: 1")
+	}
+	if len(in.ImagePlatforms) > 0 {
+		manifest.Requirements = append(manifest.Requirements, "OCI platforms: "+strings.Join(in.ImagePlatforms, ", "))
 	}
 	seen := map[string]struct{}{}
 	for _, file := range in.Files {
@@ -108,7 +116,22 @@ func Build(in Input) (distribution.Manifest, error) {
 
 // ArtifactPath maps the release manifest and Debian package version to the build tree.
 func ArtifactPath(version, osName, arch, kind string) (string, error) {
-	if !immutableVersion.MatchString(version) || osName != "linux" || (arch != "amd64" && arch != "arm64") {
+	if !immutableVersion.MatchString(version) || osName != "linux" {
+		return "", distribution.ErrInvalid
+	}
+	if arch == "any" {
+		switch kind {
+		case "deployment-server":
+			return filepath.Join("deployment", "server", "aflow-server-deploy-"+version+".tar.gz"), nil
+		case "deployment-runner":
+			return filepath.Join("deployment", "runner", "aflow-runner-deploy-"+version+".tar.gz"), nil
+		case "sbom":
+			return "sbom.spdx.json", nil
+		case "release-notes":
+			return "release-notes.md", nil
+		}
+	}
+	if arch != "amd64" && arch != "arm64" {
 		return "", distribution.ErrInvalid
 	}
 	switch kind {

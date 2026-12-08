@@ -43,7 +43,7 @@ type Manifest struct {
 	Signature          *Signature  `json:"signature,omitempty"`
 }
 
-// Artifact is one immutable runner binary.
+// Artifact is one immutable file included in a release.
 type Artifact struct {
 	OS     string `json:"os"`
 	Arch   string `json:"arch"`
@@ -137,7 +137,7 @@ func (m Manifest) Valid() error {
 		seen[key] = struct{}{}
 	}
 	for _, item := range m.Images {
-		if item.Reference == "" || !strings.HasPrefix(item.Digest, "sha256:") || len(item.Digest) != len("sha256:")+64 {
+		if item.Reference == "" || !strings.HasPrefix(item.Digest, "sha256:") || !checksumOK(strings.TrimPrefix(item.Digest, "sha256:")) {
 			return ErrInvalid
 		}
 	}

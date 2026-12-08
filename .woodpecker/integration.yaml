@@ -1,0 +1,19 @@
+labels:
+  aflow-tier: release
+
+when:
+  - event: manual
+    branch: main
+    evaluate: 'AFLOW_CI_ACTION == "integration" || AFLOW_CI_ACTION == "release"'
+  - event: tag
+    ref: refs/tags/v*
+
+depends_on: [check]
+
+steps:
+  - name: integration
+    image: docker:27.5.1-cli
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    commands:
+      - sh scripts/ci/worker.sh integration

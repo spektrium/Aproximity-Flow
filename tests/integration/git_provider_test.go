@@ -18,21 +18,17 @@ func TestGitTalksToLocalGiteaAndForgejo(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Fatal(err)
 	}
-	talk(t, "gitea", "gitea/gitea:1.22", "gitea", 33310)
-	talk(t, "forgejo", "codeberg.org/forgejo/forgejo:7", "forgejo", 33311)
+	talk(t, "gitea/gitea:1.22", "gitea")
+	talk(t, "codeberg.org/forgejo/forgejo:7", "forgejo")
 }
 
-func talk(t *testing.T, provider, image, bin string, port int) {
+func talk(t *testing.T, image, provider string) {
 	t.Helper()
-	name := "aflow-git-" + provider
-	_ = exec.Command("docker", "rm", "-f", name).Run()
-	base := fmt.Sprintf("http://127.0.0.1:%d", port)
-	cmd := exec.Command("docker", "run", "-d", "--name", name,
-		"-p", fmt.Sprintf("127.0.0.1:%d:3000", port),
+	cmd := exec.Command("docker", "run", "-d", "--label", "aflow.test=git-provider",
+		"-p", "127.0.0.1::3000",
 		"-e", "GITEA__security__INSTALL_LOCK=true",
 		"-e", "GITEA__database__DB_TYPE=sqlite3",
 		"-e", "GITEA__server__DOMAIN=127.0.0.1",
-		"-e", "GITEA__server__ROOT_URL="+base+"/",
 		"-e", "GITEA__server__HTTP_PORT=3000",
 		"-e", "GITEA__server__DISABLE_SSH=true",
 		image)
@@ -40,9 +36,15 @@ func talk(t *testing.T, provider, image, bin string, port int) {
 	if err != nil {
 		t.Fatalf("start %s: %v %s", provider, err, out)
 	}
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
+	name := strings.TrimSpace(string(out))
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
+	published, err := exec.Command("docker", "port", name, "3000/tcp").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + strings.TrimSpace(string(published))
 	waitReady(t, base+"/api/v1/version")
-	admin := exec.Command("docker", "exec", "-u", "git", name, bin, "admin", "user", "create", "--admin", "--username", "flow", "--password", "correcthorsebattery", "--email", "flow@example.com", "--must-change-password=false")
+	admin := exec.Command("docker", "exec", "-u", "git", name, provider, "admin", "user", "create", "--admin", "--username", "flow", "--password", "correcthorsebattery", "--email", "flow@example.com", "--must-change-password=false")
 	if out, err = admin.CombinedOutput(); err != nil {
 		t.Fatalf("user %s: %v %s", provider, err, out)
 	}

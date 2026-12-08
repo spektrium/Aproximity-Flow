@@ -2,6 +2,8 @@
 
 Нужны три локальных репозитория: Docker, Debian и Generic. Имена задаются параметрами и не зашиты в один формат URL.
 
+Для выпуска всех компонентов и продвижения канала используйте [Woodpecker release](../ci/release-process.md). Ниже описана отдельная ручная операция с Generic.
+
 ## Generic
 
 `ARTIFACTORY_URL` — корень Artifactory, например `https://artifactory.example/artifactory`. `GENERIC_REPOSITORY` — имя репозитория.

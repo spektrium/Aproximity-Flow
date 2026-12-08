@@ -53,7 +53,10 @@ for path in $files; do
     echo "uploaded $path"
 done
 upload_if "$src/SHA256SUMS" SHA256SUMS
-upload_if "$src/sbom.spdx.json" sbom.spdx.json
+# Older signed manifests did not list the SBOM.
+if ! printf '%s\n' "$files" | grep -Fxq sbom.spdx.json; then
+    upload_if "$src/sbom.spdx.json" sbom.spdx.json
+fi
 upload "$manifest" "$prefix/manifest.json"
 
 pointer="$base/$repo/$channel/manifest.json"

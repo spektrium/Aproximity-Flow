@@ -1,0 +1,11 @@
+services:
+  runner:
+    environment:
+      AFLOW_RUNNER_CA_FILE: ${AFLOW_RUNNER_CA_FILE:-}
+    volumes:
+      - type: bind
+        source: ${AFLOW_RUNNER_CERTS_DIR:-./certs}
+        target: /etc/aflow/tls
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,37 @@
+labels:
+  aflow-tier: release
+
+when:
+  - event: manual
+    branch: main
+    evaluate: 'AFLOW_CI_ACTION == "release"'
+  - event: tag
+    ref: refs/tags/v*
+
+depends_on: [integration]
+
+steps:
+  - name: build-and-smoke
+    image: docker:27.5.1-cli
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    commands:
+      - sh scripts/ci/worker.sh build
+
+  - name: sign-and-publish
+    image: docker:27.5.1-cli
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      REGISTRY_USERNAME:
+        from_secret: registry_username
+      REGISTRY_TOKEN:
+        from_secret: registry_token
+      ARTIFACTORY_TOKEN:
+        from_secret: artifactory_token
+      RELEASE_PRIVATE_KEY:
+        from_secret: release_private_key
+      RELEASE_PUBLIC_KEY:
+        from_secret: release_public_key
+    commands:
+      - sh scripts/ci/worker.sh publish

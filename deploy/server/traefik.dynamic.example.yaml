@@ -1,0 +1,18 @@
+# Install on Traefik and replace the example domain. The loopback URL is for
+# Traefik running on the same host network as the server's published port.
+http:
+  routers:
+    aflow:
+      rule: Host(`flow.example`)
+      entryPoints: [websecure]
+      service: aflow
+      tls:
+        certResolver: letsencrypt
+  services:
+    aflow:
+      loadBalancer:
+        passHostHeader: true
+        responseForwarding:
+          flushInterval: -1ms
+        servers:
+          - url: http://127.0.0.1:8080

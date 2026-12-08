@@ -1,0 +1,9 @@
+services:
+  server:
+    volumes:
+      - type: bind
+        source: ${AFLOW_DISTRIBUTION_CERTS_DIR:-./certs}
+        target: /etc/aflow/distribution
+        read_only: true
+        bind:
+          create_host_path: false
