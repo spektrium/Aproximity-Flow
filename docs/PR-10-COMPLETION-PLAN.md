@@ -94,7 +94,8 @@ PR #11 owns schema `00020_variable_descriptions.sql`. This branch includes that 
 | PostgreSQL and Redis service smoke | Combined candidate | PASS | Real Docker, aliases, readiness, private network and cleanup after success | Private pulls, failure and restart coverage remain open |
 | Cancel/restart + leases | | NOT RUN | | |
 | S3 + permissions | | NOT RUN | | |
-| Environment secret access and redaction | Combined candidate | PASS | PostgreSQL leases confirm protected-only delivery, log masking and rotation conflict while active | HTTPS reverse-proxy and live approval/lock smoke remain open |
+| Approval and environment lock | Combined candidate | PASS | PostgreSQL leaves an unapproved deployment unleased, then serializes two approved deployments of the same environment | HTTPS proxy and restart acceptance remain open |
+| Environment secret access and redaction | Combined candidate | PASS | PostgreSQL leases confirm protected-only delivery, log masking and rotation conflict while active | HTTPS reverse-proxy smoke remains open |
 | Merge main + tag v0.3.0 | | NOT DONE | | |
 | Post-release Ansible/Infisical/Technitium | | NOT RUN | | |
 | Post-release soak 7–14+ days | | NOT STARTED | | |

@@ -251,3 +251,72 @@ jobs:
 		t.Fatal(err)
 	}
 }
+
+func TestDeploymentApprovalDoesNotLeaseAndSameEnvironmentSerializes(t *testing.T) {
+	const document = `version: 3
+jobs:
+  ship:
+    image: alpine:3.22
+    environment: staging
+    steps:
+      - run: echo job
+`
+	queue, actor, project, runners := engineFixture(t, document)
+	ctx := t.Context()
+	service := &deploy.Service{Pool: queue.Pool, Accounts: queue.Accounts}
+	queue.Deploy = service
+	env, err := service.CreateEnvironment(ctx, actor, project, deploy.Environment{
+		Name: "staging", Kind: "testing", ApprovalPolicy: json.RawMessage(`{"required_count":1}`),
+	}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.Pool.Exec(ctx, "UPDATE runners SET module_abi = 1"); err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := queue.CreateRun(ctx, actor, project, "", "first", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := queue.CreateRun(ctx, actor, project, "", "second", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grant, err := queue.Acquire(ctx, runners[0]); err != nil || grant != nil {
+		t.Fatalf("unapproved deployment leased: %v", err)
+	}
+	approvals, err := service.ListApprovals(ctx, actor, project)
+	if err != nil || len(approvals) != 2 {
+		t.Fatalf("pending approvals: %d %v", len(approvals), err)
+	}
+	for _, run := range []uuid.UUID{first.ID, second.ID} {
+		for _, approval := range approvals {
+			if approval.PipelineID == run {
+				if err := service.DecideApproval(ctx, actor, approval.ID, "approve", "fixture", "test"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	grant, err := queue.Acquire(ctx, runners[0])
+	if err != nil || grant == nil || grant.PipelineID != first.ID {
+		t.Fatalf("first deployment did not lease: %v", err)
+	}
+	if next, err := queue.Acquire(ctx, runners[1]); err != nil || next != nil {
+		t.Fatalf("second deployment leased while the environment was occupied: %v", err)
+	}
+	if err := queue.Start(ctx, runners[0], grant.AttemptID, grant.FencingEpoch); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Finish(ctx, runners[0], grant.AttemptID, grant.FencingEpoch, "succeeded"); err != nil {
+		t.Fatal(err)
+	}
+	records, err := service.ListDeployments(ctx, actor, env.ID)
+	if err != nil || len(records) != 1 || records[0].Result != "succeeded" || records[0].Health != "unknown" {
+		t.Fatalf("first deployment record: %+v %v", records, err)
+	}
+	next, err := queue.Acquire(ctx, runners[1])
+	if err != nil || next == nil || next.PipelineID != second.ID {
+		t.Fatalf("second deployment did not lease after lock release: %v", err)
+	}
+}
