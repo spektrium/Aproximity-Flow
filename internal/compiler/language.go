@@ -16,7 +16,7 @@ const version2 = "2"
 
 var (
 	imagePatternV2 = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,200}$`)
-	envNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+	envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	inputName      = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 	cronField      = regexp.MustCompile(`^[0-9*/,\-]+$`)
 	scheduleRef    = regexp.MustCompile(`^refs/(heads|tags)/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$`)

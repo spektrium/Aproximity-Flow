@@ -57,7 +57,7 @@ func Execute(ctx context.Context, call Call) (Result, error) {
 		return dockerSimple(ctx, call)
 	case "compose.validate", "compose.pull", "compose.build", "compose.up", "compose.down", "compose.restart", "compose.ps", "compose.logs":
 		return composeRun(ctx, call)
-	case "ansible.install", "ansible.inventory", "ansible.playbook", "ansible.lint":
+	case "ansible.install", "ansible.collection_install", "ansible.inventory", "ansible.playbook", "ansible.lint":
 		return ansibleRun(ctx, call)
 	case "fs.mkdir", "fs.copy", "fs.remove", "fs.archive", "fs.extract", "fs.exists":
 		return fsRun(ctx, call)
@@ -82,6 +82,16 @@ func Execute(ctx context.Context, call Call) (Result, error) {
 // Check applies rules that a field list cannot express.
 func Check(module Descriptor, inputs map[string]any) error {
 	switch module.Namespace {
+	case "ansible":
+		if module.Name == "collection_install" {
+			id := text(inputs, "server_id")
+			if id == "" && (inputs["server"] != nil || inputs["token"] != nil) {
+				return fail("server_id", "required", "Add server_id when using a private collection server.")
+			}
+			if id != "" && !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,39}$`).MatchString(id) {
+				return fail("server_id", "invalid", "Use a Galaxy server identifier containing letters, digits and underscores.")
+			}
+		}
 	case "ssh":
 		if text(inputs, "pinned_host_key") == "" && inputs["known_hosts"] == nil {
 			return fail("known_hosts", "required", "Add known_hosts or pinned_host_key. Host keys are not accepted automatically.")
@@ -103,7 +113,11 @@ func Check(module Descriptor, inputs map[string]any) error {
 			if truth(inputs, "load") && len(stringList(inputs["platforms"])) > 1 {
 				return fail("platforms", "context", "A multi-platform build cannot be loaded into the local image store.")
 			}
-			for _, tag := range stringList(inputs["tags"]) {
+			tags := stringList(inputs["tags"])
+			if len(tags) == 0 {
+				return fail("tags", "required", "Add at least one Docker image tag.")
+			}
+			for _, tag := range tags {
 				if !imageRef.MatchString(tag) {
 					return fail("tags", "invalid", "A tag contains unsupported characters.")
 				}
@@ -123,7 +137,7 @@ func cli(ctx context.Context, call Call, argv []string, stdin []byte, env map[st
 	if stdin != nil {
 		reader = bytes.NewReader(stdin)
 	}
-	ran, err := call.Context.Execute(ctx, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: env, Stdin: reader})
+	ran, err := call.Context.Execute(ctx, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: commandEnv(call, env), Stdin: reader})
 	result := Result{ExitCode: ran.ExitCode, Unknown: ran.Unknown, Logs: mask(string(ran.Stdout)+string(ran.Stderr), call.Secrets)}
 	if err != nil && ran.Unknown {
 		return result, err
@@ -132,6 +146,19 @@ func cli(ctx context.Context, call Call, argv []string, stdin []byte, env map[st
 		return result, fail("uses", "exit", call.Module.ID()+" exited "+strconv.Itoa(result.ExitCode)+".")
 	}
 	return result, err
+}
+
+func commandEnv(call Call, env map[string]string) map[string]string {
+	merged := make(map[string]string, len(call.Env)+len(env))
+	if call.Context.Kind() == "local" {
+		for key, value := range call.Env {
+			merged[key] = value
+		}
+	}
+	for key, value := range env {
+		merged[key] = value
+	}
+	return merged
 }
 
 func text(inputs map[string]any, key string) string {
@@ -222,6 +249,21 @@ func mask(logs string, secrets map[string]string) string {
 func digestText(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
+}
+
+func credentialFile(ctx context.Context, call Call, input any, filename string) (string, error) {
+	if call.Context.Kind() == "local" {
+		ref, _ := input.(map[string]any)
+		name, _ := ref["$secret"].(string)
+		if path := call.SecretPaths[name]; path != "" {
+			return path, nil
+		}
+	}
+	value, err := secretValue(call, input)
+	if err != nil {
+		return "", err
+	}
+	return writeSecret(ctx, call, filename, []byte(value))
 }
 
 func writeSecret(ctx context.Context, call Call, name string, body []byte) (string, error) {

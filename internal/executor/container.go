@@ -37,7 +37,7 @@ func (c *JobContainer) Execute(ctx context.Context, req runctx.Exec) (runctx.Res
 	}
 	args = append(args, "-w", dir)
 	for key, value := range req.Env {
-		if !envKey(key) || strings.ContainsAny(value, "\x00\r\n") {
+		if !envKey(key) || strings.ContainsRune(value, 0) {
 			continue
 		}
 		args = append(args, "-e", key+"="+value)
@@ -79,7 +79,10 @@ func (c *JobContainer) Execute(ctx context.Context, req runctx.Exec) (runctx.Res
 }
 
 func (c *JobContainer) WriteFile(ctx context.Context, path string, body []byte, mode uint32) error {
-	if strings.HasPrefix(path, "/tmp/aflow-secrets/") {
+	if relative, ok := strings.CutPrefix(path, "/tmp/aflow-secrets/"); ok {
+		if err := WorkspacePath(relative); err != nil {
+			return err
+		}
 		return c.writeSecret(ctx, path, body, mode)
 	}
 	return c.Docker.WriteFile(ctx, c.Owner, path, body)
@@ -130,7 +133,15 @@ func (c *JobContainer) writeSecret(ctx context.Context, path string, body []byte
 		mode = 0o600
 	}
 	script := `set -eu
-mkdir -p /tmp/aflow-secrets
+umask 077
+root=/tmp/aflow-secrets
+test ! -L "$root"
+mkdir -p "$root"
+dir="$(dirname "$AFLOW_SECRET_PATH")"
+mkdir -p "$dir"
+actual="$(cd "$dir" && pwd -P)"
+case "$actual/" in "$root/"*) ;; *) exit 1 ;; esac
+test ! -L "$AFLOW_SECRET_PATH"
 cat > "$AFLOW_SECRET_PATH"
 chmod "$AFLOW_SECRET_MODE" "$AFLOW_SECRET_PATH"`
 	return c.Docker.execStdin(ctx, bytes.NewReader(body), "exec", "-i",
@@ -152,18 +163,7 @@ func (d Docker) ReleaseHold(ctx context.Context, owner Ownership) error {
 }
 
 func envKey(key string) bool {
-	if key == "" {
-		return false
-	}
-	for i, r := range key {
-		if i == 0 && (r < 'A' || r > 'Z') && r != '_' {
-			return false
-		}
-		if (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' {
-			return false
-		}
-	}
-	return true
+	return namePattern.MatchString(key)
 }
 
 func modeString(mode uint32) string {

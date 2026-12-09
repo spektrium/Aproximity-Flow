@@ -579,7 +579,15 @@ func (h *Handler) release(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// SecretCapabilityHeader opts an authenticated runner into typed secret delivery.
+const SecretCapabilityHeader = "X-Aflow-Secret-Delivery"
+
+type secretCapabilityKey struct{}
+
 func (h *Handler) acquire(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get(SecretCapabilityHeader) == "1" {
+		r = r.WithContext(context.WithValue(r.Context(), secretCapabilityKey{}, true))
+	}
 	token, ok := bearer(w, r)
 	if !ok {
 		return

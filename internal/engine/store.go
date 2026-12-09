@@ -15,6 +15,7 @@ import (
 	"aproximity.dev/flow/internal/deploy"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/runnerauth"
+	"aproximity.dev/flow/internal/variables"
 )
 
 // Store is the transactional queue and state machine.
@@ -28,7 +29,8 @@ type Store struct {
 	// Changed runs after a committed pipeline change. It must not fail that change.
 	Changed func(ctx context.Context, pipelineID uuid.UUID)
 	// Environment supplies job variables after the lease is committed. A failure hides the grant.
-	Environment func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
+	Environment        func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
+	AttemptEnvironment func(context.Context, uuid.UUID, bool) (variables.Resolved, error)
 	// Checkout supplies a private-repository credential for the checkout container only.
 	Checkout func(ctx context.Context, pipelineID uuid.UUID) (user, secret string)
 	// Resolve asks the linked Git host which commit a ref currently names.
@@ -124,6 +126,10 @@ type Grant struct {
 	Repository            string             `json:"repository,omitempty"`
 	SHA                   string             `json:"sha,omitempty"`
 	Env                   map[string]string  `json:"env,omitempty"`
+	TypedSecrets          bool               `json:"typed_secrets,omitempty"`
+	Secrets               map[string]string  `json:"secrets,omitempty"`
+	SecretFiles           map[string]string  `json:"secret_files,omitempty"`
+	SecretErrors          map[string]string  `json:"secret_errors,omitempty"`
 	Artifacts             []string           `json:"artifacts,omitempty"`
 	Files                 []GrantFile        `json:"files,omitempty"`
 	UseDocker             bool               `json:"use_docker,omitempty"`
@@ -132,6 +138,7 @@ type Grant struct {
 	Language              string             `json:"language,omitempty"`
 	JobEnv                map[string]string  `json:"job_env,omitempty"`
 	Shell                 string             `json:"shell,omitempty"`
+	Workdir               string             `json:"workdir,omitempty"`
 	FinallyTimeoutSeconds int                `json:"finally_timeout_seconds,omitempty"`
 	Locked                []string           `json:"locked,omitempty"`
 	Services              []compiler.Service `json:"services,omitempty"`
@@ -866,9 +873,9 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 				SELECT 1 FROM job_runs j
 				WHERE j.pipeline_id = pr.id AND j.status = 'queued' AND j.cancel_requested = false
 				AND j.protected = $3
-				`+runnerJobMatch("j", "pr")+`
-				`+runnerModuleMatch()+`
-				`+runnerServiceMatch("j")+`
+				`+runnerJobMatch("j", "pr", "$2::text[]", "$3::boolean")+`
+				`+runnerModuleMatch("$4::int")+`
+				`+runnerServiceMatch("j", "$5::int")+`
 			)
 			ORDER BY pr.created_at, pr.id
 			`+lock+`
@@ -890,9 +897,9 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			JOIN pipeline_runs pr ON pr.id = j.pipeline_id
 			WHERE j.pipeline_id = $1 AND j.status = 'queued' AND j.cancel_requested = false
 			AND j.protected = $3
-			`+runnerJobMatch("j", "pr")+`
-			`+runnerModuleMatch()+`
-			`+runnerServiceMatch("j")+`
+			`+runnerJobMatch("j", "pr", "$2::text[]", "$3::boolean")+`
+			`+runnerModuleMatch("$4::int")+`
+			`+runnerServiceMatch("j", "$5::int")+`
 			ORDER BY j.created_at, j.name
 			FOR UPDATE OF j SKIP LOCKED
 			LIMIT 1`, pipelineID, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI).Scan(&jobID, &name, &version, &jobProtected)
@@ -1366,8 +1373,37 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 	for key, value := range grant.Env {
 		env[key] = value
 	}
-	if s.Environment != nil {
-		loaded, err := s.Environment(ctx, grant.JobID)
+	if s.AttemptEnvironment != nil || s.Environment != nil {
+		var loaded map[string]string
+		var err error
+		if s.AttemptEnvironment != nil {
+			var resolved variables.Resolved
+			typed, _ := ctx.Value(secretCapabilityKey{}).(bool)
+			resolved, err = s.AttemptEnvironment(ctx, grant.AttemptID, typed)
+			loaded = resolved.Env
+			if typed && err == nil {
+				grant.TypedSecrets = true
+				grant.Secrets = resolved.Secrets
+				grant.SecretFiles = resolved.Files
+				for name := range env {
+					delete(grant.Secrets, name)
+					delete(grant.SecretFiles, name)
+				}
+				for _, name := range grant.Locked {
+					grant.Secrets[name] = env[name]
+				}
+				for name := range grant.Secrets {
+					grant.Locked = append(grant.Locked, name)
+					delete(loaded, name)
+				}
+				for name := range grant.SecretFiles {
+					grant.Locked = append(grant.Locked, name)
+				}
+				grant.SecretErrors = requestedSecretErrors(grant, resolved.Denied)
+			}
+		} else {
+			loaded, err = s.Environment(ctx, grant.JobID)
+		}
 		if err != nil {
 			return err
 		}
@@ -1397,6 +1433,31 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 		grant.Env = env
 	}
 	return nil
+}
+
+func requestedSecretErrors(grant *Grant, denied map[string]string) map[string]string {
+	out := map[string]string{}
+	var visit func([]compiler.Step)
+	visit = func(steps []compiler.Step) {
+		for _, step := range steps {
+			for _, ref := range step.SecretRefs {
+				if _, exists := grant.Secrets[ref.Name]; exists {
+					continue
+				}
+				if _, exists := grant.SecretFiles[ref.Name]; exists {
+					continue
+				}
+				reason := denied[ref.Name]
+				if reason == "" {
+					reason = "the secret was not found"
+				}
+				out[ref.Name] = reason
+			}
+			visit(step.Children)
+		}
+	}
+	visit(grant.Steps)
+	return out
 }
 
 func (s *Store) applyDeployment(ctx context.Context, tx pgx.Tx, grant *Grant) error {
@@ -1475,6 +1536,7 @@ func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner R
 	grant.Language = spec.Language
 	grant.JobEnv = spec.JobEnv
 	grant.Shell = spec.Shell
+	grant.Workdir = spec.Workdir
 	grant.FinallyTimeoutSeconds = spec.FinallyTimeoutSeconds
 	return nil
 }
@@ -1517,6 +1579,7 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 			spec.Language = job.Language
 			spec.JobEnv = job.Env
 			spec.Shell = job.Shell
+			spec.Workdir = job.Workdir
 			spec.FinallyTimeoutSeconds = job.FinallyTimeoutSeconds
 			files, err := s.dependencyFiles(ctx, tx, pipelineID, dependencies, job.Dotenv)
 			if err != nil {

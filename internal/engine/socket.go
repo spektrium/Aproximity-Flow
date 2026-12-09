@@ -22,20 +22,20 @@ func socketAllowed(jobProtected, runnerProtected bool, runnerTags []string, trig
 
 // runnerModuleMatch keeps a version 3 plan away from a runner that has not
 // advertised module ABI 1. Older plans do not carry compiler version 3.
-func runnerModuleMatch() string {
+func runnerModuleMatch(abi string) string {
 	return `
 AND (
 	NOT EXISTS (
 		SELECT 1 FROM pipeline_snapshots snap
 		WHERE snap.id = pr.snapshot_id AND snap.compiler_version = '3'
 	)
-	OR $4::int >= 1
+	OR ` + abi + ` >= 1
 )`
 }
 
 // runnerServiceMatch keeps service containers and internal networks on a runner
 // that advertised service ABI 1. A job without those requirements still matches.
-func runnerServiceMatch(job string) string {
+func runnerServiceMatch(job, abi string) string {
 	return `
 AND (
 	NOT EXISTS (
@@ -46,7 +46,7 @@ AND (
 			OR g.network_enforced = 'internal'
 		)
 	)
-	OR $5::int >= 1
+	OR ` + abi + ` >= 1
 )`
 }
 
@@ -62,17 +62,17 @@ func containsTag(tags []string, want string) bool {
 // runnerJobMatch is the claim predicate. docker-socket is not a runner capability:
 // a runner tag of that name does not grant the socket. trusted-docker does, and only
 // together with a protected runner, a protected job, and a ref that is not a pull request.
-func runnerJobMatch(job, run string) string {
+func runnerJobMatch(job, run, tags, protected string) string {
 	return `
 AND NOT EXISTS (
 	SELECT 1 FROM jsonb_array_elements_text(` + job + `.tags) AS tag(value)
-	WHERE tag.value <> '` + dockerSocketTag + `' AND tag.value <> ALL ($2::text[])
+	WHERE tag.value <> '` + dockerSocketTag + `' AND tag.value <> ALL (` + tags + `)
 )
 AND (
 	NOT (` + job + `.tags ? '` + dockerSocketTag + `')
 	OR (
-		$3 = true
-		AND '` + trustedDockerTag + `' = ANY ($2::text[])
+		` + protected + ` = true
+		AND '` + trustedDockerTag + `' = ANY (` + tags + `)
 		AND ` + run + `.trigger_source IS DISTINCT FROM 'pull_request'
 		AND ` + run + `.git_ref NOT LIKE 'refs/pull/%'
 	)

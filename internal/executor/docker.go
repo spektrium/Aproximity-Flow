@@ -43,6 +43,7 @@ type Spec struct {
 	Repository     string
 	SHA            string
 	Env            map[string]string
+	SecretFiles    map[string]string
 	Files          []WorkspaceFile
 	UseDocker      bool
 	CheckoutUser   string
@@ -203,8 +204,13 @@ func Validate(spec Spec) error {
 		return fmt.Errorf("invalid job spec")
 	}
 	for name, value := range spec.Env {
-		if !namePattern.MatchString(name) || strings.ContainsAny(value, "\x00\r\n") {
+		if !namePattern.MatchString(name) || strings.ContainsRune(value, 0) {
 			return fmt.Errorf("invalid environment")
+		}
+	}
+	for name := range spec.SecretFiles {
+		if !namePattern.MatchString(name) || strings.HasPrefix(name, "AFLOW_") || spec.Env[name] != ProjectSecretPath(name) {
+			return fmt.Errorf("invalid file secret")
 		}
 	}
 	if spec.Repository == "" && spec.SHA == "" {
@@ -222,11 +228,14 @@ func Validate(spec Spec) error {
 	return nil
 }
 
-var namePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+var namePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 func jobArgs(name, volume string, spec Spec) []string {
 	return configuredJobArgs(name, volume, spec, []string{"--label", "aflow.attempt=" + spec.AttemptID, "--label", "aflow.cleanup=1"}, script(spec.Steps), Policy{})
 }
+
+// ProjectSecretPath is the container path visible to a job for one file secret.
+func ProjectSecretPath(name string) string { return "/aflow-secrets/data/" + name }
 
 func configuredJobArgs(name, volume string, spec Spec, labels []string, command string, policy Policy) []string {
 	network, cpus, memory, pids := "none", "1", "256m", "128"
@@ -261,6 +270,10 @@ func configuredJobArgs(name, volume string, spec Spec, labels []string, command 
 	for _, address := range spec.DNS {
 		args = append(args, "--dns", address)
 	}
+	if len(spec.SecretFiles) > 0 {
+		args = append(args, "--tmpfs", "/aflow-secrets:rw,noexec,nosuid,nodev,size=8m,mode=1777")
+		command = "while [ ! -f /aflow-secrets/data/.ready ]; do sleep 1; done\n" + command
+	}
 	if spec.CAPath != "" {
 		args = append(args, "-v", spec.CAPath+":/etc/ssl/aflow-ca.pem:ro")
 	}
@@ -276,7 +289,7 @@ func configuredJobArgs(name, volume string, spec Spec, labels []string, command 
 	for _, key := range names {
 		args = append(args, "-e", key+"="+spec.Env[key])
 	}
-	args = append(args, "-v", volume+":/workspace", "-w", "/workspace", spec.Image, "sh", "-c", command)
+	args = append(args, "-v", volume+":/workspace", "-w", "/workspace", "--entrypoint", "sh", spec.Image, "-c", command)
 	return args
 }
 

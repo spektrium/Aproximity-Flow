@@ -109,7 +109,7 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 	for _, job := range snapshot.Jobs {
 		view.Jobs = append(view.Jobs, previewJob{Name: job.Name, Image: job.Image, Tags: nonNil(job.Tags)})
 	}
-	rows, err := h.Store.Pool.Query(r.Context(), `SELECT name FROM variables WHERE project_id = $1 AND protected ORDER BY name`, projectID)
+	rows, err := h.Store.Pool.Query(r.Context(), `SELECT name FROM variables WHERE project_id = $1 AND is_secret ORDER BY name`, projectID)
 	if err != nil {
 		h.fail(w, r, err)
 		return

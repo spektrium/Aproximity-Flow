@@ -96,8 +96,12 @@ func Builtin() []Descriptor {
 		mod("compose", "restart", "Restart selected Compose services.", "write", false, false, both(), []string{"docker"}, []string{"docker"}, "docker-socket-local", "workspace", composeInputs(true), nil),
 		mod("compose", "ps", "List Compose services.", "read", true, false, both(), []string{"docker"}, []string{"docker"}, "docker-socket-local", "workspace", composeInputs(true), nil),
 		mod("compose", "logs", "Read Compose logs.", "read", true, false, both(), []string{"docker"}, []string{"docker"}, "docker-socket-local", "workspace", append(composeInputs(true), Field{Name: "tail", Type: "integer", Default: 100, Min: n(1), Max: n(1000)}), nil),
-		mod("ansible", "install", "Install Ansible collections and roles from a requirements file.", "write", false, true, both(), []string{"ansible-galaxy"}, []string{"ansible"}, "none", "workspace", []Field{
+		mod("ansible", "install", "Install Ansible roles from a requirements file.", "write", false, true, both(), []string{"ansible-galaxy"}, []string{"ansible"}, "none", "workspace", []Field{
 			f("requirements", "path", true), f("path", "path", false), secretField("token", false), f("server", "url", false), f("ca", "path", false),
+		}, nil),
+		mod("ansible", "collection_install", "Install Ansible collections from a requirements file.", "write", false, true, both(), []string{"ansible-galaxy"}, []string{"ansible"}, "none", "workspace", []Field{
+			f("requirements", "path", true), f("path", "path", false), f("config", "path", false),
+			f("server_id", "string", false), f("server", "url", false), f("ca", "path", false), secretField("token", false),
 		}, nil),
 		mod("ansible", "inventory", "Check an inventory file.", "read", true, false, both(), []string{"ansible-inventory"}, []string{"ansible"}, "none", "workspace", []Field{f("inventory", "path", true)}, nil),
 		mod("ansible", "playbook", "Run a playbook. Extra vars are a JSON file, not shell text.", "unknown", false, true, both(), []string{"ansible-playbook"}, []string{"ansible"}, "none", "workspace", []Field{
@@ -173,6 +177,9 @@ func iacModules(tool string) []Descriptor {
 		mod(tool, "fmt", "Format "+tool+" files.", "write", true, false, both(), []string{bin}, []string{"iac"}, "none", "workspace", []Field{f("directory", "path", false)}, nil),
 		mod(tool, "validate", "Validate "+tool+" configuration.", "read", true, false, both(), []string{bin}, []string{"iac"}, "none", "workspace", []Field{f("directory", "path", false)}, nil),
 		mod(tool, "plan", "Create a plan file and return its change status.", "read", true, true, both(), []string{bin}, []string{"iac"}, "none", "workspace", plan, []Field{{Name: "changes", Type: "string"}, {Name: "path", Type: "string"}, {Name: "checksum", Type: "string"}}),
+		mod(tool, "destroy_plan", "Save a plan for destroying resources without applying it.", "read", true, true, both(), []string{bin}, []string{"iac"}, "none", "workspace", plan, []Field{{Name: "changes", Type: "string"}, {Name: "path", Type: "string"}, {Name: "checksum", Type: "string"}}),
+		mod(tool, "output", "Read one public scalar output from state.", "read", true, true, both(), []string{bin}, []string{"iac"}, "none", "workspace",
+			[]Field{f("name", "string", true), f("directory", "path", false), f("workspace", "string", false)}, []Field{{Name: "value", Type: "string"}}),
 		mod(tool, "show", "Show a plan as JSON without printing sensitive values.", "read", true, false, both(), []string{bin}, []string{"iac"}, "none", "workspace", []Field{f("plan", "path", true), f("directory", "path", false)}, []Field{{Name: "changes", Type: "string"}}),
 		mod(tool, "apply", "Apply a previously saved plan. A new plan is not created.", "write", false, true, both(), []string{bin}, []string{"iac"}, "none", "workspace", apply, nil),
 	}

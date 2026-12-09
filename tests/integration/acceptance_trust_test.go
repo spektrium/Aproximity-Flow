@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func TestClientCannotGrantProtectedStatus(t *testing.T) {
 			_, _ = w.Write([]byte(`{"login":"ada"}`))
 		case "/api/v1/user/repos":
 			_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + gitServer.URL + `/ada/flow.git","default_branch":"main"}]`))
-		case "/api/v1/repos/ada/flow/branches/main":
+		case "/api/v1/repos/ada/flow/branches/main", "/api/v1/repos/ada/flow/branches/other":
 			_, _ = w.Write([]byte(`{"commit":{"id":"` + sha + `"}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -71,12 +72,12 @@ func TestClientCannotGrantProtectedStatus(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	key := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}
 	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: key}
-	queue := &engine.Store{Pool: pool, Accounts: accounts, Environment: projectVariables.ForJob}
+	queue := &engine.Store{Pool: pool, Accounts: accounts, AttemptEnvironment: projectVariables.ForAttempt}
 	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: key, Allow: []string{"127.0.0.1"}}
 	queue.Resolve = connections.ResolveRef
 	queue.Contains = connections.ContainsCommit
 	handler := server.NewHandler(server.Options{
-		Config:    config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second},
+		Config:    config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second, RunnerAllowHTTP: true},
 		Logger:    log,
 		Store:     health.NewPGStore(pool),
 		Identity:  &identity.Handler{Service: accounts, Log: log},
@@ -173,6 +174,59 @@ jobs:
 		t.Fatalf("untrusted grant %+v %v", plainGrant, err)
 	}
 	if err := queue.Finish(ctx, plainCredential, plainGrant.AttemptID, plainGrant.FencingEpoch, "canceled"); err != nil {
+		t.Fatal(err)
+	}
+	const fileValue = "first lab line\r\nsecond lab line\n"
+	createLabSecret := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/variables", map[string]any{
+		"name": "TF_VAR_lab_key", "kind": "secret", "delivery": "file", "value": fileValue,
+		"policy": map[string]bool{"protected_refs_only": false, "protected_runners_only": false},
+	}, cookies, csrf)
+	if createLabSecret.Code != http.StatusCreated || strings.Contains(createLabSecret.Body.String(), "first lab line") {
+		t.Fatalf("lab secret create %d: %s", createLabSecret.Code, createLabSecret.Body.String())
+	}
+	acquireTyped := func() engine.Grant {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/runner/v1/acquire", nil)
+		req.Header.Set("Authorization", "Bearer "+plainCredential)
+		req.Header.Set(engine.SecretCapabilityHeader, "1")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		var grant engine.Grant
+		if err := json.Unmarshal(rec.Body.Bytes(), &grant); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("typed grant: status %d, decode %v", rec.Code, err)
+		}
+		return grant
+	}
+	labRun := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]string{"ref": "refs/heads/other"}, cookies, csrf)
+	if labRun.Code != http.StatusCreated {
+		t.Fatalf("lab run %d: %s", labRun.Code, labRun.Body.String())
+	}
+	var lab engine.Run
+	if err := json.Unmarshal(labRun.Body.Bytes(), &lab); err != nil || lab.Protected || lab.TrustReason != "ref_not_protected" {
+		t.Fatalf("ordinary verified run: %+v %v", lab, err)
+	}
+	legacyGrant, err := queue.Acquire(ctx, plainCredential)
+	if err != nil || legacyGrant == nil || legacyGrant.PipelineID != lab.ID ||
+		legacyGrant.Env["TF_VAR_lab_key"] != "" || len(legacyGrant.SecretFiles) != 0 {
+		t.Fatal("legacy runner received a new secret delivery type")
+	}
+	labGrant := acquireTyped()
+	if !labGrant.TypedSecrets || labGrant.PipelineID != lab.ID || labGrant.SecretFiles["TF_VAR_lab_key"] != fileValue ||
+		labGrant.Env["TF_VAR_lab_key"] != "" || labGrant.Secrets["TOKEN"] != "" {
+		t.Fatal("ordinary verified grant failed policy or changed file bytes")
+	}
+	if err := queue.Finish(ctx, plainCredential, labGrant.AttemptID, labGrant.FencingEpoch, "canceled"); err != nil {
+		t.Fatal(err)
+	}
+	untrusted := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]string{}, cookies, csrf)
+	if untrusted.Code != http.StatusCreated {
+		t.Fatalf("untrusted run: %d", untrusted.Code)
+	}
+	untrustedGrant := acquireTyped()
+	if len(untrustedGrant.SecretFiles) != 0 || len(untrustedGrant.Secrets) != 0 {
+		t.Fatal("unverified launch received project secrets")
+	}
+	if err := queue.Finish(ctx, plainCredential, untrustedGrant.AttemptID, untrustedGrant.FencingEpoch, "canceled"); err != nil {
 		t.Fatal(err)
 	}
 	socketSource := `version: 2

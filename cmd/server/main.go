@@ -245,8 +245,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 21 {
-		log.Error("schema migration 00021 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 22 {
+		log.Error("schema migration 00022 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -297,7 +297,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		log.Warn("artifact sweep skipped", "error", err.Error())
 	}
 	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, AdditionalLogMasks: deployments.LogMasks}
-	queue.Environment = projectVariables.ForJob
+	queue.AttemptEnvironment = projectVariables.ForAttempt
 	spool := &logs.Store{Pool: pool, Accounts: accounts, Redact: func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
 		out, err := projectVariables.Redact(ctx, attemptID, payload)
 		if errors.Is(err, variables.ErrUnavailable) {

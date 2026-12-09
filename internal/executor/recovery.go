@@ -127,7 +127,36 @@ func (d Docker) Launch(ctx context.Context, owner Ownership, spec Spec) (possibl
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	return true, d.exec(ctx, "container", "start", owner.job())
+	if err := d.exec(ctx, "container", "start", owner.job()); err != nil {
+		return true, err
+	}
+	if len(spec.SecretFiles) > 0 {
+		if err := d.materializeSecrets(ctx, owner, spec.SecretFiles); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
+}
+
+func (d Docker) materializeSecrets(ctx context.Context, owner Ownership, files map[string]string) error {
+	// Docker exec inherits the job image user. The mount starts empty and has
+	// no connection to the checkout or Docker build context.
+	const prepare = "umask 077; mkdir /aflow-secrets/data"
+	if err := d.exec(ctx, "exec", owner.job(), "sh", "-ec", prepare); err != nil {
+		return errors.New("could not initialize the file secret directory")
+	}
+	const write = `umask 077; set -C; cat > "$1"`
+	for name, value := range files {
+		if err := d.execStdin(ctx, strings.NewReader(value), "exec", "-i", owner.job(), "sh", "-ec", write, "aflow-secret", ProjectSecretPath(name)); err != nil {
+			return errors.New("could not materialize a file secret")
+		}
+	}
+	return d.exec(ctx, "exec", owner.job(), "sh", "-ec", "umask 077; : > /aflow-secrets/data/.ready")
+}
+
+// FileSecretsReady verifies the bootstrap completed before the v3 executor starts.
+func (d Docker) FileSecretsReady(ctx context.Context, owner Ownership) bool {
+	return d.exec(ctx, "exec", owner.job(), "test", "-f", "/aflow-secrets/data/.ready") == nil
 }
 
 func (d Docker) Inspect(ctx context.Context, owner Ownership) (*Container, error) {

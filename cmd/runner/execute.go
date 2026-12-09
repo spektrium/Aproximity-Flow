@@ -22,6 +22,7 @@ import (
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/executor"
 	"aproximity.dev/flow/internal/platform/buildinfo"
+	"aproximity.dev/flow/internal/variables"
 )
 
 var errLeaseLost = errors.New("assignment ownership could not be confirmed")
@@ -266,6 +267,18 @@ func (p *protocol) acquire(ctx context.Context, key uuid.UUID, resume bool) (*en
 	if grant.InstanceID == uuid.Nil || grant.AttemptID == uuid.Nil || grant.LeaseID == uuid.Nil || grant.RunnerID == uuid.Nil || grant.FencingEpoch < 1 {
 		return nil, errors.New("invalid server assignment")
 	}
+	if grant.Env == nil {
+		grant.Env = map[string]string{}
+	}
+	if grant.SHA != "" {
+		grant.Env["AFLOW_SHA"] = grant.SHA
+	}
+	for name, value := range grant.Secrets {
+		grant.Env[name] = value
+	}
+	for name := range grant.SecretFiles {
+		grant.Env[name] = executor.ProjectSecretPath(name)
+	}
 	return &grant, nil
 }
 
@@ -415,7 +428,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				os.Remove(name)
 			}
 		}()
-		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret, Hold: grant.Language == "3", NetworkMode: grant.NetworkEnforced, DNS: append([]string{}, grant.DNS...)}
+		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, SecretFiles: grant.SecretFiles, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret, Hold: grant.Language == "3", NetworkMode: grant.NetworkEnforced, DNS: append([]string{}, grant.DNS...)}
 		for _, service := range grant.Services {
 			timeout := time.Duration(service.StartupTimeout) * time.Second
 			spec.Services = append(spec.Services, executor.Service{
@@ -591,7 +604,8 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		}
 		uploadDone <- nil
 	}()
-	container, cause, observeErr := waitContainer(captureCtx, runCtx, docker, owner, dockerLogs, rec.Deadline, stopFile(path, rec.Attempt), stderr)
+	masks := grantMasks(grant)
+	container, cause, observeErr := waitContainer(captureCtx, runCtx, docker, owner, dockerLogs, rec.Deadline, stopFile(path, rec.Attempt), stderr, masks)
 	stopUpload()
 	uploadErr := <-uploadDone
 	if observeErr != nil {
@@ -631,6 +645,17 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				uploaded.Close()
 				os.Remove(uploaded.Name())
 				return errors.New("could not stat the artifact")
+			}
+			containsSecret, err := variables.ContainsSecret(io.NewSectionReader(uploaded, 0, info.Size()), masks)
+			if err != nil || containsSecret {
+				uploaded.Close()
+				os.Remove(uploaded.Name())
+				if err != nil {
+					return errors.New("could not check the artifact for credentials")
+				}
+				fmt.Fprintln(stderr, "artifact rejected because it contains a credential")
+				result = "failed"
+				break
 			}
 			sum, err := fileSHA(uploaded)
 			if err != nil {
@@ -683,7 +708,9 @@ func stopFile(path string, attempt uuid.UUID) string {
 func finishPlan(parent, leased context.Context, docker executor.Docker, owner executor.Ownership, grant *engine.Grant, path string, rec *execution, file *spool) error {
 	if rec.PlanResult == "" {
 		rec.PlanResult = "unknown"
-		if version3Plan(grant, rec) {
+		if version3Plan(grant, rec) && len(grant.SecretFiles) > 0 && !docker.FileSecretsReady(leased, owner) {
+			rec.PlanResult = "failed"
+		} else if version3Plan(grant, rec) {
 			planCtx, stopPlan := context.WithDeadline(leased, rec.Deadline)
 			finalCtx, stopFinal := context.WithCancel(parent)
 			stopOnLease := context.AfterFunc(leased, func() {
@@ -691,11 +718,16 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 					stopFinal()
 				}
 			})
-			log := &capture{spool: file, cursor: file.size}
+			sink := &capture{spool: file, cursor: file.size}
+			log := variables.NewRedactor(sink, grantMasks(grant))
+			secretPaths := make(map[string]string, len(grant.SecretFiles))
+			for name := range grant.SecretFiles {
+				secretPaths[name] = executor.ProjectSecretPath(name)
+			}
 			report := executor.RunPlan(planCtx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
-				Steps: grant.Steps, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell,
+				Steps: grant.Steps, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell, Workdir: grant.Workdir,
 				FinallyTimeout: time.Duration(grant.FinallyTimeoutSeconds) * time.Second,
-				Secrets:        grantSecrets(grant), Log: log, FinalContext: finalCtx,
+				Secrets:        grantSecrets(grant), SecretPaths: secretPaths, CredentialMasks: grantMasks(grant), SecretErrors: grant.SecretErrors, Log: log, FinalContext: finalCtx,
 			})
 			stopOnLease()
 			stopFinal()
@@ -704,8 +736,11 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 			if report.Error != "" {
 				fmt.Fprintln(log, report.Error)
 			}
-			if log.err != nil {
-				return log.err
+			if err := log.Flush(); err != nil {
+				return err
+			}
+			if sink.err != nil {
+				return sink.err
 			}
 			rec.PlanResult = report.Status
 			if timedOut && rec.PlanResult == "canceled" {
@@ -732,7 +767,7 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 	return nil
 }
 
-func waitContainer(parent, leased context.Context, docker executor.Docker, owner executor.Ownership, file *spool, deadline time.Time, stopPath string, stderr io.Writer) (executor.Container, error, error) {
+func waitContainer(parent, leased context.Context, docker executor.Docker, owner executor.Ownership, file *spool, deadline time.Time, stopPath string, stderr io.Writer, masks []string) (executor.Container, error, error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var captureDone chan error
@@ -779,7 +814,11 @@ func waitContainer(parent, leased context.Context, docker executor.Docker, owner
 			captureDone = make(chan error, 1)
 			go func(done chan error, resource executor.Container) {
 				sink := &capture{spool: file}
-				err := docker.Stream(ctx, resource, sink)
+				redactor := variables.NewRedactor(sink, masks)
+				err := docker.Stream(ctx, resource, redactor)
+				if err == nil {
+					err = redactor.Flush()
+				}
 				if sink.err != nil {
 					err = sink.err
 				}
@@ -893,6 +932,20 @@ func lockedSet(keys []string) map[string]struct{} {
 	return out
 }
 
+func grantMasks(grant *engine.Grant) []string {
+	if grant == nil {
+		return nil
+	}
+	values := make([]string, 0, len(grant.Secrets)+len(grant.SecretFiles)+1)
+	for _, value := range grant.Secrets {
+		values = append(values, value)
+	}
+	for _, value := range grant.SecretFiles {
+		values = append(values, value)
+	}
+	return append(values, grant.CheckoutSecret)
+}
+
 func grantSecrets(grant *engine.Grant) map[string]string {
 	names := map[string]struct{}{}
 	var walk func(steps []compiler.Step)
@@ -907,7 +960,15 @@ func grantSecrets(grant *engine.Grant) map[string]string {
 	walk(grant.Steps)
 	out := map[string]string{}
 	for name := range names {
-		if value, ok := grant.Env[name]; ok {
+		if grant.TypedSecrets {
+			if value, ok := grant.Secrets[name]; ok {
+				out[name] = value
+			} else if value, ok := grant.SecretFiles[name]; ok {
+				// Built-ins that expect credentials receive the original bytes.
+				// Shell steps receive the separately materialized file path.
+				out[name] = value
+			}
+		} else if value, ok := grant.Env[name]; ok {
 			out[name] = value
 		}
 	}

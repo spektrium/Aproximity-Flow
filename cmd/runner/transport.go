@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/runnerauth"
 )
 
@@ -108,6 +109,9 @@ func (p *protocol) call(ctx context.Context, path string, query url.Values, body
 			req.Header.Set(runnerauth.SessionHeader, p.session.String())
 		}
 	}
+	if path == "acquire" {
+		req.Header.Set(engine.SecretCapabilityHeader, "1")
+	}
 	if key != uuid.Nil {
 		req.Header.Set("Idempotency-Key", key.String())
 	}
@@ -116,8 +120,11 @@ func (p *protocol) call(ctx context.Context, path string, query url.Values, body
 		return err
 	}
 	defer result.Body.Close()
-	const maxResponse = 1 << 20
-	payload, err := io.ReadAll(io.LimitReader(result.Body, maxResponse+1))
+	maxResponse := 1 << 20
+	if path == "acquire" {
+		maxResponse = 32 << 20
+	}
+	payload, err := io.ReadAll(io.LimitReader(result.Body, int64(maxResponse)+1))
 	if err != nil {
 		return err
 	}

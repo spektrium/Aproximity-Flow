@@ -92,15 +92,16 @@ type Ref struct {
 
 // Call is one execution. Secrets are resolved by the runner and are not logged.
 type Call struct {
-	Module  Descriptor
-	Inputs  map[string]any
-	Secrets map[string]string
-	Env     map[string]string
-	Workdir string
-	Context runctx.Context
-	Attempt string
-	Plugins string
-	Files   Artifacts
+	Module      Descriptor
+	Inputs      map[string]any
+	Secrets     map[string]string
+	SecretPaths map[string]string
+	Env         map[string]string
+	Workdir     string
+	Context     runctx.Context
+	Attempt     string
+	Plugins     string
+	Files       Artifacts
 }
 
 // Artifacts is the existing runner transport. Modules do not open a second store.
