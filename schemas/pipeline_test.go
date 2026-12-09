@@ -24,7 +24,7 @@ func TestPipelineEditorSchemaAcceptsCompilerExamples(t *testing.T) {
 				return err
 			}
 			if !entry.IsDir() && (strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".yml")) &&
-				(root == "../examples" || filepath.Base(path) == "pipeline.yaml") {
+				(root == "../examples" || strings.HasPrefix(entry.Name(), "pipeline")) {
 				paths = append(paths, path)
 			}
 			return nil

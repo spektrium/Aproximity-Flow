@@ -1,0 +1,36 @@
+version: 3
+name: Language smoke v3
+on:
+  manual: true
+  push: {branches: [main]}
+inputs:
+  publish:
+    type: boolean
+    default: false
+defaults:
+  image: alpine:3.22
+jobs:
+  build:
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    artifacts: {paths: [out/check.txt]}
+    steps:
+      - id: build
+        outputs: {version: {type: string}}
+        run: |
+          mkdir -p out
+          printf 'smoke\n' > out/check.txt
+          printf 'version=smoke-1\n' >> "$AFLOW_OUTPUT"
+  verify:
+    needs: [build]
+    steps:
+      - env:
+          ACCEPTANCE_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          test "$ACCEPTANCE_VERSION" = smoke-1
+          grep -Fx smoke out/check.txt
+  publish:
+    needs: [verify]
+    if: inputs.publish
+    manual: {blocking: true}
+    steps: [{run: echo publish fixture}]

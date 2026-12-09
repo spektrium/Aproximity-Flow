@@ -1,6 +1,6 @@
 # Pipeline language version 3
 
-Version 3 uses the same compiler and the same execution snapshot as versions 1 and 2. A document selects it with `version: 3`. Versions 1 and 2 are unchanged.
+Version 3 uses the same compiler and the same execution snapshot as versions 1 and 2. A document selects it with `version: 3`. Versions 1 and 2 remain supported. See the [capability matrix](../capability-matrix.md) for version differences.
 
 ## Document
 
@@ -39,7 +39,7 @@ The runner creates `$AFLOW_OUTPUT` inside the step's working directory in the ac
 
 ## Credentials and dependency outputs
 
-`secrets: [NAME]` on a job or local shell step scopes credential issuance to named requests and module secret references. A step receives file secrets as paths. YAML cannot grant release of a credential denied by project policy. These fields require runner ABI 2.
+`secrets: [NAME]` on a job or local shell step scopes credential issuance to named requests and module secret references. A step receives file secrets as paths. YAML cannot grant release of a credential denied by project policy. These fields require runner protocol 2. The built-in modules use Module ABI 1.
 
 Declare public job outputs as `outputs: {address: '${{ steps.result.outputs.address }}'}`. A consumer lists the producer in `needs`, then references `${{ needs.provision.outputs.address }}` as a whole value in a step's `env`. Outputs are bound to the producer's latest successful attempt, and consumption is pinned to the assignment. A missing required output or an invalid scalar causes failure. Sensitive step outputs cannot be exported as job outputs.
 
@@ -53,7 +53,7 @@ Built-in modules are version 1.0.0. The compiled plan stores the resolved versio
 
 SSH, Docker, Compose, Ansible, Terraform, OpenTofu, files, HTTP, Git, secrets, artifacts, and notifications are descriptors in that registry. A module whose validation fails does not start. Side-effecting modules reject an automatic `retry`. Use `ansible.collection_install@1` for local or Galaxy collections and `ansible.install@1` for roles. OpenTofu exposes a saved destroy plan through `tofu.destroy_plan@1` and a single non-sensitive scalar state output through `tofu.output@1`. [Cookbook](../cookbook.md)
 
-Use `artifacts.paths` and `needs` to transfer artifacts between jobs with the standard runner. `artifact.verify` checks an existing workspace file. Direct `artifact.upload` and `artifact.download` require an artifact transport that the standard runner does not provide in `0.2.0`.
+Use `artifacts.paths` and `needs` to transfer artifacts between jobs with the standard runner. `artifact.verify` checks an existing workspace file. Direct `artifact.upload` and `artifact.download` require an artifact transport outside the standard runner.
 
 ## Contexts
 
@@ -62,3 +62,9 @@ Use `artifacts.paths` and `needs` to transfer artifacts between jobs with the st
 ## Recovery
 
 The runner keeps the confirmed plan result and resumes any unfinished artifact uploads after reconnecting within the lease. A stopped runner with an unconfirmed v3 plan marks the attempt `unknown`. Its steps and cleanup hooks are not replayed. A step that loses contact with its execution context also leaves the plan `unknown`; a subsequent `finally` could otherwise run alongside an unconfirmed command. Retry of an unknown job requires confirmation.
+
+## Saved OpenTofu plans
+
+In the supported workflow, a protected environment approval permits a job to run plan and apply together. Pass the checksum from the plan step to `tofu.apply@1` in the same workspace. The runner verifies the saved plan before applying it. A binary plan and state may contain credentials or sensitive outputs. Keep them out of general artifacts.
+
+Approval of an already generated binary plan between jobs remains an open release requirement. The existing environment approval occurs before the job starts. Any future split must apply that exact reviewed plan.

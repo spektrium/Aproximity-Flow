@@ -1,0 +1,18 @@
+version: 1
+name: Language smoke v1
+stages: [build, test]
+defaults:
+  image: alpine:3.22
+jobs:
+  build:
+    stage: build
+    steps: [{run: echo build fixture}]
+  check:
+    stage: test
+    needs: [build]
+    steps: [{run: echo check fixture}]
+  confirm:
+    stage: test
+    when: manual
+    optional: true
+    steps: [{run: echo manual fixture}]

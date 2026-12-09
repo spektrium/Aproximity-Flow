@@ -1,0 +1,22 @@
+version: 2
+name: Language smoke v2
+on:
+  manual: true
+  push: {branches: [main]}
+inputs:
+  verify:
+    type: boolean
+    default: true
+defaults:
+  image: alpine:3.22
+jobs:
+  build:
+    artifacts: {paths: [out/build.env]}
+    run: |
+      mkdir -p out
+      printf 'FIXTURE_VERSION=smoke-2\n' > out/build.env
+  check:
+    needs: [build]
+    if: inputs.verify
+    dotenv: [out/build.env]
+    run: test "$FIXTURE_VERSION" = smoke-2

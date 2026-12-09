@@ -1,0 +1,17 @@
+# Перенос релиза CloudyConnect в Flow
+
+Сверено с `spektrium/CloudyConnect`, ветка `master`, commit `64d78e2499cfa16c057f7343a8780b9fb749642d`. Источники — `.woodpecker/release.yml`, `ci/woodpecker-{prepare,run,select}.sh`, `ci/publish-client.sh`, `docs/build-client.md`, `docs/release.md` и Dockerfiles клиентов. Сборка оригинального проекта в Flow не запускалась. Около 30 минут — длительность полного прогона по данным владельца. Текущая инструкция исходного проекта задаёт предел 8 часов.
+
+| В исходном pipeline | Перенос |
+|---|---|
+| Ручной workflow и опциональная синхронизация источника | Сначала подключить авторитетный Git напрямую. Выпуск запускать вручную с выбранного защищённого ref. Автоматический CI держать отдельным документом с Path Filters. |
+| `BUILD_*`, `BUILD_ALL`, `PUBLISH_CLIENT`, отдельный Docker-preflight | `components` как `multi_choice`, `publish` и `check_runner` как отдельные булевы inputs. Default повторяет исходный обычный выбор компонентов. |
+| `plan` и `prepare` вычисляют версию и меняют дерево исходников; последующие шаги читают один workspace и `.woodpecker.env` | Передавать публичную версию, SHA и image tag через job outputs. Каждый consumer получает исходный checkout и применяет версию локально или загружает объявленные подготовленные файлы. Секреты и исполняемые shell exports не переходят в outputs. |
+| Server, landing, portal, admin, mail строятся независимо | Параллельные jobs с одинаковой версией. У каждого собственный Docker build context и отдельный namespace cache. Для автоматической ветки учитываются общие зависимости и файлы контекста. |
+| Linux, Windows и Android собираются Linux-контейнерами. Windows использует xwin. Последовательность клиентов нужна для общего workspace и записи канала | Использовать `Dockerfile.linux-release`, `Dockerfile.cross-compile`, `Dockerfile.windows-release`, `Dockerfile.android-release`. Закрепить xwin по digest и дать Windows явное ребро при пересборке toolchain. Платформенные jobs сохраняют отдельные `dist/client-*` и результаты проверок. |
+| Сборки клиентов публикуют Generic и меняют общий `updates/latest` | Один job собирает manifest из успешно собранных выбранных платформ, публикует immutable paths, сверяет доступность, контрольные суммы и версии, затем обновляет тестовый указатель. Публикацию держать за approval и lock окружения. |
+| Android принимает параметры подписи через Docker build args | Перед переносом заменить выдачу подписи на BuildKit secret mounts и File Secrets с ограничением по ref, раннеру и окружению. Убрать публикацию и секреты из автоматических PR/CI задач. |
+
+[Текущий пример CloudyConnect](../../examples/cloudyconnect/release.yml) проверяет синтаксис выбора и граф. Для эксплуатационного запуска нужны адаптированные скрипты CloudyConnect: существующий вход `ci/woodpecker-run.sh` ожидает общий workspace и сам публикует mutable tags. Версию, Linux/Windows/Android binaries и manifest проверяйте после каждой изменённой платформы. Сравните с известным успешным исходным прогоном, записанным в `docs/build-client.md`.
+
+Для пилота используйте staging JFrog, выделенные trusted Docker runners и выпускайте тестовую версию без изменения рабочего `latest`. Снимите время ожидания и сборки по jobs, время upload, cache hits, размер контекстов и артефактов. Повторите прогон с тёплым кэшем и с одним выбранным компонентом. При отказе любой обязательной платформы сохраните прежний указатель канала.
