@@ -38,10 +38,15 @@ umask 077
 [ "$(docker run --rm "$images/runner:$version" version)" = "$version" ]
 
 if [ "$mode" = release ]; then
+    . ./scripts/deb-version.sh
+    package_version=$(deb_version "$version")
+    if [ "$package_version" != "$version" ]; then
+        dpkg --compare-versions "$package_version" lt "${version%%-*}"
+    fi
     for arch in amd64 arm64; do
         package="dist/release/deb/aproximity-runner_${version}_$arch.deb"
         [ "$(dpkg-deb -f "$package" Package)" = aproximity-runner ]
-        [ "$(dpkg-deb -f "$package" Version)" = "$version" ]
+        [ "$(dpkg-deb -f "$package" Version)" = "$package_version" ]
         [ "$(dpkg-deb -f "$package" Architecture)" = "$arch" ]
         [ "$(dpkg-deb -f "$package" Depends)" = 'adduser, ca-certificates' ]
         dpkg-deb -R "$package" "$work/deb-$arch"
@@ -55,7 +60,7 @@ if [ "$mode" = release ]; then
         jq -e --arg version "$version" --arg revision "$REVISION" '.version == $version and .revision == $revision' >/dev/null
     # Upgrade a lower-version fixture and verify postinst preserves the enrolled identity.
     mv "$work/deb-amd64" "$work/previous"
-    sed -i "s/^Version:.*/Version: $version~ci/" "$work/previous/DEBIAN/control"
+    sed -i "s/^Version:.*/Version: $package_version~ci/" "$work/previous/DEBIAN/control"
     dpkg-deb --root-owner-group --build "$work/previous" "$work/previous.deb" >/dev/null
     set --
     for var in http_proxy https_proxy no_proxy; do

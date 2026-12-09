@@ -114,6 +114,9 @@ while IFS= read -r file; do
     immutable "$file" "$generic/$prefix/$file"
 done < "$work/files"
 
+. ./scripts/deb-version.sh
+package_version=$(deb_version "$VERSION")
+
 # Wait for JFrog's asynchronous APT index. Validate the indexed version,
 # architecture and checksum as well as the raw artifact read-back above.
 for arch in amd64 arm64; do
@@ -126,7 +129,7 @@ for arch in amd64 arm64; do
         case "$state" in
             200)
                 gzip -dc "$work/packages.gz" > "$work/packages"
-                if awk -v version="$VERSION" -v architecture="$arch" -v sum="${sha%% *}" '
+                if awk -v version="$package_version" -v architecture="$arch" -v sum="${sha%% *}" '
                     BEGIN { RS=""; FS="\n" }
                     { delete field; for (i=1; i<=NF; i++) {
                         key=$i; sub(/:.*/, "", key)
