@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -92,18 +93,24 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	if listed.Code != http.StatusOK || strings.Contains(listed.Body.String(), "supersecretvalue") || !strings.Contains(listed.Body.String(), "blue") {
 		t.Fatalf("list %d %s", listed.Code, listed.Body.String())
 	}
-	// Reapply the latest migration and verify that it preserves existing variables.
+	// Verify a schema-21 round trip preserves encrypted bytes and existing identities.
+	plainID := decodeID(t, plain)
+	secretID := decodeID(t, secret)
+	var secretBefore, secretAfterMigration []byte
+	if err := pool.QueryRow(ctx, "SELECT ciphertext FROM variables WHERE id = $1", secretID).Scan(&secretBefore); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Up(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
-	plainID := decodeID(t, plain)
-	secretID := decodeID(t, secret)
-	var secretBefore []byte
-	if err := pool.QueryRow(ctx, "SELECT ciphertext FROM variables WHERE id = $1", secretID).Scan(&secretBefore); err != nil {
-		t.Fatal(err)
+	if err := pool.QueryRow(ctx, "SELECT ciphertext FROM variables WHERE id = $1", secretID).Scan(&secretAfterMigration); err != nil || !bytes.Equal(secretAfterMigration, secretBefore) {
+		t.Fatal("migration changed existing ciphertext")
 	}
 	base := "/api/v1/projects/" + project + "/variables/"
 	adminCookies := []http.Cookie{session, csrfCookie}

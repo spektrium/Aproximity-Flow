@@ -13,23 +13,31 @@ import (
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/modules"
 	"aproximity.dev/flow/internal/runctx"
+	"aproximity.dev/flow/internal/variables"
 )
 
 // Plan is one version 3 job. Secrets are values already resolved for this run.
 // They are not written into records or events.
 type Plan struct {
-	Steps          []compiler.Step
-	Env            map[string]string
-	Locked         map[string]struct{}
-	Shell          string
-	Workdir        string
-	FinallyTimeout time.Duration
-	Secrets        map[string]string
-	Prior          []StepState
-	Plugins        string
-	Files          modules.Artifacts
-	Log            io.Writer
-	FinalContext   context.Context
+	JobOutputDecls   []compiler.JobOutput
+	NeedsOutputs     map[string]map[string]string
+	SecretScope      *[]string
+	ShellCredentials map[string]string
+	Steps            []compiler.Step
+	Env              map[string]string
+	Locked           map[string]struct{}
+	Shell            string
+	Workdir          string
+	FinallyTimeout   time.Duration
+	Secrets          map[string]string
+	SecretPaths      map[string]string
+	CredentialMasks  []string
+	SecretErrors     map[string]string
+	Prior            []StepState
+	Plugins          string
+	Files            modules.Artifacts
+	Log              io.Writer
+	FinalContext     context.Context
 }
 
 // StepState is durable metadata for one step. A finished step is not repeated.
@@ -64,11 +72,12 @@ type Event struct {
 
 // Report is the job outcome. Unknown means a side effect may have happened.
 type Report struct {
-	Status  string
-	Error   string
-	Records []StepState
-	Outputs map[string]string
-	Events  []Event
+	JobOutputs map[string]string
+	Status     string
+	Error      string
+	Records    []StepState
+	Outputs    map[string]string
+	Events     []Event
 }
 
 type planRun struct {
@@ -95,6 +104,16 @@ func RunPlan(ctx context.Context, base runctx.Context, plan Plan) Report {
 		outputs: map[string]map[string]string{},
 		prior:   map[string]StepState{},
 		env:     cloneMap(plan.Env),
+	}
+	if plan.SecretScope != nil {
+		for _, name := range *plan.SecretScope {
+			if reason := plan.SecretErrors[name]; reason != "" {
+				return Report{Status: "failed", Error: fmt.Sprintf("job secret %s: %s", name, reason)}
+			}
+			if _, available := run.shellCredential(name); !available {
+				return Report{Status: "failed", Error: fmt.Sprintf("job secret %s is unavailable", name)}
+			}
+		}
 	}
 	for _, state := range plan.Prior {
 		run.prior[state.ID] = state
@@ -177,7 +196,22 @@ func RunPlan(ctx context.Context, base runctx.Context, plan Plan) Report {
 			}
 		}
 	}
-	return Report{Status: status, Error: message, Records: run.records, Outputs: outputs, Events: run.events}
+	var jobOutputs map[string]string
+	if status == "succeeded" && len(plan.JobOutputDecls) > 0 {
+		jobOutputs = make(map[string]string, len(plan.JobOutputDecls))
+		size := 0
+		for _, decl := range plan.JobOutputDecls {
+			value, ok := run.outputs[decl.FromStep][decl.FromOutput]
+			size += len(value)
+			if !ok || decl.Sensitive || !compiler.ValidJobOutput(decl.Type, value) || size > 8<<10 {
+				status, message = "failed", "job output "+decl.Name+" is missing or has the wrong type or size"
+				jobOutputs = nil
+				break
+			}
+			jobOutputs[decl.Name] = value
+		}
+	}
+	return Report{Status: status, Error: message, Records: run.records, Outputs: outputs, JobOutputs: jobOutputs, Events: run.events}
 }
 
 func (run *planRun) sequence(ctx context.Context, steps []compiler.Step) (string, string) {
@@ -205,12 +239,14 @@ func (run *planRun) one(ctx context.Context, step compiler.Step) (string, string
 	}
 	if step.IfRuntime {
 		ok, err := compiler.RuntimeCondition(step.IfExpr, run.outputs)
-		if err != nil || !ok {
-			reason := "condition"
-			if err != nil {
-				reason = err.Error()
-			}
-			run.record(step, "skipped", 0, reason, nil, nil)
+		if err != nil {
+			message := "runtime condition: " + err.Error()
+			run.record(step, "failed", 1, message, nil, nil)
+			run.emit("step", "failed", step.ExecutionID, step.Uses, step.ModuleVersion, message)
+			return "failed", message
+		}
+		if !ok {
+			run.record(step, "skipped", 0, "condition", nil, nil)
 			run.emit("step", "skipped", step.ExecutionID, step.Uses, step.ModuleVersion, step.Context)
 			return "skipped", ""
 		}
@@ -263,7 +299,11 @@ func (run *planRun) one(ctx context.Context, step compiler.Step) (string, string
 }
 
 func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.Time) (string, string) {
-	env := run.stepEnv(step)
+	env, err := run.stepEnv(step)
+	if err != nil {
+		run.finish(step, "failed", 1, err.Error(), nil, nil, started)
+		return "failed", err.Error()
+	}
 	dir := firstText(step.Workdir, run.plan.Workdir)
 	if remote, ok := run.ctx.(*runctx.SSH); ok && dir == "" {
 		dir = remote.Workdir
@@ -321,6 +361,11 @@ func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.
 		}
 	}
 	outputs, sensitive := parseOutputFile(body, step.OutputDecls)
+	if run.containsCredential(outputs) {
+		const message = "a step output contains a credential"
+		run.finish(step, "failed", 1, message, nil, nil, started)
+		return "failed", message
+	}
 	run.keep(step.ID, outputs)
 	run.finish(step, "succeeded", 0, "", outputs, sensitive, started)
 	return "succeeded", ""
@@ -340,17 +385,18 @@ func (run *planRun) module(ctx context.Context, step compiler.Step, started time
 		run.finish(step, "failed", 0, err.Error(), nil, nil, started)
 		return "failed", err.Error()
 	}
-	secrets := map[string]string{}
-	for _, ref := range step.SecretRefs {
-		value, ok := run.plan.Secrets[ref.Name]
-		if !ok {
-			run.finish(step, "failed", 0, "secret "+ref.Name+" is not available for this run", nil, nil, started)
-			return "failed", "secret " + ref.Name + " is not available for this run"
-		}
-		secrets[ref.Name] = value
+	secrets, err := run.stepSecrets(step)
+	if err != nil {
+		run.finish(step, "failed", 1, err.Error(), nil, nil, started)
+		return "failed", err.Error()
+	}
+	env, err := run.stepEnv(step)
+	if err != nil {
+		run.finish(step, "failed", 1, err.Error(), nil, nil, started)
+		return "failed", err.Error()
 	}
 	call := modules.Call{
-		Module: module, Inputs: inputs, Secrets: secrets, Env: run.stepEnv(step),
+		Module: module, Inputs: inputs, Secrets: secrets, SecretPaths: run.plan.SecretPaths, Env: env,
 		Workdir: firstText(step.Workdir, run.plan.Workdir), Context: run.ctx, Plugins: run.plan.Plugins, Files: run.plan.Files,
 	}
 	timeout := time.Duration(step.StepTimeout) * time.Second
@@ -386,6 +432,11 @@ func (run *planRun) module(ctx context.Context, step compiler.Step, started time
 			sensitive[decl.Name] = true
 		}
 	}
+	if run.containsCredential(result.Outputs) {
+		const message = "a module output contains a credential"
+		run.finish(step, "failed", 1, message, nil, nil, started)
+		return "failed", message
+	}
 	run.keep(step.ID, result.Outputs)
 	run.publish(result.Env)
 	run.finish(step, "succeeded", result.ExitCode, "", result.Outputs, sensitive, started)
@@ -399,14 +450,10 @@ func (run *planRun) session(ctx context.Context, step compiler.Step, started tim
 		run.finish(step, "failed", 0, err.Error(), nil, nil, started)
 		return "failed", err.Error()
 	}
-	secrets := map[string]string{}
-	for _, ref := range step.SecretRefs {
-		value, ok := run.plan.Secrets[ref.Name]
-		if !ok {
-			run.finish(step, "failed", 0, "secret "+ref.Name+" is not available for this run", nil, nil, started)
-			return "failed", "secret " + ref.Name + " is not available for this run"
-		}
-		secrets[ref.Name] = value
+	secrets, err := run.stepSecrets(step)
+	if err != nil {
+		run.finish(step, "failed", 1, err.Error(), nil, nil, started)
+		return "failed", err.Error()
 	}
 	remote, err := modules.OpenSession(ctx, modules.Call{Module: module, Inputs: inputs, Secrets: secrets, Context: run.ctx})
 	if err != nil {
@@ -444,7 +491,32 @@ func (run *planRun) nestedFinally(ctx context.Context, step compiler.Step) (stri
 	return run.sequence(ctx, children)
 }
 
-func (run *planRun) stepEnv(step compiler.Step) map[string]string {
+func (run *planRun) stepSecrets(step compiler.Step) (map[string]string, error) {
+	secrets := make(map[string]string, len(step.SecretRefs))
+	for _, ref := range step.SecretRefs {
+		value, ok := run.plan.Secrets[ref.Name]
+		if !ok {
+			reason := run.plan.SecretErrors[ref.Name]
+			if reason == "" {
+				reason = "the secret is unavailable for this run"
+			}
+			return nil, fmt.Errorf("secret %s (%s): %s", ref.Name, ref.Input, reason)
+		}
+		secrets[ref.Name] = value
+	}
+	return secrets, nil
+}
+
+func (run *planRun) containsCredential(outputs map[string]string) bool {
+	for _, value := range outputs {
+		if matched, _ := variables.ContainsSecret(strings.NewReader(value), run.plan.CredentialMasks); matched {
+			return true
+		}
+	}
+	return false
+}
+
+func (run *planRun) stepEnv(step compiler.Step) (map[string]string, error) {
 	env := cloneMap(run.env)
 	for key, value := range step.Env {
 		if locked(run, key) {
@@ -454,7 +526,11 @@ func (run *planRun) stepEnv(step compiler.Step) map[string]string {
 			binding := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(value, "${{"), "}}"))
 			parts := strings.Split(binding, ".")
 			if len(parts) == 4 {
-				env[key] = run.outputs[parts[1]][parts[3]]
+				resolved, ok := run.outputs[parts[1]][parts[3]]
+				if !ok {
+					return nil, errText("step " + parts[1] + " has no output " + parts[3] + " for " + key)
+				}
+				env[key] = resolved
 				continue
 			}
 		}
@@ -464,12 +540,48 @@ func (run *planRun) stepEnv(step compiler.Step) map[string]string {
 		if binding.Name == "" || locked(run, binding.Name) {
 			continue
 		}
-		env[binding.Name] = run.outputs[binding.Step][binding.Output]
+		if binding.Job != "" {
+			value, ok := run.plan.NeedsOutputs[binding.Job][binding.Output]
+			if !ok {
+				return nil, fmt.Errorf("required output needs.%s.outputs.%s is unavailable", binding.Job, binding.Output)
+			}
+			env[binding.Name] = value
+			continue
+		}
+		value, ok := run.outputs[binding.Step][binding.Output]
+		if !ok {
+			return nil, errText("step " + binding.Step + " has no output " + binding.Output + " for " + binding.Name)
+		}
+		env[binding.Name] = value
+	}
+	if run.plan.SecretScope != nil && run.ctx.Kind() == "local" {
+		for _, name := range *run.plan.SecretScope {
+			env[name], _ = run.shellCredential(name)
+		}
+		for _, name := range step.ShellSecrets {
+			if value, ok := run.shellCredential(name); ok {
+				env[name] = value
+			} else {
+				reason := run.plan.SecretErrors[name]
+				if reason == "" {
+					reason = "the secret is unavailable"
+				}
+				return nil, fmt.Errorf("step secret %s: %s", name, reason)
+			}
+		}
 	}
 	if run.plan.Workdir != "" && env["PWD"] == "" {
 		env["PWD"] = run.plan.Workdir
 	}
-	return env
+	return env, nil
+}
+
+func (run *planRun) shellCredential(name string) (string, bool) {
+	if value, ok := run.plan.SecretPaths[name]; ok {
+		return value, true
+	}
+	value, ok := run.plan.ShellCredentials[name]
+	return value, ok
 }
 
 func (run *planRun) publish(env map[string]string) {

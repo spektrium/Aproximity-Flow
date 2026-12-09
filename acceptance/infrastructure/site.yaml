@@ -1,0 +1,11 @@
+- name: Verify connection and write the idempotent acceptance marker
+  hosts: acceptance
+  gather_facts: false
+  tasks:
+    - name: Check that the guest responds over trusted SSH
+      ansible.builtin.ping:
+    - name: Write the marker
+      ansible.builtin.copy:
+        content: "Aproximity Flow acceptance\n"
+        dest: /tmp/aflow-acceptance.txt
+        mode: '0600'

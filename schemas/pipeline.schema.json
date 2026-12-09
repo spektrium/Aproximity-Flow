@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Aproximity Flow pipeline",
+  "oneOf": [
+    { "$ref": "./pipeline-v1.schema.json" },
+    { "$ref": "./pipeline-v2.schema.json" },
+    { "$ref": "./pipeline-v3.schema.json" }
+  ]
+}

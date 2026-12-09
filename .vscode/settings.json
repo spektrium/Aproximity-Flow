@@ -1,0 +1,12 @@
+{
+  "yaml.schemas": {
+    "./schemas/pipeline.schema.json": [
+      "**/.flow.yaml",
+      "**/.flow/pipeline.yaml",
+      "**/.flow/pipelines/*.yaml",
+      "examples/**/*.yaml",
+      "examples/**/*.yml",
+      "acceptance/infrastructure/pipeline.yaml"
+    ]
+  }
+}

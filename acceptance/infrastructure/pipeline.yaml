@@ -1,0 +1,76 @@
+version: 3
+name: Infrastructure acceptance
+on: {manual: true}
+
+jobs:
+  runner-smoke:
+    image: alpine:3.22
+    secrets: []
+    runner:
+      protection: ordinary
+    steps:
+      - run: echo runner-ready
+
+  provision:
+    image: ghcr.io/opentofu/opentofu:1.8
+    needs: [runner-smoke]
+    environment: infrastructure-acceptance
+    concurrency: infrastructure-acceptance
+    workdir: infra
+    secrets: [PROXMOX_VE_ENDPOINT, PROXMOX_VE_API_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY]
+    manual:
+      blocking: true
+      confirmation: Create or update the disposable acceptance VM?
+    outputs:
+      address: ${{ steps.address.outputs.value }}
+    steps:
+      - uses: tofu.init@1
+        with:
+          backend_config: [backend.hcl]
+      - uses: tofu.validate@1
+      - id: plan
+        uses: tofu.plan@1
+        with:
+          out: acceptance.tfplan
+      - uses: tofu.apply@1
+        with:
+          plan: acceptance.tfplan
+          plan_checksum: ${{ steps.plan.outputs.checksum }}
+      - id: address
+        uses: tofu.output@1
+        with:
+          name: vm_address
+
+  configure:
+    image: aflow-infrastructure-acceptance:local
+    needs: [provision]
+    environment: infrastructure-acceptance
+    concurrency: infrastructure-acceptance
+    secrets: [ANSIBLE_PRIVATE_KEY, ANSIBLE_KNOWN_HOSTS]
+    steps:
+      - env:
+          VM_ADDRESS: ${{ needs.provision.outputs.address }}
+        run: |
+          set -eu
+          case "$VM_ADDRESS" in
+            ""|*[!0-9.]*) exit 1 ;;
+          esac
+          printf '[acceptance]\nvm ansible_host=%s\n' "$VM_ADDRESS" > inventory.ini
+          ansible-playbook -i inventory.ini -u "$ANSIBLE_USER" --private-key "$ANSIBLE_PRIVATE_KEY" \
+            --ssh-common-args "-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ANSIBLE_KNOWN_HOSTS" site.yaml
+
+  verify:
+    image: aflow-infrastructure-acceptance:local
+    needs: [provision, configure]
+    environment: infrastructure-acceptance
+    secrets: []
+    steps:
+      - secrets: [JFROG_TOKEN]
+        env:
+          VM_ADDRESS: ${{ needs.provision.outputs.address }}
+        run: |
+          set -eu
+          test -n "$VM_ADDRESS"
+          printf 'Authorization: Bearer %s\n' "$JFROG_TOKEN" |
+            curl --fail --silent --show-error --header @- "${JFROG_ORIGIN%/}/artifactory/api/system/ping"
+          echo infrastructure-verified

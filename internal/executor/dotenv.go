@@ -19,10 +19,10 @@ func ParseDotenv(body []byte) (map[string]string, error) {
 			continue
 		}
 		key, value, ok := strings.Cut(line, "=")
-		if !ok || !namePattern.MatchString(strings.TrimSpace(key)) || strings.HasPrefix(key, "AFLOW_") {
+		key = strings.TrimSpace(key)
+		if !ok || !namePattern.MatchString(key) || strings.HasPrefix(key, "AFLOW_") {
 			return nil, errors.New("invalid dotenv")
 		}
-		key = strings.TrimSpace(key)
 		value = strings.TrimSpace(value)
 		if len(value) >= 2 && strings.HasPrefix(value, `"`) && strings.HasSuffix(value, `"`) {
 			value = value[1 : len(value)-1]

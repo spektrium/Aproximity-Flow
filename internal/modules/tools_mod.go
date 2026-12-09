@@ -8,8 +8,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/smtp"
+	pathpkg "path"
 	"strconv"
 	"strings"
 
@@ -47,8 +49,12 @@ func dockerLogout(ctx context.Context, call Call) (Result, error) {
 
 func dockerBuild(ctx context.Context, call Call) (Result, error) {
 	argv := []string{"docker", "build", "--file", textOr(call.Inputs, "dockerfile", "Dockerfile")}
-	for _, tag := range stringList(call.Inputs["tags"]) {
+	tags := stringList(call.Inputs["tags"])
+	for _, tag := range tags {
 		argv = append(argv, "--tag", tag)
+	}
+	if target := text(call.Inputs, "target"); target != "" {
+		argv = append(argv, "--target", target)
 	}
 	for key, value := range stringMap(call.Inputs["labels"]) {
 		argv = append(argv, "--label", key+"="+value)
@@ -57,13 +63,9 @@ func dockerBuild(ctx context.Context, call Call) (Result, error) {
 		argv = append(argv, "--build-arg", key+"="+value)
 	}
 	for _, item := range stringAny(call.Inputs["secrets"]) {
-		secret, err := secretValue(call, item)
-		if err != nil {
-			return Result{}, err
-		}
 		ref, _ := item.(map[string]any)
 		name, _ := ref["$secret"].(string)
-		file, err := writeSecret(ctx, call, "build-secret-"+name, []byte(secret))
+		file, err := credentialFile(ctx, call, item, "build-secret-"+name)
 		if err != nil {
 			return Result{}, err
 		}
@@ -86,7 +88,7 @@ func dockerBuild(ctx context.Context, call Call) (Result, error) {
 	if err != nil {
 		return result, err
 	}
-	inspect, inspectErr := cli(ctx, call, []string{"docker", "image", "inspect", "--format", "{{index .RepoDigests 0}}", stringList(call.Inputs["tags"])[0]}, nil, nil)
+	inspect, inspectErr := cli(ctx, call, []string{"docker", "image", "inspect", "--format", "{{index .RepoDigests 0}}", tags[0]}, nil, nil)
 	if inspectErr == nil {
 		result.Outputs = map[string]string{"digest": strings.TrimSpace(inspect.Logs)}
 	}
@@ -199,6 +201,34 @@ func ansibleRun(ctx context.Context, call Call) (Result, error) {
 			env["ANSIBLE_GALAXY_SERVER_TOKEN"] = token
 		}
 		return cli(ctx, call, argv, nil, env)
+	case "collection_install":
+		argv := []string{"ansible-galaxy", "collection", "install", "--requirements-file", text(call.Inputs, "requirements")}
+		if dir := text(call.Inputs, "path"); dir != "" {
+			argv = append(argv, "--collections-path", dir)
+		}
+		env := map[string]string{}
+		if cfg := text(call.Inputs, "config"); cfg != "" {
+			env["ANSIBLE_CONFIG"] = cfg
+		}
+		if ca := text(call.Inputs, "ca"); ca != "" {
+			env["REQUESTS_CA_BUNDLE"] = ca
+		}
+		if id := text(call.Inputs, "server_id"); id != "" {
+			argv = append(argv, "--server", id)
+			prefix := "ANSIBLE_GALAXY_SERVER_" + strings.ToUpper(id) + "_"
+			env["ANSIBLE_GALAXY_SERVER_LIST"] = id
+			if server := text(call.Inputs, "server"); server != "" {
+				env[prefix+"URL"] = server
+			}
+			if raw := call.Inputs["token"]; raw != nil {
+				token, err := secretValue(call, raw)
+				if err != nil {
+					return Result{}, err
+				}
+				env[prefix+"TOKEN"] = token
+			}
+		}
+		return cli(ctx, call, argv, nil, env)
 	case "inventory":
 		return cli(ctx, call, []string{"ansible-inventory", "-i", text(call.Inputs, "inventory"), "--list"}, nil, nil)
 	case "lint":
@@ -240,22 +270,14 @@ func ansibleRun(ctx context.Context, call Call) (Result, error) {
 		}
 		env := map[string]string{}
 		if call.Inputs["vault_password"] != nil {
-			password, err := secretValue(call, call.Inputs["vault_password"])
-			if err != nil {
-				return Result{}, err
-			}
-			file, err := writeSecret(ctx, call, "vault", []byte(password))
+			file, err := credentialFile(ctx, call, call.Inputs["vault_password"], "vault")
 			if err != nil {
 				return Result{}, err
 			}
 			argv = append(argv, "--vault-password-file", file)
 		}
 		if call.Inputs["private_key"] != nil {
-			key, err := secretValue(call, call.Inputs["private_key"])
-			if err != nil {
-				return Result{}, err
-			}
-			file, err := writeSecret(ctx, call, "ansible-key", []byte(key))
+			file, err := credentialFile(ctx, call, call.Inputs["private_key"], "ansible-key")
 			if err != nil {
 				return Result{}, err
 			}
@@ -282,12 +304,17 @@ func iacRun(ctx context.Context, call Call) (Result, error) {
 		argv = append(argv, "fmt")
 	case "validate":
 		argv = append(argv, "validate")
-	case "plan":
+	case "plan", "destroy_plan":
 		argv = append(argv, "plan", "-input=false", "-lock=true", "-out="+text(call.Inputs, "out"))
+		if call.Module.Name == "destroy_plan" {
+			argv = append(argv, "-destroy")
+		}
 		if truth(call.Inputs, "detailed") {
 			argv = append(argv, "-detailed-exitcode")
 		}
 		return iacPlan(ctx, call, argv)
+	case "output":
+		return iacOutput(ctx, call, append(argv, "output", "-json"))
 	case "show":
 		argv = append(argv, "show", "-json", text(call.Inputs, "plan"))
 		result, err := cli(ctx, call, argv, nil, nil)
@@ -297,7 +324,7 @@ func iacRun(ctx context.Context, call Call) (Result, error) {
 		}
 		return result, err
 	case "apply":
-		body, err := call.Context.ReadFile(ctx, text(call.Inputs, "plan"), 32<<20)
+		body, err := call.Context.ReadFile(ctx, pathpkg.Join(call.Workdir, dir, text(call.Inputs, "plan")), 32<<20)
 		if err != nil {
 			return Result{}, fail("plan", "path", "The plan file could not be read.")
 		}
@@ -305,43 +332,103 @@ func iacRun(ctx context.Context, call Call) (Result, error) {
 		if hex.EncodeToString(sum[:]) != text(call.Inputs, "plan_checksum") {
 			return Result{}, fail("plan_checksum", "provenance", "The plan checksum does not match the file.")
 		}
-		if revision := text(call.Inputs, "source_revision"); revision != "" && call.Env["AFLOW_SHA"] != "" && revision != call.Env["AFLOW_SHA"] {
+		if revision := text(call.Inputs, "source_revision"); revision != "" && revision != call.Env["AFLOW_SHA"] {
 			return Result{}, fail("source_revision", "provenance", "The plan source revision does not match this run.")
 		}
-		argv = append(argv, "apply", "-input=false", "-auto-approve", text(call.Inputs, "plan"))
+		argv = append(argv, "apply", "-input=false", "-lock=true")
+		if timeout := text(call.Inputs, "lock_timeout"); timeout != "" {
+			argv = append(argv, "-lock-timeout="+timeout)
+		}
+		return cli(ctx, call, append(argv, text(call.Inputs, "plan")), nil, iacEnv(call))
 	}
 	for _, file := range stringList(call.Inputs["var_files"]) {
 		argv = append(argv, "-var-file="+file)
 	}
-	return cli(ctx, call, argv, nil, nil)
+	return cli(ctx, call, argv, nil, iacEnv(call))
+}
+
+func iacEnv(call Call) map[string]string {
+	env := map[string]string{"TF_IN_AUTOMATION": "1"}
+	if workspace := text(call.Inputs, "workspace"); workspace != "" {
+		env["TF_WORKSPACE"] = workspace
+	}
+	return env
+}
+
+func iacOutput(ctx context.Context, call Call, argv []string) (Result, error) {
+	ran, err := call.Context.Execute(ctx, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: commandEnv(call, iacEnv(call))})
+	result := Result{ExitCode: ran.ExitCode, Unknown: ran.Unknown}
+	if ran.Unknown || err != nil {
+		return result, err
+	}
+	if ran.ExitCode != 0 {
+		return result, fail("name", "exit", "The state outputs could not be read.")
+	}
+	var outputs map[string]struct {
+		Sensitive *bool           `json:"sensitive"`
+		Value     json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(ran.Stdout, &outputs); err != nil {
+		return result, fail("name", "output", "The state did not return valid outputs.")
+	}
+	output, exists := outputs[text(call.Inputs, "name")]
+	if !exists {
+		return result, fail("name", "missing_output", "The requested state output does not exist.")
+	}
+	if output.Sensitive == nil || *output.Sensitive {
+		return result, fail("name", "sensitive_output", "Sensitive state outputs cannot be exported.")
+	}
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(output.Value))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		return result, fail("name", "output", "The state output could not be decoded.")
+	}
+	switch scalar := value.(type) {
+	case string:
+		result.Outputs = map[string]string{"value": scalar}
+	case bool, json.Number:
+		result.Outputs = map[string]string{"value": fmt.Sprint(scalar)}
+	default:
+		return result, fail("name", "type", "A state output must be a string, number or boolean.")
+	}
+	if len(result.Outputs["value"]) > 4096 {
+		return Result{}, fail("name", "limit", "A state output exceeds 4096 bytes.")
+	}
+	return result, nil
 }
 
 func iacPlan(ctx context.Context, call Call, argv []string) (Result, error) {
+	if timeout := text(call.Inputs, "lock_timeout"); timeout != "" {
+		argv = append(argv, "-lock-timeout="+timeout)
+	}
 	for _, file := range stringList(call.Inputs["var_files"]) {
 		argv = append(argv, "-var-file="+file)
 	}
-	ran, err := call.Context.Execute(ctx, runctx.Exec{Argv: argv, Dir: call.Workdir})
+	ran, err := call.Context.Execute(ctx, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: commandEnv(call, iacEnv(call))})
 	logs := mask(string(ran.Stderr), call.Secrets)
 	result := Result{ExitCode: ran.ExitCode, Unknown: ran.Unknown, Logs: logs}
 	if ran.Unknown || err != nil && ran.ExitCode == 0 {
 		return result, err
 	}
-	switch ran.ExitCode {
-	case 0:
-		result.Outputs = map[string]string{"changes": "none", "path": text(call.Inputs, "out")}
-		return result, nil
-	case 2:
-		body, readErr := call.Context.ReadFile(ctx, text(call.Inputs, "out"), 32<<20)
-		if readErr != nil {
-			return result, fail("out", "path", "The plan file was not written.")
-		}
-		sum := sha256.Sum256(body)
-		result.Outputs = map[string]string{"changes": "yes", "path": text(call.Inputs, "out"), "checksum": hex.EncodeToString(sum[:])}
-		result.ExitCode = 0
-		return result, nil
-	default:
+	if ran.ExitCode != 0 && ran.ExitCode != 2 {
 		return result, fail("uses", "exit", call.Module.ID()+" failed.")
 	}
+	name := text(call.Inputs, "out")
+	body, readErr := call.Context.ReadFile(ctx, pathpkg.Join(call.Workdir, text(call.Inputs, "directory"), name), 32<<20)
+	if readErr != nil {
+		return result, fail("out", "path", "The plan file was not written.")
+	}
+	changes := "none"
+	if ran.ExitCode == 2 {
+		changes = "yes"
+	} else if !truth(call.Inputs, "detailed") {
+		changes = "unknown"
+	}
+	sum := sha256.Sum256(body)
+	result.Outputs = map[string]string{"changes": changes, "path": name, "checksum": hex.EncodeToString(sum[:])}
+	result.ExitCode = 0
+	return result, nil
 }
 
 func fsRun(ctx context.Context, call Call) (Result, error) {

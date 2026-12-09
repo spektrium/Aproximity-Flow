@@ -69,15 +69,34 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Value       string `json:"value"`
-		Protected   bool   `json:"protected"`
+		Name        string       `json:"name"`
+		Description string       `json:"description"`
+		Value       string       `json:"value"`
+		Protected   *bool        `json:"protected"`
+		Delivery    string       `json:"delivery"`
+		Kind        string       `json:"kind"`
+		Policy      *PolicyPatch `json:"policy"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	item, err := h.Store.create(r.Context(), actor, projectID, body.Name, body.Value, body.Description, body.Protected, httpx.RequestID(r.Context()))
+	secret := body.Protected != nil && *body.Protected
+	if body.Kind != "" {
+		if (body.Kind != "variable" && body.Kind != "secret") || (body.Protected != nil && secret != (body.Kind == "secret")) {
+			h.fail(w, r, ErrInvalid)
+			return
+		}
+		secret = body.Kind == "secret"
+	}
+	var policy *Policy
+	if body.Policy != nil {
+		p := body.Policy.apply(defaultPolicy())
+		policy = &p
+	}
+	if body.Delivery == "" {
+		body.Delivery = "env"
+	}
+	item, err := h.Store.create(r.Context(), actor, projectID, body.Name, body.Value, body.Description, secret, body.Delivery, policy, httpx.RequestID(r.Context()))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -102,13 +121,14 @@ func (h *Handler) updateMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name        *string `json:"name"`
-		Description *string `json:"description"`
+		Name        *string      `json:"name"`
+		Description *string      `json:"description"`
+		Policy      *PolicyPatch `json:"policy"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	item, err := h.Store.UpdateMetadata(r.Context(), actor, projectID, variableID, body.Name, body.Description, httpx.RequestID(r.Context()))
+	item, err := h.Store.update(r.Context(), actor, projectID, variableID, body.Name, body.Description, body.Policy, httpx.RequestID(r.Context()))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -184,13 +204,13 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrForbidden), errors.Is(err, identity.ErrForbidden):
 		httpx.WriteError(w, r, http.StatusForbidden, "forbidden", "You do not have permission for this action.")
 	case errors.Is(err, ErrSecretInUse):
-		httpx.WriteError(w, r, http.StatusConflict, "secret_in_use", "Wait for the protected jobs to finish before changing the secret.")
+		httpx.WriteError(w, r, http.StatusConflict, "secret_in_use", "Wait for the active jobs to finish before changing the secret.")
 	case errors.Is(err, ErrConflict):
 		httpx.WriteError(w, r, http.StatusConflict, "conflict", "That variable already exists.")
 	case errors.Is(err, ErrInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The variable is not valid.")
 	case errors.Is(err, ErrUnavailable):
-		httpx.WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Protected variables are not configured.")
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Project secrets are not configured.")
 	default:
 		if h.Log != nil {
 			h.Log.Error("variables", "request_id", httpx.RequestID(r.Context()), "error", err.Error())
@@ -244,7 +264,7 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, boo
 
 func readJSON(w http.ResponseWriter, r *http.Request, dest any) bool {
 	defer r.Body.Close()
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dest); err != nil {
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")

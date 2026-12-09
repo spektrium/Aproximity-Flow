@@ -12,7 +12,7 @@ var (
 	serviceNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	cpuPattern         = regexp.MustCompile(`^[0-9](\.[0-9]{1,3})?$`)
 	memoryPattern      = regexp.MustCompile(`^[1-9][0-9]{0,5}[kmgKMG]?$`)
-	secretNamePattern  = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+	secretNamePattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	aliasPattern       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 )
 

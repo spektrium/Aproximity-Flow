@@ -15,6 +15,7 @@ import (
 	"aproximity.dev/flow/internal/deploy"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/runnerauth"
+	"aproximity.dev/flow/internal/variables"
 )
 
 // Store is the transactional queue and state machine.
@@ -28,7 +29,9 @@ type Store struct {
 	// Changed runs after a committed pipeline change. It must not fail that change.
 	Changed func(ctx context.Context, pipelineID uuid.UUID)
 	// Environment supplies job variables after the lease is committed. A failure hides the grant.
-	Environment func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
+	Environment        func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
+	AttemptEnvironment func(context.Context, uuid.UUID, bool) (variables.Resolved, error)
+	OutputMasks        func(context.Context, pgx.Tx, uuid.UUID) ([]string, error)
 	// Checkout supplies a private-repository credential for the checkout container only.
 	Checkout func(ctx context.Context, pipelineID uuid.UUID) (user, secret string)
 	// Resolve asks the linked Git host which commit a ref currently names.
@@ -109,39 +112,48 @@ type Attempt struct {
 
 // Grant is the work a runner acquired.
 type Grant struct {
-	InstanceID            uuid.UUID          `json:"instance_id"`
-	RunnerID              uuid.UUID          `json:"runner_id"`
-	AttemptID             uuid.UUID          `json:"attempt_id"`
-	LeaseID               uuid.UUID          `json:"lease_id"`
-	JobID                 uuid.UUID          `json:"job_id"`
-	JobName               string             `json:"job_name"`
-	PipelineID            uuid.UUID          `json:"pipeline_id"`
-	FencingEpoch          int64              `json:"fencing_epoch"`
-	ExpiresAt             time.Time          `json:"expires_at"`
-	Image                 string             `json:"image"`
-	Steps                 []compiler.Step    `json:"steps"`
-	TimeoutSeconds        int                `json:"timeout_seconds"`
-	Repository            string             `json:"repository,omitempty"`
-	SHA                   string             `json:"sha,omitempty"`
-	Env                   map[string]string  `json:"env,omitempty"`
-	Artifacts             []string           `json:"artifacts,omitempty"`
-	Files                 []GrantFile        `json:"files,omitempty"`
-	UseDocker             bool               `json:"use_docker,omitempty"`
-	CheckoutUser          string             `json:"checkout_user,omitempty"`
-	CheckoutSecret        string             `json:"checkout_secret,omitempty"`
-	Language              string             `json:"language,omitempty"`
-	JobEnv                map[string]string  `json:"job_env,omitempty"`
-	Shell                 string             `json:"shell,omitempty"`
-	FinallyTimeoutSeconds int                `json:"finally_timeout_seconds,omitempty"`
-	Locked                []string           `json:"locked,omitempty"`
-	Services              []compiler.Service `json:"services,omitempty"`
-	NetworkEnforced       string             `json:"network_enforced,omitempty"`
-	JobCA                 string             `json:"job_ca,omitempty"`
-	HTTPProxy             string             `json:"http_proxy,omitempty"`
-	HTTPSProxy            string             `json:"https_proxy,omitempty"`
-	NoProxy               string             `json:"no_proxy,omitempty"`
-	DNS                   []string           `json:"dns,omitempty"`
-	KnownHosts            string             `json:"known_hosts,omitempty"`
+	JobOutputDecls        []compiler.JobOutput         `json:"job_output_decls,omitempty"`
+	NeedsOutputs          map[string]map[string]string `json:"needs_outputs,omitempty"`
+	InstanceID            uuid.UUID                    `json:"instance_id"`
+	RunnerID              uuid.UUID                    `json:"runner_id"`
+	AttemptID             uuid.UUID                    `json:"attempt_id"`
+	LeaseID               uuid.UUID                    `json:"lease_id"`
+	JobID                 uuid.UUID                    `json:"job_id"`
+	JobName               string                       `json:"job_name"`
+	PipelineID            uuid.UUID                    `json:"pipeline_id"`
+	FencingEpoch          int64                        `json:"fencing_epoch"`
+	ExpiresAt             time.Time                    `json:"expires_at"`
+	Image                 string                       `json:"image"`
+	Steps                 []compiler.Step              `json:"steps"`
+	TimeoutSeconds        int                          `json:"timeout_seconds"`
+	Repository            string                       `json:"repository,omitempty"`
+	SHA                   string                       `json:"sha,omitempty"`
+	Env                   map[string]string            `json:"env,omitempty"`
+	SecretScope           *[]string                    `json:"secret_scope,omitempty"`
+	TypedSecrets          bool                         `json:"typed_secrets,omitempty"`
+	Secrets               map[string]string            `json:"secrets,omitempty"`
+	SecretFiles           map[string]string            `json:"secret_files,omitempty"`
+	LogMasks              []string                     `json:"log_masks,omitempty"`
+	SecretErrors          map[string]string            `json:"secret_errors,omitempty"`
+	Artifacts             []string                     `json:"artifacts,omitempty"`
+	Files                 []GrantFile                  `json:"files,omitempty"`
+	UseDocker             bool                         `json:"use_docker,omitempty"`
+	CheckoutUser          string                       `json:"checkout_user,omitempty"`
+	CheckoutSecret        string                       `json:"checkout_secret,omitempty"`
+	Language              string                       `json:"language,omitempty"`
+	JobEnv                map[string]string            `json:"job_env,omitempty"`
+	Shell                 string                       `json:"shell,omitempty"`
+	Workdir               string                       `json:"workdir,omitempty"`
+	FinallyTimeoutSeconds int                          `json:"finally_timeout_seconds,omitempty"`
+	Locked                []string                     `json:"locked,omitempty"`
+	Services              []compiler.Service           `json:"services,omitempty"`
+	NetworkEnforced       string                       `json:"network_enforced,omitempty"`
+	JobCA                 string                       `json:"job_ca,omitempty"`
+	HTTPProxy             string                       `json:"http_proxy,omitempty"`
+	HTTPSProxy            string                       `json:"https_proxy,omitempty"`
+	NoProxy               string                       `json:"no_proxy,omitempty"`
+	DNS                   []string                     `json:"dns,omitempty"`
+	KnownHosts            string                       `json:"known_hosts,omitempty"`
 }
 
 // GrantFile is one artifact from a needed job. Dotenv marks a KEY=VALUE file.
@@ -845,6 +857,7 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		if active >= runner.executionSlots() {
 			return nil
 		}
+		typed, _ := ctx.Value(secretCapabilityKey{}).(bool)
 		var jobID uuid.UUID
 		var pipelineID uuid.UUID
 		var name string
@@ -865,14 +878,14 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			AND EXISTS (
 				SELECT 1 FROM job_runs j
 				WHERE j.pipeline_id = pr.id AND j.status = 'queued' AND j.cancel_requested = false
-				AND j.protected = $3
-				`+runnerJobMatch("j", "pr")+`
-				`+runnerModuleMatch()+`
-				`+runnerServiceMatch("j")+`
+				`+runnerProtectionMatch("j", "$2::text[]", "$3::boolean")+`
+				`+runnerJobMatch("j", "pr", "$2::text[]", "$3::boolean")+`
+				`+runnerModuleMatch("$4::int")+`
+				`+runnerServiceMatch("j", "$5::int")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
 			)
 			ORDER BY pr.created_at, pr.id
 			`+lock+`
-			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI).Scan(&pipelineID)
+			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI, typed, s.AttemptEnvironment != nil).Scan(&pipelineID)
 		}
 		err = claimPipeline(true)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -889,20 +902,20 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			SELECT j.id, j.name, j.version, j.protected FROM job_runs j
 			JOIN pipeline_runs pr ON pr.id = j.pipeline_id
 			WHERE j.pipeline_id = $1 AND j.status = 'queued' AND j.cancel_requested = false
-			AND j.protected = $3
-			`+runnerJobMatch("j", "pr")+`
-			`+runnerModuleMatch()+`
-			`+runnerServiceMatch("j")+`
+			`+runnerProtectionMatch("j", "$2::text[]", "$3::boolean")+`
+			`+runnerJobMatch("j", "pr", "$2::text[]", "$3::boolean")+`
+			`+runnerModuleMatch("$4::int")+`
+			`+runnerServiceMatch("j", "$5::int")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
 			ORDER BY j.created_at, j.name
 			FOR UPDATE OF j SKIP LOCKED
-			LIMIT 1`, pipelineID, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI).Scan(&jobID, &name, &version, &jobProtected)
+			LIMIT 1`, pipelineID, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI, typed, s.AttemptEnvironment != nil).Scan(&jobID, &name, &version, &jobProtected)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		spec, err := s.jobSpec(ctx, tx, jobID, runner)
+		spec, err := s.jobSpec(ctx, tx, jobID, runner, true)
 		if errors.Is(err, ErrArtifactCollision) {
 			now = s.now()
 			if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', finished_at = $2, version = version + 1 WHERE id = $1 AND version = $3 AND status = 'queued'`, jobID, now, version); err != nil {
@@ -961,9 +974,12 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		if requestID != uuid.Nil {
 			claimKey = &requestID
 		}
+		if spec.NeedsOutputs == nil {
+			spec.NeedsOutputs = map[string]map[string]string{}
+		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO leases (id, attempt_id, runner_id, fencing_epoch, expires_at, acquire_request_id, issued_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, leaseID, attemptID, runner.ID, epoch, expires, claimKey, now); err != nil {
+			INSERT INTO leases (id, attempt_id, runner_id, fencing_epoch, expires_at, acquire_request_id, issued_at, dependency_outputs)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, leaseID, attemptID, runner.ID, epoch, expires, claimKey, now, spec.NeedsOutputs); err != nil {
 			return err
 		}
 		if jobProtected {
@@ -1034,6 +1050,13 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 	}
 	if err := s.attachEnv(ctx, grant); err != nil {
 		return grant, err
+	}
+	if s.Deploy != nil {
+		masks, err := s.Deploy.LogMasks(ctx, grant.AttemptID)
+		if err != nil {
+			return grant, err
+		}
+		grant.LogMasks = masks
 	}
 	s.attachCheckout(ctx, grant)
 	return grant, nil
@@ -1115,6 +1138,14 @@ func (s *Store) Renew(ctx context.Context, token string, leaseID uuid.UUID, epoc
 
 // Finish records a terminal result. A repeated result is idempotent. A stale epoch is rejected.
 func (s *Store) Finish(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, result string) error {
+	return s.FinishWithOutputs(ctx, token, attemptID, epoch, result, nil)
+}
+
+// FinishWithOutputs publishes declared outputs in the same transaction as success.
+func (s *Store) FinishWithOutputs(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, result string, outputs map[string]string) error {
+	if result != "succeeded" && len(outputs) != 0 {
+		return ErrInvalid
+	}
 	switch result {
 	case "succeeded", "failed", "canceled", "unknown":
 	default:
@@ -1132,6 +1163,11 @@ func (s *Store) Finish(ctx context.Context, token string, attemptID uuid.UUID, e
 				return err
 			}
 			return commitResult{ErrStale}
+		}
+		if result == "succeeded" {
+			if err := s.recordOutputs(ctx, tx, attempt, outputs); err != nil {
+				return err
+			}
 		}
 		return s.finishLocked(ctx, tx, attempt, now, result)
 	})
@@ -1334,7 +1370,7 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 	}
 	err := tx.QueryRow(ctx, `
 		SELECT a.id, l.id, j.id, j.name, j.pipeline_id, a.fencing_epoch, l.expires_at, j.image, j.steps, j.timeout_seconds,
-		       pr.repository, pr.sha, a.status, l.released_at, (SELECT install_id FROM platform_meta WHERE id = 1)
+		       pr.repository, pr.sha, a.status, l.released_at, l.dependency_outputs, (SELECT install_id FROM platform_meta WHERE id = 1)
 		FROM leases l
 		JOIN job_attempts a ON a.id = l.attempt_id
 		JOIN job_runs j ON j.id = a.job_id
@@ -1342,7 +1378,7 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 		WHERE l.runner_id = $1 AND (($3::uuid IS NULL AND l.acquire_request_id IS NULL
 			AND l.released_at IS NULL AND l.expires_at > $2 AND a.status = 'leased') OR l.acquire_request_id = $3)
 		ORDER BY l.expires_at
-		LIMIT 1`, runnerID, now, claimKey).Scan(&grant.AttemptID, &grant.LeaseID, &grant.JobID, &grant.JobName, &grant.PipelineID, &grant.FencingEpoch, &grant.ExpiresAt, &grant.Image, &steps, &grant.TimeoutSeconds, &grant.Repository, &grant.SHA, &status, &released, &grant.InstanceID)
+		LIMIT 1`, runnerID, now, claimKey).Scan(&grant.AttemptID, &grant.LeaseID, &grant.JobID, &grant.JobName, &grant.PipelineID, &grant.FencingEpoch, &grant.ExpiresAt, &grant.Image, &steps, &grant.TimeoutSeconds, &grant.Repository, &grant.SHA, &status, &released, &grant.NeedsOutputs, &grant.InstanceID)
 	if err == nil {
 		if (status != "leased" && !(allowRunning && status == "running")) || released != nil || !grant.ExpiresAt.After(s.now()) {
 			return nil, ErrStale
@@ -1362,12 +1398,58 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 }
 
 func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
+	typed, _ := ctx.Value(secretCapabilityKey{}).(bool)
+	if grant.SecretScope != nil && (!typed || s.AttemptEnvironment == nil) {
+		return ErrUnsupported
+	}
 	env := map[string]string{}
 	for key, value := range grant.Env {
 		env[key] = value
 	}
-	if s.Environment != nil {
-		loaded, err := s.Environment(ctx, grant.JobID)
+	if s.AttemptEnvironment != nil || s.Environment != nil {
+		var loaded map[string]string
+		var err error
+		if s.AttemptEnvironment != nil {
+			var resolved variables.Resolved
+			resolved, err = s.AttemptEnvironment(ctx, grant.AttemptID, typed)
+			loaded = resolved.Env
+			if typed && err == nil {
+				grant.TypedSecrets = true
+				grant.Secrets = resolved.Secrets
+				grant.SecretFiles = resolved.Files
+				for name := range env {
+					delete(grant.Secrets, name)
+					delete(grant.SecretFiles, name)
+				}
+				for _, name := range grant.Locked {
+					grant.Secrets[name] = env[name]
+					delete(env, name)
+				}
+				for name := range grant.Secrets {
+					grant.Locked = append(grant.Locked, name)
+					delete(loaded, name)
+				}
+				for name := range grant.SecretFiles {
+					grant.Locked = append(grant.Locked, name)
+				}
+				requested := requestedSecrets(grant)
+				if grant.SecretScope != nil {
+					for name := range grant.Secrets {
+						if _, allowed := requested[name]; !allowed {
+							delete(grant.Secrets, name)
+						}
+					}
+					for name := range grant.SecretFiles {
+						if _, allowed := requested[name]; !allowed {
+							delete(grant.SecretFiles, name)
+						}
+					}
+				}
+				grant.SecretErrors = requestedSecretErrors(grant, requested, resolved.Denied)
+			}
+		} else {
+			loaded, err = s.Environment(ctx, grant.JobID)
+		}
 		if err != nil {
 			return err
 		}
@@ -1393,10 +1475,49 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 		}
 		env[key] = value
 	}
-	if len(env) > 0 {
-		grant.Env = env
-	}
+	grant.Env = env
 	return nil
+}
+
+func requestedSecrets(grant *Grant) map[string]struct{} {
+	out := map[string]struct{}{}
+	if grant.SecretScope != nil {
+		for _, name := range *grant.SecretScope {
+			out[name] = struct{}{}
+		}
+	}
+	var visit func([]compiler.Step)
+	visit = func(steps []compiler.Step) {
+		for _, step := range steps {
+			for _, name := range step.ShellSecrets {
+				out[name] = struct{}{}
+			}
+			for _, ref := range step.SecretRefs {
+				out[ref.Name] = struct{}{}
+			}
+			visit(step.Children)
+		}
+	}
+	visit(grant.Steps)
+	return out
+}
+
+func requestedSecretErrors(grant *Grant, requested map[string]struct{}, denied map[string]string) map[string]string {
+	out := map[string]string{}
+	for name := range requested {
+		if _, exists := grant.Secrets[name]; exists {
+			continue
+		}
+		if _, exists := grant.SecretFiles[name]; exists {
+			continue
+		}
+		reason := denied[name]
+		if reason == "" {
+			reason = "the secret was not found"
+		}
+		out[name] = reason
+	}
+	return out
 }
 
 func (s *Store) applyDeployment(ctx context.Context, tx pgx.Tx, grant *Grant) error {
@@ -1465,7 +1586,7 @@ func (s *Store) attachCheckout(ctx context.Context, grant *Grant) {
 }
 
 func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner Runner) error {
-	spec, err := s.jobSpec(ctx, tx, grant.JobID, runner)
+	spec, err := s.jobSpec(ctx, tx, grant.JobID, runner, false)
 	if err != nil {
 		return err
 	}
@@ -1473,13 +1594,16 @@ func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner R
 	grant.Files = spec.Files
 	grant.UseDocker = spec.UseDocker
 	grant.Language = spec.Language
+	grant.JobOutputDecls = spec.JobOutputDecls
+	grant.SecretScope = spec.SecretScope
 	grant.JobEnv = spec.JobEnv
 	grant.Shell = spec.Shell
+	grant.Workdir = spec.Workdir
 	grant.FinallyTimeoutSeconds = spec.FinallyTimeoutSeconds
 	return nil
 }
 
-func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner Runner) (Grant, error) {
+func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner Runner, loadOutputs bool) (Grant, error) {
 	var spec Grant
 	var steps, tags, needs, compiled []byte
 	var pipelineID uuid.UUID
@@ -1515,8 +1639,18 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 			}
 			spec.Artifacts = append([]string{}, job.Artifacts...)
 			spec.Language = job.Language
+			spec.JobOutputDecls = job.Outputs
+			if job.UsesJobOutputs && loadOutputs {
+				needsOutputs, err := dependencyOutputs(ctx, tx, pipelineID, dependencies)
+				if err != nil {
+					return Grant{}, err
+				}
+				spec.NeedsOutputs = needsOutputs
+			}
+			spec.SecretScope = job.SecretScope
 			spec.JobEnv = job.Env
 			spec.Shell = job.Shell
+			spec.Workdir = job.Workdir
 			spec.FinallyTimeoutSeconds = job.FinallyTimeoutSeconds
 			files, err := s.dependencyFiles(ctx, tx, pipelineID, dependencies, job.Dotenv)
 			if err != nil {

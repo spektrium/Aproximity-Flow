@@ -22,6 +22,7 @@ import (
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/executor"
 	"aproximity.dev/flow/internal/platform/buildinfo"
+	"aproximity.dev/flow/internal/variables"
 )
 
 var errLeaseLost = errors.New("assignment ownership could not be confirmed")
@@ -29,27 +30,31 @@ var errCancelRequested = errors.New("server requested cancellation")
 var errJobTimeout = errors.New("job execution deadline reached")
 
 type execution struct {
-	Claim         uuid.UUID            `json:"claim"`
-	Instance      uuid.UUID            `json:"instance,omitzero"`
-	Runner        uuid.UUID            `json:"runner,omitzero"`
-	Pipeline      uuid.UUID            `json:"pipeline,omitzero"`
-	Job           uuid.UUID            `json:"job,omitzero"`
-	Attempt       uuid.UUID            `json:"attempt,omitzero"`
-	Lease         uuid.UUID            `json:"lease,omitzero"`
-	Epoch         int64                `json:"epoch,omitempty"`
-	LaunchIntent  bool                 `json:"launch_intent,omitempty"`
-	Deadline      time.Time            `json:"deadline,omitzero"`
-	Result        string               `json:"result,omitempty"`
-	Acknowledged  bool                 `json:"acknowledged,omitempty"`
-	LogSeq        int64                `json:"log_sequence,omitempty"`
-	LogOffset     int64                `json:"log_offset,omitempty"`
-	LogPending    int                  `json:"log_pending,omitempty"`
-	Artifacts     []string             `json:"artifacts,omitempty"`
-	ArtifactsDone []string             `json:"artifacts_done,omitempty"`
-	ArtifactsSent bool                 `json:"artifacts_sent,omitempty"`
-	Language      string               `json:"language,omitempty"`
-	PlanResult    string               `json:"plan_result,omitempty"`
-	Journal       []executor.StepState `json:"journal,omitempty"`
+	LogFormat       int                  `json:"log_format,omitempty"`
+	JobOutputs      map[string]string    `json:"job_outputs,omitempty"`
+	Claim           uuid.UUID            `json:"claim"`
+	Instance        uuid.UUID            `json:"instance,omitzero"`
+	Runner          uuid.UUID            `json:"runner,omitzero"`
+	Pipeline        uuid.UUID            `json:"pipeline,omitzero"`
+	Job             uuid.UUID            `json:"job,omitzero"`
+	Attempt         uuid.UUID            `json:"attempt,omitzero"`
+	Lease           uuid.UUID            `json:"lease,omitzero"`
+	Epoch           int64                `json:"epoch,omitempty"`
+	SecretBootstrap bool                 `json:"secret_bootstrap,omitempty"`
+	CaptureMasks    bool                 `json:"capture_masks,omitempty"`
+	LaunchIntent    bool                 `json:"launch_intent,omitempty"`
+	Deadline        time.Time            `json:"deadline,omitzero"`
+	Result          string               `json:"result,omitempty"`
+	Acknowledged    bool                 `json:"acknowledged,omitempty"`
+	LogSeq          int64                `json:"log_sequence,omitempty"`
+	LogOffset       int64                `json:"log_offset,omitempty"`
+	LogPending      int                  `json:"log_pending,omitempty"`
+	Artifacts       []string             `json:"artifacts,omitempty"`
+	ArtifactsDone   []string             `json:"artifacts_done,omitempty"`
+	ArtifactsSent   bool                 `json:"artifacts_sent,omitempty"`
+	Language        string               `json:"language,omitempty"`
+	PlanResult      string               `json:"plan_result,omitempty"`
+	Journal         []executor.StepState `json:"journal,omitempty"`
 }
 
 func (e *execution) save(path string) error {
@@ -233,13 +238,13 @@ func (p *protocol) heartbeat(ctx context.Context, draining bool) (time.Duration,
 	body := map[string]any{
 		"version": buildinfo.Version, "protocol": engine.CurrentProtocolVersion, "draining": draining, "executor_healthy": healthy,
 	}
-	if p.advertiseABI.Load() {
-		body["module_abi"] = 1
+	if abi := p.advertiseABI.Load(); abi > 0 {
+		body["module_abi"] = abi
 	}
 	body["service_abi"] = 1
 	err := p.call(requestCtx, "heartbeat", nil, body, true, uuid.Nil, &info)
 	if err == nil && info.ModuleABIMax >= 1 {
-		p.advertiseABI.Store(true)
+		p.advertiseABI.Store(int32(min(2, info.ModuleABIMax)))
 	}
 	if errors.Is(err, errEmpty) || (err == nil && (!info.Compatible || info.ProtocolMax < engine.CurrentProtocolVersion)) {
 		return 0, &responseError{status: 409, code: "unsupported"}
@@ -266,6 +271,22 @@ func (p *protocol) acquire(ctx context.Context, key uuid.UUID, resume bool) (*en
 	if grant.InstanceID == uuid.Nil || grant.AttemptID == uuid.Nil || grant.LeaseID == uuid.Nil || grant.RunnerID == uuid.Nil || grant.FencingEpoch < 1 {
 		return nil, errors.New("invalid server assignment")
 	}
+	if grant.Env == nil {
+		grant.Env = map[string]string{}
+	}
+	if grant.SHA != "" {
+		grant.Env["AFLOW_SHA"] = grant.SHA
+	}
+	if grant.SecretScope == nil {
+		for name, value := range grant.Secrets {
+			grant.Env[name] = value
+		}
+	}
+	for name := range grant.SecretFiles {
+		if grant.SecretScope == nil {
+			grant.Env[name] = executor.ProjectSecretPath(name)
+		}
+	}
 	return &grant, nil
 }
 
@@ -283,6 +304,9 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 	// Older runners could persist success while checkpointing individual uploads.
 	if rec.Result == "succeeded" && !rec.Acknowledged && len(rec.Artifacts) > 0 && !rec.ArtifactsSent {
 		rec.Result = ""
+	}
+	if !rec.LaunchIntent && rec.Result == "" {
+		rec.LogFormat = 1
 	}
 	var grant *engine.Grant
 	if !rec.LaunchIntent && rec.Result == "" {
@@ -323,6 +347,19 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 			return fmt.Errorf("start: %s", diagnostic(err))
 		}
 	}
+	if rec.Result == "" && rec.LaunchIntent && (rec.CaptureMasks || rec.LogFormat == 0) {
+		if err := retryProtocol(workCtx, func(ctx context.Context) error {
+			var err error
+			grant, err = p.acquire(ctx, rec.Claim, true)
+			return err
+		}); err != nil {
+			return fmt.Errorf("credential masks for replay: %s", diagnostic(err))
+		}
+		if grant == nil || rec.Instance != grant.InstanceID || rec.Runner != grant.RunnerID || rec.Attempt != grant.AttemptID ||
+			rec.Lease != grant.LeaseID || rec.Epoch != grant.FencingEpoch {
+			return errors.New("could not confirm credential replay belongs to this assignment")
+		}
+	}
 	owner := executor.Ownership{Instance: rec.Instance, Runner: rec.Runner, Attempt: rec.Attempt, Lease: rec.Lease}
 	log := slog.New(slog.NewJSONHandler(stderr, nil)).With(
 		"runner_id", rec.Runner, "session_id", p.session, "pipeline_id", rec.Pipeline, "job_id", rec.Job,
@@ -340,18 +377,37 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 		}
 	}
 	if !rec.Acknowledged {
-		file, err := openSpool(cfg.DataDir, rec.Attempt)
-		if err != nil {
-			return errors.New("could not read pending logs for completed execution")
+		if rec.LogFormat != 0 {
+			file, err := openSpool(cfg.DataDir, rec.Attempt)
+			if err != nil {
+				return errors.New("could not read pending logs for completed execution")
+			}
+			err = retryProtocol(workCtx, func(ctx context.Context) error { return uploadLogs(ctx, p, file, rec, path, true) })
+			file.file.Close()
+			if err != nil {
+				return fmt.Errorf("log replay: %s; result preserved locally", diagnostic(err))
+			}
+		} else {
+			log.Warn("legacy log spool omitted during recovery")
 		}
-		err = retryProtocol(workCtx, func(ctx context.Context) error { return uploadLogs(ctx, p, file, rec, path, true) })
-		file.file.Close()
-		if err != nil {
-			return fmt.Errorf("log replay: %s; result preserved locally", diagnostic(err))
+		finish := func(ctx context.Context) error {
+			body := map[string]any{"attempt_id": rec.Attempt, "fencing_epoch": rec.Epoch, "result": rec.Result}
+			if rec.Result == "succeeded" && len(rec.JobOutputs) > 0 {
+				body["outputs"] = rec.JobOutputs
+			}
+			return p.mutate(ctx, "finish", body, nil)
 		}
-		if err := retryProtocol(workCtx, func(ctx context.Context) error {
-			return p.mutate(ctx, "finish", map[string]any{"attempt_id": rec.Attempt, "fencing_epoch": rec.Epoch, "result": rec.Result}, nil)
-		}); err != nil {
+		err := retryProtocol(workCtx, finish)
+		var response *responseError
+		if errors.As(err, &response) && response.code == "invalid_output" {
+			log.Warn("server rejected a job output")
+			rec.Result, rec.JobOutputs = "failed", nil
+			if err := rec.save(path); err != nil {
+				return err
+			}
+			err = retryProtocol(workCtx, finish)
+		}
+		if err != nil {
 			return fmt.Errorf("finish: %s; result preserved locally", diagnostic(err))
 		}
 		rec.Acknowledged = true
@@ -404,7 +460,8 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		return errors.New("could not open durable log spool")
 	}
 	defer file.file.Close()
-	if !rec.LaunchIntent {
+	recovering := rec.LaunchIntent
+	if !recovering {
 		rec.Language = grant.Language
 		rec.Deadline = time.Now().Add(time.Duration(grant.TimeoutSeconds) * time.Second)
 		prepareCtx, stopPrepare := context.WithDeadline(runCtx, rec.Deadline)
@@ -415,11 +472,11 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				os.Remove(name)
 			}
 		}()
-		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret, Hold: grant.Language == "3", NetworkMode: grant.NetworkEnforced, DNS: append([]string{}, grant.DNS...)}
+		spec := executor.Spec{AttemptID: rec.Attempt.String(), Image: grant.Image, Repository: grant.Repository, SHA: grant.SHA, Env: grant.Env, SecretFiles: grant.SecretFiles, SecretEnv: grant.Secrets, UseDocker: grant.UseDocker, CheckoutUser: grant.CheckoutUser, CheckoutSecret: grant.CheckoutSecret, Hold: grant.Language == "3", NetworkMode: grant.NetworkEnforced, DNS: append([]string{}, grant.DNS...)}
 		for _, service := range grant.Services {
 			timeout := time.Duration(service.StartupTimeout) * time.Second
 			spec.Services = append(spec.Services, executor.Service{
-				Name: service.Name, Image: service.Image, Env: service.Env, Command: service.Command, Entrypoint: service.Entrypoint,
+				Name: service.Name, Image: service.Image, Env: service.Env, SecretNames: service.Secrets, Command: service.Command, Entrypoint: service.Entrypoint,
 				HealthCommand: service.HealthCommand, StartupTimeout: timeout, CPUs: service.CPUs, Memory: service.Memory,
 				Pids: servicePids(service.Pids), Aliases: service.Aliases,
 			})
@@ -543,6 +600,8 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			downloadedFiles = append(downloadedFiles, downloaded.Name())
 			spec.Files = append(spec.Files, executor.WorkspaceFile{Path: file.Path, From: downloaded.Name(), Size: size})
 		}
+		rec.SecretBootstrap = spec.NeedsSecretBootstrap()
+		rec.CaptureMasks = len(grant.Secrets) > 0 || len(grant.SecretFiles) > 0 || grant.CheckoutSecret != ""
 		rec.LaunchIntent = true
 		if err := rec.save(path); err != nil {
 			return err
@@ -569,9 +628,43 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			fmt.Fprintln(stderr, "Docker launch did not return success; inspecting the assignment before taking further action")
 		}
 	}
+	if rec.SecretBootstrap {
+		checkCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+		state, inspectErr := docker.Inspect(checkCtx, owner)
+		incomplete := inspectErr == nil && (state == nil || state.Status == "created" ||
+			state.Running && !docker.SecretBootstrapReady(checkCtx, owner))
+		stop()
+		if inspectErr != nil {
+			return inspectErr
+		}
+		if incomplete {
+			stopCtx, done := context.WithTimeout(ctx, 20*time.Second)
+			_, stopErr := docker.Stop(stopCtx, owner)
+			done()
+			if stopErr != nil {
+				return errors.New("could not stop incomplete credential bootstrap")
+			}
+			sink := &capture{spool: file, cursor: file.size}
+			if _, err := fmt.Fprintln(sink, "Flow: credential staging did not finish. The attempt was stopped before the job started."); err != nil {
+				return err
+			}
+			rec.Result = "failed"
+			if errors.Is(context.Cause(runCtx), errCancelRequested) {
+				rec.Result = "canceled"
+			}
+			return rec.save(path)
+		}
+	}
 	dockerLogs := file
+	if rec.LogFormat == 0 {
+		dockerLogs = nil
+	}
 	if rec.Language == "3" {
-		if err := finishPlan(ctx, runCtx, docker, owner, grant, path, rec, file); err != nil {
+		plan := grant
+		if recovering {
+			plan = nil
+		}
+		if err := finishPlan(ctx, runCtx, docker, owner, plan, path, rec, file); err != nil {
 			return err
 		}
 		dockerLogs = nil
@@ -581,7 +674,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 	uploadCtx, stopUpload := context.WithCancel(ctx)
 	uploadDone := make(chan error, 1)
 	go func() {
-		for uploadCtx.Err() == nil {
+		for rec.LogFormat != 0 && uploadCtx.Err() == nil {
 			err := retryProtocol(uploadCtx, func(ctx context.Context) error { return uploadLogs(ctx, p, file, rec, path, false) })
 			if err != nil && uploadCtx.Err() == nil {
 				uploadDone <- err
@@ -591,7 +684,8 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		}
 		uploadDone <- nil
 	}()
-	container, cause, observeErr := waitContainer(captureCtx, runCtx, docker, owner, dockerLogs, rec.Deadline, stopFile(path, rec.Attempt), stderr)
+	masks := grantMasks(grant)
+	container, cause, observeErr := waitContainer(captureCtx, runCtx, docker, owner, dockerLogs, rec.Deadline, stopFile(path, rec.Attempt), stderr, masks)
 	stopUpload()
 	uploadErr := <-uploadDone
 	if observeErr != nil {
@@ -631,6 +725,17 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				uploaded.Close()
 				os.Remove(uploaded.Name())
 				return errors.New("could not stat the artifact")
+			}
+			containsSecret, err := variables.ContainsSecret(io.NewSectionReader(uploaded, 0, info.Size()), masks)
+			if err != nil || containsSecret {
+				uploaded.Close()
+				os.Remove(uploaded.Name())
+				if err != nil {
+					return errors.New("could not check the artifact for credentials")
+				}
+				fmt.Fprintln(stderr, "artifact rejected because it contains a credential")
+				result = "failed"
+				break
 			}
 			sum, err := fileSHA(uploaded)
 			if err != nil {
@@ -691,11 +796,16 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 					stopFinal()
 				}
 			})
-			log := &capture{spool: file, cursor: file.size}
+			sink := &capture{spool: file, cursor: file.size}
+			log := variables.NewRedactor(sink, grantMasks(grant))
+			secretPaths := make(map[string]string, len(grant.SecretFiles))
+			for name := range grant.SecretFiles {
+				secretPaths[name] = executor.ProjectSecretPath(name)
+			}
 			report := executor.RunPlan(planCtx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
-				Steps: grant.Steps, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell,
+				Steps: grant.Steps, JobOutputDecls: grant.JobOutputDecls, NeedsOutputs: grant.NeedsOutputs, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell, Workdir: grant.Workdir,
 				FinallyTimeout: time.Duration(grant.FinallyTimeoutSeconds) * time.Second,
-				Secrets:        grantSecrets(grant), Log: log, FinalContext: finalCtx,
+				Secrets:        grantSecrets(grant), ShellCredentials: grant.Secrets, SecretScope: grant.SecretScope, SecretPaths: secretPaths, CredentialMasks: grantMasks(grant), SecretErrors: grant.SecretErrors, Log: log, FinalContext: finalCtx,
 			})
 			stopOnLease()
 			stopFinal()
@@ -704,10 +814,14 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 			if report.Error != "" {
 				fmt.Fprintln(log, report.Error)
 			}
-			if log.err != nil {
-				return log.err
+			if err := log.Flush(); err != nil {
+				return err
+			}
+			if sink.err != nil {
+				return sink.err
 			}
 			rec.PlanResult = report.Status
+			rec.JobOutputs = report.JobOutputs
 			if timedOut && rec.PlanResult == "canceled" {
 				rec.PlanResult = "failed"
 			}
@@ -732,7 +846,7 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 	return nil
 }
 
-func waitContainer(parent, leased context.Context, docker executor.Docker, owner executor.Ownership, file *spool, deadline time.Time, stopPath string, stderr io.Writer) (executor.Container, error, error) {
+func waitContainer(parent, leased context.Context, docker executor.Docker, owner executor.Ownership, file *spool, deadline time.Time, stopPath string, stderr io.Writer, masks []string) (executor.Container, error, error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var captureDone chan error
@@ -779,7 +893,11 @@ func waitContainer(parent, leased context.Context, docker executor.Docker, owner
 			captureDone = make(chan error, 1)
 			go func(done chan error, resource executor.Container) {
 				sink := &capture{spool: file}
-				err := docker.Stream(ctx, resource, sink)
+				redactor := variables.NewRedactor(sink, masks)
+				err := docker.Stream(ctx, resource, redactor)
+				if err == nil {
+					err = redactor.Flush()
+				}
 				if sink.err != nil {
 					err = sink.err
 				}
@@ -893,6 +1011,20 @@ func lockedSet(keys []string) map[string]struct{} {
 	return out
 }
 
+func grantMasks(grant *engine.Grant) []string {
+	if grant == nil {
+		return nil
+	}
+	values := make([]string, 0, len(grant.Secrets)+len(grant.SecretFiles)+1)
+	for _, value := range grant.Secrets {
+		values = append(values, value)
+	}
+	for _, value := range grant.SecretFiles {
+		values = append(values, value)
+	}
+	return append(append(values, grant.LogMasks...), grant.CheckoutSecret)
+}
+
 func grantSecrets(grant *engine.Grant) map[string]string {
 	names := map[string]struct{}{}
 	var walk func(steps []compiler.Step)
@@ -907,7 +1039,15 @@ func grantSecrets(grant *engine.Grant) map[string]string {
 	walk(grant.Steps)
 	out := map[string]string{}
 	for name := range names {
-		if value, ok := grant.Env[name]; ok {
+		if grant.TypedSecrets {
+			if value, ok := grant.Secrets[name]; ok {
+				out[name] = value
+			} else if value, ok := grant.SecretFiles[name]; ok {
+				// Built-ins that expect credentials receive the original bytes.
+				// Shell steps receive the separately materialized file path.
+				out[name] = value
+			}
+		} else if value, ok := grant.Env[name]; ok {
 			out[name] = value
 		}
 	}

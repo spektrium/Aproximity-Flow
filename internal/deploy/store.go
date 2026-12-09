@@ -641,7 +641,11 @@ func (s *Service) environmentEnv(ctx context.Context, tx pgx.Tx, envID uuid.UUID
 
 // LogMasks returns protected values from the environment assigned to the attempt.
 func (s *Service) LogMasks(ctx context.Context, attemptID uuid.UUID) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `
+	return s.LogMasksQuery(ctx, s.Pool, attemptID)
+}
+
+func (s *Service) LogMasksQuery(ctx context.Context, q rowQuery, attemptID uuid.UUID) ([]string, error) {
+	rows, err := q.Query(ctx, `
 		SELECT v.ciphertext FROM deployments d
 		JOIN environment_variables v ON v.environment_id = d.environment_id AND v.protected
 		WHERE d.attempt_id = $1`, attemptID)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -221,7 +222,7 @@ jobs:
           name: token
 `)
 	report = RunPlan(context.Background(), local, Plan{Steps: secret.Jobs[0].Steps})
-	if report.Status != "failed" || !stringsContains(report.Error, "not available") {
+	if report.Status != "failed" || !stringsContains(report.Error, "secret TOKEN") {
 		t.Fatalf("secret %s %s", report.Status, report.Error)
 	}
 }
@@ -258,4 +259,26 @@ func contains(text, part string) bool {
 		}
 	}
 	return false
+}
+
+func TestRuntimeConditionDistinguishesFalseAndMissingOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name, condition, jobStatus, stepStatus string
+	}{
+		{"false", "false", "succeeded", "skipped"},
+		{"missing", "steps.prepare.outputs.value == 'ready'", "failed", "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local := &runctx.Local{Root: t.TempDir(), Secret: t.TempDir()}
+			report := RunPlan(t.Context(), local, Plan{Steps: []compiler.Step{{
+				ExecutionID: "guard", Action: "run", Run: "exit 2", IfRuntime: true, IfExpr: tc.condition,
+			}}})
+			if report.Status != tc.jobStatus || len(report.Records) != 1 || report.Records[0].Status != tc.stepStatus {
+				t.Fatalf("unexpected report %+v", report)
+			}
+			if tc.stepStatus == "failed" && !strings.Contains(report.Error, "runtime condition") {
+				t.Fatalf("missing condition diagnostic %q", report.Error)
+			}
+		})
+	}
 }

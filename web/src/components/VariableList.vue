@@ -34,7 +34,20 @@ const shown = computed(() => {
   const match = query.value.trim().toLowerCase()
   return items.value.filter(item => item.name.toLowerCase().includes(match) || item.description.toLowerCase().includes(match))
 })
-const access = computed(() => t(props.secret ? 'variables.protectedAccess' : 'variables.allJobs'))
+function access(item: ProjectVariable) {
+  if (!props.secret) return t('variables.allJobs')
+  const refs = item.policy?.protected_refs_only ?? true
+  const runners = item.policy?.protected_runners_only ?? true
+  return t(refs && runners ? 'variables.protectedAccess' : refs ? 'variables.protectedRefs' : runners ? 'variables.protectedRunners' : 'variables.verifiedRuns')
+}
+
+function delivery(item: ProjectVariable) {
+  return t(!props.secret ? 'variables.typeVariable' : item.delivery === 'file' ? 'variables.deliveryFile' : 'variables.deliveryEnv')
+}
+
+function environmentScope(item: ProjectVariable) {
+  return item.policy?.environments.length ? t('variables.environmentCount', { count: item.policy.environments.length }) : t('variables.allEnvironments')
+}
 const removeAction = computed(() => [{ id: 'remove', label: t('variables.remove'), icon: 'trash' }])
 let listRequest = 0
 
@@ -54,7 +67,7 @@ async function refresh() {
     const result = await listVariables(props.projectId)
     if (request !== listRequest) return
     if (result.status === 200 && Array.isArray(result.body?.items)) {
-      items.value = result.body.items.filter(item => item.protected === props.secret)
+      items.value = result.body.items.filter(item => ((item.kind ?? (item.protected ? 'secret' : 'variable')) === 'secret') === props.secret)
       return
     }
     error.value = errorText(apiCode(result.body) || 'unknown')
@@ -273,20 +286,20 @@ async function remove() {
             <td class="variable-extra">
               <span
                 class="variable-cell"
-                :title="t('variables.typeVariable')"
-              >{{ t('variables.typeVariable') }}</span>
+                :title="delivery(item)"
+              >{{ delivery(item) }}</span>
             </td>
             <td class="variable-extra">
               <span
                 class="variable-cell"
-                :title="t('variables.allEnvironments')"
-              >{{ t('variables.allEnvironments') }}</span>
+                :title="environmentScope(item)"
+              >{{ environmentScope(item) }}</span>
             </td>
             <td class="variable-extra">
               <span
                 class="variable-cell"
-                :title="access"
-              >{{ access }}</span>
+                :title="access(item)"
+              >{{ access(item) }}</span>
             </td>
             <td
               v-if="writable"

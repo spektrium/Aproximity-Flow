@@ -16,7 +16,7 @@ const version2 = "2"
 
 var (
 	imagePatternV2 = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,200}$`)
-	envNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+	envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	inputName      = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 	cronField      = regexp.MustCompile(`^[0-9*/,\-]+$`)
 	scheduleRef    = regexp.MustCompile(`^refs/(heads|tags)/[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$`)
@@ -61,41 +61,44 @@ type needRef struct {
 }
 
 type draft struct {
-	name           string
-	display        string
-	description    string
-	stage          string
-	image          string
-	tags           []string
-	timeout        time.Duration
-	needs          []needRef
-	needsSet       bool
-	manual         bool
-	blocking       bool
-	confirmation   string
-	allowFailure   bool
-	steps          []Step
-	artifacts      []string
-	dotenv         []string
-	axes           []axis
-	ifExpr         string
-	env            map[string]string
-	line           int
-	skip           bool
-	skipReason     string
-	matrix         map[string]exprValue
-	fromMatrix     bool
-	language       string
-	shell          string
-	workdir        string
-	finallyTimeout time.Duration
-	outputs        []JobOutput
-	capabilities   []string
-	environment    string
-	concurrency    string
-	network        string
-	services       []Service
-	changes        *PathFilter
+	runnerProtection string
+	usesJobOutputs   bool
+	secretScope      *[]string
+	name             string
+	display          string
+	description      string
+	stage            string
+	image            string
+	tags             []string
+	timeout          time.Duration
+	needs            []needRef
+	needsSet         bool
+	manual           bool
+	blocking         bool
+	confirmation     string
+	allowFailure     bool
+	steps            []Step
+	artifacts        []string
+	dotenv           []string
+	axes             []axis
+	ifExpr           string
+	env              map[string]string
+	line             int
+	skip             bool
+	skipReason       string
+	matrix           map[string]exprValue
+	fromMatrix       bool
+	language         string
+	shell            string
+	workdir          string
+	finallyTimeout   time.Duration
+	outputs          []JobOutput
+	capabilities     []string
+	environment      string
+	concurrency      string
+	network          string
+	services         []Service
+	changes          *PathFilter
 }
 
 type v2defaults struct {
@@ -1716,6 +1719,9 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 			}
 			if job.language == "3" {
 				orderedJob.Language = "3"
+				orderedJob.SecretScope = job.secretScope
+				orderedJob.UsesJobOutputs = job.usesJobOutputs
+				orderedJob.RunnerProtection = job.runnerProtection
 				orderedJob.Env = cloneEnv(job.env)
 				orderedJob.Shell = job.shell
 				orderedJob.Workdir = job.workdir

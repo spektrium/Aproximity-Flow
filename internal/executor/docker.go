@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+
+	"aproximity.dev/flow/internal/runctx"
 	"os"
 	"os/exec"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -43,6 +46,8 @@ type Spec struct {
 	Repository     string
 	SHA            string
 	Env            map[string]string
+	SecretFiles    map[string]string
+	SecretEnv      map[string]string
 	Files          []WorkspaceFile
 	UseDocker      bool
 	CheckoutUser   string
@@ -63,6 +68,7 @@ type Spec struct {
 
 // Service is one container that exists only for this attempt.
 type Service struct {
+	SecretNames    []string
 	Name           string
 	Image          string
 	Env            map[string]string
@@ -121,7 +127,7 @@ func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, erro
 	}
 	defer d.Cleanup(context.Background(), spec.AttemptID)
 	if spec.Repository != "" {
-		if err := d.exec(ctx, checkoutArgs(volume, spec.Repository, spec.SHA, spec.CheckoutUser, spec.CheckoutSecret)...); err != nil {
+		if err := d.execStdin(ctx, checkoutInput(spec), checkoutArgs(volume, spec.Repository, spec.SHA)...); err != nil {
 			return 1, err
 		}
 	}
@@ -139,6 +145,27 @@ func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, erro
 	}
 	if err != nil {
 		return 1, err
+	}
+	if spec.NeedsSecretBootstrap() {
+		if err := d.exec(ctx, "container", "start", name); err != nil {
+			return 1, err
+		}
+		if err := d.materializeSecrets(ctx, name, spec); err != nil {
+			return 1, err
+		}
+		if err := d.exec(ctx, "container", "wait", name); err != nil {
+			return 1, err
+		}
+		cmd := exec.CommandContext(ctx, d.bin(), "logs", name)
+		cmd.Stdout, cmd.Stderr, cmd.WaitDelay = output, output, 2*time.Second
+		if err := cmd.Run(); err != nil {
+			return 1, err
+		}
+		raw, err := d.output(ctx, "inspect", "--format", "{{.State.ExitCode}}", name)
+		if err != nil {
+			return 1, err
+		}
+		return strconv.Atoi(strings.TrimSpace(string(raw)))
 	}
 	cmd := exec.CommandContext(ctx, d.bin(), "start", "--attach", name)
 	cmd.Stdout = output
@@ -203,8 +230,18 @@ func Validate(spec Spec) error {
 		return fmt.Errorf("invalid job spec")
 	}
 	for name, value := range spec.Env {
-		if !namePattern.MatchString(name) || strings.ContainsAny(value, "\x00\r\n") {
+		if !namePattern.MatchString(name) || strings.ContainsRune(value, 0) {
 			return fmt.Errorf("invalid environment")
+		}
+	}
+	for name, value := range spec.SecretEnv {
+		if !envKey(name) || strings.ContainsRune(value, 0) {
+			return fmt.Errorf("invalid secret environment")
+		}
+	}
+	for name := range spec.SecretFiles {
+		if !namePattern.MatchString(name) || strings.HasPrefix(name, "AFLOW_") || (spec.Env[name] != "" && spec.Env[name] != ProjectSecretPath(name)) {
+			return fmt.Errorf("invalid file secret")
 		}
 	}
 	if spec.Repository == "" && spec.SHA == "" {
@@ -222,11 +259,14 @@ func Validate(spec Spec) error {
 	return nil
 }
 
-var namePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+var namePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 func jobArgs(name, volume string, spec Spec) []string {
 	return configuredJobArgs(name, volume, spec, []string{"--label", "aflow.attempt=" + spec.AttemptID, "--label", "aflow.cleanup=1"}, script(spec.Steps), Policy{})
 }
+
+// ProjectSecretPath is the container path visible to a job for one file secret.
+func ProjectSecretPath(name string) string { return "/aflow-secrets/data/" + name }
 
 func configuredJobArgs(name, volume string, spec Spec, labels []string, command string, policy Policy) []string {
 	network, cpus, memory, pids := "none", "1", "256m", "128"
@@ -261,6 +301,21 @@ func configuredJobArgs(name, volume string, spec Spec, labels []string, command 
 	for _, address := range spec.DNS {
 		args = append(args, "--dns", address)
 	}
+	if spec.Hold || spec.NeedsSecretBootstrap() {
+		args = append(args, "--tmpfs", "/aflow-secrets:rw,noexec,nosuid,nodev,size=8m,mode=1777")
+		if spec.NeedsSecretBootstrap() {
+			command = `attempt=0
+while [ ! -f /aflow-secrets/data/.ready ]; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 60 ]; then echo "Flow: credential staging did not finish" >&2; exit 125; fi
+  sleep 1
+done
+` + command
+			if len(spec.SecretEnv) > 0 && !spec.Hold {
+				command = strings.Replace(command, "done\n", "done\n. /aflow-secrets/data/.env || exit 125\nrm -f /aflow-secrets/data/.env || exit 125\n", 1)
+			}
+		}
+	}
 	if spec.CAPath != "" {
 		args = append(args, "-v", spec.CAPath+":/etc/ssl/aflow-ca.pem:ro")
 	}
@@ -270,27 +325,53 @@ func configuredJobArgs(name, volume string, spec Spec, labels []string, command 
 	args = append(args, labels...)
 	names := make([]string, 0, len(spec.Env))
 	for key := range spec.Env {
-		names = append(names, key)
+		if _, secret := spec.SecretEnv[key]; !secret {
+			names = append(names, key)
+		}
 	}
 	sort.Strings(names)
 	for _, key := range names {
 		args = append(args, "-e", key+"="+spec.Env[key])
 	}
-	args = append(args, "-v", volume+":/workspace", "-w", "/workspace", spec.Image, "sh", "-c", command)
+	args = append(args, "-v", volume+":/workspace", "-w", "/workspace", "--entrypoint", "sh", spec.Image, "-c", command)
 	return args
 }
 
-func checkoutArgs(volume, repository, sha, user, secret string) []string {
-	script := `apk add --no-cache git >/dev/null && if [ -n "$AFLOW_CHECKOUT_SECRET" ]; then auth=$(printf '%s:%s' "$AFLOW_CHECKOUT_USER" "$AFLOW_CHECKOUT_SECRET" | base64 | tr -d '\n'); git -c "http.extraHeader=Authorization: Basic $auth" clone "$AFLOW_REPO" /workspace; else git clone "$AFLOW_REPO" /workspace; fi && git -C /workspace checkout --detach "$AFLOW_SHA" && chmod -R a+rwX /workspace`
-	args := []string{
-		"run", "--rm", "--network", "bridge", "--memory", "512m",
+// NeedsSecretBootstrap reports whether the main command waits for staged credentials.
+func (spec Spec) NeedsSecretBootstrap() bool {
+	return len(spec.SecretFiles) > 0 || !spec.Hold && len(spec.SecretEnv) > 0
+}
+
+func shellExports(env map[string]string) string {
+	var script strings.Builder
+	for _, name := range sortedKeys(env) {
+		if envKey(name) && !strings.ContainsRune(env[name], 0) {
+			fmt.Fprintf(&script, "export %s=%s\n", name, runctx.Quote(env[name]))
+		}
+	}
+	return script.String()
+}
+
+func checkoutInput(spec Spec) io.Reader {
+	return strings.NewReader(spec.CheckoutUser + "\n" + spec.CheckoutSecret + "\n")
+}
+
+func checkoutArgs(volume, repository, sha string) []string {
+	script := `set -eu
+IFS= read -r user
+IFS= read -r secret
+apk add --no-cache git >/dev/null
+if [ -n "$secret" ]; then
+  auth=$(printf '%s:%s' "$user" "$secret" | base64 | tr -d '\n')
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" git clone "$AFLOW_REPO" /workspace
+else
+  git clone "$AFLOW_REPO" /workspace
+fi
+git -C /workspace checkout --detach "$AFLOW_SHA"
+chmod -R a+rwX /workspace`
+	return []string{"run", "--rm", "-i", "--network", "bridge", "--memory", "512m",
 		"-e", "AFLOW_REPO=" + repository, "-e", "AFLOW_SHA=" + sha,
-	}
-	if secret != "" {
-		args = append(args, "-e", "AFLOW_CHECKOUT_USER="+user, "-e", "AFLOW_CHECKOUT_SECRET="+secret)
-	}
-	args = append(args, "-v", volume+":/workspace", helperImage(), "sh", "-c", script)
-	return args
+		"-v", volume + ":/workspace", helperImage(), "sh", "-c", script}
 }
 
 func helperImage() string {

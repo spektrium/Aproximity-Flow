@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	secretRef = regexp.MustCompile(`^\$\{\{\s*secrets\.([A-Z_][A-Z0-9_]{0,63})\s*\}\}$`)
+	secretRef = regexp.MustCompile(`^\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]{0,63})\s*\}\}$`)
 	stepRef   = regexp.MustCompile(`^\$\{\{\s*steps\.([A-Za-z_][A-Za-z0-9_-]{0,63})\.outputs\.([A-Za-z_][A-Za-z0-9_-]{0,63})\s*\}\}$`)
 	pathOK    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$`)
 )

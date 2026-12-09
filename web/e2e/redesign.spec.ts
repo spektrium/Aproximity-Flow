@@ -240,7 +240,7 @@ test('manages variables and protected secrets through the drawer', async ({ page
   await page.getByRole('menuitem', { name: 'Удалить' }).click()
   await expect(drawer).toContainText('DEPLOY_TOKEN')
   await drawer.getByRole('button', { name: 'Удалить' }).click()
-  await expect(page.getByText('В этом проекте нет защищённых секретов.')).toBeVisible()
+  await expect(page.getByText('В этом проекте нет секретов.')).toBeVisible()
 })
 
 test('keeps production pages within the viewport in English and Russian', async ({ page }) => {
@@ -278,4 +278,47 @@ test('keeps production pages within the viewport in English and Russian', async 
       }
     }
   }
+})
+
+test('file secret policy is editable and values stay hidden', async ({ page }) => {
+  await signIn(page)
+  const { project, headers } = await createProject(page, 'file-secret-policy')
+  const endpoint = `/api/v1/projects/${project.id}/variables`
+  const createdEnvironment = await page.request.post(`/api/v1/projects/${project.id}/environments`, {
+    headers, data: { name: 'laboratory', kind: 'testing' },
+  })
+  expect(createdEnvironment.status()).toBe(201)
+  const { environment } = await createdEnvironment.json()
+  await page.goto(`/projects/${project.id}/pipelines/secrets`)
+  await page.getByRole('button', { name: 'Add secret' }).click()
+  const drawer = page.getByRole('dialog')
+  await drawer.getByLabel('Name', { exact: true }).fill('TF_VAR_lab_key')
+  await drawer.getByRole('combobox', { name: 'Type', exact: true }).selectOption('file')
+  await drawer.getByRole('listbox', { name: 'Environment' }).selectOption(environment.id)
+  await drawer.getByRole('listbox', { name: 'Launch sources' }).selectOption(['manual', 'schedule'])
+  await expect(drawer.getByLabel('Only protected refs')).toBeChecked()
+  await expect(drawer.getByLabel('Only protected runners')).toBeChecked()
+  await drawer.getByLabel('Only protected refs').uncheck()
+  await drawer.getByLabel('Only protected runners').uncheck()
+  await expect(drawer.getByText('Use only with trusted code and runner operators.', { exact: false })).toBeVisible()
+  await drawer.getByLabel('Value', { exact: true }).fill('fixture credential\nsecond fixture line\n')
+  await drawer.getByRole('button', { name: 'Save' }).click()
+  await expect(drawer).toBeHidden()
+  const row = page.getByRole('row').filter({ hasText: 'TF_VAR_lab_key' })
+  await expect(row.getByText('File path')).toBeVisible()
+  await expect(row.getByText('Verified runs')).toBeVisible()
+  await expect(row).not.toContainText('fixture credential')
+  await row.getByRole('button', { name: 'Edit TF_VAR_lab_key' }).click()
+  await expect(drawer.getByRole('listbox', { name: 'Environment' })).toHaveValues([environment.id])
+  await page.screenshot({ path: test.info().outputPath('file-secret-policy-light-en.png'), animations: 'disabled' })
+  await drawer.getByLabel('Only protected refs').check()
+  await drawer.getByRole('button', { name: 'Save' }).click()
+  await expect(drawer).toBeHidden()
+  const response = await page.request.get(endpoint, { headers })
+  const item = (await response.json()).items[0]
+  expect(item).toMatchObject({
+    kind: 'secret', delivery: 'file', has_value: true,
+    policy: { protected_refs_only: true, protected_runners_only: false, environments: [environment.id], sources: ['manual', 'schedule'] },
+  })
+  expect(item).not.toHaveProperty('value')
 })

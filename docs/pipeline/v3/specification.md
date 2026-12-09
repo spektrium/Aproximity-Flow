@@ -33,9 +33,15 @@ An omitted hook uses the default. An empty list disables it. `{inherit: true, st
 
 Each `run` is one `sh` or `bash` process. The workspace and files remain. Aliases, `cd`, and `export` do not. Pass a value to a later step with `env` or by writing `KEY=VALUE` lines to `$AFLOW_OUTPUT` for a declared output. The runner does not execute that file.
 
-The runner creates `$AFLOW_OUTPUT` inside the step's working directory in the active execution context, reads up to 64 KiB, and removes the file. Shell output and module messages go to the attempt log, which retains at most 8 MiB. Output from a step is delivered after it returns.
+The runner creates `$AFLOW_OUTPUT` inside the step's working directory in the active execution context, reads up to 64 KiB, and removes the file. Shell output and module messages go to the attempt log, which retains at most 8 MiB. Output from a step is delivered after it returns. A valid runtime condition that evaluates to false skips the step. An evaluation error or a missing output required by a binding fails the step. The runner receives the inherited job workdir and honors explicit overrides.
 
-`${{ }}` inside `run` is rejected. A whole string `${{ steps.id.outputs.name }}` in `env` or a string input becomes a binding. A secret input must be the whole string `${{ secrets.NAME }}`. The plan stores the name, not the value.
+`${{ }}` inside `run` is rejected. A whole string `${{ steps.id.outputs.name }}` in `env` or a string input becomes a binding. A secret input must be the whole string `${{ secrets.NAME }}`. The plan stores the name. See [project secret policies and delivery](../../variables.md). File secrets provide a path to shell steps. Modules that consume credentials can read this materialized file or receive the original secret bytes, depending on the input contract.
+
+## Credentials and dependency outputs
+
+`secrets: [NAME]` on a job or local shell step scopes credential issuance to named requests and module secret references. A step receives file secrets as paths. YAML cannot grant release of a credential denied by project policy. These fields require runner ABI 2.
+
+Declare public job outputs as `outputs: {address: '${{ steps.result.outputs.address }}'}`. A consumer lists the producer in `needs`, then references `${{ needs.provision.outputs.address }}` as a whole value in a step's `env`. Outputs are bound to the producer's latest successful attempt, and consumption is pinned to the assignment. A missing required output or an invalid scalar causes failure. Sensitive step outputs cannot be exported as job outputs.
 
 ## Limits
 
@@ -45,7 +51,7 @@ A job expands to at most 64 steps, nesting depth 4, 4 remote connections, and a 
 
 Built-in modules are version 1.0.0. The compiled plan stores the resolved version and implementation digest. The catalog is `GET /api/v1/modules` and is the same registry the runner executes. Examples live in `examples/v3/`.
 
-SSH, Docker, Compose, Ansible, Terraform, OpenTofu, files, HTTP, Git, secrets, artifacts, and notifications are descriptors in that registry. A module whose validation fails does not start. Side-effecting modules reject an automatic `retry`.
+SSH, Docker, Compose, Ansible, Terraform, OpenTofu, files, HTTP, Git, secrets, artifacts, and notifications are descriptors in that registry. A module whose validation fails does not start. Side-effecting modules reject an automatic `retry`. Use `ansible.collection_install@1` for local or Galaxy collections and `ansible.install@1` for roles. OpenTofu exposes a saved destroy plan through `tofu.destroy_plan@1` and a single non-sensitive scalar state output through `tofu.output@1`. [Cookbook](../cookbook.md)
 
 Use `artifacts.paths` and `needs` to transfer artifacts between jobs with the standard runner. `artifact.verify` checks an existing workspace file. Direct `artifact.upload` and `artifact.download` require an artifact transport that the standard runner does not provide in `0.2.0`.
 

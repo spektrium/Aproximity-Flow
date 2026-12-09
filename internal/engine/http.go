@@ -542,7 +542,7 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 	if body.Protocol == CurrentProtocolVersion {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"protocol_min": ProtocolVersion, "protocol_max": CurrentProtocolVersion, "compatible": true,
-			"module_abi_max":    1,
+			"module_abi_max":    2,
 			"heartbeat_seconds": int(h.Store.heartbeatEvery() / time.Second), "lease_ttl_seconds": int(h.Store.leaseFor() / time.Second),
 			"maintenance": h.Draining != nil && h.Draining.Load(), "server_version": buildinfo.Version,
 		})
@@ -579,7 +579,15 @@ func (h *Handler) release(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// SecretCapabilityHeader opts an authenticated runner into typed secret delivery.
+const SecretCapabilityHeader = "X-Aflow-Secret-Delivery"
+
+type secretCapabilityKey struct{}
+
 func (h *Handler) acquire(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get(SecretCapabilityHeader) == "1" {
+		r = r.WithContext(context.WithValue(r.Context(), secretCapabilityKey{}, true))
+	}
 	token, ok := bearer(w, r)
 	if !ok {
 		return
@@ -671,15 +679,16 @@ func (h *Handler) renew(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) finish(w http.ResponseWriter, r *http.Request) {
 	h.runnerCall(w, r, func(token string, body runnerBody) error {
-		return h.Store.Finish(r.Context(), token, body.AttemptID, body.FencingEpoch, body.Result)
+		return h.Store.FinishWithOutputs(r.Context(), token, body.AttemptID, body.FencingEpoch, body.Result, body.Outputs)
 	})
 }
 
 type runnerBody struct {
-	AttemptID    uuid.UUID `json:"attempt_id"`
-	LeaseID      uuid.UUID `json:"lease_id"`
-	FencingEpoch int64     `json:"fencing_epoch"`
-	Result       string    `json:"result"`
+	Outputs      map[string]string `json:"outputs,omitempty"`
+	AttemptID    uuid.UUID         `json:"attempt_id"`
+	LeaseID      uuid.UUID         `json:"lease_id"`
+	FencingEpoch int64             `json:"fencing_epoch"`
+	Result       string            `json:"result"`
 }
 
 func (h *Handler) runnerCall(w http.ResponseWriter, r *http.Request, fn func(string, runnerBody) error) {
@@ -773,6 +782,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusConflict, "stale", "The lease is no longer current.")
 	case errors.Is(err, ErrConfirmUnknown):
 		httpx.WriteError(w, r, http.StatusConflict, "confirm_unknown", "The previous command might still be running. Confirm the retry after checking its side effects.")
+	case errors.Is(err, errInvalidOutput):
+		httpx.WriteError(w, r, http.StatusUnprocessableEntity, "invalid_output", "A declared job output is invalid or contains a credential.")
 	case errors.Is(err, ErrInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
 	case errors.Is(err, ErrRefUnresolved):
