@@ -1,58 +1,145 @@
-// Command flow checks a pipeline file on the local machine.
-// It does not start jobs and it does not replace the server.
+// Command flow checks a pipeline file without starting jobs.
 package main
 
 import (
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"aproximity.dev/flow/internal/compiler"
 )
 
+type result struct {
+	File     string             `json:"file"`
+	Jobs     int                `json:"jobs"`
+	Digest   string             `json:"digest,omitempty"`
+	Failures []diagnostic       `json:"failures"`
+	Warnings []compiler.Warning `json:"warnings,omitempty"`
+}
+
+type diagnostic struct {
+	File       string `json:"file"`
+	Field      string `json:"field,omitempty"`
+	Line       int    `json:"line,omitempty"`
+	Column     int    `json:"column,omitempty"`
+	Code       string `json:"code"`
+	Message    string `json:"message"`
+	Suggestion string `json:"suggestion,omitempty"`
+}
+
 func main() {
-	if len(os.Args) != 3 || (os.Args[1] != "lint" && os.Args[1] != "compile") {
-		fmt.Fprintln(os.Stderr, "usage: flow lint <file>")
-		fmt.Fprintln(os.Stderr, "       flow compile <file>")
-		os.Exit(2)
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, out, stderr io.Writer) int {
+	if len(args) == 0 || (args[0] != "lint" && args[0] != "compile") {
+		fmt.Fprintln(stderr, "usage: flow lint [--json] [--inputs inputs.json] <file>...\n       flow compile [--inputs inputs.json] <file>")
+		return 2
 	}
-	source, err := os.ReadFile(os.Args[2])
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "flow: %s\n", err.Error())
-		os.Exit(2)
+	lint := args[0] == "lint"
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	inputsFile := flags.String("inputs", "", "JSON file containing pipeline inputs")
+	machine := false
+	if lint {
+		flags.BoolVar(&machine, "json", false, "write diagnostics as JSON")
 	}
-	snapshot, err := compiler.Compile(source)
-	if invalid, ok := err.(*compiler.Invalid); ok {
-		for _, failure := range invalid.Failures {
-			location := os.Args[2]
-			if failure.Line > 0 {
-				location = fmt.Sprintf("%s:%d", os.Args[2], failure.Line)
-				if failure.Column > 0 {
-					location = fmt.Sprintf("%s:%d", location, failure.Column)
+	if err := flags.Parse(args[1:]); err != nil || flags.NArg() == 0 || (!lint && flags.NArg() != 1) {
+		fmt.Fprintln(stderr, "supply a pipeline file")
+		return 2
+	}
+	var inputs map[string]json.RawMessage
+	if *inputsFile != "" {
+		raw, err := os.ReadFile(*inputsFile)
+		if err != nil || json.Unmarshal(raw, &inputs) != nil || inputs == nil {
+			fmt.Fprintln(stderr, "--inputs requires a readable JSON object")
+			return 2
+		}
+	}
+	var results []result
+	exit := 0
+	for _, file := range flags.Args() {
+		item := result{File: file, Failures: []diagnostic{}}
+		source, err := os.ReadFile(file)
+		if err != nil {
+			item.Failures = append(item.Failures, diagnostic{File: file, Code: "read", Message: err.Error()})
+			exit = 2
+		} else {
+			snapshot, err := compiler.CompileResolved(source, inputs)
+			if err == nil {
+				if !lint {
+					encoder := json.NewEncoder(out)
+					encoder.SetIndent("", "  ")
+					if err := encoder.Encode(snapshot); err != nil {
+						fmt.Fprintln(stderr, err)
+						return 2
+					}
+					return 0
 				}
-			}
-			fmt.Fprintf(os.Stderr, "%s: %s: %s\n", location, failure.Code, failure.Message)
-			if failure.Suggestion != "" {
-				fmt.Fprintf(os.Stderr, "  %s\n", failure.Suggestion)
+				item.Jobs, item.Digest, item.Warnings = len(snapshot.Jobs), snapshot.Digest, snapshot.Warnings
+			} else {
+				exit = max(exit, 1)
+				item.Failures = diagnostics(file, err)
 			}
 		}
-		os.Exit(1)
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "flow: %s\n", err.Error())
-		os.Exit(1)
-	}
-	if os.Args[1] == "lint" {
-		fmt.Printf("%s: valid, %d jobs, digest %s\n", os.Args[2], len(snapshot.Jobs), snapshot.Digest)
-		for _, warning := range snapshot.Warnings {
-			fmt.Printf("warning: %s: %s\n", warning.Code, warning.Message)
+		if machine {
+			results = append(results, item)
+		} else {
+			printResult(out, stderr, item)
 		}
-		return
 	}
-	encoded, err := json.MarshalIndent(snapshot, "", "  ")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "flow: %s\n", err.Error())
-		os.Exit(1)
+	if machine {
+		if err := json.NewEncoder(out).Encode(results); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
 	}
-	fmt.Println(string(encoded))
+	return exit
+}
+
+func diagnostics(file string, err error) []diagnostic {
+	var invalid *compiler.Invalid
+	if !errors.As(err, &invalid) {
+		return []diagnostic{{File: file, Code: "compile", Message: err.Error()}}
+	}
+	out := make([]diagnostic, 0, len(invalid.Failures))
+	for _, failure := range invalid.Failures {
+		location := failure.File
+		if location == "" {
+			location = file
+		}
+		out = append(out, diagnostic{
+			File: location, Field: failure.Field, Line: failure.Line, Column: failure.Column,
+			Code: failure.Code, Message: failure.Message, Suggestion: failure.Suggestion,
+		})
+	}
+	return out
+}
+
+func printResult(out, stderr io.Writer, item result) {
+	if len(item.Failures) == 0 {
+		fmt.Fprintf(out, "%s: valid, %d jobs, digest %s\n", item.File, item.Jobs, item.Digest)
+		for _, warning := range item.Warnings {
+			fmt.Fprintf(out, "warning: %s: %s\n", warning.Code, warning.Message)
+		}
+	}
+	for _, failure := range item.Failures {
+		location := failure.File
+		if failure.Line > 0 {
+			location += fmt.Sprintf(":%d", failure.Line)
+			if failure.Column > 0 {
+				location += fmt.Sprintf(":%d", failure.Column)
+			}
+		}
+		if failure.Field != "" {
+			location += " " + failure.Field
+		}
+		fmt.Fprintf(stderr, "%s: %s: %s\n", location, failure.Code, failure.Message)
+		if failure.Suggestion != "" {
+			fmt.Fprintf(stderr, "  %s\n", failure.Suggestion)
+		}
+	}
 }
