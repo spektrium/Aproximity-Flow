@@ -37,6 +37,12 @@ The runner creates `$AFLOW_OUTPUT` inside the step's working directory in the ac
 
 `${{ }}` inside `run` is rejected. A whole string `${{ steps.id.outputs.name }}` in `env` or a string input becomes a binding. A secret input must be the whole string `${{ secrets.NAME }}`. The plan stores the name. See [project secret policies and delivery](../../variables.md). File secrets provide a path to shell steps. Modules that consume credentials can read this materialized file or receive the original secret bytes, depending on the input contract.
 
+## Credentials and dependency outputs
+
+`secrets: [NAME]` on a job or local shell step scopes credential issuance to named requests and module secret references. A step receives file secrets as paths. YAML cannot grant release of a credential denied by project policy. These fields require runner ABI 2.
+
+Declare public job outputs as `outputs: {address: '${{ steps.result.outputs.address }}'}`. A consumer lists the producer in `needs`, then references `${{ needs.provision.outputs.address }}` as a whole value in a step's `env`. Outputs are bound to the producer's latest successful attempt, and consumption is pinned to the assignment. A missing required output or an invalid scalar causes failure. Sensitive step outputs cannot be exported as job outputs.
+
 ## Limits
 
 A job expands to at most 64 steps, nesting depth 4, 4 remote connections, and a 512 KiB plan. A component that calls itself is rejected.

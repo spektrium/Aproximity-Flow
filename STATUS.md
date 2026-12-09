@@ -2,6 +2,12 @@
 
 Фазы 00–09 выполнены. Окружения, согласования, блокировки, сервисные контейнеры, сетевые профили, хранилище S3 и path-фильтры добавлены в ту же очередь. Сервер требует схему 21 (`00021_deployments.sql`). Решение — [ADR 0021](docs/adr/0021-deployments-and-execution.md). Описание — [docs/deployment.md](docs/deployment.md). Упаковка — [ADR 0020](docs/adr/0020-release-packaging.md). Как поднять сервер: [README.md](README.md).
 
+## Pipeline DX follow-up — 2026-12-09
+
+- Основа `576f360`. Миграция 23 добавляет источники выдачи, независимую проверку возможностей раннера и привязку job outputs к попытке и lease. Scope v3 поддерживает env и файлы. Docker staging и spool используют отдельные правила восстановления.
+- Проверены локальные сценарии PostgreSQL и Docker, передача outputs OpenTofu, Ansible через SSH, S3 TLS на SeaweedFS и soak 3×8. Проверки редактора и обновлённой формы прошли в Chromium. [Дефекты, проверки и ограничения](docs/audit/pipeline-dx-hardening.md#доработка-после-независимого-ревью)
+- Для обновления используйте [порядок миграции](docs/upgrades/server.md). Для проверки на Proxmox и JFrog нужны доступные тестовые endpoints. [Файлы для отдельного acceptance-репозитория](acceptance/infrastructure/README.md)
+
 ## Pipeline DX и политика секретов — 2026-12-09
 
 - Основа `f157ebc1c92aba659d55be5ac99dbf18a3317166`. Миграция 22 сохраняет прежний ciphertext и выделяет условия ref, раннера и окружения. Добавлены env/file delivery, многострочные значения, формы политики и поддержка смешанного регистра в именах.

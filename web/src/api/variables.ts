@@ -4,6 +4,7 @@ export interface SecretPolicy {
   protected_refs_only: boolean
   protected_runners_only: boolean
   environments: string[]
+  sources?: string[]
 }
 
 export type SecretDelivery = 'env' | 'file'

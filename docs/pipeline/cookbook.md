@@ -53,13 +53,13 @@ jobs:
 
 - [OpenTofu v3](../../examples/v3/acceptance-opentofu.yaml) выполняет init, validate, plan и apply по контрольной сумме в одной задаче. Для Proxmox подготовьте `infra/`, используемый provider, lockfile, endpoint, тестовый state и переменную-секрет `TF_VAR_proxmox_api_token`. Раннеру нужен доступ к backend и API провайдера. Сохраните plan и state внутри контролируемого контекста. Пример использует согласование окружения перед задачей и блокировку `concurrency: production`.
 - Для удаления в отдельной подтверждаемой задаче используйте `tofu.destroy_plan@1`, затем передайте путь и `steps.<id>.outputs.checksum` в `tofu.apply@1`. Локальный интеграционный тест выводит публичное значение state, проверяет повторный plan и удаляет только свой ресурс `terraform_data`.
-- В цепочке OpenTofu → Ansible в одной v3 job получите публичный адрес через `tofu.output@1`. Используйте `steps.<id>.outputs.value` в следующем шаге. Для двух задач сохраните только безопасный адрес в объявленный артефакт или dotenv и назовите задачу-производителя в `needs`. Передача бинарного plan/state через публичные артефакты исключена из примеров.
+- В цепочке OpenTofu → Ansible в одной v3 job получите публичный адрес через `tofu.output@1`. Используйте `steps.<id>.outputs.value` в следующем шаге. Для двух задач опубликуйте публичный адрес в job outputs и назовите задачу-производителя в `needs`. Передача бинарного plan/state через публичные артефакты исключена из примеров.
 - [Docker build/push](../../examples/v3/docker-build.yaml) требует установленного Docker CLI, подходящего образа и разрешения администратора на доверенный сокет. Для внешнего registry нужны сетевой маршрут, TLS и отдельный секрет аутентификации. Локальный интеграционный сценарий строит образ, публикует его в отдельный test registry и запускает скачанный образ.
 - [Ручная выкладка v2](../../examples/dispatch/pipeline.yml) демонстрирует blocking manual и optional needs. [Окружение и concurrency v3](../../examples/v3/acceptance-environment.yaml) передаются серверным политикам. Для approval создайте окружение заранее и настройте его правила на сервере.
 
 ## Данные между шагами и задачами
 
-[Outputs v3](../../examples/v3/module-outputs.yaml) показывают объявление и подстановку значения предыдущего шага. [Артефакты v3](../../examples/v3/acceptance-artifacts.yaml) передают файлы через `needs`. Для передачи незасекреченной пары `KEY=VALUE` v2 используйте `dotenv` как в [Dispatch](../../examples/dispatch/pipeline.yml). Прямая привязка `needs.<job>.outputs` исполнительного контракта пока не имеет.
+[Outputs v3](../../examples/v3/module-outputs.yaml) показывают объявление и подстановку значения предыдущего шага. [Артефакты v3](../../examples/v3/acceptance-artifacts.yaml) передают файлы через `needs`. Для передачи незасекреченной пары `KEY=VALUE` v2 используйте `dotenv` как в [Dispatch](../../examples/dispatch/pipeline.yml). В v3 объявите job output в `outputs`, назовите задачу-производителя в `needs` и используйте `${{ needs.<job>.outputs.<name> }}` целиком в env шага. [Приёмка инфраструктуры](../../acceptance/infrastructure/README.md)
 
 ## Перенос существующего пайплайна
 

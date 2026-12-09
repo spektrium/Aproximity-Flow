@@ -31,17 +31,21 @@ const delivery = ref<SecretDelivery>('env')
 const refsOnly = ref(true)
 const runnersOnly = ref(true)
 const selectedEnvironments = ref<string[]>([])
+const selectedSources = ref<string[]>([])
+const launchSources = ['manual', 'webhook', 'schedule', 'rerun', 'rollback'] as const
 const environments = ref<Environment[]>([])
 const environmentStatus = ref<'loading' | 'ready' | 'unavailable'>('unavailable')
 const policy = computed(() => ({
   protected_refs_only: refsOnly.value,
   protected_runners_only: runnersOnly.value,
   environments: [...selectedEnvironments.value].sort(),
+  sources: [...selectedSources.value].sort(),
 }))
 const policyChanged = computed(() => props.secret && (
   refsOnly.value !== (props.item?.policy?.protected_refs_only ?? true) ||
   runnersOnly.value !== (props.item?.policy?.protected_runners_only ?? true) ||
-  policy.value.environments.join(',') !== [...(props.item?.policy?.environments ?? [])].sort().join(',')
+  policy.value.environments.join(',') !== [...(props.item?.policy?.environments ?? [])].sort().join(',') ||
+  policy.value.sources.join(',') !== [...(props.item?.policy?.sources ?? [])].sort().join(',')
 ))
 const pending = ref(false)
 const error = ref('')
@@ -77,6 +81,7 @@ watch(() => props.open, (open, _previous, onCleanup) => {
   refsOnly.value = props.item?.policy?.protected_refs_only ?? true
   runnersOnly.value = props.item?.policy?.protected_runners_only ?? true
   selectedEnvironments.value = [...(props.item?.policy?.environments ?? [])]
+  selectedSources.value = [...(props.item?.policy?.sources ?? [])]
   environments.value = []
   if (props.secret && editingMetadata.value) {
     let current = true
@@ -285,6 +290,32 @@ async function save() {
                 class="summary variable-value-hint"
               >
                 {{ t('variables.labWarning') }}
+              </p>
+              <FormField
+                :label="t('variables.launchSources')"
+                name="variable-editor-sources"
+              >
+                <select
+                  id="variable-editor-sources"
+                  v-model="selectedSources"
+                  multiple
+                  size="3"
+                  aria-describedby="variable-editor-sources-hint"
+                >
+                  <option
+                    v-for="source in launchSources"
+                    :key="source"
+                    :value="source"
+                  >
+                    {{ t(`variables.sources.${source}`) }}
+                  </option>
+                </select>
+              </FormField>
+              <p
+                id="variable-editor-sources-hint"
+                class="summary variable-value-hint"
+              >
+                {{ t('variables.sourcesHint') }}
               </p>
               <FormField
                 v-if="environmentStatus === 'ready' && (environments.length || selectedEnvironments.length)"

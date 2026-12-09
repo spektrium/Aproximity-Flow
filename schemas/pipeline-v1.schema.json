@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aproximity.dev/flow/pipeline-v1.schema.json",
+  "title": "Aproximity Flow pipeline v1",
+  "description": "Structural editor hints. Use flow lint to check graph, expressions, module inputs and trust requirements.",
+  "type": "object",
+  "properties": {
+    "version": { "const": 1 },
+    "name": { "type": "string" },
+    "stages": {
+      "type": "array",
+      "items": { "type": "string" },
+      "maxItems": 20,
+      "minItems": 1
+    },
+    "include": {
+      "type": "array"
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "image": { "type": "string" },
+        "timeout": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 10
+        }
+      },
+      "additionalProperties": false
+    },
+    "jobs": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 100,
+      "additionalProperties": { "$ref": "#/$defs/job" }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "jobs",
+    "stages"
+  ],
+  "$defs": {
+    "step": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "run": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run"
+      ]
+    },
+    "job": {
+      "type": "object",
+      "properties": {
+        "stage": { "type": "string" },
+        "image": { "type": "string" },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 10
+        },
+        "timeout": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "needs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 100
+        },
+        "when": {
+          "enum": [
+            "manual"
+          ]
+        },
+        "optional": { "type": "boolean" },
+        "allow_failure": { "type": "boolean" },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/step" },
+          "maxItems": 50,
+          "minItems": 1
+        },
+        "artifacts": {
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": { "type": "string" },
+              "maxItems": 20,
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "paths"
+          ]
+        },
+        "matrix": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "steps"
+      ]
+    }
+  }
+}

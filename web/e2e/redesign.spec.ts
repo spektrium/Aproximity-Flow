@@ -295,6 +295,7 @@ test('file secret policy is editable and values stay hidden', async ({ page }) =
   await drawer.getByLabel('Name', { exact: true }).fill('TF_VAR_lab_key')
   await drawer.getByRole('combobox', { name: 'Type', exact: true }).selectOption('file')
   await drawer.getByRole('listbox', { name: 'Environment' }).selectOption(environment.id)
+  await drawer.getByRole('listbox', { name: 'Launch sources' }).selectOption(['manual', 'schedule'])
   await expect(drawer.getByLabel('Only protected refs')).toBeChecked()
   await expect(drawer.getByLabel('Only protected runners')).toBeChecked()
   await drawer.getByLabel('Only protected refs').uncheck()
@@ -317,7 +318,7 @@ test('file secret policy is editable and values stay hidden', async ({ page }) =
   const item = (await response.json()).items[0]
   expect(item).toMatchObject({
     kind: 'secret', delivery: 'file', has_value: true,
-    policy: { protected_refs_only: true, protected_runners_only: false, environments: [environment.id] },
+    policy: { protected_refs_only: true, protected_runners_only: false, environments: [environment.id], sources: ['manual', 'schedule'] },
   })
   expect(item).not.toHaveProperty('value')
 })
