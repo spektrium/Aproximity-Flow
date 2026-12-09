@@ -279,6 +279,9 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
       </div>
       <SkeletonBlock v-if="!run && !missing && !loadError" />
       <template v-if="run">
+        <p v-if="run.path_filter_warning" class="caption">
+          {{ t(`engine.pathFilters.${run.path_filter_warning}`) }}
+        </p>
         <header class="pipeline-header">
           <nav :aria-label="t('shell.breadcrumb')">
             <ol class="crumbs">
@@ -393,6 +396,15 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
             </div>
           </div>
         </header>
+        <details v-if="run.inputs?.length" class="run-inputs">
+          <summary>{{ t('engine.runInputs') }}</summary>
+          <dl>
+            <template v-for="input in run.inputs" :key="input.name">
+              <dt>{{ input.label || input.name }}</dt>
+              <dd>{{ JSON.stringify(input.value) }}</dd>
+            </template>
+          </dl>
+        </details>
         <TabsRoot
           class="pipeline-tabs"
           :model-value="tab"
@@ -594,3 +606,9 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
     </section>
   </AuthGate>
 </template>
+
+<style scoped>
+.run-inputs { margin-block: 0.5rem; overflow-wrap: anywhere; }
+.run-inputs summary { cursor: pointer; }
+.run-inputs dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0.25rem 1rem; }
+</style>

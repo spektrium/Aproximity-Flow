@@ -1706,13 +1706,17 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 		for _, name := range names {
 			job := jobs[name]
 			needs := make([]string, 0, len(job.needs))
+			var optionalNeeds []string
 			for _, need := range job.needs {
 				needs = append(needs, need.job)
+				if need.optional {
+					optionalNeeds = append(optionalNeeds, need.job)
+				}
 			}
 			steps := cloneSteps(job.steps)
 			orderedJob := Job{
 				Name: name, Stage: job.stage, Image: job.image, Tags: nonNil(job.tags),
-				TimeoutSeconds: int(job.timeout / time.Second), Needs: nonNil(needs),
+				TimeoutSeconds: int(job.timeout / time.Second), Needs: nonNil(needs), OptionalNeeds: optionalNeeds,
 				Manual: job.manual, Optional: job.manual && !job.blocking, AllowFailure: job.allowFailure,
 				Steps: steps, Artifacts: nonNil(job.artifacts), Dotenv: nonNil(job.dotenv), Display: job.display, Description: job.description,
 				Confirmation: job.confirmation, Skip: job.skip, SkipReason: job.skipReason,

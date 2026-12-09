@@ -18,7 +18,7 @@ import (
 func TestPipelineEditorSchemaAcceptsCompilerExamples(t *testing.T) {
 	schema := pipelineSchema(t)
 	var paths []string
-	for _, root := range []string{"../examples", "../acceptance/infrastructure"} {
+	for _, root := range []string{"../examples", "../acceptance"} {
 		err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -29,7 +29,7 @@ func TestPipelineEditorSchemaAcceptsCompilerExamples(t *testing.T) {
 			}
 			return nil
 		})
-		if err != nil && !os.IsNotExist(err) {
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -40,7 +40,7 @@ func TestPipelineEditorSchemaAcceptsCompilerExamples(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := compiler.Compile(source); err != nil {
-			// Some examples require project settings or external templates.
+			t.Errorf("%s: %v", path, err)
 			continue
 		}
 		checked++
@@ -66,6 +66,8 @@ func TestPipelineEditorSchemaRejectsIncompatibleCommandShapes(t *testing.T) {
 		"version: 1\nstages: [build]\njobs: {build: {stage: build, steps: [{run: [echo hi]}]}}\n",
 		"version: 2\njobs: {build: {run: echo hi, steps: [{run: echo second}]}}\n",
 		"version: 3\njobs: {build: {steps: [{run: echo hi, uses: tofu.init@1}]}}\n",
+		"version: 2\non: {push: {branches: [main], paths: [backend/**]}}\njobs: {build: {image: alpine:3.22, run: echo hi}}\n",
+		"version: 3\njobs: {build: {image: alpine:3.22, changes: {include: [], exclude: []}, steps: [{run: echo hi}]}}\n",
 	} {
 		var value any
 		if err := yaml.Unmarshal([]byte(source), &value); err != nil {

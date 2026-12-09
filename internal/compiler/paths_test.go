@@ -11,6 +11,8 @@ func TestPathGlobSemantics(t *testing.T) {
 		{"*.go", "main.go", true},
 		{"*.go", "cmd/main.go", true},
 		{"*.go", "cmd/main.ts", false},
+		{"/main.go", "cmd/main.go", false},
+		{"/main.go", "main.go", true},
 		{"cmd/*.go", "cmd/main.go", true},
 		{"cmd/*.go", "cmd/internal/main.go", false},
 		{"apps/**", "apps/api/main.go", true},
@@ -93,5 +95,21 @@ jobs:
 	}
 	if deploy.Jobs[0].Environment != "production" {
 		t.Fatalf("environment name was not kept: %+v", deploy.Jobs[0])
+	}
+}
+
+func TestPushPathFilterDoesNotGateTagTrigger(t *testing.T) {
+	snapshot := Snapshot{CompilerVersion: "3", Triggers: &Triggers{
+		Push: &PushTrigger{Paths: &PathFilter{Include: []string{"apps/**"}}},
+		Tag:  &TagFilter{Patterns: []string{"v*"}},
+	}, Jobs: []Job{{Environment: "staging"}}}
+	if got := AdmitDelivery(snapshot, "refs/tags/v1", Diff{}); got != (Admission{}) {
+		t.Fatalf("matched tag did not start: %+v", got)
+	}
+	if !PathSelected(snapshot.Triggers.Push.Paths, []string{"apps/range..test"}) {
+		t.Fatal("a legal filename containing two dots was discarded")
+	}
+	if !MatchPath("apps/?.go", "apps/я.go") {
+		t.Fatal("? should match one Unicode character")
 	}
 }

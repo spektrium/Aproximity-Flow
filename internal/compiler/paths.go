@@ -12,6 +12,8 @@ type Diff struct {
 	Base      string
 	Head      string
 	Source    string
+	Manual    bool   `json:"manual,omitempty"`
+	Warning   string `json:"warning,omitempty"`
 }
 
 // Admission is the trigger decision. Reason empty means the pipeline may start.
@@ -30,7 +32,7 @@ func AdmitDelivery(snapshot Snapshot, ref string, diff Diff) Admission {
 		return Admission{Reason: base}
 	}
 	filter := pathFilterOf(snapshot.Triggers)
-	if filter == nil {
+	if filter == nil || !strings.HasPrefix(ref, "refs/heads/") {
 		return Admission{}
 	}
 	if !diff.Known || diff.Truncated {
@@ -39,8 +41,25 @@ func AdmitDelivery(snapshot Snapshot, ref string, diff Diff) Admission {
 		}
 		return Admission{Warning: "path_filter_unresolved"}
 	}
-	if filter == nil || !PathSelected(filter, diff.Files) {
+	if !PathSelected(filter, diff.Files) {
 		return Admission{Reason: "path_filtered"}
+	}
+	return Admission{}
+}
+
+// AdmitJobChanges evaluates the saved push evidence for a job.
+func AdmitJobChanges(job Job, diff Diff) Admission {
+	if job.Changes == nil || diff.Manual {
+		return Admission{}
+	}
+	if !diff.Known || diff.Truncated {
+		if job.Environment != "" {
+			return Admission{Reason: "path_filter_unavailable"}
+		}
+		return Admission{Warning: "path_filter_unresolved"}
+	}
+	if !PathSelected(job.Changes, diff.Files) {
+		return Admission{Reason: "changes"}
 	}
 	return Admission{}
 }
@@ -69,11 +88,11 @@ func PathSelected(filter *PathFilter, files []string) bool {
 		return true
 	}
 	for _, file := range files {
-		file = strings.TrimPrefix(strings.ReplaceAll(file, "\\", "/"), "/")
-		if file == "" || strings.Contains(file, "..") {
+		file = strings.TrimPrefix(file, "/")
+		if file == "" {
 			continue
 		}
-		if excluded(filter.Exclude, file) {
+		if included(filter.Exclude, file) {
 			continue
 		}
 		if len(filter.Include) == 0 || included(filter.Include, file) {
@@ -92,22 +111,20 @@ func included(patterns []string, file string) bool {
 	return false
 }
 
-func excluded(patterns []string, file string) bool {
-	return included(patterns, file)
-}
-
 // MatchPath compiles one path glob.
 // * matches inside a single path segment. ** matches across segments.
 // ? matches one character other than '/'.
 // A pattern without a slash matches a file of that name in any directory.
 // A pattern with a slash is relative to the repository root.
 func MatchPath(pattern, file string) bool {
-	pattern = strings.TrimPrefix(strings.ReplaceAll(pattern, "\\", "/"), "/")
-	file = strings.TrimPrefix(strings.ReplaceAll(file, "\\", "/"), "/")
+	pattern = strings.ReplaceAll(pattern, "\\", "/")
+	rootRelative := strings.Contains(pattern, "/")
+	pattern = strings.TrimPrefix(pattern, "/")
+	file = strings.TrimPrefix(file, "/")
 	if pattern == "" || file == "" {
 		return false
 	}
-	if !strings.Contains(pattern, "/") {
+	if !rootRelative {
 		base := file
 		if slash := strings.LastIndex(file, "/"); slash >= 0 {
 			base = file[slash+1:]
@@ -129,58 +146,48 @@ func splitPath(value string) []string {
 }
 
 func matchSegments(pattern, file []string) bool {
-	for {
-		if len(pattern) == 0 {
-			return len(file) == 0
-		}
-		if pattern[0] == "**" {
-			if len(pattern) == 1 {
-				return true
-			}
-			for n := 0; n <= len(file); n++ {
-				if matchSegments(pattern[1:], file[n:]) {
-					return true
-				}
-			}
+	p, f, star, retry := 0, 0, -1, 0
+	for f < len(file) {
+		switch {
+		case p < len(pattern) && pattern[p] == "**":
+			star, retry = p, f
+			p++
+		case p < len(pattern) && matchSegment(pattern[p], file[f]):
+			p++
+			f++
+		case star >= 0:
+			retry++
+			p, f = star+1, retry
+		default:
 			return false
 		}
-		if len(file) == 0 {
-			return false
-		}
-		if !matchSegment(pattern[0], file[0]) {
-			return false
-		}
-		pattern = pattern[1:]
-		file = file[1:]
 	}
+	for p < len(pattern) && pattern[p] == "**" {
+		p++
+	}
+	return p == len(pattern)
 }
 
 func matchSegment(pattern, value string) bool {
-	for {
-		if pattern == "" {
-			return value == ""
-		}
-		switch pattern[0] {
-		case '*':
-			pattern = pattern[1:]
-			for n := 0; n <= len(value); n++ {
-				if matchSegment(pattern, value[n:]) {
-					return true
-				}
-			}
-			return false
-		case '?':
-			if value == "" || value[0] == '/' {
-				return false
-			}
-			pattern = pattern[1:]
-			value = value[1:]
+	patternRunes, valueRunes := []rune(pattern), []rune(value)
+	p, v, star, retry := 0, 0, -1, 0
+	for v < len(valueRunes) {
+		switch {
+		case p < len(patternRunes) && patternRunes[p] == '*':
+			star, retry = p, v
+			p++
+		case p < len(patternRunes) && (patternRunes[p] == '?' || patternRunes[p] == valueRunes[v]):
+			p++
+			v++
+		case star >= 0:
+			retry++
+			p, v = star+1, retry
 		default:
-			if value == "" || value[0] != pattern[0] {
-				return false
-			}
-			pattern = pattern[1:]
-			value = value[1:]
+			return false
 		}
 	}
+	for p < len(patternRunes) && patternRunes[p] == '*' {
+		p++
+	}
+	return p == len(patternRunes)
 }

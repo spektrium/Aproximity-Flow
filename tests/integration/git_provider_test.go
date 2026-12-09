@@ -4,6 +4,7 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,13 +19,15 @@ func TestGitTalksToLocalGiteaAndForgejo(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Fatal(err)
 	}
-	talk(t, "gitea/gitea:1.22", "gitea")
-	talk(t, "codeberg.org/forgejo/forgejo:7", "forgejo")
+	t.Run("gitea", func(t *testing.T) { talk(t, "gitea/gitea:1.22", "gitea") })
+	t.Run("forgejo", func(t *testing.T) { talk(t, "codeberg.org/forgejo/forgejo:7", "forgejo") })
 }
 
 func talk(t *testing.T, image, provider string) {
 	t.Helper()
-	cmd := exec.Command("docker", "run", "-d", "--label", "aflow.test=git-provider",
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "run", "-d", "--label", "aflow.test=git-provider",
 		"-p", "127.0.0.1::3000",
 		"-e", "GITEA__security__INSTALL_LOCK=true",
 		"-e", "GITEA__database__DB_TYPE=sqlite3",
@@ -71,6 +74,17 @@ func talk(t *testing.T, image, provider string) {
 	file := putReadme(t, base, token)
 	if len(file) != 40 {
 		t.Fatalf("%s sha %s", provider, file)
+	}
+	var tree struct {
+		Total     int   `json:"total_count"`
+		Truncated *bool `json:"truncated"`
+		Entries   []struct {
+			Path string `json:"path"`
+		} `json:"tree"`
+	}
+	callProvider(t, http.MethodGet, base+"/api/v1/repos/flow/flow/git/trees/"+file+"?recursive=true&per_page=100&page=1", token, "", &tree)
+	if tree.Total != 1 || tree.Truncated == nil || *tree.Truncated || len(tree.Entries) != 1 || tree.Entries[0].Path != "README.md" {
+		t.Fatalf("%s tree by exact commit SHA: %+v", provider, tree)
 	}
 	status := postProviderStatus(t, base, token, file)
 	if status != "pending" {

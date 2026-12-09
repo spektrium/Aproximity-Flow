@@ -1444,6 +1444,25 @@ components:
         trust_reason:
           type: string
           description: Stable code for the trust decision. It does not contain a secret.
+        path_filter_warning:
+          type: string
+          enum: [path_filter_unresolved]
+        inputs:
+          type: array
+          description: Public parameters resolved for this execution.
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name: { type: string }
+              label: { type: string }
+              value:
+                anyOf:
+                  - { type: string }
+                  - { type: boolean }
+                  - { type: number }
+                  - type: array
+                    items: { type: string }
         initiator:
           type: string
           description: Display name for a local user or login from the signed webhook.
@@ -1474,6 +1493,9 @@ components:
           items: { type: string }
         cancel_requested: { type: boolean }
         queue_reason: { type: string }
+        path_filter_reason:
+          type: string
+          enum: [changes, path_filter_unavailable]
         steps:
           type: array
           description: Configured step labels in execution order.

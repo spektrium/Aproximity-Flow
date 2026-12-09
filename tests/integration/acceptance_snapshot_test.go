@@ -49,6 +49,10 @@ jobs:
 	if colorOf(t, ctx, queue, overridden.ID) != "red" || colorOf(t, ctx, queue, defaults.ID) != "blue" {
 		t.Fatalf("overridden %s defaults %s", colorOf(t, ctx, queue, overridden.ID), colorOf(t, ctx, queue, defaults.ID))
 	}
+	if len(overridden.Inputs) != 1 || string(overridden.Inputs[0].Value) != `"red"` ||
+		len(defaults.Inputs) != 1 || string(defaults.Inputs[0].Value) != `"blue"` {
+		t.Fatalf("run inputs did not follow their snapshots: %v %v", overridden.Inputs, defaults.Inputs)
+	}
 	var configID, execID, defaultID uuid.UUID
 	if err := queue.Pool.QueryRow(ctx, `SELECT id FROM pipeline_snapshots WHERE project_id = $1 AND role = 'configuration'`, project).Scan(&configID); err != nil {
 		t.Fatal(err)

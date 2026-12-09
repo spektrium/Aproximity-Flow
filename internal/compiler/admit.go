@@ -25,8 +25,7 @@ type RefFilter struct {
 	Paths    *PathFilter `json:"paths,omitempty"`
 }
 
-// PathFilter is recorded for the plan. This build cannot see a diff, so a
-// push that declares paths does not start.
+// PathFilter selects changed repository paths using include and exclude globs.
 type PathFilter struct {
 	Include []string `json:"include,omitempty"`
 	Exclude []string `json:"exclude,omitempty"`

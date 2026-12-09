@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +81,15 @@ type Run struct {
 	Initiator       string     `json:"initiator,omitempty"`
 	Protected       bool       `json:"protected,omitempty"`
 	TrustReason     string     `json:"trust_reason,omitempty"`
+	PathWarning     string     `json:"path_filter_warning,omitempty"`
+	Inputs          []RunInput `json:"inputs,omitempty"`
+}
+
+// RunInput is a public launch parameter from the immutable execution snapshot.
+type RunInput struct {
+	Name  string          `json:"name"`
+	Label string          `json:"label,omitempty"`
+	Value json.RawMessage `json:"value"`
 }
 
 // Job is one node in a run.
@@ -96,6 +106,7 @@ type Job struct {
 	Attempts        []Attempt `json:"attempts"`
 	Steps           []string  `json:"steps,omitempty"`
 	QueueReason     string    `json:"queue_reason,omitempty"`
+	PathReason      string    `json:"path_filter_reason,omitempty"`
 }
 
 // Attempt is one lease cycle. A terminal attempt is not rewritten.
@@ -251,6 +262,7 @@ type jobRow struct {
 	Steps           []string
 	Version         int
 	CancelRequested bool
+	PathReason      string
 }
 
 // CreateRun queues the project's latest snapshot.
@@ -302,17 +314,6 @@ func (s *Store) CreateWebhookRun(ctx context.Context, actor, projectID, integrat
 	meta.webhookIntegration = integrationID
 	meta.webhookDelivery = deliveryID
 	run, _, err := s.createRun(ctx, actor, projectID, uuid.Nil, key, "webhook", meta, func(tx pgx.Tx, runID uuid.UUID) error {
-		// Serialize against repository reassignment and integration disablement.
-		var found uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT r.id FROM repositories r JOIN git_integrations i ON i.id = r.integration_id
-			WHERE r.project_id = $1 AND r.integration_id = $2 AND r.clone_url = $3 AND i.status = 'active'
-			FOR SHARE OF r, i`, projectID, integrationID, meta.Repository).Scan(&found)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrConflict
-		}
-		if err != nil {
-			return err
-		}
 		tag, err := tx.Exec(ctx, `INSERT INTO webhook_deliveries (id, integration_id, delivery_id, event, detail, pipeline_id, created_at)
 			VALUES ($1, $2, $3, 'push', 'started', $4, $5) ON CONFLICT (integration_id, delivery_id) DO NOTHING`,
 			uuid.New(), integrationID, deliveryID, runID, s.now())
@@ -330,6 +331,21 @@ func (s *Store) CreateWebhookRun(ctx context.Context, actor, projectID, integrat
 	return run, err
 }
 
+// CreateWebhookDocumentRun queues an additional document from the same
+// verified delivery, with an idempotency key scoped to its definition.
+func (s *Store) CreateWebhookDocumentRun(ctx context.Context, actor, projectID, integrationID uuid.UUID, deliveryID string, meta RunMeta) (bool, error) {
+	if meta.DefinitionID == uuid.Nil {
+		return false, ErrInvalid
+	}
+	meta.webhookIntegration = integrationID
+	key := "webhook:" + integrationID.String() + ":" + deliveryID + ":" + meta.DefinitionID.String()
+	_, created, err := s.CreateRun(ctx, actor, projectID, key, "webhook", meta)
+	if errors.Is(err, ErrTriggerIgnored) {
+		return false, nil
+	}
+	return created, err
+}
+
 func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid.UUID, idempotencyKey, requestID string, meta RunMeta, link func(pgx.Tx, uuid.UUID) error) (Run, bool, error) {
 	project, err := s.Accounts.GetProject(ctx, actor, projectID)
 	if err != nil {
@@ -345,6 +361,21 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 	err = s.tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE`, projectID); err != nil {
 			return err
+		}
+		if meta.webhookIntegration != uuid.Nil {
+			// Serialize every document against changes to the repository binding.
+			var found uuid.UUID
+			err := tx.QueryRow(ctx, `
+				SELECT r.id FROM repositories r JOIN git_integrations i ON i.id = r.integration_id
+				WHERE r.project_id = $1 AND r.integration_id = $2 AND r.clone_url = $3
+				  AND NOT r.archived AND r.removed_at IS NULL AND i.status = 'active'
+				FOR SHARE OF r, i`, projectID, meta.webhookIntegration, meta.Repository).Scan(&found)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrConflict
+			}
+			if err != nil {
+				return err
+			}
 		}
 		if meta.occurrence != nil {
 			tag, err := tx.Exec(ctx, `
@@ -396,10 +427,10 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			err = tx.QueryRow(ctx, `
 				SELECT r.snapshot_id, s.compiled, r.sha, r.repository, r.git_ref, r.finished_at, r.status,
 				       EXISTS (SELECT 1 FROM job_runs j WHERE j.pipeline_id = r.id AND j.protected),
-				       r.trigger_source
+				       r.trigger_source, r.diff_resolution
 				FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
 				WHERE r.id = $1 AND r.project_id = $2 FOR SHARE OF r`, originalID, projectID).
-				Scan(&snapshotID, &compiled, &meta.SHA, &meta.Repository, &meta.Ref, &finished, &status, &meta.Protected, &originalTrigger)
+				Scan(&snapshotID, &compiled, &meta.SHA, &meta.Repository, &meta.Ref, &finished, &status, &meta.Protected, &originalTrigger, &meta.Diff)
 			if err == nil && (meta.SHA != expectedSHA || meta.Ref != expectedRef || meta.Repository != expectedRepo || originalTrigger != expectedTrigger) {
 				meta.Verified = false
 			}
@@ -457,9 +488,18 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 				return err
 			}
 		}
+		if !exactSHA(diff.Base) || !exactSHA(diff.Head) || diff.Head != meta.SHA {
+			diff.Known = false
+		}
+		if meta.Trigger == "manual" || (originalID != uuid.Nil && meta.OriginalTrigger == "manual") {
+			diff.Manual = true
+		}
 		admission := compiler.AdmitDelivery(snapshot, meta.Ref, diff)
 		if meta.Trigger == "webhook" {
 			if reason := admission.Reason; reason != "" {
+				if meta.webhookDelivery == "" {
+					return ErrTriggerIgnored
+				}
 				tag, err := tx.Exec(ctx, `
 					INSERT INTO webhook_deliveries (id, integration_id, delivery_id, event, detail, pipeline_id, created_at)
 					VALUES ($1, $2, $3, 'push', $4, NULL, $5)
@@ -495,17 +535,41 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 				return err
 			}
 		}
-		if len(meta.Diff) > 0 || admission.Warning != "" {
-			recorded := meta.Diff
-			if len(recorded) == 0 {
-				recorded = []byte(`{}`)
-			}
-			var stored map[string]any
-			if json.Unmarshal(recorded, &stored) == nil && admission.Warning != "" {
-				stored["warning"] = admission.Warning
-				if encoded, err := json.Marshal(stored); err == nil {
-					recorded = encoded
+		if meta.Trigger == "webhook" && admission.Warning != "" {
+			diff.Warning = admission.Warning
+		}
+		skippedByPath := make(map[string]bool)
+		if s.Deploy != nil {
+			for _, job := range snapshot.Jobs {
+				if job.Skip {
+					continue
 				}
+				decision := compiler.AdmitJobChanges(job, diff)
+				if decision.Warning != "" {
+					diff.Warning = decision.Warning
+				}
+				if decision.Reason == "changes" {
+					skippedByPath[job.Name] = true
+				}
+			}
+			// A required edge propagates the skip. Optional edges to skipped
+			// jobs are removed before the queue or runner sees the job.
+			for changed := true; changed; {
+				changed = false
+				for _, job := range snapshot.Jobs {
+					if !job.Skip && !skippedByPath[job.Name] && slices.ContainsFunc(job.Needs, func(need string) bool {
+						return skippedByPath[need] && !slices.Contains(job.OptionalNeeds, need)
+					}) {
+						skippedByPath[job.Name] = true
+						changed = true
+					}
+				}
+			}
+		}
+		if len(meta.Diff) > 0 || diff.Manual || diff.Warning != "" {
+			recorded, err := json.Marshal(diff)
+			if err != nil {
+				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE pipeline_runs SET diff_resolution = $2::jsonb WHERE id = $1`, runID, string(recorded)); err != nil {
 				return err
@@ -527,6 +591,11 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			}
 		}
 		for _, job := range snapshot.Jobs {
+			if len(job.OptionalNeeds) > 0 && len(skippedByPath) > 0 {
+				job.Needs = slices.DeleteFunc(slices.Clone(job.Needs), func(need string) bool {
+					return skippedByPath[need] && slices.Contains(job.OptionalNeeds, need)
+				})
+			}
 			status := "pending"
 			var finished *time.Time
 			if job.Skip {
@@ -580,7 +649,7 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		if err := s.outbox(ctx, tx, runID, "pipeline.queued", now); err != nil {
 			return err
 		}
-		if err := s.refresh(ctx, tx, runID, now); err != nil {
+		if err := s.settle(ctx, tx, runID, now); err != nil {
 			return err
 		}
 		created = true
@@ -1887,7 +1956,7 @@ func scanJobs(rows pgx.Rows, includeSteps bool) ([]jobRow, error) {
 		var needs, tags []byte
 		fields := []any{&job.ID, &job.PipelineID, &job.Name, &job.Stage, &job.Status, &job.Manual, &job.Optional, &job.AllowFailure, &needs, &tags, &job.Version, &job.CancelRequested}
 		if includeSteps {
-			fields = append(fields, &job.Steps)
+			fields = append(fields, &job.Steps, &job.PathReason)
 		}
 		if err := rows.Scan(fields...); err != nil {
 			return nil, err
@@ -1956,11 +2025,11 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 		SELECT r.id, r.project_id, r.number, r.status, r.cancel_requested, r.created_at, r.finished_at, r.sha,
 		       coalesce(s.compiled->'stages', '[]'::jsonb), coalesce(s.compiled->>'name', ''), r.git_ref, r.trigger_source,
 		       CASE WHEN r.trigger_source = 'webhook' THEN r.trigger_actor ELSE u.display_name END,
-		       r.protected, r.trust_reason
+		       r.protected, r.trust_reason, coalesce(r.diff_resolution->>'warning', ''), coalesce(s.compiled->'inputs', '[]'::jsonb)
 		FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
 		JOIN users u ON u.id = r.created_by
 		WHERE r.id = $1`, runID).
-		Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA, &run.Stages, &run.Name, &run.Ref, &run.Trigger, &run.Initiator, &run.Protected, &run.TrustReason)
+		Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA, &run.Stages, &run.Name, &run.Ref, &run.Trigger, &run.Initiator, &run.Protected, &run.TrustReason, &run.PathWarning, &run.Inputs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, ErrNotFound
 	}
@@ -1968,9 +2037,11 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 		return Run{}, err
 	}
 	rows, err := q.Query(ctx, `
-		SELECT id, pipeline_id, name, stage, status, manual, optional, allow_failure, needs, tags, version, cancel_requested,
-		       ARRAY(SELECT coalesce(value->>'name', '') FROM jsonb_array_elements(steps) WITH ORDINALITY AS step(value, position) ORDER BY position)
-		FROM job_runs WHERE pipeline_id = $1 ORDER BY stage, name`, runID)
+		SELECT j.id, j.pipeline_id, j.name, j.stage, j.status, j.manual, j.optional, j.allow_failure, j.needs, j.tags, j.version, j.cancel_requested,
+		       ARRAY(SELECT coalesce(value->>'name', '') FROM jsonb_array_elements(j.steps) WITH ORDINALITY AS step(value, position) ORDER BY position),
+		       CASE WHEN g.reason IN ('changes', 'path_filter_unavailable') THEN g.reason ELSE '' END
+		FROM job_runs j LEFT JOIN job_gates g ON g.job_id = j.id
+		WHERE j.pipeline_id = $1 ORDER BY j.stage, j.name`, runID)
 	if err != nil {
 		return Run{}, err
 	}
@@ -1997,7 +2068,7 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 		if job.Status == "pending" {
 			reason = "dependencies"
 		}
-		run.Jobs = append(run.Jobs, Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps, QueueReason: reason})
+		run.Jobs = append(run.Jobs, Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps, QueueReason: reason, PathReason: job.PathReason})
 	}
 	attempts, err := q.Query(ctx, `
 		SELECT a.job_id, a.id, a.number, a.status, a.fencing_epoch, a.result, a.created_at, a.finished_at, coalesce(r.name, '')

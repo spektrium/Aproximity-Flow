@@ -37,19 +37,7 @@
                 "type": "string"
               }
             },
-            "paths": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "object"
-                }
-              ]
-            }
+            "paths": { "$ref": "#/$defs/pathFilter" }
           },
           "additionalProperties": false
         },
@@ -62,19 +50,7 @@
                 "type": "string"
               }
             },
-            "paths": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "object"
-                }
-              ]
-            }
+            "paths": { "$ref": "#/$defs/pathFilter" }
           },
           "additionalProperties": false
         },
@@ -188,6 +164,23 @@
     "jobs"
   ],
   "$defs": {
+    "pathFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "include": { "$ref": "#/$defs/pathPatterns" },
+        "exclude": { "$ref": "#/$defs/pathPatterns" }
+      },
+      "anyOf": [
+        { "required": ["include"], "properties": { "include": { "minItems": 1 } } },
+        { "required": ["exclude"], "properties": { "exclude": { "minItems": 1 } } }
+      ]
+    },
+    "pathPatterns": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "type": "string", "maxLength": 256 }
+    },
     "step": {
       "type": "object",
       "properties": {
@@ -460,19 +453,7 @@
             "object"
           ]
         },
-        "changes": {
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            {
-              "type": "object"
-            }
-          ]
-        },
+        "changes": { "$ref": "#/$defs/pathFilter" },
         "before": {
           "$ref": "#/$defs/hook"
         },

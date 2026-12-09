@@ -1,0 +1,39 @@
+version: 3
+name: Monorepo path filters
+on:
+  manual: true
+  push:
+    branches: [main]
+    paths:
+      include: ["backend/**", "frontend/**", "worker/**", "infrastructure/**", "shared/**"]
+      exclude: ["**/*.md"]
+defaults:
+  image: alpine:3.22
+jobs:
+  backend:
+    changes:
+      include: ["backend/**", "shared/**"]
+      exclude: ["**/*.md"]
+    steps: [{run: 'test -s backend/check.txt && echo backend'}]
+  frontend:
+    changes:
+      include: ["frontend/**", "shared/**"]
+      exclude: ["**/*.md"]
+    steps: [{run: 'test -s frontend/check.txt && echo frontend'}]
+  worker:
+    changes:
+      include: ["worker/**", "shared/**"]
+      exclude: ["**/*.md"]
+    steps: [{run: 'test -s worker/check.txt && echo worker'}]
+  infrastructure:
+    changes:
+      include: ["infrastructure/**"]
+      exclude: ["**/*.md"]
+    steps: [{run: 'test -s infrastructure/check.txt && echo infrastructure'}]
+  report:
+    needs:
+      - {job: backend, optional: true}
+      - {job: frontend, optional: true}
+      - {job: worker, optional: true}
+      - {job: infrastructure, optional: true}
+    steps: [{run: echo checks complete}]

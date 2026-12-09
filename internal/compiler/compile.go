@@ -104,6 +104,7 @@ type Job struct {
 	Tags                  []string          `json:"tags"`
 	TimeoutSeconds        int               `json:"timeout_seconds"`
 	Needs                 []string          `json:"needs"`
+	OptionalNeeds         []string          `json:"optional_needs,omitempty"`
 	Manual                bool              `json:"manual"`
 	Optional              bool              `json:"optional"`
 	AllowFailure          bool              `json:"allow_failure"`
