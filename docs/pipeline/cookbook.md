@@ -6,7 +6,7 @@
 
 | Сценарий | Пример | Образ и условия | Ожидаемый результат |
 |---|---|---|---|
-| Hello World v1 | [hello](../../examples/hello/pipeline.yml) | Alpine, Docker runner, `sh` | Задача выводит приветствие |
+| Shell v1 | [build, test и deploy](../../examples/pipeline.yaml) | Alpine, Docker runner, `sh` | Задачи выводят названия стадий |
 | Hello World v2 и inputs | Пример ниже | Alpine, Docker runner, `sh` | Приветствие с введённым именем. Параметр передаётся через env |
 | Hello World v3 | [hello-world](../../examples/v3/hello-world.yaml) | Alpine, Docker runner с модульной поддержкой | Команды выполняются в отдельных shell-процессах |
 | Переменная проекта | Создайте `GREETING` со значением `hello` и используйте `printf '%s\n' "$GREETING"` в shell | Доступна в v1–v3; сеть не нужна | В журнале появится значение обычной переменной |

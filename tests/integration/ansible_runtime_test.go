@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +47,7 @@ func TestAnsibleFileSecretAndKnownHost(t *testing.T) {
 	credentialPath := executor.ProjectSecretPath(name)
 	env := map[string]string{
 		name: credentialPath, "ANSIBLE_HOST_KEY_CHECKING": "True",
+		"ANSIBLE_SSH_ARGS":        "-o ControlMaster=no -o ControlPath=none",
 		"ANSIBLE_SSH_COMMON_ARGS": "-o UserKnownHostsFile=/workspace/known_hosts -o StrictHostKeyChecking=yes",
 	}
 	const setup = `set -eu
@@ -130,16 +132,26 @@ jobs:
 		t.Fatal(err)
 	}
 	var output bytes.Buffer
-	report := executor.RunPlan(ctx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
+	container := &executor.JobContainer{Docker: docker, Owner: owner}
+	plan := executor.Plan{
 		Steps: snapshot.Jobs[0].Steps, Env: env, Log: &output,
 		Secrets: map[string]string{name: string(privateKey)}, SecretPaths: map[string]string{name: credentialPath},
 		CredentialMasks: []string{string(privateKey)},
-	})
+	}
+	report := executor.RunPlan(ctx, container, plan)
 	if report.Status != "succeeded" {
 		t.Fatalf("Ansible failed: %s\n%s", report.Error, output.String())
 	}
 	if !regexp.MustCompile(`(?m)^test\s+:.*changed=1`).Match(output.Bytes()) ||
 		!regexp.MustCompile(`(?m)^test\s+:.*changed=0`).Match(output.Bytes()) {
 		t.Fatalf("Ansible did not converge: %s", output.String())
+	}
+
+	output.Reset()
+	env["ANSIBLE_SSH_COMMON_ARGS"] += " -o HostKeyAlias=unexpected-host"
+	plan.Steps = plan.Steps[len(plan.Steps)-1:]
+	report = executor.RunPlan(ctx, container, plan)
+	if report.Status != "failed" || !strings.Contains(output.String(), "Host key verification failed") {
+		t.Fatalf("Ansible accepted an unknown SSH host: %s\n%s", report.Status, output.String())
 	}
 }
