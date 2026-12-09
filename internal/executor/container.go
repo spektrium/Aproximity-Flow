@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"aproximity.dev/flow/internal/runctx"
+	"github.com/google/uuid"
 )
 
 // JobContainer is the local execution context of one running job container.
@@ -36,13 +37,21 @@ func (c *JobContainer) Execute(ctx context.Context, req runctx.Exec) (runctx.Res
 		dir = "/workspace/" + req.Dir
 	}
 	args = append(args, "-w", dir)
-	for key, value := range req.Env {
-		if !envKey(key) || strings.ContainsRune(value, 0) {
-			continue
-		}
-		args = append(args, "-e", key+"="+value)
-	}
 	args = append(args, c.Owner.job())
+	if env := shellExports(req.Env); env != "" {
+		path := "/aflow-secrets/exec-" + uuid.NewString()
+		const write = `umask 077; set -C; cat > "$1"`
+		if err := c.Docker.execStdin(ctx, strings.NewReader(env), "exec", "-i", c.Owner.job(), "sh", "-ec", write, "aflow-env", path); err != nil {
+			return runctx.Result{}, errors.New("could not stage step environment")
+		}
+		defer func() {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = c.Docker.exec(cleanup, "exec", c.Owner.job(), "rm", "-f", path)
+		}()
+		const load = `env_file=$1; shift; . "$env_file"; rm -f "$env_file"; exec "$@"`
+		args = append(args, "sh", "-ec", load, "aflow-env", path)
+	}
 	if req.Shell != "" {
 		if req.Shell != "sh" && req.Shell != "bash" {
 			return runctx.Result{}, errors.New("shell must be sh or bash")

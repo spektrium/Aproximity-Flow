@@ -72,9 +72,61 @@ AND (
 	NOT (` + job + `.tags ? '` + dockerSocketTag + `')
 	OR (
 		` + protected + ` = true
+		AND ` + job + `.protected
 		AND '` + trustedDockerTag + `' = ANY (` + tags + `)
 		AND ` + run + `.trigger_source IS DISTINCT FROM 'pull_request'
 		AND ` + run + `.git_ref NOT LIKE 'refs/pull/%'
 	)
 )`
+}
+
+// jobContract reads the immutable per-job compiler contract, including matrix expansion.
+func jobContract(job string) string {
+	return `(SELECT spec FROM pipeline_snapshots snap,
+		jsonb_array_elements(snap.compiled->'jobs') spec
+		WHERE snap.id = pr.snapshot_id AND spec->>'name' = ` + job + `.name)`
+}
+
+func runnerCredentialMatch(job, abi, typed, checked string) string {
+	spec := jobContract(job)
+	return ` AND (
+		CASE WHEN ` + spec + ` ? 'secret_scope' THEN ` + abi + ` >= 2 AND ` + typed + `
+		WHEN COALESCE(jsonb_array_length(` + spec + `->'outputs'), 0) > 0 OR ` + spec + `->>'uses_job_outputs' = 'true' OR ` + spec + ` ? 'runner_protection' THEN ` + abi + ` >= 2
+		WHEN ` + checked + ` AND NOT ` + typed + ` THEN NOT EXISTS (
+			SELECT 1 FROM variables v
+			LEFT JOIN job_gates gate ON gate.job_id = ` + job + `.id
+			WHERE v.project_id = pr.project_id AND v.is_secret
+				AND (pr.protected OR pr.trust_reason = 'ref_not_protected')
+				AND (NOT v.protected_refs_only OR pr.protected)
+				AND (NOT v.protected_runners_only OR ` + job + `.protected)
+				AND (cardinality(v.allowed_environments) = 0 OR gate.environment_id = ANY(v.allowed_environments))
+				AND (cardinality(v.allowed_sources) = 0 OR pr.trigger_source = ANY(v.allowed_sources))
+				AND (v.delivery = 'file' OR v.requires_typed OR NOT v.protected_refs_only
+					OR NOT v.protected_runners_only OR cardinality(v.allowed_environments) > 0 OR cardinality(v.allowed_sources) > 0)
+		)
+		ELSE true END
+	)`
+}
+
+// Cross-class assignment requires explicit pipeline selection and an operator-set
+// runner tag. Deployments and Docker socket jobs keep the same-class rule.
+func runnerProtectionMatch(job, tags, protected string) string {
+	mode := "COALESCE(" + jobContract(job) + "->>'runner_protection', '')"
+	return ` AND (
+		(` + mode + ` = '' AND ` + job + `.protected = ` + protected + `)
+		OR (` + mode + ` = 'protected' AND ` + protected + ` AND ` + job + `.protected)
+		OR (` + mode + ` = 'ordinary' AND NOT ` + protected + ` AND NOT ` + job + `.protected)
+		OR (
+			NOT (` + job + `.tags ? 'docker-socket')
+			AND COALESCE(` + jobContract(job) + `->>'environment', '') = ''
+			AND NOT EXISTS (SELECT 1 FROM job_gates gate
+				WHERE gate.job_id = ` + job + `.id AND gate.environment_name <> '')
+			AND (
+				(` + mode + ` = 'protected' AND ` + protected + `
+					AND pr.trust_reason = 'ref_not_protected' AND 'verified-refs' = ANY (` + tags + `))
+				OR (` + mode + ` = 'ordinary' AND NOT ` + protected + `
+					AND ` + job + `.protected AND 'protected-refs' = ANY (` + tags + `))
+			)
+		)
+	)`
 }

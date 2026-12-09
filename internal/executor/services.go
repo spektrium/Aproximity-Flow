@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -102,12 +103,23 @@ func (d Docker) ensureService(ctx context.Context, owner Ownership, spec *Spec, 
 			}
 			args = append(args, "--dns", address)
 		}
-		names := sortedKeys(service.Env)
-		for _, key := range names {
+		var secretEnv strings.Builder
+		for _, key := range sortedKeys(service.Env) {
+			value := service.Env[key]
 			if !namePattern.MatchString(key) {
 				return fmt.Errorf("service %s has an invalid environment name", service.Name)
 			}
-			args = append(args, "-e", key+"="+service.Env[key])
+			if slices.Contains(service.SecretNames, key) {
+				if strings.ContainsAny(value, "\x00\r\n") {
+					return fmt.Errorf("service %s requires single-line credentials", service.Name)
+				}
+				fmt.Fprintf(&secretEnv, "%s=%s\n", key, value)
+			} else {
+				args = append(args, "-e", key+"="+value)
+			}
+		}
+		if secretEnv.Len() > 0 {
+			args = append(args, "--env-file", "/dev/stdin")
 		}
 		if len(service.Entrypoint) > 0 {
 			args = append(args, "--entrypoint", service.Entrypoint[0])
@@ -117,7 +129,7 @@ func (d Docker) ensureService(ctx context.Context, owner Ownership, spec *Spec, 
 			args = append(args, service.Entrypoint[1:]...)
 		}
 		args = append(args, service.Command...)
-		if err := d.exec(ctx, args...); err != nil {
+		if err := d.execStdin(ctx, strings.NewReader(secretEnv.String()), args...); err != nil {
 			return fmt.Errorf("service %s could not be created", service.Name)
 		}
 	} else if err := d.ownedService(ctx, owner, name); err != nil {

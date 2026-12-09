@@ -95,6 +95,9 @@ type Retry struct {
 
 // Job is one isolated container in the DAG.
 type Job struct {
+	RunnerProtection      string            `json:"runner_protection,omitempty"`
+	UsesJobOutputs        bool              `json:"uses_job_outputs,omitempty"`
+	SecretScope           *[]string         `json:"secret_scope,omitempty"`
 	Name                  string            `json:"name"`
 	Stage                 string            `json:"stage"`
 	Image                 string            `json:"image"`
@@ -147,6 +150,7 @@ type Service struct {
 // Version 1 runs every step in one shell. Env is set by the runner and is not
 // concatenated into Run.
 type Step struct {
+	ShellSecrets    []string          `json:"shell_secrets,omitempty"`
 	Name            string            `json:"name"`
 	Run             string            `json:"run"`
 	ID              string            `json:"id,omitempty"`
@@ -903,6 +907,9 @@ func decodeArtifacts(node *yaml.Node, path string) ([]string, error) {
 	}
 	seen := map[string]struct{}{}
 	for _, value := range values {
+		if PrivateArtifactPath(Job{}, value) {
+			return nil, fail(path+".paths", item.node.Line, "private_artifact", "State and saved plans must remain in the job workspace.")
+		}
 		if !validArtifact(value) {
 			return nil, fail(path+".paths", item.node.Line, "invalid", "Artifact paths stay inside the workspace.")
 		}

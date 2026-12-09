@@ -355,6 +355,15 @@ func decodeStep(node *yaml.Node, path string, components map[string]*v3component
 		if err != nil {
 			return Step{}, err
 		}
+		if item, ok := fields["secrets"]; ok {
+			if kind != "local" {
+				return Step{}, fail(path+".secrets", item.line, "context", "Shell secrets are only supported in the local job container.")
+			}
+			step.ShellSecrets, err = decodeSecretNames(item.node, path+".secrets")
+			if err != nil {
+				return Step{}, err
+			}
+		}
 		step.Action = "run"
 		step.Run = text
 		step.SideEffect = "unknown"
@@ -601,10 +610,46 @@ func decodeRetry(node *yaml.Node, path string) (*Retry, error) {
 	return retry, nil
 }
 
+func decodeSecretNames(node *yaml.Node, path string) ([]string, error) {
+	items, err := sequence(node, path)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) > 50 {
+		return nil, fail(path, node.Line, "limit", "Use at most 50 secret names.")
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		name, err := boundedString(item, path, 64)
+		if err != nil {
+			return nil, err
+		}
+		if !secretNamePattern.MatchString(name) || strings.HasPrefix(name, "AFLOW_") || seen[name] {
+			return nil, fail(path, item.Line, "invalid", "Use distinct secret names. AFLOW_ is reserved.")
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out, nil
+}
+
+func hasShellSecrets(steps []Step) bool {
+	for _, step := range steps {
+		if step.ShellSecrets != nil || hasShellSecrets(step.Children) {
+			return true
+		}
+	}
+	return false
+}
+
 func decodeJobOutputs(node *yaml.Node, path string, steps []Step) ([]JobOutput, error) {
 	pairs, err := mapping(node, path)
 	if err != nil {
 		return nil, err
+	}
+	if len(pairs) > 16 {
+		return nil, fail(path, node.Line, "limit", "Declare at most 16 job outputs.")
 	}
 	available := map[string]OutputDecl{}
 	collectOutputs(steps, available)
@@ -626,6 +671,9 @@ func decodeJobOutputs(node *yaml.Node, path string, steps []Step) ([]JobOutput, 
 		decl, ok := available[parts[1]+"."+parts[3]]
 		if !ok {
 			return nil, fail(path+"."+item.key, item.line, "unknown_output", "Step "+parts[1]+" does not publish "+parts[3]+".")
+		}
+		if decl.Sensitive || !validJobOutputType(decl.Type) || !envNamePattern.MatchString(item.key) {
+			return nil, fail(path+"."+item.key, item.line, "invalid_output", "Declare a public string, integer, number or boolean using an identifier.")
 		}
 		out = append(out, JobOutput{Name: item.key, FromStep: parts[1], FromOutput: parts[3], Type: decl.Type, Sensitive: decl.Sensitive})
 	}
@@ -682,6 +730,9 @@ func checkStepTree(steps []Step, available map[string]OutputDecl, path string) e
 
 func checkRefs(step Step, available map[string]OutputDecl, path string) error {
 	for _, binding := range bindingsOf(step) {
+		if binding.Job != "" {
+			continue
+		}
 		if _, ok := available[binding.Step+"."+binding.Output]; !ok {
 			return fail(path, step.Line, "unknown_output", "Step "+binding.Step+" does not publish "+binding.Output+" before this step.")
 		}
@@ -800,15 +851,17 @@ func specializeSteps(steps []Step, env exprEnv, path string) ([]Step, error) {
 			steps[i].With = mapped
 		}
 		for key, value := range steps[i].Env {
+			if binding, ok := parseJobBinding(key, value); ok {
+				delete(steps[i].Env, key)
+				steps[i].Bindings = append(steps[i].Bindings, binding)
+				continue
+			}
 			if strings.Contains(value, "${{") && !strings.Contains(value, "steps.") {
 				text, err := interpolate(value, env)
 				if err != nil {
 					return nil, fail(path+".env."+key, steps[i].Line, "expression", err.Error())
 				}
 				steps[i].Env[key] = text
-			}
-			if strings.Contains(value, "steps.") {
-				steps[i].Bindings = append(steps[i].Bindings, bindingsOf(steps[i])...)
 			}
 		}
 		if !steps[i].IfRuntime && steps[i].IfExpr != "" {

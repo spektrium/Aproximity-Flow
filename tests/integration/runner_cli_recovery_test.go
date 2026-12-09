@@ -24,6 +24,7 @@ import (
 	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/config"
 	"aproximity.dev/flow/internal/server"
+	"aproximity.dev/flow/internal/variables"
 )
 
 func TestRunnerProcessRecoversDockerWithoutRepeatingCommand(t *testing.T) {
@@ -41,13 +42,21 @@ jobs:
     steps:
       - run: |
           echo performed >> effects.txt
+          printf 'before restart [%s]\n' "$RECOVERY_TOKEN" >&2
           echo SIDE_EFFECT_$(wc -l < effects.txt)
           sleep 12
+          printf 'after restart [%s]\n' "$RECOVERY_TOKEN" >&2
           echo RECOVERED_$(wc -l < effects.txt)
           echo completed > report.txt
 `)
 	var shift atomic.Int64
 	queue.Now = func() time.Time { return time.Now().Add(time.Duration(shift.Load())) }
+	const recoverySecret = "synthetic-credential-for-runner-replay"
+	projectVariables := &variables.Store{Pool: queue.Pool, Accounts: queue.Accounts, Now: queue.Now, Key: bytes.Repeat([]byte{7}, 32)}
+	if _, err := projectVariables.Create(ctx, actor, project, "RECOVERY_TOKEN", recoverySecret, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	queue.AttemptEnvironment = projectVariables.ForAttempt
 	spool := &logs.Store{Pool: queue.Pool, Accounts: queue.Accounts, Now: queue.Now}
 	root, err := artifacts.OpenDir(t.TempDir())
 	if err != nil {
@@ -59,11 +68,11 @@ jobs:
 	if err := queue.Pool.QueryRow(ctx, `SELECT organization_id FROM projects WHERE id = $1`, project).Scan(&organization); err != nil {
 		t.Fatal(err)
 	}
-	runner, enrollment, _, err := queue.CreateEnrollment(ctx, actor, organization, "persistent", nil, 1, false, "test")
+	runner, enrollment, _, err := queue.CreateEnrollment(ctx, actor, organization, "persistent", nil, 1, true, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{})
+	run, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{Protected: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +223,7 @@ jobs:
 	stopFirst()
 	firstStopped = true
 	shift.Store(int64(engine.HeartbeatTTL + time.Second))
-	restarted := &engine.Store{Pool: queue.Pool, Accounts: queue.Accounts, Now: queue.Now}
+	restarted := &engine.Store{Pool: queue.Pool, Accounts: queue.Accounts, Now: queue.Now, AttemptEnvironment: projectVariables.ForAttempt}
 	current.Store(&backend{newHandler(restarted)})
 	_, secondTrace, stopSecond := process()
 	secondStopped := false
@@ -249,6 +258,9 @@ jobs:
 	if err != nil || len(files) != 2 || files[0].Path != "effects.txt" || files[1].Path != "report.txt" {
 		t.Fatalf("expected both artifacts after restart, got %+v: %v", files, err)
 	}
+	if strings.Contains(output, recoverySecret) || !strings.Contains(output, "before restart [***]") || !strings.Contains(output, "after restart [***]") {
+		t.Fatal("runner log spool did not preserve credential masking across restart")
+	}
 	if !droppedFinish.Load() || !droppedLog.Load() || len(jobs[0].Attempts) != 1 || strings.Count(output, "SIDE_EFFECT_1") != 1 || strings.Count(output, "RECOVERED_1") != 1 {
 		t.Fatalf("attempt history or output duplicated: %+v %q", jobs[0].Attempts, output)
 	}
@@ -260,7 +272,7 @@ jobs:
 	}
 
 	rejectArtifactLimit.Store(true)
-	oversized, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{})
+	oversized, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{Protected: true})
 	if err != nil {
 		t.Fatal(err)
 	}

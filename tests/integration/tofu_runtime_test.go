@@ -18,6 +18,7 @@ import (
 	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/config"
 	"aproximity.dev/flow/internal/server"
+	"aproximity.dev/flow/internal/variables"
 )
 
 func TestOpenTofuLocalStatePlanAndApply(t *testing.T) {
@@ -46,6 +47,9 @@ jobs:
   verify:
     image: ghcr.io/opentofu/opentofu:1.8
     needs: [prepare]
+    secrets: []
+    outputs:
+      fixture: ${{ steps.state.outputs.value }}
     workdir: infra
     timeout: 60
     env:
@@ -86,7 +90,18 @@ jobs:
       - run: |
           test -z "$(tofu state list)"
           echo TOFU_LOCAL_STATE_VERIFIED
+  consume:
+    image: alpine:3.22
+    needs: [verify]
+    steps:
+      - env:
+          FROM_STATE: ${{ needs.verify.outputs.fixture }}
+        run: |
+          test "$FROM_STATE" = test-fixture
+          echo JOB_OUTPUT_VERIFIED
 `)
+	projectVariables := &variables.Store{Pool: queue.Pool, Accounts: queue.Accounts}
+	queue.AttemptEnvironment = projectVariables.ForAttempt
 	root, err := artifacts.OpenDir(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +142,7 @@ jobs:
 						if loaded.Status != "succeeded" {
 							t.Log(chunk.Text)
 						}
-						if strings.Contains(chunk.Text, "TOFU_LOCAL_STATE_VERIFIED") && loaded.Status == "succeeded" {
+						if strings.Contains(chunk.Text, "JOB_OUTPUT_VERIFIED") && loaded.Status == "succeeded" {
 							return true
 						}
 					}

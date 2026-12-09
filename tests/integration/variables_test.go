@@ -103,6 +103,9 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Up(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}

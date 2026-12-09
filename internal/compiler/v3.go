@@ -152,6 +152,11 @@ func compileV3(doc *yaml.Node, source []byte, opts CompileOptions) (Snapshot, er
 	if err := bindNeeds(jobs, stages); err != nil {
 		return Snapshot{}, err
 	}
+	for _, job := range jobs {
+		if err := validateJobBindings(job, job.steps, jobs); err != nil {
+			return Snapshot{}, err
+		}
+	}
 	raw := map[string]*rawJob{}
 	for name, job := range jobs {
 		needs := make([]string, len(job.needs))
@@ -167,6 +172,14 @@ func compileV3(doc *yaml.Node, source []byte, opts CompileOptions) (Snapshot, er
 	snapshot.Warnings = append(snapshot.Warnings, pushWarnings(jobs, triggers)...)
 	snapshot.Stages = stages
 	snapshot.Jobs = orderDrafts(jobs, stages)
+	for _, job := range snapshot.Jobs {
+		for _, filename := range job.Artifacts {
+			if PrivateArtifactPath(job, filename) {
+				return Snapshot{}, fail("jobs."+job.Name+".artifacts.paths", jobs[job.Name].line,
+					"private_artifact", "State and saved plans must remain in the job workspace.")
+			}
+		}
+	}
 	if snapshot.Warnings == nil {
 		snapshot.Warnings = []Warning{}
 	}
@@ -321,13 +334,12 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 	if err := rejectKeys(pairs, path, map[string]struct{}{
 		"name": {}, "description": {}, "stage": {}, "image": {}, "runner": {}, "timeout": {}, "needs": {},
 		"manual": {}, "allow_failure": {}, "env": {}, "steps": {}, "before": {}, "after": {}, "finally": {},
-		"artifacts": {}, "dotenv": {}, "matrix": {}, "if": {}, "shell": {}, "workdir": {}, "outputs": {},
+		"artifacts": {}, "dotenv": {}, "matrix": {}, "if": {}, "shell": {}, "workdir": {}, "outputs": {}, "secrets": {},
 		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {},
 	}, map[string]string{
-		"run":     "Put the command in steps as a run step. A job does not have a second command form.",
-		"secrets": "Reference secrets from a step. The job does not receive every project secret.",
-		"cache":   "Cache restore is not available in this build.",
-		"retry":   "Retry belongs on a step, and only when the module is safe to repeat.",
+		"run":   "Put the command in steps as a run step. A job does not have a second command form.",
+		"cache": "Cache restore is not available in this build.",
+		"retry": "Retry belongs on a step, and only when the module is safe to repeat.",
 	}); err != nil {
 		return nil, err
 	}
@@ -336,6 +348,13 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 		name: name, line: node.Line, language: "3", tags: append([]string{}, inherited.tags...),
 		timeout: inherited.timeout, env: cloneEnv(inherited.env), shell: inherited.shell, workdir: inherited.workdir,
 		finallyTimeout: inherited.finallyT, image: inherited.image,
+	}
+	if item, ok := fields["secrets"]; ok {
+		names, err := decodeSecretNames(item.node, path+".secrets")
+		if err != nil {
+			return nil, err
+		}
+		job.secretScope = &names
 	}
 	if !inherited.setTime && job.timeout == 0 {
 		job.timeout = DefaultTimeout
@@ -372,7 +391,7 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 		}
 	}
 	if item, ok := fields["runner"]; ok {
-		job.tags, err = decodeRunnerTags(item.node, path+".runner")
+		job.tags, job.runnerProtection, err = decodeV3Runner(item.node, path+".runner")
 		if err != nil {
 			return nil, err
 		}
@@ -511,7 +530,40 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 	if err := applyDeployment(job, fields, path); err != nil {
 		return nil, err
 	}
+	if job.secretScope == nil && hasShellSecrets(job.steps) {
+		names := []string{}
+		job.secretScope = &names
+	}
 	return job, nil
+}
+
+func decodeV3Runner(node *yaml.Node, path string) ([]string, string, error) {
+	pairs, err := mapping(node, path)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := rejectKeys(pairs, path, map[string]struct{}{"tags": {}, "protection": {}}, nil); err != nil {
+		return nil, "", err
+	}
+	fields := index(pairs)
+	var tags []string
+	if item, ok := fields["tags"]; ok {
+		tags, err = decodeTags(item.node, path+".tags")
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	var protection string
+	if item, ok := fields["protection"]; ok {
+		protection, err = boundedString(item.node, path+".protection", 12)
+		if err != nil {
+			return nil, "", err
+		}
+		if protection != "ordinary" && protection != "protected" {
+			return nil, "", fail(path+".protection", item.line, "invalid", "Choose ordinary or protected.")
+		}
+	}
+	return tags, protection, nil
 }
 
 func mergeHook(parent, child hookSpec) []Step {

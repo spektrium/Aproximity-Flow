@@ -184,10 +184,10 @@ jobs:
 	if createLabSecret.Code != http.StatusCreated || strings.Contains(createLabSecret.Body.String(), "first lab line") {
 		t.Fatalf("lab secret create %d: %s", createLabSecret.Code, createLabSecret.Body.String())
 	}
-	acquireTyped := func() engine.Grant {
+	acquireTyped := func(token string) engine.Grant {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, "/runner/v1/acquire", nil)
-		req.Header.Set("Authorization", "Bearer "+plainCredential)
+		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set(engine.SecretCapabilityHeader, "1")
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
@@ -206,11 +206,10 @@ jobs:
 		t.Fatalf("ordinary verified run: %+v %v", lab, err)
 	}
 	legacyGrant, err := queue.Acquire(ctx, plainCredential)
-	if err != nil || legacyGrant == nil || legacyGrant.PipelineID != lab.ID ||
-		legacyGrant.Env["TF_VAR_lab_key"] != "" || len(legacyGrant.SecretFiles) != 0 {
-		t.Fatal("legacy runner received a new secret delivery type")
+	if err != nil || legacyGrant != nil {
+		t.Fatal("legacy runner was assigned a job requiring typed credentials")
 	}
-	labGrant := acquireTyped()
+	labGrant := acquireTyped(plainCredential)
 	if !labGrant.TypedSecrets || labGrant.PipelineID != lab.ID || labGrant.SecretFiles["TF_VAR_lab_key"] != fileValue ||
 		labGrant.Env["TF_VAR_lab_key"] != "" || labGrant.Secrets["TOKEN"] != "" {
 		t.Fatal("ordinary verified grant failed policy or changed file bytes")
@@ -222,7 +221,7 @@ jobs:
 	if untrusted.Code != http.StatusCreated {
 		t.Fatalf("untrusted run: %d", untrusted.Code)
 	}
-	untrustedGrant := acquireTyped()
+	untrustedGrant := acquireTyped(plainCredential)
 	if len(untrustedGrant.SecretFiles) != 0 || len(untrustedGrant.Secrets) != 0 {
 		t.Fatal("unverified launch received project secrets")
 	}
@@ -330,9 +329,9 @@ jobs:
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant, err := queue.Acquire(ctx, trustedCredential)
-	if err != nil || grant == nil || grant.PipelineID != mainID || !grant.UseDocker || grant.Env["TOKEN"] != "supersecretvalue" {
-		t.Fatalf("trusted grant %+v %v", grant, err)
+	grant := acquireTyped(trustedCredential)
+	if grant.PipelineID != mainID || !grant.UseDocker || grant.Secrets["TOKEN"] != "supersecretvalue" {
+		t.Fatal("typed protected grant did not receive its authorized secret and Docker capability")
 	}
 	if err := queue.Finish(ctx, trustedCredential, grant.AttemptID, grant.FencingEpoch, "canceled"); err != nil {
 		t.Fatal(err)

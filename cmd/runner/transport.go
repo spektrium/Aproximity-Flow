@@ -28,7 +28,7 @@ type protocol struct {
 	token        string
 	session      uuid.UUID
 	http         *http.Client
-	advertiseABI atomic.Bool
+	advertiseABI atomic.Int32
 }
 
 func newProtocol(cfg configFile) (*protocol, error) {

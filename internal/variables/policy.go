@@ -13,6 +13,7 @@ type Policy struct {
 	ProtectedRefsOnly    bool        `json:"protected_refs_only"`
 	ProtectedRunnersOnly bool        `json:"protected_runners_only"`
 	Environments         []uuid.UUID `json:"environments"`
+	Sources              []string    `json:"sources,omitempty"`
 }
 
 func defaultPolicy() Policy {
@@ -24,6 +25,7 @@ type PolicyPatch struct {
 	ProtectedRefsOnly    *bool        `json:"protected_refs_only"`
 	ProtectedRunnersOnly *bool        `json:"protected_runners_only"`
 	Environments         *[]uuid.UUID `json:"environments"`
+	Sources              *[]string    `json:"sources"`
 }
 
 func (p PolicyPatch) apply(policy Policy) Policy {
@@ -36,19 +38,24 @@ func (p PolicyPatch) apply(policy Policy) Policy {
 	if p.Environments != nil {
 		policy.Environments = *p.Environments
 	}
+	if p.Sources != nil {
+		policy.Sources = *p.Sources
+	}
 	return policy
 }
 
 type jobAccess struct {
 	refProtected, runnerProtected bool
-	trustReason                   string
+	trustReason, source           string
 	environment                   uuid.UUID
 }
 
 func (p Policy) denial(job jobAccess) string {
 	switch {
-	case !job.refProtected && job.trustReason != "ref_not_protected":
+	case job.source == "pull_request" || job.trustReason == "pull_request" || !job.refProtected && job.trustReason != "ref_not_protected":
 		return "the launch source is not verified for secret delivery"
+	case len(p.Sources) > 0 && !slices.Contains(p.Sources, job.source):
+		return "the secret is unavailable for this launch source"
 	case p.ProtectedRefsOnly && !job.refProtected:
 		return "the secret requires a protected ref"
 	case p.ProtectedRunnersOnly && !job.runnerProtected:
@@ -61,6 +68,13 @@ func (p Policy) denial(job jobAccess) string {
 }
 
 func validatePolicy(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, policy Policy) error {
+	seen := map[string]bool{}
+	for _, source := range policy.Sources {
+		if !slices.Contains([]string{"manual", "webhook", "schedule", "rerun", "rollback"}, source) || seen[source] {
+			return ErrInvalid
+		}
+		seen[source] = true
+	}
 	if len(policy.Environments) > 50 {
 		return ErrInvalid
 	}

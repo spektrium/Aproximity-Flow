@@ -74,6 +74,9 @@ func (s *Store) create(ctx context.Context, actor, projectID uuid.UUID, name, va
 			policy.Environments = []uuid.UUID{}
 		}
 	}
+	if policy.Sources == nil {
+		policy.Sources = []string{}
+	}
 	item := Variable{ID: uuid.New(), Name: name, Description: description, HasValue: true, Protected: protected, UpdatedAt: s.now(), Kind: "variable", Delivery: delivery}
 	if protected {
 		item.Kind = "secret"
@@ -99,9 +102,9 @@ func (s *Store) create(ctx context.Context, actor, projectID uuid.UUID, name, va
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO variables (id, project_id, name, value, ciphertext, key_id, is_secret, created_by, created_at, updated_at, description,
-				protected_refs_only, protected_runners_only, allowed_environments, delivery)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11, $12, $13, $14)`,
-			item.ID, projectID, name, stored, sealed, kid, protected, actor, item.UpdatedAt, description, policy.ProtectedRefsOnly, policy.ProtectedRunnersOnly, policy.Environments, delivery)
+				protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources, requires_typed)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			item.ID, projectID, name, stored, sealed, kid, protected, actor, item.UpdatedAt, description, policy.ProtectedRefsOnly, policy.ProtectedRunnersOnly, policy.Environments, delivery, policy.Sources, protected && strings.ContainsAny(value, "\r\n"))
 		if err != nil {
 			return writeError(err)
 		}
@@ -117,7 +120,7 @@ func (s *Store) List(ctx context.Context, actor, projectID uuid.UUID) ([]Variabl
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id, name, description, CASE WHEN is_secret THEN '' ELSE value END,
-			(ciphertext IS NOT NULL OR value <> ''), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery
+			(ciphertext IS NOT NULL OR value <> ''), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources
 		FROM variables WHERE project_id = $1 ORDER BY name`, projectID)
 	if err != nil {
 		return nil, err
@@ -150,6 +153,7 @@ func (s *Store) update(ctx context.Context, actor, projectID, id uuid.UUID, name
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		var refs, runners *bool
 		var environments *[]uuid.UUID
+		var sources *[]string
 		if patch != nil {
 			secret, err := lockValueForChange(ctx, tx, projectID, id)
 			if err != nil {
@@ -158,20 +162,18 @@ func (s *Store) update(ctx context.Context, actor, projectID, id uuid.UUID, name
 			if !secret {
 				return ErrInvalid
 			}
-			refs, runners, environments = patch.ProtectedRefsOnly, patch.ProtectedRunnersOnly, patch.Environments
-			if environments != nil {
-				if err := validatePolicy(ctx, tx, projectID, Policy{Environments: *environments}); err != nil {
-					return err
-				}
+			refs, runners, environments, sources = patch.ProtectedRefsOnly, patch.ProtectedRunnersOnly, patch.Environments, patch.Sources
+			if err := validatePolicy(ctx, tx, projectID, patch.apply(defaultPolicy())); err != nil {
+				return err
 			}
 		}
 		row := tx.QueryRow(ctx, `
 			UPDATE variables SET name = COALESCE($3, name), description = COALESCE($4, description), updated_at = $5,
 				protected_refs_only = COALESCE($6, protected_refs_only), protected_runners_only = COALESCE($7, protected_runners_only),
-				allowed_environments = COALESCE($8, allowed_environments)
+				allowed_environments = COALESCE($8, allowed_environments), allowed_sources = COALESCE($9, allowed_sources)
 			WHERE project_id = $1 AND id = $2
 			RETURNING id, name, description, CASE WHEN is_secret THEN '' ELSE value END,
-				(ciphertext IS NOT NULL OR value <> ''), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery`, projectID, id, name, description, s.now(), refs, runners, environments)
+				(ciphertext IS NOT NULL OR value <> ''), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources`, projectID, id, name, description, s.now(), refs, runners, environments, sources)
 		if err := scanVariable(row, &item); err != nil {
 			return writeError(err)
 		}
@@ -200,10 +202,10 @@ func (s *Store) ReplaceValue(ctx context.Context, actor, projectID, id uuid.UUID
 			return err
 		}
 		row := tx.QueryRow(ctx, `
-			UPDATE variables SET value = $3, ciphertext = $4, key_id = $5, updated_at = $6
+			UPDATE variables SET value = $3, ciphertext = $4, key_id = $5, updated_at = $6, requires_typed = $7
 			WHERE project_id = $1 AND id = $2
 			RETURNING id, name, description, CASE WHEN is_secret THEN '' ELSE value END,
-				(ciphertext IS NOT NULL OR value <> ''), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery`, projectID, id, stored, sealed, kid, s.now())
+				(ciphertext IS NOT NULL OR value <> ''), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources`, projectID, id, stored, sealed, kid, s.now(), protected && strings.ContainsAny(value, "\r\n"))
 		if err := scanVariable(row, &item); err != nil {
 			return writeError(err)
 		}
@@ -215,7 +217,7 @@ func (s *Store) ReplaceValue(ctx context.Context, actor, projectID, id uuid.UUID
 func scanVariable(row pgx.Row, item *Variable) error {
 	var policy Policy
 	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Value, &item.HasValue, &item.Protected, &item.UpdatedAt,
-		&policy.ProtectedRefsOnly, &policy.ProtectedRunnersOnly, &policy.Environments, &item.Delivery)
+		&policy.ProtectedRefsOnly, &policy.ProtectedRunnersOnly, &policy.Environments, &item.Delivery, &policy.Sources)
 	item.Kind = "variable"
 	if item.Protected {
 		item.Kind = "secret"
@@ -313,9 +315,9 @@ func (s *Store) ForJob(ctx context.Context, jobID uuid.UUID) (map[string]string,
 	var projectID uuid.UUID
 	var access jobAccess
 	err := s.Pool.QueryRow(ctx, `
-		SELECT pr.project_id, j.protected, j.protected, pr.trust_reason
+		SELECT pr.project_id, j.protected, j.protected, pr.trust_reason, pr.trigger_source
 		FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id
-		WHERE j.id = $1`, jobID).Scan(&projectID, &access.refProtected, &access.runnerProtected, &access.trustReason)
+		WHERE j.id = $1`, jobID).Scan(&projectID, &access.refProtected, &access.runnerProtected, &access.trustReason, &access.source)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +331,7 @@ func (s *Store) ForAttempt(ctx context.Context, attemptID uuid.UUID, typed bool)
 	var access jobAccess
 	var createdAt time.Time
 	err := s.Pool.QueryRow(ctx, `
-		SELECT pr.project_id, pr.protected, r.protected, pr.trust_reason, coalesce(e.id, '00000000-0000-0000-0000-000000000000'::uuid), a.created_at
+		SELECT pr.project_id, pr.protected, r.protected, pr.trust_reason, pr.trigger_source, coalesce(e.id, '00000000-0000-0000-0000-000000000000'::uuid), a.created_at
 		FROM job_attempts a
 		JOIN leases l ON l.attempt_id = a.id AND l.released_at IS NULL
 		JOIN runners r ON r.id = l.runner_id
@@ -338,7 +340,7 @@ func (s *Store) ForAttempt(ctx context.Context, attemptID uuid.UUID, typed bool)
 		LEFT JOIN job_gates g ON g.job_id = j.id
 		LEFT JOIN environments e ON e.id = g.environment_id AND e.project_id = pr.project_id AND e.archived_at IS NULL
 		WHERE a.id = $1 AND a.status IN ('leased', 'running') AND l.expires_at > $2 AND r.status <> 'revoked'`,
-		attemptID, s.now()).Scan(&projectID, &access.refProtected, &access.runnerProtected, &access.trustReason, &access.environment, &createdAt)
+		attemptID, s.now()).Scan(&projectID, &access.refProtected, &access.runnerProtected, &access.trustReason, &access.source, &access.environment, &createdAt)
 	if err != nil {
 		return Resolved{}, err
 	}
@@ -347,17 +349,7 @@ func (s *Store) ForAttempt(ctx context.Context, attemptID uuid.UUID, typed bool)
 
 // Redact removes protected values of the attempt's project from a log chunk.
 func (s *Store) Redact(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
-	var projectID uuid.UUID
-	err := s.Pool.QueryRow(ctx, `
-		SELECT pr.project_id
-		FROM job_attempts a
-		JOIN job_runs j ON j.id = a.job_id
-		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
-		WHERE a.id = $1`, attemptID).Scan(&projectID)
-	if err != nil {
-		return nil, err
-	}
-	secrets, err := s.secrets(ctx, projectID)
+	secrets, err := s.ProjectLogMasks(ctx, s.Pool, attemptID)
 	if err != nil {
 		return nil, err
 	}
@@ -382,6 +374,26 @@ func (s *Store) Redact(ctx context.Context, attemptID uuid.UUID, payload []byte)
 	return out.Bytes(), nil
 }
 
+type maskQuery interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// ProjectLogMasks reads the project masks on the caller's connection or transaction.
+func (s *Store) ProjectLogMasks(ctx context.Context, q maskQuery, attemptID uuid.UUID) ([]string, error) {
+	var projectID uuid.UUID
+	err := q.QueryRow(ctx, `
+		SELECT pr.project_id
+		FROM job_attempts a
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		WHERE a.id = $1`, attemptID).Scan(&projectID)
+	if err != nil {
+		return nil, err
+	}
+	return s.secrets(ctx, q, projectID)
+}
+
 // Resolved separates ordinary environment values from encrypted credentials.
 type Resolved struct {
 	Env     map[string]string
@@ -392,7 +404,7 @@ type Resolved struct {
 
 func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access jobAccess, typed bool, createdAt time.Time) (Resolved, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT name, value, ciphertext, is_secret, protected_refs_only, protected_runners_only, allowed_environments, delivery
+		SELECT name, value, ciphertext, is_secret, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources
 		FROM variables WHERE project_id = $1 AND (NOT is_secret OR created_at <= $2) ORDER BY name FOR SHARE`,
 		projectID, createdAt)
 	if err != nil {
@@ -405,7 +417,7 @@ func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access job
 		var blob []byte
 		var secret bool
 		var policy Policy
-		if err := rows.Scan(&name, &value, &blob, &secret, &policy.ProtectedRefsOnly, &policy.ProtectedRunnersOnly, &policy.Environments, &delivery); err != nil {
+		if err := rows.Scan(&name, &value, &blob, &secret, &policy.ProtectedRefsOnly, &policy.ProtectedRunnersOnly, &policy.Environments, &delivery, &policy.Sources); err != nil {
 			return Resolved{}, err
 		}
 		if !secret {
@@ -418,7 +430,7 @@ func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access job
 			}
 			continue
 		}
-		if !typed && (delivery != "env" || !policy.ProtectedRefsOnly || !policy.ProtectedRunnersOnly || len(policy.Environments) > 0) {
+		if !typed && (delivery != "env" || !policy.ProtectedRefsOnly || !policy.ProtectedRunnersOnly || len(policy.Environments) > 0 || len(policy.Sources) > 0) {
 			continue
 		}
 		plain, err := open(s.Key, blob)
@@ -440,8 +452,8 @@ func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access job
 	return out, rows.Err()
 }
 
-func (s *Store) secrets(ctx context.Context, projectID uuid.UUID) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT ciphertext FROM variables WHERE project_id = $1 AND is_secret`, projectID)
+func (s *Store) secrets(ctx context.Context, q maskQuery, projectID uuid.UUID) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT ciphertext FROM variables WHERE project_id = $1 AND is_secret`, projectID)
 	if err != nil {
 		return nil, err
 	}

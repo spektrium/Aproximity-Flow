@@ -837,6 +837,9 @@ func declared(compiled []byte, job, path string) bool {
 		if item.Name != job {
 			continue
 		}
+		if compiler.PrivateArtifactPath(item, path) {
+			return false
+		}
 		for _, declared := range item.Artifacts {
 			if declared == path {
 				return true

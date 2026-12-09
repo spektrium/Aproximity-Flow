@@ -46,7 +46,7 @@ func (s *Store) queueReasons(ctx context.Context, q queryer, runID uuid.UUID) (m
 	now := s.now()
 	rows, err := q.Query(ctx, `SELECT j.id,
 		CASE WHEN count(r.id) = 0 THEN 'no_matching_runner'
-			WHEN j.protected AND NOT bool_or(r.protected) THEN 'protected_runner_required'
+			WHEN j.protected AND NOT bool_or(r.protected) AND NOT bool_or(r.is_eligible) THEN 'protected_runner_required'
 			WHEN NOT coalesce(bool_or(r.is_eligible),false) THEN 'no_matching_runner'
 			WHEN NOT coalesce(bool_or(r.is_matching),false) THEN 'runner_capability_required'
 			WHEN NOT coalesce(bool_or(r.is_matching AND r.is_online),false) THEN 'runners_offline'
@@ -59,14 +59,14 @@ func (s *Store) queueReasons(ctx context.Context, q queryer, runID uuid.UUID) (m
 	LEFT JOIN LATERAL (
 		SELECT worker.id, worker.protected, worker.status, eligible.match AS is_eligible,
 			(eligible.match `+runnerModuleMatch("worker.module_abi")+
-		runnerServiceMatch("j", "worker.service_abi")+`) AS is_matching,
+		runnerServiceMatch("j", "worker.service_abi")+runnerCredentialMatch("j", "worker.module_abi", "(worker.module_abi >= 2)", "false")+`) AS is_matching,
 			(worker.status IN ('online','paused') AND (worker.protocol_floor = 1 OR (worker.session_id IS NOT NULL AND worker.last_heartbeat > $3))) AS is_online,
 			(worker.draining OR worker.session_draining) AS is_draining, coalesce(worker.executor_healthy,true) AS is_healthy,
 			(SELECT count(*) FROM leases l WHERE l.runner_id = worker.id AND l.released_at IS NULL AND l.expires_at > $2)
 				< CASE WHEN worker.protocol_floor >= 2 THEN 1 ELSE worker.concurrency END AS has_slot
 		FROM runners worker
 		CROSS JOIN LATERAL (
-			SELECT worker.protected = j.protected `+runnerJobMatch("j", "pr", "ARRAY(SELECT jsonb_array_elements_text(worker.tags))", "worker.protected")+` AS match
+			SELECT true `+runnerProtectionMatch("j", "ARRAY(SELECT jsonb_array_elements_text(worker.tags))", "worker.protected")+runnerJobMatch("j", "pr", "ARRAY(SELECT jsonb_array_elements_text(worker.tags))", "worker.protected")+` AS match
 		) eligible
 		WHERE worker.organization_id = project.organization_id AND worker.status <> 'revoked' AND worker.archived_at IS NULL
 	) r ON true WHERE j.pipeline_id = $1 AND j.status = 'queued' GROUP BY j.id, j.protected`, runID, now, now.Add(-s.heartbeatFor()))

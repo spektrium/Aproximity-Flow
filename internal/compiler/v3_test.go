@@ -436,3 +436,42 @@ func valueString(value any) string {
 	}
 	return ""
 }
+
+func TestJobOutputContractsRejectSensitiveAndUndeclaredDependencies(t *testing.T) {
+	for _, tc := range []struct {
+		name, dependency, declaration, want string
+	}{
+		{"missing-needs", "", "{}", "unknown_output"},
+		{"sensitive", "    needs: [producer]\n", "{sensitive: true}", "invalid_output"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := "version: 3\ndefaults: {image: alpine:3.22}\njobs:\n" +
+				"  producer:\n    outputs: {result: '${{ steps.producer-step.outputs.value }}'}\n    steps:\n" +
+				"      - id: producer-step\n        run: echo example\n        outputs: {value: " + tc.declaration + "}\n" +
+				"  consumer:\n" + tc.dependency + "    steps:\n" +
+				"      - env: {RESULT: '${{ needs.producer.outputs.result }}'}\n        run: echo example\n"
+			_, err := Compile([]byte(source))
+			invalid, ok := err.(*Invalid)
+			if !ok || len(invalid.Failures) == 0 || invalid.Failures[0].Code != tc.want {
+				t.Fatalf("expected %s, got %+v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestPlanArtifactWithCustomNameIsPrivate(t *testing.T) {
+	_, err := Compile([]byte(`version: 3
+jobs:
+  plan:
+    image: alpine:3.22
+    workdir: infra
+    artifacts: {paths: [infra/saved.bin]}
+    steps:
+      - uses: tofu.plan@1
+        with: {out: saved.bin}
+`))
+	invalid, ok := err.(*Invalid)
+	if !ok || len(invalid.Failures) == 0 || invalid.Failures[0].Code != "private_artifact" {
+		t.Fatalf("expected a private artifact error, got %+v", err)
+	}
+}
