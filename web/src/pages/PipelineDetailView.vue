@@ -279,7 +279,10 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
       </div>
       <SkeletonBlock v-if="!run && !missing && !loadError" />
       <template v-if="run">
-        <p v-if="run.path_filter_warning" class="caption">
+        <p
+          v-if="run.path_filter_warning"
+          class="caption"
+        >
           {{ t(`engine.pathFilters.${run.path_filter_warning}`) }}
         </p>
         <header class="pipeline-header">
@@ -396,10 +399,16 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
             </div>
           </div>
         </header>
-        <details v-if="run.inputs?.length" class="run-inputs">
+        <details
+          v-if="run.inputs?.length"
+          class="run-inputs"
+        >
           <summary>{{ t('engine.runInputs') }}</summary>
           <dl>
-            <template v-for="input in run.inputs" :key="input.name">
+            <template
+              v-for="input in run.inputs"
+              :key="input.name"
+            >
               <dt>{{ input.label || input.name }}</dt>
               <dd>{{ JSON.stringify(input.value) }}</dd>
             </template>
