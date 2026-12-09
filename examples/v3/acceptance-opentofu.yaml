@@ -2,28 +2,29 @@
 # plan_checksum is steps.<id>.outputs.checksum in the same job.
 # A later job cannot read that output, so the environment gate covers plan and apply together.
 # Approval is the environment policy, not a YAML key. apply is not retried automatically.
-# This file compiles. It was not executed against a state backend.
+# Provide an infra/ directory with a state backend and provider configuration.
+# Keep saved plans inside the attempt workspace.
 version: 3
 name: opentofu
+defaults:
+  image: ghcr.io/opentofu/opentofu:1.8
+  workdir: infra
 jobs:
   change:
-    image: alpine:3.22
     environment: production
     concurrency: production
     steps:
+      - name: Initialize
+        uses: tofu.init@1
       - name: Validate
         uses: tofu.validate@1
-        with:
-          directory: infra
       - id: plan
         name: Plan
         uses: tofu.plan@1
         with:
-          directory: infra
-          out: infra/plan.tfplan
+          out: plan.tfplan
       - name: Apply
         uses: tofu.apply@1
         with:
-          directory: infra
-          plan: infra/plan.tfplan
+          plan: plan.tfplan
           plan_checksum: ${{ steps.plan.outputs.checksum }}

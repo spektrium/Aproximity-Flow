@@ -1,11 +1,6 @@
-# OpenTofu plan and apply.
-#
-# tofu is invoked as an ordinary command. There is no OpenTofu keyword.
-# Apply is a blocking manual gate. Credentials and the backend live in
-# protected project variables and in the repository, not in this file.
-# The current job network is disabled, so this document passes CI Lint and
-# is not an apply performed by this build.
-
+# The approved job plans and applies the same saved plan in its own workspace.
+# Use an image with OpenTofu and sh. The runner needs access to your provider
+# and state backend. Supply credentials through project secrets.
 version: 2
 id: opentofu
 name: OpenTofu
@@ -19,34 +14,21 @@ jobs:
     runner:
       tags: [docker]
     timeout: 30m
-    run: |
-      tofu init -input=false
-      tofu validate
-
-  plan:
-    name: Plan
-    image: ghcr.io/opentofu/opentofu:1.8
-    runner:
-      tags: [docker]
-    timeout: 1h
-    needs: [validate]
-    artifacts:
-      paths:
-        - plan.bin
-    run: |
-      tofu init -input=false
-      tofu plan -input=false -out=plan.bin
+    run:
+      - tofu init -input=false
+      - tofu validate
 
   apply:
-    name: Apply
+    name: Plan and apply
     image: ghcr.io/opentofu/opentofu:1.8
     runner:
       tags: [docker]
     timeout: 2h
-    needs: [plan]
+    needs: [validate]
     manual:
       blocking: true
-      confirmation: "Apply the OpenTofu plan?"
+      confirmation: "Create and apply an OpenTofu plan in this job?"
     run: |
       tofu init -input=false
+      tofu plan -input=false -out=plan.bin
       tofu apply -input=false plan.bin

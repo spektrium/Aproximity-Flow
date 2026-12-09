@@ -6,7 +6,8 @@ import AppDrawer from './AppDrawer.vue'
 import FormField from './FormField.vue'
 import { APIClientError } from '../api/client'
 import { apiCode } from '../api/identity'
-import { createVariable, replaceVariableValue, updateVariable, type ProjectVariable, type VariableMetadata } from '../api/variables'
+import { listEnvironments, type Environment } from '../api/deployments'
+import { createVariable, replaceVariableValue, updateVariable, type ProjectVariable, type SecretDelivery, type VariableMetadata } from '../api/variables'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
@@ -26,6 +27,22 @@ const session = useSessionStore()
 const name = ref('')
 const description = ref('')
 const value = ref('')
+const delivery = ref<SecretDelivery>('env')
+const refsOnly = ref(true)
+const runnersOnly = ref(true)
+const selectedEnvironments = ref<string[]>([])
+const environments = ref<Environment[]>([])
+const environmentStatus = ref<'loading' | 'ready' | 'unavailable'>('unavailable')
+const policy = computed(() => ({
+  protected_refs_only: refsOnly.value,
+  protected_runners_only: runnersOnly.value,
+  environments: [...selectedEnvironments.value].sort(),
+}))
+const policyChanged = computed(() => props.secret && (
+  refsOnly.value !== (props.item?.policy?.protected_refs_only ?? true) ||
+  runnersOnly.value !== (props.item?.policy?.protected_runners_only ?? true) ||
+  policy.value.environments.join(',') !== [...(props.item?.policy?.environments ?? [])].sort().join(',')
+))
 const pending = ref(false)
 const error = ref('')
 const discarding = ref(false)
@@ -37,16 +54,18 @@ const editingMetadata = computed(() => props.mode === 'create' || props.mode ===
 const editingValue = computed(() => props.mode === 'create' || props.mode === 'replace')
 const originalValue = computed(() => props.mode === 'replace' && !props.secret ? props.item?.value ?? '' : '')
 const dirty = computed(() => name.value !== (props.item?.name ?? '') ||
-  description.value !== (props.item?.description ?? '') || value.value !== originalValue.value)
+  description.value !== (props.item?.description ?? '') || value.value !== originalValue.value || policyChanged.value ||
+  delivery.value !== (props.item?.delivery ?? 'env'))
 
 const normalized = (text: string) => text.replace(/\r\n?/g, '\n')
 const displayValue = computed(() => normalized(value.value))
 const characters = computed(() => Array.from(value.value).length)
 const lines = computed(() => value.value === '' ? 0 : displayValue.value.split('\n').length)
 const bytes = (text: string) => new TextEncoder().encode(text).length
-const limits = computed(() => t(props.secret ? 'variables.secretLimits' : 'variables.plainLimits'))
+const maxBytes = computed(() => !props.secret ? 4096 : delivery.value === 'file' ? 65536 : 16384)
+const limits = computed(() => t(!props.secret ? 'variables.plainLimits' : delivery.value === 'file' ? 'variables.fileLimits' : 'variables.secretLimits'))
 
-watch(() => props.open, (open) => {
+watch(() => props.open, (open, _previous, onCleanup) => {
   if (!open) {
     value.value = ''
     return
@@ -54,6 +73,27 @@ watch(() => props.open, (open) => {
   name.value = props.item?.name ?? ''
   description.value = props.item?.description ?? ''
   value.value = originalValue.value
+  delivery.value = props.item?.delivery ?? 'env'
+  refsOnly.value = props.item?.policy?.protected_refs_only ?? true
+  runnersOnly.value = props.item?.policy?.protected_runners_only ?? true
+  selectedEnvironments.value = [...(props.item?.policy?.environments ?? [])]
+  environments.value = []
+  if (props.secret && editingMetadata.value) {
+    let current = true
+    onCleanup(() => { current = false })
+    environmentStatus.value = 'loading'
+    void listEnvironments(props.projectId).then(result => {
+      if (!current) return
+      if (result.status === 200) {
+        environments.value = result.body.items.filter(item => !item.archived || selectedEnvironments.value.includes(item.id))
+        environmentStatus.value = 'ready'
+      } else {
+        environmentStatus.value = 'unavailable'
+      }
+    }).catch(() => {
+      if (current) environmentStatus.value = 'unavailable'
+    })
+  }
   error.value = ''
   discarding.value = false
   lastFocused = null
@@ -113,12 +153,16 @@ async function continueEditing() {
 async function save() {
   if (viewOnly.value || pending.value || discarding.value || !dirty.value) return
   error.value = ''
+  if (editingMetadata.value && (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name.value) || name.value.startsWith('AFLOW_'))) {
+    error.value = t('variables.nameRule')
+    return
+  }
   if (editingMetadata.value && bytes(description.value) > 1024) {
     error.value = t('variables.descriptionLimit')
     return
   }
-  if (editingValue.value && (value.value.includes('\0') || bytes(value.value) > 4096 ||
-    bytes(value.value) < (props.secret ? 8 : 1) || (props.secret && /[\r\n]/.test(value.value)))) {
+  if (editingValue.value && (value.value.includes('\0') || bytes(value.value) > maxBytes.value ||
+    bytes(value.value) < (props.secret ? 8 : 1))) {
     error.value = limits.value
     return
   }
@@ -128,11 +172,18 @@ async function save() {
     const data = { name: name.value, description: description.value }
     let result
     if (props.mode === 'create') {
-      result = await createVariable(session.csrf, projectId, { ...data, value: value.value, protected: props.secret })
+      result = await createVariable(session.csrf, projectId, {
+        ...data,
+        value: value.value,
+        kind: props.secret ? 'secret' : 'variable',
+        delivery: delivery.value,
+        ...(props.secret ? { policy: policy.value } : {}),
+      })
     } else if (props.item && props.mode === 'edit') {
       const changes: Partial<VariableMetadata> = {}
       if (data.name !== props.item.name) changes.name = data.name
       if (data.description !== props.item.description) changes.description = data.description
+      if (policyChanged.value) changes.policy = policy.value
       result = await updateVariable(session.csrf, projectId, props.item.id, changes)
     } else if (props.item) {
       result = await replaceVariableValue(session.csrf, projectId, props.item.id, value.value)
@@ -182,7 +233,7 @@ async function save() {
                   id="variable-editor-name"
                   v-model="name"
                   required
-                  pattern="[A-Z_][A-Z0-9_]{0,63}"
+                  pattern="[A-Za-z_][A-Za-z0-9_]{0,63}"
                   autocomplete="off"
                   spellcheck="false"
                 >
@@ -196,6 +247,79 @@ async function save() {
                   v-model="description"
                 >
               </FormField>
+            </template>
+            <template v-if="secret && editingMetadata">
+              <FormField
+                v-if="mode === 'create'"
+                :label="t('variables.type')"
+                name="variable-editor-delivery"
+              >
+                <select
+                  id="variable-editor-delivery"
+                  v-model="delivery"
+                >
+                  <option value="env">
+                    {{ t('variables.deliveryEnv') }}
+                  </option>
+                  <option value="file">
+                    {{ t('variables.deliveryFile') }}
+                  </option>
+                </select>
+              </FormField>
+              <label class="variable-policy-option">
+                <input
+                  v-model="refsOnly"
+                  type="checkbox"
+                >
+                {{ t('variables.protectedRefs') }}
+              </label>
+              <label class="variable-policy-option">
+                <input
+                  v-model="runnersOnly"
+                  type="checkbox"
+                >
+                {{ t('variables.protectedRunners') }}
+              </label>
+              <p
+                v-if="!refsOnly || !runnersOnly"
+                class="summary variable-value-hint"
+              >
+                {{ t('variables.labWarning') }}
+              </p>
+              <FormField
+                v-if="environmentStatus === 'ready' && (environments.length || selectedEnvironments.length)"
+                :label="t('variables.environment')"
+                name="variable-editor-environments"
+              >
+                <select
+                  id="variable-editor-environments"
+                  v-model="selectedEnvironments"
+                  multiple
+                  :aria-describedby="'variable-editor-environment-hint'"
+                >
+                  <option
+                    v-for="environment in environments"
+                    :key="environment.id"
+                    :value="environment.id"
+                  >
+                    {{ environment.name }}
+                  </option>
+                  <option
+                    v-for="id in selectedEnvironments.filter(id => !environments.some(environment => environment.id === id))"
+                    :key="id"
+                    :value="id"
+                  >
+                    {{ id }}
+                  </option>
+                </select>
+              </FormField>
+              <p
+                v-if="environmentStatus !== 'ready' || environments.length || selectedEnvironments.length"
+                id="variable-editor-environment-hint"
+                class="summary variable-value-hint"
+              >
+                {{ environmentStatus === 'ready' ? t('variables.environmentHint') : t(environmentStatus === 'loading' ? 'variables.environmentLoading' : 'variables.environmentUnavailable') }}
+              </p>
             </template>
             <template v-if="editingValue">
               <FormField
@@ -223,11 +347,15 @@ async function save() {
             </template>
             <dl class="variable-metadata">
               <dt>{{ t('variables.type') }}</dt>
-              <dd>{{ t('variables.typeVariable') }}</dd>
+              <dd>{{ t(!secret ? 'variables.typeVariable' : delivery === 'file' ? 'variables.deliveryFile' : 'variables.deliveryEnv') }}</dd>
               <dt>{{ t('variables.environment') }}</dt>
-              <dd>{{ t('variables.allEnvironments') }}</dd>
+              <dd>{{ selectedEnvironments.length ? t('variables.environmentCount', { count: selectedEnvironments.length }) : t('variables.allEnvironments') }}</dd>
               <dt>{{ t('variables.access') }}</dt>
-              <dd>{{ t(secret ? 'variables.protectedAccess' : 'variables.allJobs') }}</dd>
+              <dd>{{ t(!secret ? 'variables.allJobs' : refsOnly && runnersOnly ? 'variables.protectedAccess' : refsOnly ? 'variables.protectedRefs' : runnersOnly ? 'variables.protectedRunners' : 'variables.verifiedRuns') }}</dd>
+              <template v-if="secret && name">
+                <dt>{{ t('variables.usage') }}</dt>
+                <dd><code>{{ '$' + name }}</code></dd>
+              </template>
               <template v-if="item">
                 <dt>{{ t('variables.updated') }}</dt>
                 <dd>{{ new Date(item.updated_at).toLocaleString(locale) }}</dd>
@@ -339,6 +467,12 @@ async function save() {
   gap: 12px;
   padding: 0;
   border: 0;
+}
+
+.variable-policy-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .variable-editor textarea { resize: vertical; }

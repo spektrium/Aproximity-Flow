@@ -1,5 +1,13 @@
 import { getJSON, sendJSON } from './client'
 
+export interface SecretPolicy {
+  protected_refs_only: boolean
+  protected_runners_only: boolean
+  environments: string[]
+}
+
+export type SecretDelivery = 'env' | 'file'
+
 export interface ProjectVariable {
   id: string
   name: string
@@ -7,16 +15,19 @@ export interface ProjectVariable {
   has_value: boolean
   value?: string
   protected: boolean
+  kind?: 'variable' | 'secret'
+  delivery?: SecretDelivery
+  policy?: SecretPolicy
   updated_at: string
 }
 
-export type VariableMetadata = Pick<ProjectVariable, 'name' | 'description'>
+export type VariableMetadata = Pick<ProjectVariable, 'name' | 'description' | 'policy'>
 
 export function listVariables(projectID: string) {
   return getJSON<{ items: ProjectVariable[] }>(`/api/v1/projects/${projectID}/variables`)
 }
 
-export function createVariable(csrf: string, projectID: string, data: VariableMetadata & { value: string; protected: boolean }) {
+export function createVariable(csrf: string, projectID: string, data: VariableMetadata & { value: string; protected?: boolean; kind?: ProjectVariable['kind']; delivery?: SecretDelivery }) {
   return sendJSON<ProjectVariable>(`/api/v1/projects/${projectID}/variables`, 'POST', data, csrf)
 }
 
