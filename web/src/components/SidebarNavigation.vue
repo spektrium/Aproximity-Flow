@@ -90,6 +90,7 @@ const groups = computed(() => {
       path('environments', t('shell.items.environments'), 'box', '/environments', route.name === 'environments'),
     ]),
     items('infrastructure', [
+      path('infrastructure-states', t('states.title'), 'box', '/infrastructure/states'),
       section('runners', t('nav.runners'), 'runners', [
         path('runner-list', t('nav.runners'), 'runners', '/runners', route.name === 'runners' || route.name === 'runner-detail'),
         ...(orgManager ? [path('runner-new', t('runners.new'), 'plus', '/runners/new')] : []),

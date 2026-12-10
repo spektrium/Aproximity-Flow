@@ -70,6 +70,12 @@ export default defineConfig({
       use: { ...chromium, baseURL: statusURL, storageState: authState, viewport: { width: 1440, height: 900 } },
     },
     {
+      name: 'states',
+      dependencies: ['identity'],
+      testMatch: /states\.spec\.ts/,
+      use: { ...chromium, baseURL: statusURL, storageState: authState, viewport: { width: 1440, height: 900 } },
+    },
+    {
       name: 'redesign',
       dependencies: ['identity'],
       testMatch: /redesign\.spec\.ts/,

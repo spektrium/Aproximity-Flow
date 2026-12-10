@@ -1,5 +1,17 @@
 export const messages = {
   en: {
+    states: {
+      title: 'Infrastructure states', unavailable: 'State storage is unavailable. Ask your server administrator to check the encryption key and storage backend.',
+      noAccess: 'You need project administrator access to manage state.', empty: 'This project has no states.',
+      newName: 'State name', create: 'Create state', state: 'State', serial: 'Serial', lock: 'Lock',
+      locked: 'Locked', unlocked: 'Unlocked', history: 'Version history', noVersions: 'No state has been published.',
+      published: 'Published', checksum: 'SHA-256', bytes: 'Bytes', restore: 'Restore', forceUnlock: 'Force unlock',
+      restoreBody: 'Restore this version as a new state at the next serial?', unlockBody: 'Confirm that the operation holding this lock has stopped before releasing it.',
+      issue: 'Issue CLI credential', readOnly: 'Read only', writable: 'Read and write', access: 'CLI access', duration: 'Lifetime in minutes',
+      password: 'Password', username: 'Username', address: 'Backend address', expires: 'Expires', revoke: 'Revoke credential',
+      once: 'Copy this password now. Flow only displays it once.', conflict: 'The state or lock changed. Refresh and retry.',
+      invalid: 'Check the state name and credential lifetime.', quota: 'This project reached its state storage limit.', saved: 'State changes saved.',
+    },
     polish: {
       pipelineYaml: 'Pipeline YAML', integrations: 'Integrations', access: 'Users & access', settings: 'Settings',
     modules: {
@@ -689,6 +701,18 @@ export const messages = {
     },
   },
   ru: {
+    states: {
+      title: 'Состояния инфраструктуры', unavailable: 'Хранилище state недоступно. Администратор сервера может проверить ключ шифрования и настройку хранилища.',
+      noAccess: 'Для управления state нужны права администратора проекта.', empty: 'В проекте пока нет состояний.',
+      newName: 'Имя состояния', create: 'Создать состояние', state: 'Состояние', serial: 'Номер версии', lock: 'Блокировка',
+      locked: 'Заблокировано', unlocked: 'Свободно', history: 'История версий', noVersions: 'Состояние ещё не опубликовано.',
+      published: 'Опубликовано', checksum: 'SHA-256', bytes: 'Байты', restore: 'Восстановить', forceUnlock: 'Снять блокировку принудительно',
+      restoreBody: 'Восстановить эту версию с новым порядковым номером?', unlockBody: 'Перед снятием блокировки убедитесь, что удерживающая её операция завершилась.',
+      issue: 'Выдать учётные данные CLI', readOnly: 'Только чтение', writable: 'Чтение и запись', access: 'Доступ из CLI', duration: 'Срок действия в минутах',
+      password: 'Пароль', username: 'Имя пользователя', address: 'Адрес backend', expires: 'Действует до', revoke: 'Отозвать доступ',
+      once: 'Скопируйте пароль. Flow показывает его один раз.', conflict: 'Состояние или блокировка изменились. Обновите список и повторите операцию.',
+      invalid: 'Проверьте имя состояния и срок действия доступа.', quota: 'Проект исчерпал лимит хранилища state.', saved: 'Изменения сохранены.',
+    },
     polish: {
       pipelineYaml: 'YAML пайплайна', integrations: 'Интеграции', access: 'Пользователи и доступ', settings: 'Настройки',
     modules: {

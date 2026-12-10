@@ -33,6 +33,7 @@ describe('production routes', () => {
       '/pipelines/:id',
       '/jobs/:id',
       '/artifacts',
+      '/infrastructure/states',
       '/environments',
       '/admin/infrastructure',
       '/runners',
