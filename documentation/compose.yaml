@@ -1,0 +1,29 @@
+services:
+  docs:
+    image: ${DOCS_IMAGE:?Set DOCS_IMAGE to the reviewed image}
+    restart: unless-stopped
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    mem_limit: 96m
+    cpus: 0.50
+    pids_limit: 64
+    networks: [private, proxy]
+    labels:
+      traefik.enable: ${DOCS_TRAEFIK_ENABLED:-false}
+      traefik.docker.network: ${DOCS_PROXY_NETWORK:?Set DOCS_PROXY_NETWORK}
+      traefik.http.routers.aflow-docs.rule: Host(`${DOCS_DOMAIN:?Set DOCS_DOMAIN}`)
+      traefik.http.routers.aflow-docs.entrypoints: ${DOCS_ENTRYPOINT:-websecure}
+      traefik.http.routers.aflow-docs.tls: "true"
+      traefik.http.routers.aflow-docs.tls.certresolver: ${DOCS_TLS_RESOLVER-letsencrypt}
+      traefik.http.routers.aflow-docs.middlewares: ${DOCS_MIDDLEWARES:-}
+      traefik.http.services.aflow-docs.loadbalancer.server.port: "8080"
+networks:
+  private:
+    internal: true
+  proxy:
+    external: true
+    name: ${DOCS_PROXY_NETWORK:?Set DOCS_PROXY_NETWORK}

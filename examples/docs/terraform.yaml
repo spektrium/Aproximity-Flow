@@ -1,0 +1,22 @@
+version: 3
+name: Terraform
+on:
+  manual: true
+defaults:
+  image: hashicorp/terraform:1.12.2
+  workdir: infra
+jobs:
+  change:
+    environment: infrastructure-test
+    concurrency: infrastructure-test
+    steps:
+      - uses: terraform.init@1
+      - uses: terraform.validate@1
+      - id: plan
+        uses: terraform.plan@1
+        with:
+          out: reviewed.tfplan
+      - uses: terraform.apply@1
+        with:
+          plan: reviewed.tfplan
+          plan_checksum: ${{ steps.plan.outputs.checksum }}

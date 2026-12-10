@@ -1,0 +1,48 @@
+[data-md-color-primary] {
+  --md-primary-fg-color: #211b32;
+  --md-accent-fg-color: #6540c8;
+}
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #1b1628;
+  --md-accent-fg-color: #bfacff;
+  --md-typeset-a-color: #c2adff;
+}
+.md-typeset { font-size: .79rem; line-height: 1.65; }
+.md-typeset h1, .md-typeset h2 { letter-spacing: -.025em; color: var(--md-default-fg-color); }
+.md-typeset h1 { margin-bottom: .75rem; font-weight: 720; }
+.md-typeset code { overflow-wrap: anywhere; }
+.flow-release { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; }
+.flow-release a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
+.flow-home { margin: 0 0 2.2rem; }
+.flow-hero {
+  background: #261b40;
+  background: linear-gradient(120deg, #261b40, #442e73 78%, #50398a);
+  border-radius: .65rem;
+  padding: clamp(1.35rem, 5vw, 2.85rem);
+  margin: 0 0 2rem;
+  color: #fff;
+}
+.flow-hero h1 { font-size: clamp(1.8rem, 5vw, 3rem); color: #fff; line-height: 1.08; }
+.flow-hero p { color: #ede6ff; max-width: 39em; }
+.md-typeset .flow-hero .md-button { color: #fff; margin: .25rem .4rem .1rem 0; border-radius: .32rem; }
+.md-typeset .flow-hero .md-button--primary { background: #fff; border-color: #fff; color: #2a1d43; }
+.md-typeset .flow-hero .md-button:hover, .md-typeset .flow-hero .md-button:focus-visible { background: #e8ddff; color: #23173b; border-color: #e8ddff; }
+.flow-path {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .85rem;
+  margin-bottom: 1.6rem;
+}
+.flow-path > article { padding: .8rem 1rem; border: 1px solid var(--md-default-fg-color--lightest); border-radius: .35rem; }
+.flow-path h3 { margin: .15rem 0; font-weight: 650; }
+.flow-path p { margin: .45rem 0; }
+.md-typeset a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+.md-tabs .md-tabs__link { opacity: .9; }
+.md-tabs .md-tabs__link--active { opacity: 1; text-decoration: underline; text-underline-offset: .3em; }
+@media (max-width: 62rem) {
+  .flow-path { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 34rem) {
+  .flow-path { grid-template-columns: 1fr; }
+}

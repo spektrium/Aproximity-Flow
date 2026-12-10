@@ -1,0 +1,27 @@
+version: 2
+name: Conditional graph
+on:
+  manual: true
+inputs:
+  run_checks:
+    type: boolean
+    default: true
+jobs:
+  build:
+    image: alpine:3.22
+    steps:
+      - run: echo "Build complete"
+  checks:
+    image: alpine:3.22
+    needs: [build]
+    if: inputs.run_checks == true
+    steps:
+      - run: echo "Checks complete"
+  summarize:
+    image: alpine:3.22
+    needs:
+      - job: build
+      - job: checks
+        optional: true
+    steps:
+      - run: echo "Summary ready"

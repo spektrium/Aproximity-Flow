@@ -2,9 +2,9 @@
 
 An environment belongs to one project. Create it in the product UI or `POST /api/v1/projects/{id}/environments`. The name matches `^[a-z][a-z0-9-]{0,40}$`. `kind` is `development`, `testing`, `staging`, `production`, or `custom`. Protection, allowed refs, the network profile, and the approval count are separate fields.
 
-A pipeline names the environment:
+A pipeline names the environment. This fragment belongs inside a full pipeline:
 
-```yaml
+```yaml fragment
 jobs:
   ship:
     environment: production
@@ -18,7 +18,7 @@ Protected environment values are issued only to protected runs and masked in the
 
 Approval is required only when `approval_policy.required_count` is greater than zero. The gate is a row in `approvals`, linked to the run, job, environment, snapshot, commit, payload digest, and policy revision. The job stays `awaiting_approval` and is not leased. Reject, expiry, and a changed payload or policy stop the deployment. Revocation is accepted until the attempt is leased.
 
-The deployment row is created at lease time. `health` remains `unknown` until a configured `deployment_policy.healthcheck_url` completes. A successful job does not mark the environment healthy. The server performs that GET itself. It refuses a metadata name, a link-local address, and a loopback address, does not follow redirects, and does not use the process proxy. A public address and a private address such as `10.0.0.0/8` are still fetched: the check is aimed at the deployment and is not an isolation boundary. `image_digest` and `artifact_refs` on the deployment row stay empty in this build.
+The deployment row is created at lease time. `health` remains `unknown` until a configured `deployment_policy.healthcheck_url` completes. A successful job does not mark the environment healthy. The server performs that GET itself. It refuses a metadata name, a link-local address, and a loopback address, does not follow redirects, and does not use the process proxy. A public address and a private address are still fetched: the check is aimed at the deployment and is not an isolation boundary. `image_digest` and `artifact_refs` on the deployment row stay empty in this build.
 
 Rollback is `POST /api/v1/environments/{id}/rollback` with `deployment_id`. Flow starts a new run of that snapshot. It does not invent an undo for Terraform, OpenTofu, database migrations, or Ansible.
 

@@ -1,0 +1,15 @@
+version: 2
+name: Manual gate
+on:
+  manual: true
+jobs:
+  prepare:
+    image: alpine:3.22
+    steps:
+      - run: echo "Prepared"
+  review:
+    image: alpine:3.22
+    needs: [prepare]
+    manual: true
+    steps:
+      - run: echo "Started after a manual action"

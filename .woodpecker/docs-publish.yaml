@@ -1,0 +1,31 @@
+labels:
+  aflow-tier: release
+
+when:
+  - event: manual
+    branch: main
+    evaluate: 'CI_REPO_TRUSTED_VOLUMES == "true" && DOCS_PUBLISH == "true" && DOCS_PUBLIC_REVIEWED == "true"'
+
+steps:
+  - name: push-reviewed-docs
+    image: docker:27.5.1-cli
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      DOCS_REGISTRY_USER:
+        from_secret: docs_registry_user
+      DOCS_REGISTRY_PASSWORD:
+        from_secret: docs_registry_password
+    commands:
+      - apk add --no-cache git
+      - sh scripts/docs/publish.sh
+  - name: deploy-reviewed-docs
+    image: alpine:3.22
+    environment:
+      DOCS_DEPLOY_KEY:
+        from_secret: docs_deploy_key
+      DOCS_KNOWN_HOSTS:
+        from_secret: docs_known_hosts
+    commands:
+      - apk add --no-cache openssh-client
+      - sh scripts/docs/remote-deploy.sh
