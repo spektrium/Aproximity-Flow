@@ -35,10 +35,12 @@ try {
     await page.screenshot({ path: join(screenshots, 'portal-desktop.png'), fullPage: true })
   }
 
-  await page.keyboard.press('s')
+  await page.goto(origin + channel + '/')
   const query = page.locator('[data-md-component="search-query"]')
-  await query.fill('Артефакты и кеш')
-  await page.locator('.md-search-result__link').filter({ hasText: 'Артефакты и кеш' }).first().waitFor()
+  await query.click()
+  await page.getByText('Начните печатать для поиска', { exact: true }).waitFor()
+  await query.pressSequentially('Артефакты и кеш', { delay: 45 })
+  await page.locator('.md-search-result__link[href*="portal/artifacts"]').first().waitFor()
   if (screenshots) await page.screenshot({ path: join(screenshots, 'portal-search.png') })
 
   await page.goto(origin + channel + '/portal/recipes/')

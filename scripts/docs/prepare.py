@@ -112,6 +112,7 @@ def main():
     generated = {
         "reference/pipeline-keys.md": reference.pipeline(ROOT),
         "reference/environment.md": reference.environment(ROOT),
+        "reference/api-operations.md": reference.api(ROOT),
     }
     assets = list(config.get("extra_css", []))
     published = {(DOCS / page).resolve() for page in [*pages, *assets]}

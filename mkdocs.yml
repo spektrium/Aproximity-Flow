@@ -84,6 +84,7 @@ nav:
       - Переменные окружения: reference/environment.md
       - Конфигурация раннера: runners/configuration.md
       - HTTP API: portal/api.md
+      - Операции HTTP API: reference/api-operations.md
       - Архитектура: architecture.md
       - Жизненный цикл заданий: execution.md
       - Локальная сборка: development/local-build.md

@@ -6,52 +6,52 @@ Defaults сервера прочитаны из Go. Compose может зада�
 
 | Переменная | Тип | По умолчанию | Назначение |
 |---|---|---|---|
-| `AFLOW_ARTIFACT_DIR` | Строка | `data/artifacts` | См. параметры сервера |
+| `AFLOW_ARTIFACT_DIR` | Строка | `data/artifacts` | Постоянный локальный каталог обычных артефактов и кеша |
 | `AFLOW_ARTIFACT_MAX_BYTES` | Целое | `0` | Лимит одного потокового артефакта, ноль оставляет лимит хранилища |
 | `AFLOW_ARTIFACT_QUOTA` | Целое | `0` | Квота проекта, ноль оставляет лимит хранилища |
 | `AFLOW_AUTO_MIGRATE` | Boolean | `false` | Применяет миграции при запуске |
 | `AFLOW_BOOTSTRAP_TOKEN` | Строка | `Не задан` | Одноразовый стартовый секрет администратора |
 | `AFLOW_CREDENTIAL_KEY` | Строка | `Не задан` | Base64 для 32 байт ключа, храните отдельно от БД |
 | `AFLOW_DATABASE_URL` | Строка | `Не задан` | DSN PostgreSQL, обязательна для запуска рабочего сервера |
-| `AFLOW_ENV` | Строка | `development` | См. параметры сервера |
+| `AFLOW_ENV` | Строка | `development` | development или production. Влияет на требования TLS и защиту сессии |
 | `AFLOW_GIT_ALLOWLIST` | Строка | `Не задан` | Список разрешённых приватных Git-хостов через запятую |
-| `AFLOW_HTTP_ADDR` | Строка | `:8080` | См. параметры сервера |
-| `AFLOW_IDLE_TIMEOUT` | Интервал Go | `60s` | См. параметры сервера |
-| `AFLOW_LOG_LEVEL` | Строка | `info` | См. параметры сервера |
+| `AFLOW_HTTP_ADDR` | Строка | `:8080` | Адрес прослушивания HTTP |
+| `AFLOW_IDLE_TIMEOUT` | Интервал Go | `60s` | Срок простаивания HTTP-соединения |
+| `AFLOW_LOG_LEVEL` | Строка | `info` | Уровень журнала процесса |
 | `AFLOW_MIGRATIONS_DIR` | Строка | `Не задан` | Каталог внешних миграций, иначе встроенные |
 | `AFLOW_PUBLIC_URL` | Строка | `Не задан` | Внешний HTTPS-адрес сервера |
-| `AFLOW_READY_TIMEOUT` | Интервал Go | `2s` | См. параметры сервера |
-| `AFLOW_READ_HEADER_TIMEOUT` | Интервал Go | `5s` | См. параметры сервера |
-| `AFLOW_READ_TIMEOUT` | Интервал Go | `15s` | См. параметры сервера |
-| `AFLOW_REMEMBER_TTL` | Интервал Go | `336h` | См. параметры сервера |
-| `AFLOW_REQUEST_TIMEOUT` | Интервал Go | `10s` | См. параметры сервера |
+| `AFLOW_READY_TIMEOUT` | Интервал Go | `2s` | Лимит подготовки ответа readiness |
+| `AFLOW_READ_HEADER_TIMEOUT` | Интервал Go | `5s` | Таймаут чтения HTTP-заголовков |
+| `AFLOW_READ_TIMEOUT` | Интервал Go | `15s` | Таймаут чтения запроса |
+| `AFLOW_REMEMBER_TTL` | Интервал Go | `336h` | Срок запомненной браузерной сессии |
+| `AFLOW_REQUEST_TIMEOUT` | Интервал Go | `10s` | Бюджет обычного запроса |
 | `AFLOW_RUNNER_ALLOW_HTTP` | Boolean | `false` | Допускает HTTP у протокола раннеров |
-| `AFLOW_RUNNER_APT_COMPONENT` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_APT_DISTRIBUTION` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_APT_KEY_FINGERPRINT` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_APT_KEY_URL` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_APT_PACKAGE` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_APT_URL` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_DISTRIBUTION_CA_FILE` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
+| `AFLOW_RUNNER_APT_COMPONENT` | Строка | `Не задан` | Компонент APT |
+| `AFLOW_RUNNER_APT_DISTRIBUTION` | Строка | `Не задан` | Дистрибутив APT |
+| `AFLOW_RUNNER_APT_KEY_FINGERPRINT` | Строка | `Не задан` | Ожидаемый отпечаток ключа APT |
+| `AFLOW_RUNNER_APT_KEY_URL` | Строка | `Не задан` | Адрес открытого ключа APT |
+| `AFLOW_RUNNER_APT_PACKAGE` | Строка | `Не задан` | Имя пакета раннера |
+| `AFLOW_RUNNER_APT_URL` | Строка | `Не задан` | Адрес APT-репозитория |
+| `AFLOW_RUNNER_DISTRIBUTION_CA_FILE` | Строка | `Не задан` | Корневой CA для дистрибуции |
 | `AFLOW_RUNNER_DISTRIBUTION_INSECURE` | Boolean | `Не задан` | Политика HTTP дистрибуции, если явно задана |
-| `AFLOW_RUNNER_DISTRIBUTION_TOKEN` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_DISTRIBUTION_URL` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_HEARTBEAT_INTERVAL` | Интервал Go | `10s` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_HEARTBEAT_TTL` | Интервал Go | `45s` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_IMAGE` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_LEASE_TTL` | Интервал Go | `120s` | Настройка дистрибуции или аренды раннеров |
+| `AFLOW_RUNNER_DISTRIBUTION_TOKEN` | Строка | `Не задан` | Токен чтения приватной дистрибуции, хранится на сервере |
+| `AFLOW_RUNNER_DISTRIBUTION_URL` | Строка | `Не задан` | Базовый адрес дистрибуции |
+| `AFLOW_RUNNER_HEARTBEAT_INTERVAL` | Интервал Go | `10s` | Интервал heartbeat, назначаемый сервером |
+| `AFLOW_RUNNER_HEARTBEAT_TTL` | Интервал Go | `45s` | Время актуальности heartbeat |
+| `AFLOW_RUNNER_IMAGE` | Строка | `Не задан` | Образ раннера в инструкциях установки |
+| `AFLOW_RUNNER_LEASE_TTL` | Интервал Go | `120s` | Срок аренды задания |
 | `AFLOW_RUNNER_MAINTENANCE` | Boolean | `false` | Останавливает выдачу новых задач |
-| `AFLOW_RUNNER_MANIFEST_URL` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_REGISTRY` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_RELEASE_CHANNEL` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE` | Строка | `Не задан` | Настройка дистрибуции или аренды раннеров |
-| `AFLOW_SESSION_TTL` | Интервал Go | `12h` | См. параметры сервера |
-| `AFLOW_SHUTDOWN_TIMEOUT` | Интервал Go | `15s` | См. параметры сервера |
+| `AFLOW_RUNNER_MANIFEST_URL` | Строка | `Не задан` | Адрес манифеста выпуска |
+| `AFLOW_RUNNER_REGISTRY` | Строка | `Не задан` | Registry образа раннера |
+| `AFLOW_RUNNER_RELEASE_CHANNEL` | Строка | `Не задан` | Канал выпусков раннера |
+| `AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE` | Строка | `Не задан` | Файл открытого ключа подписи манифеста |
+| `AFLOW_SESSION_TTL` | Интервал Go | `12h` | Срок обычной браузерной сессии |
+| `AFLOW_SHUTDOWN_TIMEOUT` | Интервал Go | `15s` | Время штатного завершения сервера |
 | `AFLOW_STORAGE_BACKEND` | Строка | `local` | local или s3 |
-| `AFLOW_STREAM_TIMEOUT` | Интервал Go | `15m` | См. параметры сервера |
+| `AFLOW_STREAM_TIMEOUT` | Интервал Go | `15m` | Бюджет потоковой передачи |
 | `AFLOW_TRUSTED_PROXIES` | Список CIDR | `Не задан` | CIDR доверенных прокси через запятую |
 | `AFLOW_WEB_DIR` | Строка | `Не задан` | Путь к собранному интерфейсу |
-| `AFLOW_WRITE_TIMEOUT` | Интервал Go | `30s` | См. параметры сервера |
+| `AFLOW_WRITE_TIMEOUT` | Интервал Go | `30s` | Таймаут записи ответа |
 
 ## Раннер
 

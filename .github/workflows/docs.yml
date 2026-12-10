@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'docs/**'
+      - 'README.md'
+      - 'STATUS.md'
       - 'documentation/**'
       - 'mkdocs.yml'
       - 'scripts/docs/**'
@@ -22,6 +24,8 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      - 'README.md'
+      - 'STATUS.md'
       - 'documentation/**'
       - 'mkdocs.yml'
       - 'scripts/docs/**'
@@ -71,6 +75,23 @@ jobs:
         run: |
           docker build -f documentation/Dockerfile --build-arg DOCS_SOURCE_REF="$GITHUB_SHA" -t aflow-docs:ci .
           sh scripts/docs/smoke.sh aflow-docs:ci
+      - name: Install Chromium for documentation UX checks
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Check search, mobile layout and copy from one browser
+        run: |
+          container=$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
+            -p 127.0.0.1:3047:8080 aflow-docs:ci)
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          curl --retry 5 --retry-connrefused --fail --silent http://127.0.0.1:3047/healthz
+          node scripts/docs/browser.mjs "$RUNNER_TEMP/aflow-docs/screenshots"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-screenshots
+          path: ${{ runner.temp }}/aflow-docs/screenshots/
       - uses: actions/upload-artifact@v4
         with:
           name: docs-preview

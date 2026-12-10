@@ -2,6 +2,8 @@
 import json
 import re
 
+import yaml
+
 
 def cell(value):
     return str(value).replace("|", "&#124;").replace("\n", " ")
@@ -80,6 +82,41 @@ def pipeline(repo):
 
 
 SERVER_NOTES = {
+    "HTTP_ADDR": "Адрес прослушивания HTTP",
+    "ARTIFACT_DIR": "Постоянный локальный каталог обычных артефактов и кеша",
+    "ENV": "development или production. Влияет на требования TLS и защиту сессии",
+    "LOG_LEVEL": "Уровень журнала процесса",
+    "S3_REGION": "Регион подписи S3-запросов",
+    "S3_PREFIX": "Ключевой префикс объектов бакета",
+    "S3_CA_FILE": "Файл корневого CA для endpoint S3",
+    "S3_PATH_STYLE": "Адресация бакета в пути URL",
+    "SHUTDOWN_TIMEOUT": "Время штатного завершения сервера",
+    "REQUEST_TIMEOUT": "Бюджет обычного запроса",
+    "READ_HEADER_TIMEOUT": "Таймаут чтения HTTP-заголовков",
+    "READ_TIMEOUT": "Таймаут чтения запроса",
+    "WRITE_TIMEOUT": "Таймаут записи ответа",
+    "STREAM_TIMEOUT": "Бюджет потоковой передачи",
+    "IDLE_TIMEOUT": "Срок простаивания HTTP-соединения",
+    "READY_TIMEOUT": "Лимит подготовки ответа readiness",
+    "SESSION_TTL": "Срок обычной браузерной сессии",
+    "REMEMBER_TTL": "Срок запомненной браузерной сессии",
+    "RUNNER_HEARTBEAT_INTERVAL": "Интервал heartbeat, назначаемый сервером",
+    "RUNNER_HEARTBEAT_TTL": "Время актуальности heartbeat",
+    "RUNNER_LEASE_TTL": "Срок аренды задания",
+    "RUNNER_DISTRIBUTION_URL": "Базовый адрес дистрибуции",
+    "RUNNER_MANIFEST_URL": "Адрес манифеста выпуска",
+    "RUNNER_RELEASE_CHANNEL": "Канал выпусков раннера",
+    "RUNNER_IMAGE": "Образ раннера в инструкциях установки",
+    "RUNNER_REGISTRY": "Registry образа раннера",
+    "RUNNER_APT_URL": "Адрес APT-репозитория",
+    "RUNNER_APT_DISTRIBUTION": "Дистрибутив APT",
+    "RUNNER_APT_COMPONENT": "Компонент APT",
+    "RUNNER_APT_KEY_URL": "Адрес открытого ключа APT",
+    "RUNNER_APT_KEY_FINGERPRINT": "Ожидаемый отпечаток ключа APT",
+    "RUNNER_APT_PACKAGE": "Имя пакета раннера",
+    "RUNNER_DISTRIBUTION_CA_FILE": "Корневой CA для дистрибуции",
+    "RUNNER_DISTRIBUTION_TOKEN": "Токен чтения приватной дистрибуции, хранится на сервере",
+    "RUNNER_SIGNING_PUBLIC_KEY_FILE": "Файл открытого ключа подписи манифеста",
     "DATABASE_URL": "DSN PostgreSQL, обязательна для запуска рабочего сервера",
     "CREDENTIAL_KEY": "Base64 для 32 байт ключа, храните отдельно от БД",
     "BOOTSTRAP_TOKEN": "Одноразовый стартовый секрет администратора",
@@ -154,13 +191,38 @@ def environment(repo):
     ]
     for name, (kind, default) in sorted(server.items()):
         key = name.removeprefix("AFLOW_")
-        note = SERVER_NOTES.get(key, "См. параметры сервера" if not key.startswith("RUNNER_") else "Настройка дистрибуции или аренды раннеров")
+        note = SERVER_NOTES[key]
         lines.append(f"| {code(name)} | {kind} | {code(default)} | {cell(note)} |")
     lines.extend(["", "## Раннер", "", "| Переменная | Тип | По умолчанию | Назначение |", "|---|---|---|---|"])
     for name, (kind, default, meaning) in sorted(RUNNER.items()):
         lines.append(f"| {code('AFLOW_' + name)} | {kind} | {code(default)} | {cell(meaning)} |")
     lines.extend(["", "[Файл конфигурации раннера](../runners/configuration.md)", ""])
     return "\n".join(lines)
+
+def api(repo):
+    contract = yaml.safe_load((repo / "schemas/openapi.yaml").read_text())
+    lines = [
+        "# Операции HTTP API", "",
+        "Таблица сформирована из [OpenAPI](../../schemas/openapi.yaml). "
+        "Пути показаны как в контракте. Операции приложения, у которых путь в контракте начинается "
+        "без префикса, монтируются под `/api/v1`. Проверьте аутентификацию, "
+        "запрос и схему ответа в OpenAPI. [Введение в API](../portal/api.md)", "",
+        "| Метод и путь | Операция | Назначение | Ответы в контракте |",
+        "|---|---|---|---|",
+    ]
+    for path, path_item in sorted(contract["paths"].items()):
+        for method in ("get", "post", "put", "patch", "delete", "head", "options"):
+            if method not in path_item:
+                continue
+            operation = path_item[method]
+            described = cell(operation.get("summary", ""))
+            statuses = ", ".join(sorted(str(response) for response in operation.get("responses", {}))) or "—"
+            lines.append(f"| {code(method.upper() + ' ' + path)} | "
+                         f"{code(operation['operationId']) if 'operationId' in operation else '—'} | "
+                         f"{described or '—'} | {statuses} |")
+    lines.append("")
+    return "\n".join(lines)
+
 
 if __name__ == "__main__":
     from pathlib import Path
@@ -169,3 +231,4 @@ if __name__ == "__main__":
     output = root / "docs/reference"
     (output / "pipeline-keys.md").write_text(pipeline(root))
     (output / "environment.md").write_text(environment(root))
+    (output / "api-operations.md").write_text(api(root))

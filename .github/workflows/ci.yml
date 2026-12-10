@@ -4,6 +4,9 @@ on:
   push:
     paths-ignore:
       - 'docs/**'
+      - 'README.md'
+      - 'STATUS.md'
+      - 'artifacts/screenshots/documentation-portal/**'
       - 'documentation/**'
       - 'mkdocs.yml'
       - 'scripts/docs/**'
@@ -13,6 +16,9 @@ on:
   pull_request:
     paths-ignore:
       - 'docs/**'
+      - 'README.md'
+      - 'STATUS.md'
+      - 'artifacts/screenshots/documentation-portal/**'
       - 'documentation/**'
       - 'mkdocs.yml'
       - 'scripts/docs/**'

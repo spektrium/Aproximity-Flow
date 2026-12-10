@@ -1,0 +1,78 @@
+# Операции HTTP API
+
+Таблица сформирована из [OpenAPI](../../schemas/openapi.yaml). Пути показаны как в контракте. Операции приложения, у которых путь в контракте начинается без префикса, монтируются под `/api/v1`. Проверьте аутентификацию, запрос и схему ответа в OpenAPI. [Введение в API](../portal/api.md)
+
+| Метод и путь | Операция | Назначение | Ответы в контракте |
+|---|---|---|---|
+| `GET /api/v1/auth/bootstrap` | `getBootstrap` | Whether first-run setup is still required | 200 |
+| `POST /api/v1/auth/bootstrap` | `bootstrap` | Create the first administrator | 201, 401, 403, 404, 409 |
+| `GET /api/v1/auth/csrf` | `issueCSRF` | Issue a CSRF token | 200 |
+| `POST /api/v1/auth/login` | `login` | Start a session | 200, 401, 403, 429 |
+| `POST /api/v1/auth/logout` | `logout` | Revoke the current session | 204, 401 |
+| `GET /api/v1/auth/me` | `getMe` | Current user | 200, 401 |
+| `PATCH /api/v1/auth/me` | `updateMe` | Change the display name | 200 |
+| `POST /api/v1/auth/password` | `changePassword` | Change password and rotate the session | 200 |
+| `GET /api/v1/auth/sessions` | `listSessions` | List the caller's sessions | 200 |
+| `POST /api/v1/auth/sessions/{id}/revoke` | `revokeSession` | — | 204 |
+| `GET /api/v1/features` | `listFeatures` | List capabilities in this build | 200, 500 |
+| `POST /api/v1/jobs/{id}/retry` | `retryJob` | Queue a new attempt of an existing finished job | 204, 403, 404, 409 |
+| `GET /api/v1/openapi.yaml` | `getOpenAPI` | OpenAPI document | 200 |
+| `GET /api/v1/organizations` | `listOrganizations` | Organizations visible to the caller | 200 |
+| `POST /api/v1/organizations` | `createOrganization` | — | 201 |
+| `GET /api/v1/organizations/{id}` | `getOrganization` | — | 200, 404 |
+| `POST /api/v1/organizations/{id}/members` | `addMember` | — | 204 |
+| `PATCH /api/v1/organizations/{id}/members/{userID}` | `setMemberRole` | — | 204, 409 |
+| `DELETE /api/v1/organizations/{id}/members/{userID}` | `removeMember` | — | 204, 409 |
+| `POST /api/v1/organizations/{id}/projects` | `createProject` | — | 201 |
+| `GET /api/v1/organizations/{id}/runner-connection` | `runnerConnection` | Read the deployment's suggested endpoint and cleartext policy | 200, 404 |
+| `GET /api/v1/organizations/{id}/runner-metrics` | `runnerMetrics` | Read organization-scoped queue and runner gauges | 200, 404 |
+| `GET /api/v1/organizations/{id}/runners` | `listRunners` | List runners in a visible organization | 200, 401, 404 |
+| `POST /api/v1/organizations/{id}/runners` | `createRunner` | Create a runner and an enrollment token | 201, 403 |
+| `GET /api/v1/pipelines/{id}` | `getPipelineRun` | Get the run and its jobs with ordered attempt history | 200, 401, 404 |
+| `POST /api/v1/pipelines/{id}/rerun` | `rerunPipeline` | Queue a finished run's original snapshot and execution context | 200, 201, 403, 404, 409 |
+| `GET /api/v1/projects` | `listProjects` | Projects the caller can read | 200 |
+| `GET /api/v1/projects/{id}` | `getProject` | — | 200, 404 |
+| `GET /api/v1/projects/{id}/definitions` | `listPipelineDefinitions` | List pipeline documents in a project | 200, 404 |
+| `POST /api/v1/projects/{id}/definitions/discover` | `discoverPipelineDefinitions` | Read pipeline documents from one resolved commit | 200, 409 |
+| `POST /api/v1/projects/{id}/definitions/{definitionID}` | `setPipelineDefinitionEnabled` | Enable or disable one pipeline document | 200, 403 |
+| `POST /api/v1/projects/{id}/launch-preview` | `previewPipelineLaunch` | Resolve a launch without creating a run | 200, 409 |
+| `POST /api/v1/projects/{id}/members` | `grantProject` | — | 204 |
+| `DELETE /api/v1/projects/{id}/members/{userID}` | `revokeProject` | — | 204 |
+| `GET /api/v1/projects/{id}/pipeline` | `getPipelineSnapshot` | Latest immutable pipeline snapshot | 200, 404 |
+| `POST /api/v1/projects/{id}/pipeline` | `savePipelineSnapshot` | Store a compiled snapshot | 201, 400, 403 |
+| `POST /api/v1/projects/{id}/pipeline/lint` | `lintPipeline` | Compile a pipeline document without storing it | 200, 400, 404 |
+| `GET /api/v1/projects/{id}/pipelines` | `listPipelineRuns` | List runs for a visible project, newest first | 200, 400, 401, 404 |
+| `POST /api/v1/projects/{id}/pipelines` | `createPipelineRun` | Queue the latest snapshot, or a version 2 plan specialized with inputs | 200, 201, 400 |
+| `GET /api/v1/projects/{id}/protected-refs` | `getProtectedRefs` | Read the protected ref policy for the project's linked repository | 200, 404 |
+| `PUT /api/v1/projects/{id}/protected-refs` | `setProtectedRefs` | Replace the protected ref policy | 200, 400, 403, 404 |
+| `GET /api/v1/runners/{id}` | `getRunner` | Read a runner in a visible organization | 200, 404 |
+| `DELETE /api/v1/runners/{id}` | `archiveRunner` | Remove a revoked runner from management and retain its attempt history | 204, 403, 409 |
+| `GET /api/v1/users` | `listUsers` | List users | 200, 403 |
+| `POST /api/v1/users` | `createUser` | Create a user with a one-time password | 201 |
+| `POST /api/v1/users/{id}/disable` | `disableUser` | — | 204, 409 |
+| `POST /api/v1/users/{id}/enable` | `enableUser` | — | 204 |
+| `POST /api/v1/users/{id}/sessions/revoke` | `revokeUserSessions` | — | 204 |
+| `POST /approvals/{id}` | `decideApproval` | Approve, reject, or revoke | 204 |
+| `GET /environments/{id}` | `getEnvironment` | Read one environment | 200 |
+| `GET /environments/{id}/deployments` | `listDeployments` | Deployment history | 200 |
+| `POST /environments/{id}/rollback` | `rollbackDeployment` | Start a new deployment from a recorded one | 202 |
+| `GET /healthz` | `getLiveness` | Process liveness | 200, 503 |
+| `GET /instance/storage` | `getArtifactStorage` | Active artifact backend | 200 |
+| `POST /instance/storage/migrate` | `migrateArtifactStorage` | Copy local artifacts to S3 | 200 |
+| `GET /instance/trust` | `getTrustBundle` | Instance trust bundle | 200 |
+| `GET /jobs/{id}/context` | `getJobContext` | Environment, approval, network, and service context for a job | 200 |
+| `GET /organizations/{id}/network-profiles` | `listNetworkProfiles` | Network profiles and whether this build enforces them | 200 |
+| `GET /projects/{id}/approvals` | `listApprovals` | Approvals in a project | 200 |
+| `GET /projects/{id}/environments` | `listEnvironments` | List project environments | 200 |
+| `POST /projects/{id}/environments` | `createEnvironment` | Create an environment | 201 |
+| `GET /projects/{id}/locks` | `listResourceLocks` | Environment and concurrency locks | 200 |
+| `GET /readyz` | `getReadiness` | Traffic readiness | 200, 503 |
+| `POST /runner/v1/acquire` | `acquireRunnerAssignment` | Claim a job or replay an existing assignment | 200, 204, 409, 503 |
+| `POST /runner/v1/diagnose` | `diagnoseRunnerCredential` | Verify authentication and read protocol range without claiming a session | 200, 401 |
+| `POST /runner/v1/enroll` | `enrollRunnerProtocol` | Exchange a scoped enrollment token for a runner credential | 201, 401, 409 |
+| `POST /runner/v1/finish` | `finishRunnerAttempt` | Record an immutable terminal result or replay its acknowledgement | 204, 409 |
+| `POST /runner/v1/heartbeat` | `runnerHeartbeat` | Claim or refresh the runner process incarnation | 200, 204, 409 |
+| `POST /runner/v1/logs` | `appendRunnerLog` | Append or replay a sequenced log chunk | 200, 409 |
+| `POST /runner/v1/release` | `releaseRunnerSession` | Release the current runner session after it drains | 204, 409 |
+| `POST /runner/v1/renew` | `renewRunnerLease` | Renew the current lease and read persistent cancellation state | 200, 409 |
+| `POST /runner/v1/start` | `startRunnerAttempt` | Acknowledge and start the current attempt | 204, 409 |
