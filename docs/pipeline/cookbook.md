@@ -57,6 +57,8 @@ jobs:
 - [Docker build/push](../../examples/v3/docker-build.yaml) требует установленного Docker CLI, подходящего образа и разрешения администратора на доверенный сокет. Для внешнего registry нужны сетевой маршрут, TLS и отдельный секрет аутентификации. Локальный интеграционный сценарий строит образ, публикует его в отдельный test registry и запускает скачанный образ.
 - [Ручная выкладка v2](../../examples/dispatch/pipeline.yml) демонстрирует blocking manual и optional needs. [Окружение и concurrency v3](../../examples/v3/acceptance-environment.yaml) передаются серверным политикам. Для approval создайте окружение заранее и настройте его правила на сервере.
 
+Для хранения state в Flow используйте `state.name` в задании v3. [Порядок настройки](../infrastructure-state.md) · [Пример задания](../../examples/v3/managed-state.yaml)
+
 ## Данные между шагами и задачами
 
 [Outputs v3](../../examples/v3/module-outputs.yaml) показывают объявление и подстановку значения предыдущего шага. [Артефакты v3](../../examples/v3/acceptance-artifacts.yaml) передают файлы через `needs`. Для передачи незасекреченной пары `KEY=VALUE` v2 используйте `dotenv` как в [Dispatch](../../examples/dispatch/pipeline.yml). В v3 объявите job output в `outputs`, назовите задачу-производителя в `needs` и используйте `${{ needs.<job>.outputs.<name> }}` целиком в env шага. [Приёмка инфраструктуры](../../acceptance/infrastructure/README.md)

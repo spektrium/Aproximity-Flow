@@ -23,6 +23,10 @@ jobs:
 
 `on` and `inputs` match version 2. A step has either `run` or `uses`. `uses` is `namespace.name@1`, `namespace.name@1.0`, or `namespace.name@1.0.0`. `latest` is rejected.
 
+## Managed infrastructure state
+
+`jobs.<id>.state.name` selects an existing state in the same project. A job that declares managed state requires a protected ref, a protected runner with Module ABI 2 and typed secret delivery, and a launch identity with `state.write`. The server supplies the HTTP backend variables at assignment time. Use `backend "http" {}` and leave the backend password in the environment. Jobs without the field can keep their existing backend. [Configuration and operations](../../infrastructure-state.md)
+
 ## Hooks
 
 `before`, the main steps, `after`, and `finally` run in that order. `after` runs only after the main sequence succeeds. `finally` is attempted afterwards when the execution context is still available. Its default timeout is 5 minutes and its maximum is 30 minutes. A finally failure does not hide an earlier failure. If the main sequence succeeded and finally failed, the job fails.

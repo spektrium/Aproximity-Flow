@@ -1,0 +1,29 @@
+# Create a project state named lab and commit examples/managed-state/main.tf.
+# Launch on a protected ref with a protected runner advertising Module ABI 2.
+version: 3
+name: managed-state
+on:
+  manual: true
+defaults:
+  image: ghcr.io/opentofu/opentofu:1.10.8
+  workdir: examples/managed-state
+jobs:
+  reconcile:
+    state:
+      name: lab
+    concurrency: lab
+    steps:
+      - name: Initialize
+        uses: tofu.init@1
+      - name: Validate
+        uses: tofu.validate@1
+      - id: plan
+        name: Plan
+        uses: tofu.plan@1
+        with:
+          out: lab.tfplan
+      - name: Apply
+        uses: tofu.apply@1
+        with:
+          plan: lab.tfplan
+          plan_checksum: ${{ steps.plan.outputs.checksum }}
