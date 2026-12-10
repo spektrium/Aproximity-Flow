@@ -7,6 +7,7 @@ case "${1:-all}" in
         trap 'rm -rf "$tmp"' EXIT
         go build -o "$tmp/flow" ./cmd/flow
         find examples -type f \( -name '*.yaml' -o -name '*.yml' \) -exec sh -ec 'flow=$1; shift; for file do "$flow" lint "$file"; done' validate "$tmp/flow" {} +
+        find acceptance -type f \( -name 'pipeline*.yaml' -o -name 'pipeline*.yml' \) -exec sh -ec 'flow=$1; shift; for file do "$flow" lint "$file"; done' validate "$tmp/flow" {} +
         for script in scripts/*.sh scripts/ci/*.sh tests/ci/*.sh packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm; do
             sh -n "$script"
         done

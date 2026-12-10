@@ -6,113 +6,134 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
-	"strings"
+	"strconv"
 
 	"aproximity.dev/flow/internal/compiler"
 )
 
-type pushCommit struct {
-	Added    []string `json:"added"`
-	Removed  []string `json:"removed"`
-	Modified []string `json:"modified"`
-}
-
-// diffFromPush uses every commit in a complete push payload.
-// A force push, a new branch, or a truncated commit list is not treated as complete.
-func diffFromPush(before, after string, forced bool, size int, commits []pushCommit) compiler.Diff {
-	diff := compiler.Diff{Base: before, Head: after, Source: "push"}
-	complete := !forced && exactSHA(before) && exactSHA(after) && size > 0 && size == len(commits) && size <= 20
-	if !complete {
-		diff.Truncated = size > len(commits) || size > 20
+// Comparing the two commit trees also covers force pushes and merge commits.
+// Neither a webhook commit list nor the provider's current branch tip is needed.
+func (s *Store) compareDiff(ctx context.Context, conn connection, owner, name, before, after string) compiler.Diff {
+	diff := compiler.Diff{Base: before, Head: after, Source: "git-trees"}
+	if !exactSHA(before) || !exactSHA(after) {
 		return diff
 	}
-	seen := map[string]struct{}{}
-	for _, commit := range commits {
-		for _, path := range append(append(append([]string{}, commit.Added...), commit.Removed...), commit.Modified...) {
-			if path != "" {
-				seen[path] = struct{}{}
-			}
-		}
+	token, err := s.token(ctx, conn.ID)
+	if err != nil {
+		return diff
 	}
-	diff.Files = make([]string, 0, len(seen))
-	for path := range seen {
-		diff.Files = append(diff.Files, path)
+	defer clear(token)
+	base, client, err := s.remote(ctx, conn)
+	if err != nil {
+		return diff
 	}
-	sort.Strings(diff.Files)
+	callTree := call
+	path := "/api/v1/repos/"
+	if conn.Provider == "github" {
+		callTree = callBearer
+		path = "/repos/"
+	}
+	path += url.PathEscape(owner) + "/" + url.PathEscape(name) + "/git/trees/"
+	load := func(commit string) (map[string]treeEntry, error) {
+		return readCommitTree(conn.Provider, func(query string, dest *treePage) error {
+			return callTree(ctx, client, http.MethodGet, base, string(token), path+commit+query, nil, dest)
+		})
+	}
+	oldTree, err := load(before)
+	if err != nil {
+		return diff
+	}
+	newTree, err := load(after)
+	if err != nil {
+		return diff
+	}
 	diff.Known = true
-	diff.Source = "push-payload"
+	diff.Files = treeChanges(oldTree, newTree)
 	return diff
 }
 
-func (s *Store) compareDiff(ctx context.Context, conn connection, owner, name, before, after string) (compiler.Diff, error) {
-	diff := compiler.Diff{Base: before, Head: after, Source: "compare"}
-	if !exactSHA(before) || !exactSHA(after) || owner == "" || name == "" {
-		return diff, ErrInvalid
-	}
-	if err := s.ready(); err != nil {
-		return diff, err
-	}
-	var ciphertext []byte
-	if err := s.Pool.QueryRow(ctx, `SELECT ciphertext FROM git_credentials WHERE integration_id = $1`, conn.ID).Scan(&ciphertext); err != nil {
-		return diff, err
-	}
-	token, err := open(s.Key, ciphertext)
-	if err != nil {
-		return diff, err
-	}
-	defer clear(token)
-	base, err := authorizeURL(ctx, conn.BaseURL, s.Allow)
-	if err != nil {
-		return diff, err
-	}
-	client, err := newClient(s.Allow, conn.CAPEM)
-	if err != nil {
-		return diff, err
-	}
-	var page struct {
-		Files []struct {
-			Filename         string `json:"filename"`
-			PreviousFilename string `json:"previous_filename"`
-		} `json:"files"`
-	}
-	path := comparePath(conn.Provider, owner, name, before, after)
-	var errCall error
-	if conn.Provider == "github" {
-		errCall = callBearer(ctx, client, http.MethodGet, base, string(token), path, nil, &page)
-	} else {
-		errCall = call(ctx, client, http.MethodGet, base, string(token), path, nil, &page)
-	}
-	if errCall != nil {
-		return diff, errCall
-	}
-	seen := map[string]struct{}{}
-	for _, file := range page.Files {
-		if file.Filename != "" {
-			seen[file.Filename] = struct{}{}
-		}
-		if file.PreviousFilename != "" {
-			seen[file.PreviousFilename] = struct{}{}
-		}
-	}
-	if len(page.Files) >= 300 {
-		diff.Truncated = true
-		return diff, nil
-	}
-	diff.Files = make([]string, 0, len(seen))
-	for item := range seen {
-		diff.Files = append(diff.Files, item)
-	}
-	sort.Strings(diff.Files)
-	diff.Known = true
-	return diff, nil
+type treeEntry struct {
+	Path string `json:"path"`
+	Mode string `json:"mode"`
+	Type string `json:"type"`
+	SHA  string `json:"sha"`
 }
 
-func comparePath(provider, owner, name, before, after string) string {
-	base := url.PathEscape(before) + "..." + url.PathEscape(after)
-	if provider == "github" {
-		return "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/compare/" + base
+type treePage struct {
+	SHA       string      `json:"sha"`
+	Truncated *bool       `json:"truncated"`
+	Total     *int        `json:"total_count"`
+	Entries   []treeEntry `json:"tree"`
+}
+
+// GitHub reports truncation without supporting further tree pages. Forgejo
+// and Gitea report the total entry count and may mark every page truncated.
+func readCommitTree(provider string, fetch func(string, *treePage) error) (map[string]treeEntry, error) {
+	const maxPages = 32
+	entries := make(map[string]treeEntry)
+	var treeSHA string
+	var total int
+	for number := 1; number <= maxPages; number++ {
+		query := "?recursive=true"
+		if provider != "github" {
+			query += "&per_page=100&page=" + strconv.Itoa(number)
+		}
+		var page treePage
+		if err := fetch(query, &page); err != nil {
+			return nil, err
+		}
+		if !exactSHA(page.SHA) || page.Truncated == nil {
+			return nil, ErrInvalid
+		}
+		if number == 1 {
+			treeSHA = page.SHA
+			if page.Total != nil {
+				total = *page.Total
+			}
+		}
+		if page.SHA != treeSHA || (provider != "github" && (page.Total == nil || *page.Total != total)) {
+			return nil, ErrInvalid
+		}
+		for _, entry := range page.Entries {
+			if entry.Path == "" || entry.Mode == "" || !exactSHA(entry.SHA) ||
+				(entry.Type != "blob" && entry.Type != "tree" && entry.Type != "commit") {
+				return nil, ErrInvalid
+			}
+			if _, duplicate := entries[entry.Path]; duplicate {
+				return nil, ErrInvalid
+			}
+			entries[entry.Path] = entry
+		}
+		if provider == "github" {
+			if *page.Truncated || page.Entries == nil {
+				return nil, ErrInvalid
+			}
+			return entries, nil
+		}
+		if len(entries) == total {
+			return entries, nil
+		}
+		if len(entries) > total || len(page.Entries) == 0 || !*page.Truncated {
+			return nil, ErrInvalid
+		}
 	}
-	return "/api/v1/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/compare/" + base
+	return nil, ErrInvalid
+}
+
+func treeChanges(before, after map[string]treeEntry) []string {
+	var files []string
+	for path, entry := range before {
+		if entry.Type != "tree" && after[path] != entry {
+			files = append(files, path)
+		}
+	}
+	for path, entry := range after {
+		if previous := before[path]; entry.Type != "tree" && (previous == (treeEntry{}) || previous.Type == "tree") {
+			files = append(files, path)
+		}
+	}
+	sort.Strings(files)
+	return files
 }
 
 func encodeDiff(diff compiler.Diff) json.RawMessage {
@@ -121,12 +142,4 @@ func encodeDiff(diff compiler.Diff) json.RawMessage {
 		return nil
 	}
 	return encoded
-}
-
-func splitFullName(full string) (string, string) {
-	owner, name, ok := strings.Cut(full, "/")
-	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-		return "", ""
-	}
-	return owner, name
 }

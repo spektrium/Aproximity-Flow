@@ -92,7 +92,7 @@ sbom:
 release:
 	$(MAKE) deb CHANNEL=$(RELEASE_CHANNEL) VERSION=$(VERSION) REVISION=$(REVISION)
 	$(MAKE) sbom VERSION=$(VERSION) REVISION=$(REVISION)
-	$(GO) run ./cmd/release manifest --version $(VERSION) --channel $(RELEASE_CHANNEL) --commit $(REVISION) --base-url $(RELEASE_BASE_URL) --root dist/release --out dist/release $(if $(RELEASE_SIGNING_KEY_FILE),--key $(RELEASE_SIGNING_KEY_FILE),)
+	$(GO) run ./cmd/release manifest --module-abi 1 --version $(VERSION) --channel $(RELEASE_CHANNEL) --commit $(REVISION) --base-url $(RELEASE_BASE_URL) --root dist/release --out dist/release $(if $(RELEASE_SIGNING_KEY_FILE),--key $(RELEASE_SIGNING_KEY_FILE),)
 
 verify-release:
 	GO=$(GO) VERSION=$(VERSION) REGISTRY=$(REGISTRY) IMAGE_NAMESPACE=$(IMAGE_NAMESPACE) sh scripts/verify-release.sh

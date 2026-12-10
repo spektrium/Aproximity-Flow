@@ -159,22 +159,22 @@ func (s *Service) Place(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, propose
 		facts.NetworkAllowed = allowed
 		facts.NetworkEnforceable = enforceable
 	}
-	var diff struct {
-		Known     bool     `json:"known"`
-		Truncated bool     `json:"truncated"`
-		Files     []string `json:"files"`
-	}
-	_ = json.Unmarshal(diffRaw, &diff)
 	if len(row.Changes) > 0 && string(row.Changes) != "null" {
+		var diff compiler.Diff
+		if err := json.Unmarshal(diffRaw, &diff); err != nil {
+			return "", err
+		}
+		diff.Manual = diff.Manual || trigger == "manual"
 		var filter compiler.PathFilter
-		if json.Unmarshal(row.Changes, &filter) == nil {
-			if !diff.Known || diff.Truncated {
-				if row.EnvironmentName != "" {
-					return s.finishGate(ctx, tx, jobID, envID, "failed", "path_filter_unavailable", policyRev, facts.NetworkRequested)
-				}
-			} else if !compiler.PathSelected(&filter, diff.Files) {
-				return s.finishGate(ctx, tx, jobID, envID, "skipped", "changes", policyRev, facts.NetworkRequested)
-			}
+		if err := json.Unmarshal(row.Changes, &filter); err != nil {
+			return "", err
+		}
+		reason := compiler.AdmitJobChanges(compiler.Job{Environment: row.EnvironmentName, Changes: &filter}, diff).Reason
+		switch reason {
+		case "path_filter_unavailable":
+			return s.finishGate(ctx, tx, jobID, envID, "failed", reason, policyRev, facts.NetworkRequested)
+		case "changes":
+			return s.finishGate(ctx, tx, jobID, envID, "skipped", reason, policyRev, facts.NetworkRequested)
 		}
 	}
 	digest := PayloadDigest(envID, jobName, image, sha, nil)

@@ -31,6 +31,8 @@ import (
 func TestGitDefinitionLaunchUsesTheCommit(t *testing.T) {
 	const shaA = "0123456789abcdef0123456789abcdef01234567"
 	const shaB = "abcdef0123456789abcdef0123456789abcdef01"
+	const shaDocs = "3333333333333333333333333333333333333333"
+	const shaBackend = "4444444444444444444444444444444444444444"
 	commitYAML := `version: 2
 name: from-commit
 on:
@@ -82,7 +84,10 @@ jobs:
     image: alpine:3.22
     run: echo newer-commit
 `
+	filteredYAML := strings.Replace(commitYAML, "    branches: [main]", "    branches: [main]\n    paths: {include: [backend/**]}", 1)
 	files := map[string]string{
+		shaDocs + ":.flow.yaml":                filteredYAML,
+		shaBackend + ":.flow.yaml":             filteredYAML,
 		shaA + ":.flow.yaml":                   commitYAML,
 		shaA + ":.flow/pipelines/release.yaml": releaseYAML,
 		shaB + ":.flow/pipelines/release.yaml": releaseYAML,
@@ -106,6 +111,12 @@ jobs:
 			_, _ = w.Write([]byte(`{"commit":{"id":"` + shaA + `"}}`))
 		case "/api/v1/repos/ada/flow/branches/other":
 			_, _ = w.Write([]byte(`{"commit":{"id":"` + shaB + `"}}`))
+		case "/api/v1/repos/ada/flow/git/trees/" + shaA:
+			_, _ = w.Write([]byte(`{"sha":"` + shaA + `","truncated":false,"total_count":0,"tree":[]}`))
+		case "/api/v1/repos/ada/flow/git/trees/" + shaDocs:
+			_, _ = w.Write([]byte(`{"sha":"` + shaDocs + `","truncated":false,"total_count":1,"tree":[{"path":"docs/notes.md","mode":"100644","type":"blob","sha":"` + shaA + `"}]}`))
+		case "/api/v1/repos/ada/flow/git/trees/" + shaBackend:
+			_, _ = w.Write([]byte(`{"sha":"` + shaBackend + `","truncated":false,"total_count":1,"tree":[{"path":"backend/service.go","mode":"100644","type":"blob","sha":"` + shaB + `"}]}`))
 		case "/api/v1/repos/ada/flow/contents/.flow/pipelines":
 			ref := r.URL.Query().Get("ref")
 			if _, ok := files[ref+":.flow/pipelines/release.yaml"]; !ok {
@@ -314,6 +325,26 @@ jobs:
 	if gone := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipelines", map[string]any{"definition_id": gitID, "ref": "refs/heads/other"}, cookies, csrf); gone.Code != http.StatusConflict {
 		t.Fatalf("missing launch %d %s", gone.Code, gone.Body.String())
 	}
+	for _, push := range []struct {
+		id, head, detail string
+		wantRuns         int
+	}{
+		{id: "paths-docs", head: shaDocs, detail: "path_filtered", wantRuns: 2},
+		{id: "paths-backend", head: shaBackend, detail: "started", wantRuns: 3},
+	} {
+		body := []byte(`{"before":"` + shaA + `","after":"` + push.head + `","forced":true,"size":100,"commits":[],"ref":"refs/heads/main","repository":{"id":1}}`)
+		if hooked := postHook(t, handler, conn.ID, conn.WebhookSecret, push.id, body); hooked.Code != http.StatusAccepted {
+			t.Fatalf("%s hook %d %s", push.id, hooked.Code, hooked.Body.String())
+		}
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id = $1`, project).Scan(&runs); err != nil || runs != push.wantRuns {
+			t.Fatalf("%s has %d runs: %v", push.id, runs, err)
+		}
+		var detail string
+		if err := pool.QueryRow(ctx, `SELECT detail FROM webhook_deliveries WHERE integration_id = $1 AND delivery_id = $2`, conn.ID, push.id).Scan(&detail); err != nil || detail != push.detail {
+			t.Fatalf("%s detail %q: %v", push.id, detail, err)
+		}
+	}
+
 }
 
 type definitionFiles struct{ *git.Store }

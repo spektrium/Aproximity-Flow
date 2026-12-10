@@ -1,4 +1,27 @@
-# Матрица сценариев
+# Матрица возможностей pipeline
+
+Состояние на ветке подготовки 0.3.1. `Implemented` означает, что есть runtime и автоматическая проверка. `Compile only` означает, что доступность на уровне синтаксиса не даёт сценария исполнения.
+
+| Возможность | v1 | v2 | v3 | Контракт и проверка |
+|---|---|---|---|---|
+| Defaults, stages, jobs, timeout, runner tags | Implemented | Implemented | Implemented | [v1/v2](specification.md), [v3](v3/specification.md), [compiler](../../internal/compiler/) |
+| Job shell | Один shell на задачу | Один shell на задачу | Новый процесс для каждого `run`, общий workspace, shell и workdir | [Runner v2](../../tests/integration/pipeline_v2_test.go), [runner v3](../../tests/integration/pipeline_v3_runner_test.go) |
+| Ручные задачи и блокировка | `when: manual`, `optional` | `manual.blocking` | Как v2 | [Queue and leases](../../tests/integration/engine_test.go) |
+| Git, manual, schedule | Push и manual | Branch/tag, manual, cron | Как v2 | [Git](../../tests/integration/git_test.go), [schedule](../../tests/integration/acceptance_schedule_test.go) |
+| Pull request | Deferred | Compile only | Compile only | [Триггеры](specification.md) |
+| Path Filters | Нет | `on.push.paths`, `changes` | Как v2 | [Path Filters](path-filters.md), [PostgreSQL](../../tests/integration/path_filters_test.go) |
+| Inputs и выражения | Нет | Типизированные параметры, условия задач | Как v2, плюс условия и bindings шагов | [Снимки inputs](../../tests/integration/acceptance_snapshot_test.go) |
+| Matrix и зависимости | Статическая матрица, именованные needs | Статическая матрица, optional needs | Как v2 | [Тесты языка](../../internal/compiler/language_test.go) |
+| Проектные переменные и секреты | Legacy env и политики проекта | Legacy env и политики проекта | Явный scope, env/file, typed module inputs | [Политики](../variables.md), [protocol 2](../../tests/integration/scoped_secrets_test.go) |
+| Hooks, учитывающие результат шагов | Нет | Нет | `before`, `after`, `finally` | [v3 hooks](v3/specification.md#hooks) |
+| Артефакты и dotenv | Файлы | Файлы и dotenv | Файлы, step/job outputs. Прямой artifact transport модулей отсутствует | [HTTP артефакты](../../tests/integration/artifact_http_transport_test.go), [outputs](../../examples/v3/module-outputs.yaml) |
+| Environments, concurrency, services | Нет | Поддерживаемые gates и network profiles | Как v2 | [Deployments](../deployment.md), [queue](../../tests/integration/deploy_queue_test.go), [services](../../tests/integration/deploy_services_test.go) |
+| Runner protection class | Защищённые назначения на сервере | Защищённые назначения на сервере | Явный запрос класса в модели доверия | [Тесты назначения](../../tests/integration/runner_protection_test.go) |
+| Docker/SSH/Ansible/OpenTofu native | Shell | Shell | Реестр модулей и подключённые контексты | [Модули](v3/specification.md#modules), [приёмка](../../acceptance/README.md) |
+
+## Историческая матрица переноса
+
+Следующая таблица фиксирует исходное сопоставление Dispatch и CloudyConnect с языком v2. Для актуального состояния используйте матрицу выше и действующие спецификации.
 
 Источники лежат в [sources](sources). Это рабочие файлы, не эталон синтаксиса Flow. Скрипты, на которые они ссылаются и которых в материалах нет, остаются внешними: `scripts/ci-remote-deploy.sh`, `scripts/remote-deploy.sh`, `ci/sync-github.sh`, `ci/woodpecker-select.sh`, `ci/woodpecker-prepare.sh`, `ci/build-landing.sh`, `ci/docker-push-tags.sh`, `ci/make-latest-json.py`, `ci/publish-client.sh`. Их внутреннее поведение не додумывалось.
 

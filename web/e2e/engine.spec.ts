@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { createProject, csrfHeader, preference, signIn } from './support'
+import { createProject, csrfHeader, preference, screenshot, signIn } from './support'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -42,4 +42,40 @@ test('run a saved snapshot and cancel it', async ({ page }) => {
   await expect(page.locator('.run-meta')).toContainText('Повторный запуск')
   await expect(page.locator('.graph-select')).toHaveText(/test/)
   expect(new URL(page.url()).pathname).not.toBe(original)
+})
+
+test('shows resolved values from the execution snapshot', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
+  await signIn(page)
+  const { project, headers } = await createProject(page, 'run-inputs')
+  const source = `version: 3
+inputs:
+  build:
+    type: string
+    default: preview
+  publish:
+    type: boolean
+    default: false
+jobs:
+  verify:
+    image: alpine:3.22
+    steps: [{run: echo verified}]
+`
+  expect((await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })).status()).toBe(201)
+  const launch = await page.request.post(`/api/v1/projects/${project.id}/pipelines`, {
+    headers,
+    data: { inputs: { build: 'candidate', publish: true } },
+  })
+  expect(launch.status()).toBe(201)
+  const run = await launch.json()
+  await page.goto(`/pipelines/${run.id}`)
+  await page.getByText('Run inputs', { exact: true }).click()
+  const inputs = page.locator('.run-inputs')
+  await expect(inputs.getByText('"candidate"', { exact: true })).toBeVisible()
+  await expect(inputs.getByText('true', { exact: true })).toBeVisible()
+  await expect(inputs.getByText('"preview"', { exact: true })).toHaveCount(0)
+  await screenshot(page, 'run-inputs-light.png')
+  await preference(page, 'Dark')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await screenshot(page, 'run-inputs-dark-mobile.png')
 })

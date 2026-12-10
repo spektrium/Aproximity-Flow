@@ -8,20 +8,16 @@ arch=${TARGET_ARCH:?TARGET_ARCH is required}
 binary=${BINARY:?BINARY is required}
 
 case "$version" in
-    latest|"")
+    latest)
         echo "VERSION must be a release version" >&2
         exit 2
         ;;
-    dev)
-        debver=0.0.0~dev
-        ;;
-    v*)
-        debver=${version#v}
-        ;;
-    *)
-        debver=$version
-        ;;
 esac
+. "$root/scripts/deb-version.sh"
+version=${version#v}
+debver=$(deb_version "$version")
+filename_version=$version
+if [ "$version" = dev ]; then filename_version=$debver; fi
 
 case "$arch" in
     amd64|arm64) ;;
@@ -53,7 +49,7 @@ install -m 0755 "$root/packaging/debian/postrm" "$stage/DEBIAN/postrm"
 
 out="$root/dist/release/deb"
 mkdir -p "$out"
-package="$out/aproximity-runner_${debver}_${arch}.deb"
+package="$out/aproximity-runner_${filename_version}_${arch}.deb"
 rm -f "$package"
 dpkg-deb --root-owner-group --build "$stage" "$package" >/dev/null
 echo "$package"

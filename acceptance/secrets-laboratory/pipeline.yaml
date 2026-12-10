@@ -1,0 +1,29 @@
+version: 3
+name: Secrets laboratory
+on:
+  manual: true
+defaults:
+  image: alpine:3.22
+jobs:
+  ordinary:
+    secrets: [LAB_MULTILINE, LAB_FILE]
+    steps:
+      - name: Validate delivery
+        run: |
+          test "${PROJECT_NOTE}" = synthetic
+          test "$(printf '%s' "$LAB_MULTILINE" | wc -l | tr -d ' ')" = 1
+          test -f "$LAB_FILE"
+          test "$(wc -l < "$LAB_FILE" | tr -d ' ')" = 2
+          test -z "${LAB_ENV_SECRET:-}"
+  protected:
+    environment: secrets-laboratory
+    manual: {blocking: false}
+    runner:
+      protection: protected
+    secrets: [LAB_ENV_SECRET]
+    steps:
+      - name: Validate protected delivery
+        run: |
+          test -n "${LAB_ENV_SECRET}"
+          test -z "${LAB_MULTILINE:-}"
+          test -z "${LAB_FILE:-}"

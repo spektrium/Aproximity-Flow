@@ -58,3 +58,7 @@ A trusted Docker socket is a separate grant. `--cap-drop ALL` does not isolate a
 ## Queue
 
 Assignment uses `FOR UPDATE ... SKIP LOCKED` to take a run that no other claim holds. If every matching run is locked, the claim waits, so a second job in that run is not skipped. A lost `pg_notify('aflow_queue')` does not drop work: the sweeper still runs every five seconds. An expired lease marks the attempt unknown and does not retry a side effect. The environment lock stays unknown with it.
+
+## Path filters
+
+Branch pushes use the two commit trees from the signed delivery. A manual run can enter the normal environment policy without a push diff. A retry or rerun keeps the original evidence. See [Path Filters](pipeline/path-filters.md) for admission, job decisions and diagnostic codes.

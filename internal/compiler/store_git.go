@@ -79,7 +79,7 @@ func (s *Store) ApplyGitFiles(ctx context.Context, actor, projectID uuid.UUID, s
 		if !ValidPipelinePath(file.Path) {
 			continue
 		}
-		item, _, err := s.SaveGitSource(ctx, actor, projectID, file.Path, file.Source, sha, requestID)
+		item, record, err := s.SaveGitSource(ctx, actor, projectID, file.Path, file.Source, sha, requestID)
 		if err != nil {
 			var invalid *Invalid
 			if errors.As(err, &invalid) {
@@ -91,6 +91,8 @@ func (s *Store) ApplyGitFiles(ctx context.Context, actor, projectID uuid.UUID, s
 			}
 			return Discovery{}, err
 		}
+		item.SnapshotID = &record.ID
+		item.CommitSHA = sha
 		present = append(present, file.Path)
 		found.Definitions = append(found.Definitions, item)
 	}

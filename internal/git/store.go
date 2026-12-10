@@ -466,10 +466,6 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 		}
 		return err
 	}
-	if len(files) == 0 {
-		_, err = s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, meta)
-		return err
-	}
 	converted := make([]compiler.PipelineFile, len(files))
 	for i, file := range files {
 		converted[i] = compiler.PipelineFile{Path: file.Path, Source: file.Source}
@@ -478,20 +474,45 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 	if err != nil {
 		return err
 	}
+	var diff compiler.Diff
+	if len(meta.Diff) > 0 {
+		if err := json.Unmarshal(meta.Diff, &diff); err != nil {
+			return err
+		}
+	}
+	if len(files) == 0 {
+		definitions, err := s.Documents.ListDefinitions(ctx, conn.CreatedBy, projectID)
+		if err != nil {
+			return err
+		}
+		for _, definition := range definitions {
+			if definition.Source == "managed" && definition.Path == ".flow.yaml" && definition.Enabled && definition.SnapshotID != nil {
+				meta.SnapshotID = *definition.SnapshotID
+				meta.DefinitionID = definition.ID
+				_, err := s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, meta)
+				return err
+			}
+		}
+		inserted, err := s.record(ctx, conn.ID, deliveryID, "push", "no_document", nil)
+		if err == nil && !inserted {
+			return engine.ErrDeliverySeen
+		}
+		return err
+	}
 	var starts []engine.RunMeta
+	filtered := ""
 	for _, item := range found.Definitions {
 		if !item.Enabled || item.Missing || item.SnapshotID == nil {
 			continue
 		}
 		snapshot, err := s.Documents.StoredSnapshot(ctx, *item.SnapshotID)
 		if err != nil {
-			continue
+			return err
 		}
-		var diff compiler.Diff
-		if len(meta.Diff) > 0 {
-			_ = json.Unmarshal(meta.Diff, &diff)
-		}
-		if compiler.AdmitDelivery(snapshot, meta.Ref, diff).Reason != "" {
+		if reason := compiler.AdmitDelivery(snapshot, meta.Ref, diff).Reason; reason != "" {
+			if filtered == "" || reason == "path_filter_unavailable" || (reason == "path_filtered" && filtered != "path_filter_unavailable") {
+				filtered = reason
+			}
 			continue
 		}
 		next := meta
@@ -501,7 +522,9 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 	}
 	if len(starts) == 0 {
 		detail := "manual_only"
-		if len(found.Failures) > 0 {
+		if filtered != "" {
+			detail = filtered
+		} else if len(found.Failures) > 0 {
 			detail = "invalid_document"
 		}
 		inserted, err := s.record(ctx, conn.ID, deliveryID, "push", detail, nil)
@@ -515,10 +538,26 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 	if err != nil && !seen {
 		return err
 	}
+	if seen && len(starts) > 1 {
+		// If discovery or the path decision changed since the first delivery,
+		// do not create additional runs off a different primary document.
+		var primaryMatches bool
+		err := s.Pool.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM webhook_deliveries w JOIN pipeline_runs r ON r.id = w.pipeline_id
+				WHERE w.integration_id = $1 AND w.delivery_id = $2 AND r.project_id = $3
+				  AND r.definition_id = $4 AND r.sha = $5
+			)`, conn.ID, deliveryID, projectID, starts[0].DefinitionID, meta.SHA).Scan(&primaryMatches)
+		if err != nil {
+			return err
+		}
+		if !primaryMatches {
+			return engine.ErrDeliverySeen
+		}
+	}
 	createdExtra := false
 	for _, extra := range starts[1:] {
-		key := "webhook:" + conn.ID.String() + ":" + deliveryID + ":" + extra.DefinitionID.String()
-		_, created, err := s.Engine.CreateRun(ctx, conn.CreatedBy, projectID, key, "webhook", extra)
+		created, err := s.Engine.CreateWebhookDocumentRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, extra)
 		if err != nil {
 			return err
 		}
@@ -578,16 +617,12 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 		After  string `json:"after"`
 		Before string `json:"before"`
 		Ref    string `json:"ref"`
-		Forced bool   `json:"forced"`
-		Size   int    `json:"size"`
 		Sender struct {
 			Login string `json:"login"`
 		} `json:"sender"`
 		Repository struct {
-			ID       int64  `json:"id"`
-			FullName string `json:"full_name"`
+			ID int64 `json:"id"`
 		} `json:"repository"`
-		Commits []pushCommit `json:"commits"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil || payload.Repository.ID == 0 {
 		return "", nil, engine.RunMeta{}, ErrInvalid
@@ -599,13 +634,13 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 		return "", nil, engine.RunMeta{}, ErrInvalid
 	}
 	var projectID uuid.UUID
-	var cloneURL string
+	var cloneURL, owner, name string
 	var archived bool
 	var removed *time.Time
 	err := s.Pool.QueryRow(ctx, `
-		SELECT project_id, clone_url, archived, removed_at FROM repositories
+		SELECT project_id, clone_url, owner, name, archived, removed_at FROM repositories
 		WHERE integration_id = $1 AND external_id = $2 AND project_id IS NOT NULL`,
-		conn.ID, strconv.FormatInt(payload.Repository.ID, 10)).Scan(&projectID, &cloneURL, &archived, &removed)
+		conn.ID, strconv.FormatInt(payload.Repository.ID, 10)).Scan(&projectID, &cloneURL, &owner, &name, &archived, &removed)
 	if err == nil && (archived || removed != nil) {
 		detail := "archived"
 		if removed != nil {
@@ -626,14 +661,11 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 	if len(payload.Sender.Login) <= 128 {
 		meta.Initiator = payload.Sender.Login
 	}
-	diff := diffFromPush(payload.Before, payload.After, payload.Forced, payload.Size, payload.Commits)
-	if !diff.Known {
-		owner, name := splitFullName(payload.Repository.FullName)
-		if resolved, err := s.compareDiff(ctx, conn, owner, name, payload.Before, payload.After); err == nil {
-			diff = resolved
-		}
+	if strings.HasPrefix(meta.Ref, "refs/heads/") {
+		diffCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		meta.Diff = encodeDiff(s.compareDiff(diffCtx, conn, owner, name, payload.Before, payload.After))
 	}
-	meta.Diff = encodeDiff(diff)
 	return "accepted", &projectID, meta, nil
 }
 

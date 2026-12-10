@@ -582,6 +582,13 @@ export const messages = {
       download: 'Download',
     },
     engine: {
+      runInputs: 'Run inputs',
+      pathFilters: {
+        label: 'Path filter',
+        changes: 'No changed path matched this job’s filter.',
+        path_filter_unavailable: 'Deployment blocked because the full list of changed paths is unavailable.',
+        path_filter_unresolved: 'The full list of changed paths is unavailable. Other run conditions still apply to CI jobs.',
+      },
       title: 'Pipelines',
       summary: 'A run uses the active saved configuration. Inputs on one run do not replace it. Protected status follows the repository policy, not this button.',
       overview: 'Overview',
@@ -1264,6 +1271,13 @@ export const messages = {
       download: 'Скачать',
     },
     engine: {
+      runInputs: 'Параметры запуска',
+      pathFilters: {
+        label: 'Фильтр по путям',
+        changes: 'Ни один изменённый путь не подошёл под фильтр задачи.',
+        path_filter_unavailable: 'Развёртывание заблокировано: полный список изменений недоступен.',
+        path_filter_unresolved: 'Полный список изменений недоступен. Обычные задачи CI выполняются с учётом остальных условий запуска.',
+      },
       title: 'Пайплайны',
       summary: 'Запуск берёт активную сохранённую конфигурацию. Inputs одного запуска её не заменяют. Защищённый статус считает сервер по политике репозитория.',
       overview: 'Обзор',

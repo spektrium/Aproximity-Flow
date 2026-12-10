@@ -1,6 +1,13 @@
 # Состояние
 
-Фазы 00–09 выполнены. Окружения, согласования, блокировки, сервисные контейнеры, сетевые профили, хранилище S3 и path-фильтры добавлены в ту же очередь. Сервер требует схему 21 (`00021_deployments.sql`). Решение — [ADR 0021](docs/adr/0021-deployments-and-execution.md). Описание — [docs/deployment.md](docs/deployment.md). Упаковка — [ADR 0020](docs/adr/0020-release-packaging.md). Как поднять сервер: [README.md](README.md).
+Сервер требует схему PostgreSQL 23. Типизированная выдача credentials требует протокол раннера 2. Встроенные модули используют Module ABI 1. [Развёртывание](docs/deployment.md) · [Обновление](docs/upgrades/server.md)
+
+## Подготовка 0.3.1
+
+- Ветка `release/0.3.1` от `6ee3698`. Path Filters используют Git trees двух SHA, сохраняются при rerun и поддерживают ручной запуск с обычными approvals. История показывает resolved inputs. DEB prerelease упорядочивается перед stable.
+- PASS: `make check`, CLI и JSON Schema для примеров, Compose config, 16 Chromium, PostgreSQL и Docker для целевых сценариев, backup/restore базы, S3 TLS и multipart, Ed25519-манифест и DEB для amd64/arm64. На Debian 13 подтверждено обновление amd64 с сохранением identity. Soak на трёх раннерах: 20 запусков, 60 попыток, без дублей. OpenTofu с локальным state прошёл с бинарником 1.8.8.
+- Production Docker build заблокирован нехваткой места в VFS при распаковке базовых слоёв. Полный интеграционный пакет не прошёл. В v2 checkout первый тест не достиг Git fixture из bridge, повтор не дошёл до маркера запуска. Прогон с приватной registry fixture завершился общим таймаутом. Целевой GitHub/Forgejo webhook, Proxmox и JFrog требуют независимой приёмки.
+- Новых миграций и изменений ABI нет. Статус **NOT READY**. Остались проверка production OCI и чистой установки, стенд JFrog/Proxmox и P1 по отдельному одобрению сгенерированного saved plan. [Аудит и приёмка](docs/audit/release-0.3.1-readiness.md) · [Перенос CloudyConnect](docs/pipeline/cloudyconnect-migration.md)
 
 ## Pipeline DX follow-up — 2026-12-09
 
