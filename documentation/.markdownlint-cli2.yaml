@@ -1,0 +1,6 @@
+config:
+  default: false
+  MD010:
+    code_blocks: false
+  MD023: true
+  MD047: true

@@ -1,0 +1,9 @@
+version: 3
+name: First run
+on:
+  manual: true
+jobs:
+  hello:
+    image: alpine:3.22
+    steps:
+      - run: echo "Hello from Aproximity Flow"

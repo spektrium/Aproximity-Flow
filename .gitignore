@@ -19,3 +19,12 @@ runner.json
 aproximity-runner
 aproximity-server
 web/.e2e-auth.json
+
+# Documentation build and local configuration
+.venv-docs/
+.docs-site/
+documentation/.env
+documentation/archives/*
+!documentation/archives/.gitkeep
+scripts/docs/__pycache__/
+.docs-deploy-image

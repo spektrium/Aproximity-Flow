@@ -1,0 +1,12 @@
+version: 2
+name: Daily check
+on:
+  manual: true
+  schedule:
+    - cron: "15 9 * * *"
+      timezone: Europe/Moscow
+jobs:
+  report:
+    image: alpine:3.22
+    steps:
+      - run: echo "Scheduled check"

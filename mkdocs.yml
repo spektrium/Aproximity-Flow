@@ -1,0 +1,96 @@
+site_name: Aproximity Flow
+site_description: Документация по установке, пайплайнам и эксплуатации Aproximity Flow
+docs_dir: docs
+site_dir: .docs-site
+strict: true
+theme:
+  name: material
+  language: ru
+  custom_dir: documentation/overrides
+  font: false
+  icon:
+    logo: material/source-branch
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.footer
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      toggle: {icon: material/weather-night, name: Тёмная тема}
+    - scheme: slate
+      toggle: {icon: material/weather-sunny, name: Светлая тема}
+plugins:
+  - search:
+      lang: [ru, en]
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+extra_css:
+  - assets/portal.css
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+extra:
+  docs_version: Предпросмотр
+nav:
+  - Главная: index.md
+  - Первые шаги:
+      - Первый запуск: portal/quickstart.md
+      - Путеводитель по интерфейсу: portal/ui.md
+      - Установка сервера: installation/server-docker.md
+      - Раннер в Docker: installation/runner-docker.md
+      - Раннер из пакета DEB: installation/runner-deb.md
+      - Регистрация раннера: installation/runner-registration.md
+      - Git и вебхуки: integrations/git.md
+      - Forgejo: integrations/forgejo.md
+      - Gitea: integrations/gitea.md
+      - GitHub: integrations/github.md
+  - Пайплайны:
+      - С чего начать: portal/pipelines.md
+      - Рецепты: portal/recipes.md
+      - Язык v1 и v2: pipeline/specification.md
+      - Язык v3 (EN): pipeline/v3/specification.md
+      - Возможности по версиям: pipeline/capability-matrix.md
+      - Фильтры путей: pipeline/path-filters.md
+      - Миграция синтаксиса: pipeline/migration.md
+      - Переменные и секреты: variables.md
+      - Согласования и окружения: portal/approvals.md
+      - Артефакты и кеш: portal/artifacts.md
+  - Эксплуатация:
+      - Развёртывание: deployment.md
+      - Обновление сервера: upgrades/server.md
+      - Обновление раннеров: upgrades/runner.md
+      - Резервное копирование: administration/backup-restore.md
+      - Обратный прокси: operations/reverse-proxy.md
+      - Частная сеть: administration/private-network.md
+      - Безопасность: security.md
+      - Поиск неисправностей: portal/troubleshooting.md
+      - Частые вопросы: portal/faq.md
+  - Справочник:
+      - Ключи YAML: reference/pipeline-keys.md
+      - Переменные окружения: reference/environment.md
+      - Конфигурация раннера: runners/configuration.md
+      - HTTP API: portal/api.md
+      - Операции HTTP API: reference/api-operations.md
+      - Архитектура: architecture.md
+      - Жизненный цикл заданий: execution.md
+      - Локальная сборка: development/local-build.md
+      - Изменения и миграции: portal/releases.md
+  - Документация:
+      - Развёртывание портала: portal/hosting.md
+      - Версии и публикация: portal/publishing.md
+      - Работа с документацией: portal/contributing.md
+      - Аудит покрытия: audit/documentation-portal-15.md

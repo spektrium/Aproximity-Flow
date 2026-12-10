@@ -57,6 +57,7 @@ ansible-playbook --private-key "$ANSIBLE_SSH_PRIVATE_KEY" -i inventory.ini site.
 ## Явная выдача для v3 shell
 
 ```yaml
+version: 3
 jobs:
   verify:
     image: alpine:3.22

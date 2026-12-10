@@ -7,6 +7,20 @@ import AppButton from '../components/AppButton.vue'
 import { useSystemStore } from '../stores/system'
 
 const { t } = useI18n()
+const documentationURL = (() => {
+  const value = import.meta.env.VITE_AFLOW_DOCS_URL?.trim()
+  if (!value) return undefined
+  try {
+    const url = new URL(value)
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) {
+      return url.href
+    }
+  } catch {
+    return undefined
+  }
+  return undefined
+})()
+
 const store = useSystemStore()
 const { loading, pending, errorCode, requestID, liveness, readiness, features } = storeToRefs(store)
 
@@ -49,6 +63,10 @@ function dependencyLabel(ids: string[]) {
         <p class="summary">
           {{ t('status.summary') }}
         </p>
+        <a
+          v-if="documentationURL"
+          :href="documentationURL"
+        >{{ t('shell.documentation') }}</a>
       </div>
       <AppButton
         class="button"

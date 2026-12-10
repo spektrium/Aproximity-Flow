@@ -21,7 +21,8 @@ RUN --mount=type=secret,id=build-ca \
     if [ -f /run/secrets/build-ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build-ca; fi; \
     npm ci
 COPY web/ ./
-RUN npm run build
+ARG VITE_AFLOW_DOCS_URL
+RUN VITE_AFLOW_DOCS_URL="$VITE_AFLOW_DOCS_URL" npm run build
 
 FROM debian:bookworm-slim AS runtime
 ARG VERSION=dev
