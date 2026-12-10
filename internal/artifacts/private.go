@@ -447,5 +447,8 @@ func (s *Store) ListPrivate(ctx context.Context, actor, job uuid.UUID) ([]Privat
 }
 
 func (s *Store) privateKeep() time.Duration {
+	if s.PrivateKeep > 0 {
+		return s.PrivateKeep
+	}
 	return 14 * 24 * time.Hour
 }

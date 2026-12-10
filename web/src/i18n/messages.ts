@@ -1,5 +1,6 @@
 export const messages = {
   en: {
+    storageClass: { artifacts: 'Artifacts', private_data: 'Private job data', plans: 'Infrastructure plans', state: 'Infrastructure state', project: 'Project storage', cache: 'Cache', size: '{bytes} bytes', cleanup: 'Pending cleanup' },
     projectStorage: {
       title: 'Project storage', noProject: 'Create a project to store files.', unavailable: 'Project storage is unavailable.',
       name: 'Object name', protected: 'Protected', shared: 'Project members', deleted: 'Deleted', access: 'Access', revision: 'Revision',
@@ -12,6 +13,7 @@ export const messages = {
     planReview: { counts: '{create} to create, {update} to update, {delete} to delete, {replace} to replace', destructive: 'This plan deletes or replaces infrastructure.', published: 'Published' },
     privateData: { title: "Private job data", name: "Name", bytes: "Bytes" },
     states: {
+      archived: 'Archived', archive: 'Archive', unarchive: 'Unarchive', archiveBody: 'Archive this state and revoke its credentials?', unarchiveBody: 'Make this state active again?',
       title: 'Infrastructure states', unavailable: 'State storage is unavailable. Ask your server administrator to check the encryption key and storage backend.',
       noAccess: 'You need project administrator access to manage state.', empty: 'This project has no states.',
       newName: 'State name', create: 'Create state', state: 'State', serial: 'Serial', lock: 'Lock',
@@ -712,6 +714,7 @@ export const messages = {
     },
   },
   ru: {
+    storageClass: { artifacts: 'Артефакты', private_data: 'Приватные данные задач', plans: 'Планы инфраструктуры', state: 'Состояния инфраструктуры', project: 'Хранилище проектов', cache: 'Кэш', size: '{bytes} байт', cleanup: 'Ожидают очистки' },
     projectStorage: {
       title: 'Хранилище проекта', noProject: 'Создайте проект для хранения файлов.', unavailable: 'Хранилище проекта недоступно.',
       name: 'Имя объекта', protected: 'Защищённый', shared: 'Участники проекта', deleted: 'Удалён', access: 'Доступ', revision: 'Ревизия',
@@ -724,6 +727,7 @@ export const messages = {
     planReview: { counts: 'Создать: {create}, изменить: {update}, удалить: {delete}, заменить: {replace}', destructive: 'План удаляет или заменяет ресурсы инфраструктуры.', published: 'Опубликован' },
     privateData: { title: "Приватные данные задачи", name: "Имя", bytes: "Байты" },
     states: {
+      archived: 'В архиве', archive: 'Архивировать', unarchive: 'Вернуть из архива', archiveBody: 'Архивировать состояние и отозвать его учётные данные?', unarchiveBody: 'Сделать состояние активным снова?',
       title: 'Состояния инфраструктуры', unavailable: 'Хранилище state недоступно. Администратор сервера может проверить ключ шифрования и настройку хранилища.',
       noAccess: 'Для управления state нужны права администратора проекта.', empty: 'В проекте пока нет состояний.',
       newName: 'Имя состояния', create: 'Создать состояние', state: 'Состояние', serial: 'Номер версии', lock: 'Блокировка',

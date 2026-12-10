@@ -169,7 +169,7 @@ func (s *Store) Revoke(ctx context.Context, actor, project uuid.UUID, name strin
 	if _, err := lockRow(ctx, tx, state); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `DELETE FROM infrastructure_state_credentials WHERE id=$1 AND state_id=$2`, credential, state)
+	tag, err := tx.Exec(ctx, `UPDATE infrastructure_state_credentials SET revoked_at=clock_timestamp() WHERE id=$1 AND state_id=$2 AND revoked_at IS NULL`, credential, state)
 	if err != nil {
 		return err
 	}
@@ -203,13 +203,22 @@ func (s *Store) sweepOne(ctx context.Context) error {
 	var backend string
 	var claim time.Time
 	err := s.Pool.QueryRow(ctx, `WITH candidate AS (
-		SELECT id FROM infrastructure_state_versions
-		WHERE published_at IS NULL AND created_at<clock_timestamp()-interval '1 hour'
-		  AND (cleanup_claim_until IS NULL OR cleanup_claim_until<clock_timestamp())
-		ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
+		SELECT v.id FROM infrastructure_state_versions v JOIN infrastructure_states st ON st.id=v.state_id
+		WHERE st.current_id IS DISTINCT FROM v.id
+		  AND (v.cleanup_claim_until IS NULL OR v.cleanup_claim_until<clock_timestamp())
+		  AND ((v.published_at IS NULL AND v.created_at<clock_timestamp()-interval '1 hour')
+		       OR (v.published_at<$1
+		           AND (SELECT count(*) FROM infrastructure_state_versions newer WHERE newer.state_id=v.state_id
+		               AND (newer.published_at,newer.id)>(v.published_at,v.id))>=20
+		           AND NOT EXISTS (
+		               SELECT FROM infrastructure_plan_origins p
+		               JOIN job_attempts a ON a.id=p.attempt_id JOIN job_runs j ON j.id=a.job_id
+		               JOIN pipeline_runs r ON r.id=j.pipeline_id WHERE p.state_version=v.id AND r.finished_at IS NULL)))
+		ORDER BY v.created_at LIMIT 1 FOR UPDATE OF st,v SKIP LOCKED
 	)
 	UPDATE infrastructure_state_versions v SET cleanup_claim_until=clock_timestamp()+interval '10 minutes'
-	FROM candidate WHERE v.id=candidate.id RETURNING v.id,v.backend,v.cleanup_claim_until`).Scan(&id, &backend, &claim)
+	FROM candidate WHERE v.id=candidate.id RETURNING v.id,v.backend,v.cleanup_claim_until`,
+		time.Now().UTC().Add(-s.historyKeep())).Scan(&id, &backend, &claim)
 	if err != nil {
 		return err
 	}
@@ -224,6 +233,55 @@ func (s *Store) sweepOne(ctx context.Context) error {
 		return err
 	}
 	_, err = s.Pool.Exec(ctx, `DELETE FROM infrastructure_state_versions
-		WHERE id=$1 AND published_at IS NULL AND cleanup_claim_until=$2`, id, claim)
+		WHERE id=$1 AND cleanup_claim_until=$2`, id, claim)
 	return err
+}
+
+func (s *Store) historyKeep() time.Duration {
+	if s.HistoryKeep > 0 {
+		return s.HistoryKeep
+	}
+	return 90 * 24 * time.Hour
+}
+
+// Archive changes state availability without deleting its current version or history.
+func (s *Store) Archive(ctx context.Context, actor, project uuid.UUID, name string, archive bool, request string) error {
+	if err := s.project(ctx, actor, project, identity.PermStateManage); err != nil {
+		return err
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	id, err := lookup(ctx, tx, project, name)
+	if err != nil {
+		return err
+	}
+	cur, err := lockRow(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if cur.lockID != nil {
+		return &Locked{Payload: cur.payload}
+	}
+	if (cur.archived != nil) == archive {
+		return nil
+	}
+	action := "unarchive"
+	if archive {
+		action = "archive"
+		if _, err := tx.Exec(ctx, `UPDATE infrastructure_state_credentials SET revoked_at=clock_timestamp()
+			WHERE state_id=$1 AND revoked_at IS NULL`, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE infrastructure_states SET archived_at=CASE WHEN $2 THEN clock_timestamp() ELSE NULL END WHERE id=$1`,
+		id, archive); err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, actor, id, action, request); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

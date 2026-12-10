@@ -1501,6 +1501,29 @@ paths:
           description: Restored as a new version
         default:
           description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/archive:
+    post:
+      operationId: archiveInfrastructureState
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [archived]
+              properties:
+                archived: {type: boolean}
+      responses:
+        '204':
+          description: State availability changed
+        '423':
+          description: An active lock prevents archiving
   /api/v1/projects/{project}/terraform/state/{name}/force-unlock:
     parameters:
       - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
@@ -1650,6 +1673,7 @@ components:
         name: {type: string}
         created_at: {type: string, format: date-time}
         locked: {type: boolean}
+        archived_at: {type: string, format: date-time}
         lock_id: {type: string, format: uuid}
         current_version: {type: string, format: uuid}
         serial: {type: integer}

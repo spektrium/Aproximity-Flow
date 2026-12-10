@@ -63,6 +63,19 @@ func (h *Handler) storage(w http.ResponseWriter, r *http.Request) {
 	if h.Store != nil {
 		backend = h.Store.backend()
 	}
+	user, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	if user.PlatformRole == "admin" && h.Store != nil {
+		out, err := h.Store.StorageStatus(r.Context())
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, out)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"backend": backend})
 }
 

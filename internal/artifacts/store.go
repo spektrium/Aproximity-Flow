@@ -25,15 +25,16 @@ import (
 
 // Store keeps artifact and cache bytes inside one project.
 type Store struct {
-	PrivateKey          []byte
-	PreviousPrivateKeys [][]byte
-	Pool                *pgxpool.Pool
-	Accounts            *identity.Service
-	Root                fileRoot
-	Now                 func() time.Time
-	Keep                time.Duration
-	MaxStream           int64
-	MaxProject          int64
+	PrivateKey                                 []byte
+	PreviousPrivateKeys                        [][]byte
+	Pool                                       *pgxpool.Pool
+	Accounts                                   *identity.Service
+	Root                                       fileRoot
+	Now                                        func() time.Time
+	CacheKeep, PrivateKeep, ProjectHistoryKeep time.Duration
+	Keep                                       time.Duration
+	MaxStream                                  int64
+	MaxProject                                 int64
 	// Remote stores new objects when Backend is s3. Existing local objects stay readable.
 	Remote  *S3
 	Backend string
@@ -178,6 +179,10 @@ func (s *Store) PutStream(ctx context.Context, token string, attemptID uuid.UUID
 		Path: path, SHA256: sum, Backend: s.backend(),
 	}
 	item.ObjectKey = item.ID.String()
+	if _, err := s.Pool.Exec(ctx, `INSERT INTO storage_blob_reap (backend,object_key,delete_after)
+		VALUES ($1,$2,clock_timestamp()+interval '1 hour')`, item.Backend, item.ObjectKey); err != nil {
+		return File{}, err
+	}
 	var size int64
 	var digest string
 	if item.Backend == "s3" {
@@ -200,11 +205,7 @@ func (s *Store) PutStream(ctx context.Context, token string, attemptID uuid.UUID
 		}
 	}
 	item.Bytes = size
-	stored, err := s.commitStream(ctx, token, attemptID, epoch, item)
-	if err != nil || stored.ID != item.ID {
-		_ = s.removeObject(ctx, item)
-	}
-	return stored, err
+	return s.commitStream(ctx, token, attemptID, epoch, item)
 }
 
 func (s *Store) prepareStream(ctx context.Context, token string, attemptID uuid.UUID, epoch int64, path string) (uuid.UUID, uuid.UUID, int64, bool, error) {
@@ -246,6 +247,10 @@ func (s *Store) commitStream(ctx context.Context, token string, attemptID uuid.U
 	if _, _, err := s.streamAllowed(ctx, tx, token, attemptID, epoch, item.Path); err != nil {
 		return File{}, err
 	}
+	var projectLock uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM projects WHERE id=$1 FOR NO KEY UPDATE`, item.ProjectID).Scan(&projectLock); err != nil {
+		return File{}, err
+	}
 	var used int64
 	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(bytes), 0) FROM artifacts WHERE project_id = $1 AND expires_at > $2`, item.ProjectID, s.now()).Scan(&used); err != nil {
 		return File{}, err
@@ -262,24 +267,25 @@ func (s *Store) commitStream(ctx context.Context, token string, attemptID uuid.U
 	if key == "" {
 		key = item.ID.String()
 	}
-	_, err = tx.Exec(ctx, `
+	added, err := tx.Exec(ctx, `
 		INSERT INTO artifacts (id, project_id, job_id, attempt_id, path, bytes, sha256, created_at, expires_at, backend, object_key)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (attempt_id,path) DO NOTHING`,
 		item.ID, item.ProjectID, item.JobID, attemptID, item.Path, item.Bytes, item.SHA256, s.now(), item.ExpiresAt, backend, key)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			existing, lookupErr := s.sameArtifact(ctx, tx, attemptID, item.Path, item.SHA256)
-			if lookupErr != nil {
-				return File{}, lookupErr
-			}
-			if err := tx.Commit(ctx); err != nil {
-				return File{}, err
-			}
-			return existing, nil
-		}
 		return File{}, err
 	}
+	if added.RowsAffected() == 0 {
+		return s.sameArtifact(ctx, tx, attemptID, item.Path, item.SHA256)
+	}
+	claimed, err := tx.Exec(ctx, `DELETE FROM storage_blob_reap WHERE backend=$1 AND object_key=$2 AND claim_until IS NULL
+		AND delete_after>clock_timestamp()`, backend, key)
+	if err != nil {
+		return File{}, err
+	}
+	if claimed.RowsAffected() != 1 {
+		return File{}, ErrConflict
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return File{}, err
 	}
@@ -480,50 +486,29 @@ func (s *Store) Delete(ctx context.Context, actor, id uuid.UUID, requestID strin
 	if !identity.CanWriteProject(project.Role, project.Role) {
 		return identity.ErrForbidden
 	}
-	tag, err := s.Pool.Exec(ctx, `DELETE FROM artifacts WHERE id = $1`, id)
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `WITH removed AS (
+		DELETE FROM artifacts WHERE id=$1 RETURNING backend,
+			CASE WHEN backend='s3' THEN coalesce(nullif(object_key,''),id::text) ELSE id::text END AS key
+	)
+	INSERT INTO storage_blob_reap (backend,object_key,delete_after)
+	SELECT backend,key,clock_timestamp()+interval '10 minutes' FROM removed`, id)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() != 1 {
 		return ErrNotFound
 	}
-	_ = s.removeObject(ctx, item)
-	_, _ = s.Pool.Exec(ctx, `
-		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
-		VALUES ($1, $2, 'artifacts.delete', $3, 'ok', $4, $5)`,
-		uuid.New(), actor, item.ProjectID.String()+"/"+item.Path, requestID, s.now())
-	return nil
-}
-
-// PutCache stores bytes that another project cannot read.
-func (s *Store) PutCache(ctx context.Context, actor, projectID uuid.UUID, name, sum string, body []byte) error {
-	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	_, err = tx.Exec(ctx, `INSERT INTO audit_events (id,actor_id,action,target,result,request_id,created_at)
+		VALUES ($1,$2,'artifacts.delete',$3,'ok',$4,$5)`, uuid.New(), actor, item.ProjectID.String()+"/"+item.Path, requestID, s.now())
 	if err != nil {
 		return err
 	}
-	if !identity.CanWriteProject(project.Role, project.Role) {
-		return identity.ErrForbidden
-	}
-	if s.Root == nil || !cacheName(name) || len(body) == 0 || len(body) > MaxFile || sha256.Sum256(body) != parseSHA(sum) {
-		if s.Root == nil {
-			return ErrUnavailable
-		}
-		return ErrInvalid
-	}
-	var id uuid.UUID
-	err = s.Pool.QueryRow(ctx, `SELECT id FROM caches WHERE project_id = $1 AND name = $2`, projectID, name).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		id = uuid.New()
-		_, err = s.Pool.Exec(ctx, `
-			INSERT INTO caches (id, project_id, name, bytes, sha256, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6)`, id, projectID, name, len(body), sum, s.now())
-	} else if err == nil {
-		_, err = s.Pool.Exec(ctx, `UPDATE caches SET bytes = $2, sha256 = $3, created_at = $4 WHERE id = $1`, id, len(body), sum, s.now())
-	}
-	if err != nil {
-		return err
-	}
-	return s.write(id.String(), body)
+	return tx.Commit(ctx)
 }
 
 // OpenDir opens a directory that cannot escape its root.
@@ -554,47 +539,6 @@ func (d disk) Create(name string) (io.WriteCloser, error) { return d.root.Create
 func (d disk) Open(name string) (io.ReadCloser, error)    { return d.root.Open(name) }
 func (d disk) Remove(name string) error                   { return d.root.Remove(name) }
 func (d disk) Close() error                               { return errors.Join(d.root.Close(), d.blobs.Close()) }
-
-// OpenCache returns a cache object from the caller's project.
-func (s *Store) OpenCache(ctx context.Context, actor, projectID uuid.UUID, name string) (Cache, io.ReadCloser, error) {
-	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
-		return Cache{}, nil, err
-	}
-	var item Cache
-	var id uuid.UUID
-	err := s.Pool.QueryRow(ctx, `SELECT id, name, bytes, sha256 FROM caches WHERE project_id = $1 AND name = $2`, projectID, name).Scan(&id, &item.Name, &item.Bytes, &item.SHA256)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Cache{}, nil, ErrNotFound
-	}
-	if err != nil {
-		return Cache{}, nil, err
-	}
-	if s.Root == nil {
-		return Cache{}, nil, ErrUnavailable
-	}
-	file, err := s.Root.Open(id.String())
-	if err != nil {
-		return Cache{}, nil, ErrNotFound
-	}
-	return item, file, nil
-}
-
-// Sweep removes expired artifact rows and their files.
-func (s *Store) Sweep(ctx context.Context) error {
-	rows, err := s.Pool.Query(ctx, `DELETE FROM artifacts WHERE expires_at <= $1 RETURNING id, backend, object_key`, s.now())
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var item File
-		if err := rows.Scan(&item.ID, &item.Backend, &item.ObjectKey); err != nil {
-			return err
-		}
-		_ = s.removeObject(ctx, item)
-	}
-	return rows.Err()
-}
 
 func (s *Store) insert(ctx context.Context, tx pgx.Tx, projectID, jobID, attemptID uuid.UUID, path, sum string, body []byte) (File, error) {
 	var used int64
@@ -657,16 +601,6 @@ func (s *Store) sameArtifact(ctx context.Context, q rowQuery, attemptID uuid.UUI
 		return File{}, ErrConflict
 	}
 	return existing, nil
-}
-
-func (s *Store) write(name string, body []byte) error {
-	file, err := s.Root.Create(name)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	_, err = file.Write(body)
-	return err
 }
 
 func (s *Store) writeLimited(ctx context.Context, name string, r io.Reader, limit int64, cappedByStream bool) (int64, string, error) {

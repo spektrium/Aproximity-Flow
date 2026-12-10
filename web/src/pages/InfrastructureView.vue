@@ -17,6 +17,8 @@ const orgs = ref<Organization[]>([])
 const orgID = ref('')
 const profiles = ref<NetworkProfile[]>([])
 const trust = ref<TrustBundle>({ ca_pem: '', http_proxy: '', https_proxy: '', no_proxy: '', registry_ca_pem: '', git_ca_pem: '', job_ca_pem: '', ssh_known_hosts: '', private_dns: '' })
+const storageClasses = ref<{ class: string; objects: number; bytes: number }[]>([])
+const pendingCleanup = ref(0)
 const backend = ref('')
 const report = ref('')
 const error = ref('')
@@ -37,7 +39,11 @@ async function load() {
     }
     if (orgID.value) await profilesFor()
     const stored = await storageBackend()
-    if (stored.status === 200) backend.value = stored.body.backend
+    if (stored.status === 200) {
+      backend.value = stored.body.backend
+      storageClasses.value = stored.body.classes ?? []
+      pendingCleanup.value = stored.body.pending_cleanup ?? 0
+    }
     if (admin()) {
       const current = await getTrust()
       if (current.status === 200) trust.value = { ...trust.value, ...current.body }
@@ -173,6 +179,19 @@ async function migrate(dryRun: boolean) {
       <section class="panel">
         <h2>{{ t('deployments.storage') }}</h2>
         <p>{{ backend || t('deployments.empty') }}</p>
+        <dl
+          v-if="storageClasses.length"
+          class="facts"
+        >
+          <div
+            v-for="item in storageClasses"
+            :key="item.class"
+          >
+            <dt>{{ t('storageClass.' + item.class) }}</dt>
+            <dd>{{ item.objects }} · {{ t('storageClass.size', { bytes: item.bytes }) }}</dd>
+          </div>
+          <div><dt>{{ t('storageClass.cleanup') }}</dt><dd>{{ pendingCleanup }}</dd></div>
+        </dl>
         <p v-if="report">
           {{ report }}
         </p>

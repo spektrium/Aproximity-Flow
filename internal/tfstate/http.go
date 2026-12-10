@@ -41,6 +41,7 @@ func (h *Handler) Mount(r chi.Router) {
 			}
 			r.Get("/versions", h.management("versions"))
 			r.Post("/restore", h.management("restore"))
+			r.Post("/archive", h.management("archive"))
 			r.Post("/force-unlock", h.management("force-unlock"))
 			r.Post("/credentials", h.management("issue"))
 			r.Delete("/credentials/{credential}", h.management("revoke"))
@@ -198,6 +199,19 @@ func (h *Handler) management(action string) http.HandlerFunc {
 				err = h.Store.Restore(ctx, user.ID, project, name, input.ID, request)
 			}
 			status = http.StatusNoContent
+		case "archive":
+			var input struct {
+				Archived *bool `json:"archived"`
+			}
+			if err = decode(w, r, &input); err == nil {
+				if input.Archived == nil {
+					err = ErrInvalid
+				} else {
+					err = h.Store.Archive(ctx, user.ID, project, name, *input.Archived, request)
+				}
+			}
+			status = http.StatusNoContent
+
 		case "force-unlock":
 			var input struct {
 				ID uuid.UUID `json:"lock_id"`

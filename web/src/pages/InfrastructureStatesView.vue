@@ -9,7 +9,7 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import { getJSON, isFeatureList } from '../api/client'
 import { apiCode, canManage, listProjects, type Project } from '../api/identity'
 import {
-  createState, forceUnlockState, issueStateCredential, listStates, listStateVersions, restoreState,
+  archiveState, createState, forceUnlockState, issueStateCredential, listStates, listStateVersions, restoreState,
   revokeStateCredential, statePath, type InfrastructureState, type StateCredential, type StateVersion,
 } from '../api/states'
 import { useIdentityText } from '../composables/identityText'
@@ -35,7 +35,21 @@ const state = computed(() => states.value.find(item => item.name === selected.va
 const credential = ref<StateCredential>()
 const writable = ref(false)
 const minutes = ref(60)
-const confirmation = ref<{ kind: 'restore' | 'unlock'; id: string }>()
+const confirmation = ref<{ kind: 'restore' | 'unlock' | 'archive'; id: string }>()
+const confirmTitle = computed(() => {
+  switch (confirmation.value?.kind) {
+    case 'restore': return t('states.restore')
+    case 'unlock': return t('states.forceUnlock')
+    default: return t(state.value?.archived_at ? 'states.unarchive' : 'states.archive')
+  }
+})
+const confirmBody = computed(() => {
+  switch (confirmation.value?.kind) {
+    case 'restore': return t('states.restoreBody')
+    case 'unlock': return t('states.unlockBody')
+    default: return t(state.value?.archived_at ? 'states.unarchiveBody' : 'states.archiveBody')
+  }
+})
 const address = computed(() => new URL(statePath(project.value, selected.value), window.location.origin).href)
 const date = (value: string) => new Date(value).toLocaleString(locale.value)
 let revision = 0
@@ -128,7 +142,7 @@ function changeProject() {
   void refresh()
 }
 
-async function perform(action: 'create' | 'issue' | 'revoke' | 'restore' | 'unlock') {
+async function perform(action: 'create' | 'issue' | 'revoke' | 'restore' | 'unlock' | 'archive') {
   if (pending.value) return
   pending.value = true
   error.value = ''
@@ -162,6 +176,15 @@ async function perform(action: 'create' | 'issue' | 'revoke' | 'restore' | 'unlo
           saved.value = true
         } else error.value = describe(result.status, result.body)
         return
+      }
+      case 'archive': {
+        const result = await archiveState(...args, !state.value?.archived_at, session.csrf)
+        if (result.status !== 204) {
+          error.value = describe(result.status, result.body)
+          return
+        }
+        credential.value = undefined
+        break
       }
       case 'restore':
       case 'unlock': {
@@ -305,7 +328,7 @@ onMounted(() => { void setup() })
                   </AppButton>
                 </td>
                 <td>{{ item.serial ?? '—' }}</td>
-                <td>{{ t(item.locked ? 'states.locked' : 'states.unlocked') }}</td>
+                <td>{{ t(item.archived_at ? 'states.archived' : item.locked ? 'states.locked' : 'states.unlocked') }}</td>
               </tr>
             </tbody>
           </table>
@@ -313,6 +336,14 @@ onMounted(() => { void setup() })
         <template v-if="state">
           <div class="state-tools">
             <h2>{{ state.name }} · {{ t('states.history') }}</h2>
+            <AppButton
+              v-if="!state.locked"
+              variant="secondary"
+              :disabled="pending"
+              @click="confirmation = { kind: 'archive', id: state.id }"
+            >
+              {{ t(state.archived_at ? 'states.unarchive' : 'states.archive') }}
+            </AppButton>
             <AppButton
               v-if="state.lock_id"
               variant="secondary"
@@ -353,7 +384,7 @@ onMounted(() => { void setup() })
                   <td><code :title="version.sha256">{{ version.sha256.slice(0, 12) }}</code></td>
                   <td>
                     <AppButton
-                      v-if="version.id !== state.current_version && !state.locked"
+                      v-if="version.id !== state.current_version && !state.locked && !state.archived_at"
                       variant="secondary"
                       :disabled="pending"
                       @click="confirmation = { kind: 'restore', id: version.id }"
@@ -365,75 +396,77 @@ onMounted(() => { void setup() })
               </tbody>
             </table>
           </div>
-          <h2>{{ t('states.access') }}</h2>
-          <label class="field state-copy">
-            {{ t('states.address') }}<input
-              :value="address"
-              readonly
-            >
-          </label>
-          <form
-            class="state-tools"
-            @submit.prevent="perform('issue')"
-          >
-            <label class="field">
-              {{ t('states.access') }}
-              <select
-                v-model="writable"
-                :disabled="pending"
-              >
-                <option :value="false">{{ t('states.readOnly') }}</option>
-                <option :value="true">{{ t('states.writable') }}</option>
-              </select>
-            </label>
-            <label class="field">
-              {{ t('states.duration') }}<input
-                v-model.number="minutes"
-                type="number"
-                min="1"
-                max="1440"
-                required
-                :disabled="pending"
+          <template v-if="!state.archived_at">
+            <h2>{{ t('states.access') }}</h2>
+            <label class="field state-copy">
+              {{ t('states.address') }}<input
+                :value="address"
+                readonly
               >
             </label>
-            <AppButton
-              type="submit"
-              :disabled="pending"
+            <form
+              class="state-tools"
+              @submit.prevent="perform('issue')"
             >
-              {{ t('states.issue') }}
-            </AppButton>
-          </form>
-          <div
-            v-if="credential"
-            class="state-copy"
-          >
-            <p role="status">
-              {{ t('states.once') }}
-            </p>
-            <label class="field">{{ t('states.username') }}<input
-              :value="credential.username"
-              readonly
-            ></label>
-            <label class="field">{{ t('states.password') }}<input
-              :value="credential.password"
-              readonly
-              autocomplete="off"
-            ></label>
-            <p>{{ t('states.expires') }} {{ date(credential.expires_at) }}</p>
-            <AppButton
-              variant="secondary"
-              :disabled="pending"
-              @click="perform('revoke')"
+              <label class="field">
+                {{ t('states.access') }}
+                <select
+                  v-model="writable"
+                  :disabled="pending"
+                >
+                  <option :value="false">{{ t('states.readOnly') }}</option>
+                  <option :value="true">{{ t('states.writable') }}</option>
+                </select>
+              </label>
+              <label class="field">
+                {{ t('states.duration') }}<input
+                  v-model.number="minutes"
+                  type="number"
+                  min="1"
+                  max="1440"
+                  required
+                  :disabled="pending"
+                >
+              </label>
+              <AppButton
+                type="submit"
+                :disabled="pending"
+              >
+                {{ t('states.issue') }}
+              </AppButton>
+            </form>
+            <div
+              v-if="credential"
+              class="state-copy"
             >
-              {{ t('states.revoke') }}
-            </AppButton>
-          </div>
+              <p role="status">
+                {{ t('states.once') }}
+              </p>
+              <label class="field">{{ t('states.username') }}<input
+                :value="credential.username"
+                readonly
+              ></label>
+              <label class="field">{{ t('states.password') }}<input
+                :value="credential.password"
+                readonly
+                autocomplete="off"
+              ></label>
+              <p>{{ t('states.expires') }} {{ date(credential.expires_at) }}</p>
+              <AppButton
+                variant="secondary"
+                :disabled="pending"
+                @click="perform('revoke')"
+              >
+                {{ t('states.revoke') }}
+              </AppButton>
+            </div>
+          </template>
         </template>
       </template>
       <AppModal
         :open="!!confirmation"
-        :title="t(confirmation?.kind === 'restore' ? 'states.restore' : 'states.forceUnlock')"
-        :description="t(confirmation?.kind === 'restore' ? 'states.restoreBody' : 'states.unlockBody')"
+        :title="confirmTitle"
+        :description="confirmBody"
         @update:open="!$event && !pending && (confirmation = undefined)"
       >
         <div
@@ -451,7 +484,7 @@ onMounted(() => { void setup() })
             :pending="pending"
             @click="perform(confirmation.kind)"
           >
-            {{ t(confirmation.kind === 'restore' ? 'states.restore' : 'states.forceUnlock') }}
+            {{ confirmTitle }}
           </AppButton>
         </div>
       </AppModal>

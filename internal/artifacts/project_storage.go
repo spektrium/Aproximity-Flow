@@ -474,7 +474,7 @@ func (s *Store) SweepProjectStorage(ctx context.Context) error {
 			WHERE o.current_id IS DISTINCT FROM v.id AND (v.cleanup_claim_until IS NULL OR v.cleanup_claim_until<clock_timestamp())
 			AND ((v.published_at IS NULL AND v.created_at<clock_timestamp()-interval '1 hour')
 			  OR ((o.deleted_at<clock_timestamp()-interval '14 days'
-			       OR (v.published_at<clock_timestamp()-interval '90 days'
+			       OR (v.published_at<$1
 			           AND (SELECT count(*) FROM project_storage_versions newer WHERE newer.object_id=o.id
 			               AND (newer.published_at,newer.id)>(v.published_at,v.id))>=5))
 			      AND NOT EXISTS (SELECT FROM project_storage_bindings b JOIN leases l ON l.attempt_id=b.attempt_id
@@ -482,7 +482,7 @@ func (s *Store) SweepProjectStorage(ctx context.Context) error {
 			ORDER BY v.created_at LIMIT 1 FOR UPDATE OF o,v SKIP LOCKED
 		)
 		UPDATE project_storage_versions v SET cleanup_claim_until=clock_timestamp()+interval '10 minutes'
-		FROM eligible WHERE v.id=eligible.id RETURNING v.id,v.backend,v.cleanup_claim_until`).Scan(&id, &backend, &claim)
+		FROM eligible WHERE v.id=eligible.id RETURNING v.id,v.backend,v.cleanup_claim_until`, s.now().Add(-s.projectHistoryKeep())).Scan(&id, &backend, &claim)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -501,4 +501,11 @@ func (s *Store) SweepProjectStorage(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (s *Store) projectHistoryKeep() time.Duration {
+	if s.ProjectHistoryKeep > 0 {
+		return s.ProjectHistoryKeep
+	}
+	return 90 * 24 * time.Hour
 }

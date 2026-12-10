@@ -1186,6 +1186,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/terraform/state/{name}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["archiveInfrastructureState"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/terraform/state/{name}/force-unlock": {
         parameters: {
             query?: never;
@@ -1271,6 +1287,8 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             locked: boolean;
+            /** Format: date-time */
+            archived_at?: string;
             /** Format: uuid */
             lock_id?: string;
             /** Format: uuid */
@@ -4130,6 +4148,42 @@ export interface operations {
             };
             /** @description Authorization, validation, storage or lock error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    archiveInfrastructureState: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                project: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    archived: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description State availability changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An active lock prevents archiving */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };

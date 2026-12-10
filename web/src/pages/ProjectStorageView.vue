@@ -247,7 +247,7 @@ onMounted(() => { void setup() })
           v-if="saved"
           role="status"
         >
-          {{ t('states.saved') }}
+          {{ t('redesign.actionDone') }}
         </p>
         <p
           v-if="!objects.length"

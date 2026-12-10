@@ -22,3 +22,6 @@ export const restoreState = (project: string, name: string, version: string, csr
   sendJSON<null>(statePath(project, name) + '/restore', 'POST', { version_id: version }, csrf)
 export const forceUnlockState = (project: string, name: string, lock: string, csrf: string) =>
   sendJSON<null>(statePath(project, name) + '/force-unlock', 'POST', { lock_id: lock }, csrf)
+
+export const archiveState = (project: string, name: string, archived: boolean, csrf: string) =>
+  sendJSON<null>(statePath(project, name) + '/archive', 'POST', { archived }, csrf)

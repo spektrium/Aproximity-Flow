@@ -80,7 +80,7 @@ func loadInfrastructurePlan(ctx context.Context, tx pgx.Tx, job uuid.UUID, now t
 		JOIN infrastructure_states st ON st.id=origin.state_id AND st.project_id=o.project_id
 		WHERE o.project_id=$1 AND o.pipeline_id=$2 AND o.snapshot_id=$3 AND p.name=$4 AND o.name=$5
 		    AND o.protected AND o.plan_report IS NOT NULL AND o.published_at IS NOT NULL AND o.cleanup_claim_until IS NULL AND o.expires_at>$6
-		    AND st.name=$7 AND st.current_id IS NOT DISTINCT FROM origin.state_version
+		    AND st.name=$7 AND st.archived_at IS NULL AND st.current_id IS NOT DISTINCT FROM origin.state_version
 		    AND st.lineage IS NOT DISTINCT FROM origin.state_lineage AND st.serial IS NOT DISTINCT FROM origin.state_serial
 		    AND p.status='succeeded' AND a.status='succeeded' AND a.result='succeeded'
 		    AND a.number=(SELECT max(x.number) FROM job_attempts x WHERE x.job_id=p.id AND x.status='succeeded' AND x.result='succeeded')

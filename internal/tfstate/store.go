@@ -37,19 +37,21 @@ type Store struct {
 	Accounts               *identity.Service
 	Local, Remote          blobstore.Backend
 	Backend                string
+	HistoryKeep            time.Duration
 	Key                    []byte
 	EncryptionKey          []byte
 	PreviousEncryptionKeys [][]byte
 }
 
 type State struct {
-	ID      uuid.UUID  `json:"id"`
-	Name    string     `json:"name"`
-	Created time.Time  `json:"created_at"`
-	Current *uuid.UUID `json:"current_version,omitempty"`
-	Serial  *int64     `json:"serial,omitempty"`
-	Locked  bool       `json:"locked"`
-	LockID  *string    `json:"lock_id,omitempty"`
+	ID       uuid.UUID  `json:"id"`
+	Name     string     `json:"name"`
+	Created  time.Time  `json:"created_at"`
+	Current  *uuid.UUID `json:"current_version,omitempty"`
+	Serial   *int64     `json:"serial,omitempty"`
+	Locked   bool       `json:"locked"`
+	Archived *time.Time `json:"archived_at,omitempty"`
+	LockID   *string    `json:"lock_id,omitempty"`
 }
 
 type Version struct {
@@ -140,7 +142,7 @@ func (s *Store) List(ctx context.Context, actor, project uuid.UUID) ([]State, er
 	if err := s.project(ctx, actor, project, identity.PermStateRead); err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT id, name, created_at, current_id, serial, lock_id
+	rows, err := s.Pool.Query(ctx, `SELECT id, name, created_at, current_id, serial, lock_id, archived_at
 		FROM infrastructure_states WHERE project_id=$1 ORDER BY name`, project)
 	if err != nil {
 		return nil, err
@@ -149,7 +151,7 @@ func (s *Store) List(ctx context.Context, actor, project uuid.UUID) ([]State, er
 	items := []State{}
 	for rows.Next() {
 		var item State
-		if err := rows.Scan(&item.ID, &item.Name, &item.Created, &item.Current, &item.Serial, &item.LockID); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Created, &item.Current, &item.Serial, &item.LockID, &item.Archived); err != nil {
 			return nil, err
 		}
 		item.Locked = item.LockID != nil
@@ -187,7 +189,7 @@ func (s *Store) History(ctx context.Context, actor, project uuid.UUID, name stri
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+versionColumns+` FROM infrastructure_state_versions
-		WHERE state_id=$1 AND published_at IS NOT NULL ORDER BY published_at DESC,id LIMIT 100`, id)
+		WHERE state_id=$1 AND published_at IS NOT NULL AND cleanup_claim_until IS NULL ORDER BY published_at DESC,id LIMIT 100`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -229,8 +231,12 @@ func (s *Store) Issue(ctx context.Context, actor, project uuid.UUID, name string
 	}
 	out := Credential{ID: uuid.New(), State: id, Actor: actor, Username: "flow-state", Password: token, Writable: writable}
 	err = tx.QueryRow(ctx, `INSERT INTO infrastructure_state_credentials (id,state_id,actor_id,token_hash,writable,expires_at)
-		VALUES ($1,$2,$3,$4,$5,now()+make_interval(secs => $6)) RETURNING expires_at`,
+		SELECT $1,id,$3,$4,$5,now()+make_interval(secs => $6) FROM infrastructure_states WHERE id=$2
+		AND archived_at IS NULL RETURNING expires_at`,
 		out.ID, id, actor, identity.TokenHash(token), writable, ttl.Seconds()).Scan(&out.Expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Credential{}, ErrConflict
+	}
 	if err != nil {
 		return Credential{}, err
 	}
@@ -261,7 +267,7 @@ const liveCredential = `SELECT c.id,c.state_id,c.actor_id,c.writable,
 	JOIN projects p ON p.id=s.project_id JOIN users u ON u.id=c.actor_id
 	LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=c.actor_id
 	LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=c.actor_id
-	WHERE u.status='active' AND c.expires_at>clock_timestamp()
+	WHERE u.status='active' AND s.archived_at IS NULL AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()
 	  AND (c.attempt_id IS NULL OR EXISTS (SELECT 1 FROM infrastructure_state_live_attempts a
 	      WHERE a.id=c.attempt_id AND a.project_id=s.project_id))`
 
@@ -414,19 +420,20 @@ func parse(raw []byte) (string, int64, error) {
 }
 
 type current struct {
-	version *uuid.UUID
-	lineage *string
-	serial  *int64
-	lockID  *string
-	owner   *uuid.UUID
-	payload json.RawMessage
+	version  *uuid.UUID
+	lineage  *string
+	serial   *int64
+	lockID   *string
+	owner    *uuid.UUID
+	payload  json.RawMessage
+	archived *time.Time
 }
 
 func lockRow(ctx context.Context, tx pgx.Tx, state uuid.UUID) (current, error) {
 	var out current
-	err := tx.QueryRow(ctx, `SELECT current_id,lineage,serial,lock_id,lock_credential_id,lock_payload
+	err := tx.QueryRow(ctx, `SELECT current_id,lineage,serial,lock_id,lock_credential_id,lock_payload,archived_at
 		FROM infrastructure_states WHERE id=$1 FOR UPDATE`, state).Scan(
-		&out.version, &out.lineage, &out.serial, &out.lockID, &out.owner, &out.payload)
+		&out.version, &out.lineage, &out.serial, &out.lockID, &out.owner, &out.payload, &out.archived)
 	return out, err
 }
 
@@ -521,6 +528,9 @@ func (s *Store) publish(ctx context.Context, c Credential, id string, raw []byte
 var errSameVersion = errors.New("identical state version")
 
 func (s *Store) canPublish(ctx context.Context, tx pgx.Tx, c Credential, id string, cur current, v Version, restoreFrom *restorePoint) error {
+	if cur.archived != nil {
+		return ErrConflict
+	}
 	if restoreFrom == nil {
 		if err := liveWriter(ctx, tx, c); err != nil {
 			return err
@@ -626,7 +636,7 @@ func (s *Store) Restore(ctx context.Context, actor, project uuid.UUID, name stri
 		return err
 	}
 	v, err := scanVersion(s.Pool.QueryRow(ctx, `SELECT `+versionColumns+` FROM infrastructure_state_versions
-		WHERE id=$1 AND state_id=$2 AND published_at IS NOT NULL`, version, state))
+		WHERE id=$1 AND state_id=$2 AND published_at IS NOT NULL AND cleanup_claim_until IS NULL`, version, state))
 	if err != nil {
 		return err
 	}

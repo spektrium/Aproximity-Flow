@@ -144,7 +144,7 @@ export function putTrust(csrf: string, body: TrustBundle) {
 }
 
 export function storageBackend() {
-  return getJSON<{ backend: string }>('/api/v1/instance/storage')
+  return getJSON<{ backend: string; classes?: { class: string; objects: number; bytes: number }[]; pending_cleanup?: number }>('/api/v1/instance/storage')
 }
 
 export function migrateStorage(csrf: string, dryRun: boolean) {

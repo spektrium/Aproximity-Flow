@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/url"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -27,12 +28,15 @@ func (s *Store) AttemptEnvironment(ctx context.Context, attempt uuid.UUID, name,
 	}
 	defer tx.Rollback(ctx)
 	var id, actor, project uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT s.id,a.created_by,a.project_id
+	var deadline time.Time
+	err = tx.QueryRow(ctx, `SELECT s.id,a.created_by,a.project_id,attempt.created_at+interval '24 hours'
 		FROM infrastructure_state_live_attempts a JOIN infrastructure_states s ON s.project_id=a.project_id
 		JOIN pipeline_snapshots snap ON snap.id=a.snapshot_id
-		WHERE a.id=$1 AND s.name=$2 AND EXISTS (
+		JOIN job_attempts attempt ON attempt.id=a.id
+		WHERE a.id=$1 AND s.name=$2 AND s.archived_at IS NULL
+		AND attempt.created_at+interval '24 hours'>clock_timestamp() AND EXISTS (
 			SELECT FROM jsonb_array_elements(snap.compiled->'jobs') job
-			WHERE job->>'name'=a.job_name AND job->>'managed_state'=s.name)`, attempt, name).Scan(&id, &actor, &project)
+			WHERE job->>'name'=a.job_name AND job->>'managed_state'=s.name)`, attempt, name).Scan(&id, &actor, &project, &deadline)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, identity.ErrForbidden
 	}
@@ -41,8 +45,8 @@ func (s *Store) AttemptEnvironment(ctx context.Context, attempt uuid.UUID, name,
 	}
 	token := s.attemptToken(attempt)
 	tag, err := tx.Exec(ctx, `INSERT INTO infrastructure_state_credentials (id,state_id,actor_id,token_hash,attempt_id,writable,expires_at)
-		VALUES ($1,$2,$3,$4,$5,true,now()+interval '24 hours') ON CONFLICT (attempt_id) DO NOTHING`,
-		uuid.New(), id, actor, identity.TokenHash(token), attempt)
+		VALUES ($1,$2,$3,$4,$5,true,$6) ON CONFLICT (attempt_id) DO NOTHING`,
+		uuid.New(), id, actor, identity.TokenHash(token), attempt, deadline)
 	if err != nil {
 		return nil, err
 	}
