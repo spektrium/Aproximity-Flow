@@ -1,5 +1,6 @@
 export const messages = {
   en: {
+    planReview: { counts: '{create} to create, {update} to update, {delete} to delete, {replace} to replace', destructive: 'This plan deletes or replaces infrastructure.', published: 'Published' },
     privateData: { title: "Private job data", name: "Name", bytes: "Bytes" },
     states: {
       title: 'Infrastructure states', unavailable: 'State storage is unavailable. Ask your server administrator to check the encryption key and storage backend.',
@@ -702,6 +703,7 @@ export const messages = {
     },
   },
   ru: {
+    planReview: { counts: 'Создать: {create}, изменить: {update}, удалить: {delete}, заменить: {replace}', destructive: 'План удаляет или заменяет ресурсы инфраструктуры.', published: 'Опубликован' },
     privateData: { title: "Приватные данные задачи", name: "Имя", bytes: "Байты" },
     states: {
       title: 'Состояния инфраструктуры', unavailable: 'Хранилище state недоступно. Администратор сервера может проверить ключ шифрования и настройку хранилища.',

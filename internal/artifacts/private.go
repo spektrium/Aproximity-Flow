@@ -18,6 +18,7 @@ import (
 	"aproximity.dev/flow/internal/blobstore"
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/planreport"
 	"aproximity.dev/flow/internal/runnerauth"
 )
 
@@ -33,6 +34,7 @@ type privateObject struct {
 	run, snapshot uuid.UUID
 	name, keyID   string
 	protected     bool
+	report        *planreport.Report
 }
 
 type privateAttempt struct {
@@ -79,17 +81,17 @@ func (s *Store) privateAttempt(ctx context.Context, tx pgx.Tx, token string, att
 	return out, err
 }
 
-func (a privateAttempt) allowsPublication(name, path string) bool {
+func (a privateAttempt) publication(name, path string) (bool, bool) {
 	var snap compiler.Snapshot
 	if json.Unmarshal(a.compiled, &snap) != nil || (a.protected && !a.trusted) {
-		return false
+		return false, false
 	}
 	for _, job := range snap.Jobs {
 		if job.Name == a.name {
-			return slices.ContainsFunc(job.DataPublish, func(out compiler.PrivatePublication) bool { return out.Name == name && out.Path == path })
+			return slices.ContainsFunc(job.DataPublish, func(out compiler.PrivatePublication) bool { return out.Name == name && out.Path == path }), job.PlanProducer
 		}
 	}
-	return false
+	return false, false
 }
 
 func (s *Store) privateBackend(name string) blobstore.Backend {
@@ -128,7 +130,7 @@ func auditPrivate(ctx context.Context, tx pgx.Tx, action string, object, attempt
 	return err
 }
 
-func (s *Store) PutPrivate(ctx context.Context, token string, attempt uuid.UUID, epoch int64, path, name, sum string, body io.Reader) (File, error) {
+func (s *Store) PutPrivate(ctx context.Context, token string, attempt uuid.UUID, epoch int64, path, name, sum string, body io.Reader, report *planreport.Report) (File, error) {
 	if s.Root == nil || len(s.PrivateKey) != 32 {
 		return File{}, ErrUnavailable
 	}
@@ -147,8 +149,12 @@ func (s *Store) PutPrivate(ctx context.Context, token string, attempt uuid.UUID,
 	if err != nil {
 		return File{}, err
 	}
-	if !source.allowsPublication(name, path) {
+	allowed, requiresReport := source.publication(name, path)
+	if !allowed {
 		return File{}, ErrNotFound
+	}
+	if requiresReport != (report != nil) || (report != nil && !report.Valid(sum)) {
+		return File{}, ErrInvalid
 	}
 	raw, err := io.ReadAll(blobstore.Limit(ctx, body, MaxPrivateBytes))
 	if errors.Is(err, blobstore.ErrTooLarge) {
@@ -162,8 +168,8 @@ func (s *Store) PutPrivate(ctx context.Context, token string, attempt uuid.UUID,
 		return File{}, ErrInvalid
 	}
 	item := privateObject{File: File{ID: uuid.New(), ProjectID: source.project, JobID: source.job, AttemptID: attempt,
-		Path: path, Bytes: int64(len(raw)), SHA256: sum, Backend: s.backend(), ExpiresAt: s.now().Add(s.keep())},
-		run: source.run, snapshot: source.snapshot, name: name, keyID: blobstore.ClassKeyID(privateClass, s.PrivateKey), protected: source.trusted}
+		Path: path, Bytes: int64(len(raw)), SHA256: sum, Backend: s.backend(), ExpiresAt: s.now().Add(s.privateKeep())},
+		run: source.run, snapshot: source.snapshot, name: name, keyID: blobstore.ClassKeyID(privateClass, s.PrivateKey), protected: source.trusted, report: report}
 	existing, err := s.reservePrivate(ctx, token, epoch, item)
 	if err != nil || existing.ID != uuid.Nil {
 		return existing, err
@@ -198,7 +204,7 @@ func (s *Store) reservePrivate(ctx context.Context, token string, epoch int64, i
 	if err != nil {
 		return File{}, err
 	}
-	if !source.allowsPublication(item.name, item.Path) || source.project != item.ProjectID || source.job != item.JobID {
+	if allowed, _ := source.publication(item.name, item.Path); !allowed || source.project != item.ProjectID || source.job != item.JobID {
 		return File{}, ErrNotFound
 	}
 	var project uuid.UUID
@@ -220,10 +226,10 @@ func (s *Store) reservePrivate(ctx context.Context, token string, epoch int64, i
 		return File{}, ErrTooLarge
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO private_job_objects
-		(id,project_id,pipeline_id,snapshot_id,producer_job_id,producer_attempt_id,name,path,sha256,bytes,backend,key_id,protected,expires_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+		(id,project_id,pipeline_id,snapshot_id,producer_job_id,producer_attempt_id,name,path,sha256,bytes,backend,key_id,protected,expires_at,plan_report)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
 		item.ID, item.ProjectID, item.run, item.snapshot, item.JobID, item.AttemptID, item.name, item.Path, item.SHA256, item.Bytes,
-		item.Backend, item.keyID, item.protected, item.ExpiresAt)
+		item.Backend, item.keyID, item.protected, item.ExpiresAt, item.report)
 	if err != nil {
 		return File{}, err
 	}
@@ -254,7 +260,7 @@ func (s *Store) publishPrivate(ctx context.Context, token string, epoch int64, i
 	if err != nil {
 		return File{}, err
 	}
-	if !source.allowsPublication(item.name, item.Path) || source.trusted != item.protected {
+	if allowed, _ := source.publication(item.name, item.Path); !allowed || source.trusted != item.protected {
 		return File{}, ErrNotFound
 	}
 	var project uuid.UUID
@@ -438,4 +444,8 @@ func (s *Store) ListPrivate(ctx context.Context, actor, job uuid.UUID) ([]Privat
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func (s *Store) privateKeep() time.Duration {
+	return 14 * 24 * time.Hour
 }

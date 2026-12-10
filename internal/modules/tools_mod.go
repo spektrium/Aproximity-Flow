@@ -332,6 +332,9 @@ func iacRun(ctx context.Context, call Call) (Result, error) {
 		if hex.EncodeToString(sum[:]) != text(call.Inputs, "plan_checksum") {
 			return Result{}, fail("plan_checksum", "provenance", "The plan checksum does not match the file.")
 		}
+		if err := verifyPlanEvidence(ctx, call, hex.EncodeToString(sum[:])); err != nil {
+			return Result{}, err
+		}
 		if revision := text(call.Inputs, "source_revision"); revision != "" && revision != call.Env["AFLOW_SHA"] {
 			return Result{}, fail("source_revision", "provenance", "The plan source revision does not match this run.")
 		}
@@ -427,6 +430,13 @@ func iacPlan(ctx context.Context, call Call, argv []string) (Result, error) {
 	}
 	sum := sha256.Sum256(body)
 	result.Outputs = map[string]string{"changes": changes, "path": name, "checksum": hex.EncodeToString(sum[:])}
+	if call.SummarizePlan {
+		evidence, err := collectPlanEvidence(ctx, call, result.Outputs["checksum"])
+		if err != nil {
+			return result, err
+		}
+		result.Outputs[PlanEvidenceOutput] = evidence
+	}
 	result.ExitCode = 0
 	return result, nil
 }

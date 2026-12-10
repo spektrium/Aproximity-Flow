@@ -15,6 +15,7 @@ import (
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/deploy"
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/planreport"
 	"aproximity.dev/flow/internal/runnerauth"
 	"aproximity.dev/flow/internal/variables"
 )
@@ -151,6 +152,10 @@ type Grant struct {
 	ManagedState          string                        `json:"-"`
 	PrivatePublish        []compiler.PrivatePublication `json:"private_publish,omitempty"`
 	privateFiles          []GrantFile
+	PlanProducer          bool               `json:"plan_producer,omitempty"`
+	ApprovedPlanReport    *planreport.Report `json:"approved_plan_report,omitempty"`
+	requiresPlan          bool
+	approvedPlan          *deploy.InfrastructurePlan
 	Artifacts             []string           `json:"artifacts,omitempty"`
 	Files                 []GrantFile        `json:"files,omitempty"`
 	UseDocker             bool               `json:"use_docker,omitempty"`
@@ -1008,6 +1013,7 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			return err
 		}
 		spec.JobID = jobID
+		spec.PipelineID = pipelineID
 		if err := s.applyDeployment(ctx, tx, &spec); err != nil {
 			if errors.Is(err, deploy.ErrRevoked) || errors.Is(err, deploy.ErrForbidden) {
 				now = s.now()
@@ -1061,6 +1067,12 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			return err
 		}
 		spec.Files = append(spec.Files, spec.privateFiles...)
+		if err := pinPlanOrigin(ctx, tx, &spec, attemptID); err != nil {
+			return err
+		}
+		if err := pinApprovedPlan(ctx, tx, &spec, attemptID); err != nil {
+			return err
+		}
 		if jobProtected {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
@@ -1642,12 +1654,28 @@ func requestedSecretErrors(grant *Grant, requested map[string]struct{}, denied m
 }
 
 func (s *Store) applyDeployment(ctx context.Context, tx pgx.Tx, grant *Grant) error {
-	if s.Deploy == nil || grant == nil {
+	if grant == nil {
+		return nil
+	}
+	if s.Deploy == nil {
+		if grant.requiresPlan {
+			return deploy.ErrForbidden
+		}
 		return nil
 	}
 	creds, err := s.Deploy.Credentials(ctx, tx, grant.JobID)
 	if err != nil {
 		return err
+	}
+	if grant.requiresPlan {
+		if creds.InfrastructurePlan == nil {
+			return deploy.ErrRevoked
+		}
+		grant.approvedPlan = creds.InfrastructurePlan
+		grant.ApprovedPlanReport = &creds.InfrastructurePlan.Report
+		if err := applyPlanDigest(grant, grant.approvedPlan.ObjectID, grant.approvedPlan.SHA256, grant.approvedPlan.ApplyStep); err != nil {
+			return err
+		}
 	}
 	if grant.Env == nil {
 		grant.Env = map[string]string{}
@@ -1715,11 +1743,17 @@ func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner R
 	grant.Artifacts = spec.Artifacts
 	grant.Files = spec.Files
 	grant.PrivatePublish = spec.PrivatePublish
+	grant.PlanProducer = spec.PlanProducer
 	private, err := readPrivateBindings(ctx, tx, grant.AttemptID)
 	if err != nil {
 		return err
 	}
 	grant.Files = append(grant.Files, private...)
+	grant.privateFiles = private
+	grant.requiresPlan = spec.requiresPlan
+	if err := readApprovedPlan(ctx, tx, grant); err != nil {
+		return err
+	}
 	grant.UseDocker = spec.UseDocker
 	grant.Language = spec.Language
 	grant.JobOutputDecls = spec.JobOutputDecls
@@ -1767,6 +1801,19 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 			}
 			spec.Artifacts = append([]string{}, job.Artifacts...)
 			spec.PrivatePublish = job.DataPublish
+			spec.PlanProducer = job.PlanProducer
+			spec.requiresPlan = job.ApprovedPlan != nil
+			if job.PlanProducer && loadOutputs {
+				var available bool
+				err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM infrastructure_states st JOIN pipeline_runs pr ON pr.project_id=st.project_id
+					WHERE pr.id=$1 AND pr.protected AND st.name=$2)`, pipelineID, job.ManagedState).Scan(&available)
+				if err != nil {
+					return Grant{}, err
+				}
+				if !available {
+					return Grant{}, ErrPrivateInput
+				}
+			}
 			spec.Language = job.Language
 			spec.JobOutputDecls = job.Outputs
 			if job.UsesJobOutputs && loadOutputs {
@@ -1793,6 +1840,7 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 					return Grant{}, err
 				}
 			}
+
 		}
 	}
 	return spec, nil

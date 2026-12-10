@@ -61,6 +61,8 @@ type needRef struct {
 }
 
 type draft struct {
+	approvedPlan     *ApprovedPlan
+	planProducer     bool
 	runnerProtection string
 	usesJobOutputs   bool
 	managedState     string
@@ -1491,6 +1493,10 @@ func expandDrafts(jobs map[string]*draft) error {
 				return fail("jobs."+id, job.line, "duplicate", "The expanded job id is already used.")
 			}
 			clone := *job
+			if job.approvedPlan != nil {
+				declaration := *job.approvedPlan
+				clone.approvedPlan = &declaration
+			}
 			clone.name = id
 			clone.axes = nil
 			clone.fromMatrix = true
@@ -1728,6 +1734,8 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 				orderedJob.Language = "3"
 				orderedJob.SecretScope = job.secretScope
 				orderedJob.ManagedState = job.managedState
+				orderedJob.ApprovedPlan = job.approvedPlan
+				orderedJob.PlanProducer = job.planProducer
 				orderedJob.DataPublish = job.dataPublish
 				orderedJob.DataConsume = job.dataConsume
 				orderedJob.UsesJobOutputs = job.usesJobOutputs

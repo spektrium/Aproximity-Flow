@@ -433,6 +433,20 @@
             "object"
           ]
         },
+        "approval": {
+          "type": "object",
+          "required": ["plan"],
+          "additionalProperties": false,
+          "properties": {
+            "required": {"const": true},
+            "plan": {
+              "type": "object",
+              "required": ["from", "name"],
+              "additionalProperties": false,
+              "properties": {"from": {"type": "string"}, "name": {"type": "string"}}
+            }
+          }
+        },
         "data": {
           "type": "object",
           "additionalProperties": false,

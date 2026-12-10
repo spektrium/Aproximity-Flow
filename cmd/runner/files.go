@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/runnerauth"
 )
 
@@ -24,13 +25,13 @@ func artifactRejected(err error) bool {
 		response.status == http.StatusRequestEntityTooLarge || response.status == http.StatusConflict && response.code == "conflict")
 }
 
-func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, epoch int64, fileID uuid.UUID, sum string, dst io.Writer, private ...bool) (int64, error) {
+func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, epoch int64, file engine.GrantFile, dst io.Writer) (int64, error) {
 	requestCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
 	defer stop()
 	endpoint := *p.server
-	endpoint.Path = "/runner/v1/artifacts/" + fileID.String()
-	if len(private) > 0 && private[0] {
-		endpoint.Path = "/runner/v1/private-data/" + fileID.String()
+	endpoint.Path = "/runner/v1/artifacts/" + file.ID.String()
+	if file.Private {
+		endpoint.Path = "/runner/v1/private-data/" + file.ID.String()
 	}
 	query := url.Values{}
 	query.Set("attempt_id", attempt.String())
@@ -53,7 +54,7 @@ func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, ep
 		payload, _ := io.ReadAll(io.LimitReader(result.Body, 64<<10))
 		return 0, protocolError(result, payload)
 	}
-	if result.Header.Get("X-Checksum-SHA256") != sum {
+	if result.Header.Get("X-Checksum-SHA256") != file.SHA256 {
 		return 0, errors.New("artifact checksum header does not match")
 	}
 	digest := sha256.New()
@@ -61,18 +62,22 @@ func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, ep
 	if err != nil {
 		return 0, err
 	}
-	if n == 0 || n > streamLimit || hex.EncodeToString(digest.Sum(nil)) != sum {
+	if n == 0 || n > streamLimit || hex.EncodeToString(digest.Sum(nil)) != file.SHA256 {
 		return 0, errors.New("artifact checksum does not match")
 	}
 	return n, nil
 }
 
-func (p *protocol) uploadArtifact(ctx context.Context, attempt uuid.UUID, epoch int64, path, sum string, body io.Reader, size int64, privateName ...string) error {
+type uploadDestination struct {
+	privateName, planEvidence string
+}
+
+func (p *protocol) uploadArtifact(ctx context.Context, attempt uuid.UUID, epoch int64, path, sum string, body io.Reader, size int64, target uploadDestination) error {
 	requestCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
 	defer stop()
 	endpoint := *p.server
 	endpoint.Path = "/runner/v1/artifacts"
-	if len(privateName) > 0 && privateName[0] != "" {
+	if target.privateName != "" {
 		endpoint.Path = "/runner/v1/private-data"
 	}
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint.String(), body)
@@ -84,8 +89,11 @@ func (p *protocol) uploadArtifact(ctx context.Context, attempt uuid.UUID, epoch 
 	req.Header.Set("X-Attempt-Id", attempt.String())
 	req.Header.Set("X-Fencing-Epoch", strconv.FormatInt(epoch, 10))
 	req.Header.Set("X-Artifact-Path", path)
-	if len(privateName) > 0 && privateName[0] != "" {
-		req.Header.Set("X-Private-Name", privateName[0])
+	if target.privateName != "" {
+		req.Header.Set("X-Private-Name", target.privateName)
+		if target.planEvidence != "" {
+			req.Header.Set("X-Flow-Plan-Report", target.planEvidence)
+		}
 	}
 	req.Header.Set("X-Checksum-SHA256", sum)
 	req.Header.Set("Authorization", "Bearer "+p.token)

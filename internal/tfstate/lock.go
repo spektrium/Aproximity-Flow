@@ -40,6 +40,18 @@ func (s *Store) Lock(ctx context.Context, c Credential, payload []byte, request 
 	if cur.lockID != nil {
 		return cur.checkLock(c.ID, id.String())
 	}
+	var stalePlan bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM infrastructure_state_credentials c
+		JOIN infrastructure_plan_consumers p ON p.attempt_id=c.attempt_id
+		JOIN infrastructure_states s ON s.id=c.state_id
+		WHERE c.id=$1 AND (p.state_id<>s.id OR p.state_version IS DISTINCT FROM s.current_id
+			OR p.state_lineage IS DISTINCT FROM s.lineage OR p.state_serial IS DISTINCT FROM s.serial))`, c.ID).Scan(&stalePlan)
+	if err != nil {
+		return err
+	}
+	if stalePlan {
+		return ErrConflict
+	}
 	tag, err := tx.Exec(ctx, `INSERT INTO infrastructure_state_lock_ids (state_id,lock_id)
 		VALUES ($1,$2) ON CONFLICT DO NOTHING`, c.State, id)
 	if err != nil {

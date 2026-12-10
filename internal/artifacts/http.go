@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/planreport"
 	"aproximity.dev/flow/internal/platform/features"
 	"aproximity.dev/flow/internal/platform/httpx"
 )
@@ -187,7 +188,14 @@ func (h *Handler) privateUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.extendStream(w)
-	item, err := h.Store.PutPrivate(r.Context(), token, attempt, epoch, path, name, sum, http.MaxBytesReader(w, r.Body, MaxPrivateBytes+1))
+	var report *planreport.Report
+	if encoded := r.Header.Get("X-Flow-Plan-Report"); encoded != "" {
+		if len(encoded) > 1024 || json.Unmarshal([]byte(encoded), &report) != nil || report == nil {
+			h.fail(w, r, ErrInvalid)
+			return
+		}
+	}
+	item, err := h.Store.PutPrivate(r.Context(), token, attempt, epoch, path, name, sum, http.MaxBytesReader(w, r.Body, MaxPrivateBytes+1), report)
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		err = ErrTooLarge

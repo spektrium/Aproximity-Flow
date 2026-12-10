@@ -12,6 +12,7 @@ import (
 
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/modules"
+	"aproximity.dev/flow/internal/planreport"
 	"aproximity.dev/flow/internal/runctx"
 	"aproximity.dev/flow/internal/variables"
 )
@@ -19,6 +20,8 @@ import (
 // Plan is one version 3 job. Secrets are values already resolved for this run.
 // They are not written into records or events.
 type Plan struct {
+	SummarizePlan    bool
+	ApprovedPlan     *planreport.Report
 	JobOutputDecls   []compiler.JobOutput
 	NeedsOutputs     map[string]map[string]string
 	SecretScope      *[]string
@@ -398,6 +401,7 @@ func (run *planRun) module(ctx context.Context, step compiler.Step, started time
 	call := modules.Call{
 		Module: module, Inputs: inputs, Secrets: secrets, SecretPaths: run.plan.SecretPaths, Env: env,
 		Workdir: firstText(step.Workdir, run.plan.Workdir), Context: run.ctx, Plugins: run.plan.Plugins, Files: run.plan.Files,
+		SummarizePlan: run.plan.SummarizePlan, ApprovedPlan: run.plan.ApprovedPlan,
 	}
 	timeout := time.Duration(step.StepTimeout) * time.Second
 	moduleCtx := ctx
