@@ -24,7 +24,7 @@ const loading = ref(false)
 const historyLoading = ref(false)
 const pending = ref(false)
 const error = ref('')
-const notice = ref('')
+const saved = ref(false)
 const projects = ref<Project[]>([])
 const project = ref('')
 const stateName = ref('')
@@ -111,7 +111,7 @@ async function history() {
 
 function choose(name: string) {
   error.value = ''
-  notice.value = ''
+  saved.value = false
   credential.value = undefined
   selected.value = name
   void history()
@@ -124,7 +124,7 @@ function changeProject() {
   versions.value = []
   historyLoading.value = false
   error.value = ''
-  notice.value = ''
+  saved.value = false
   void refresh()
 }
 
@@ -132,7 +132,7 @@ async function perform(action: 'create' | 'issue' | 'revoke' | 'restore' | 'unlo
   if (pending.value) return
   pending.value = true
   error.value = ''
-  notice.value = ''
+  saved.value = false
   const id = confirmation.value?.id ?? ''
   try {
     const args = [project.value, selected.value] as const
@@ -159,7 +159,7 @@ async function perform(action: 'create' | 'issue' | 'revoke' | 'restore' | 'unlo
         const result = await revokeStateCredential(...args, credential.value.id, session.csrf)
         if (result.status === 204) {
           credential.value = undefined
-          notice.value = t('states.saved')
+          saved.value = true
         } else error.value = describe(result.status, result.body)
         return
       }
@@ -176,7 +176,7 @@ async function perform(action: 'create' | 'issue' | 'revoke' | 'restore' | 'unlo
       }
     }
     await refresh()
-    notice.value = t('states.saved')
+    saved.value = true
   } catch {
     error.value = errorText('network')
   } finally {
@@ -217,7 +217,7 @@ onMounted(() => { void setup() })
       </p>
       <template v-else>
         <div class="state-tools">
-          <label>
+          <label class="field">
             {{ t('engine.project') }}
             <select
               v-model="project"
@@ -243,7 +243,7 @@ onMounted(() => { void setup() })
             class="state-tools"
             @submit.prevent="perform('create')"
           >
-            <label>
+            <label class="field">
               {{ t('states.newName') }}
               <input
                 v-model.trim="stateName"
@@ -269,10 +269,10 @@ onMounted(() => { void setup() })
           {{ error }}
         </p>
         <p
-          v-if="notice"
+          v-if="saved"
           role="status"
         >
-          {{ notice }}
+          {{ t('states.saved') }}
         </p>
         <SkeletonBlock v-if="loading && !states.length" />
         <p
@@ -332,6 +332,8 @@ onMounted(() => { void setup() })
           <div
             v-else
             class="table-wrap panel"
+            tabindex="0"
+            :aria-label="t('states.history')"
           >
             <table>
               <thead>
@@ -364,7 +366,7 @@ onMounted(() => { void setup() })
             </table>
           </div>
           <h2>{{ t('states.access') }}</h2>
-          <label class="state-copy">
+          <label class="field state-copy">
             {{ t('states.address') }}<input
               :value="address"
               readonly
@@ -374,7 +376,7 @@ onMounted(() => { void setup() })
             class="state-tools"
             @submit.prevent="perform('issue')"
           >
-            <label>
+            <label class="field">
               {{ t('states.access') }}
               <select
                 v-model="writable"
@@ -384,7 +386,7 @@ onMounted(() => { void setup() })
                 <option :value="true">{{ t('states.writable') }}</option>
               </select>
             </label>
-            <label>
+            <label class="field">
               {{ t('states.duration') }}<input
                 v-model.number="minutes"
                 type="number"
@@ -408,11 +410,11 @@ onMounted(() => { void setup() })
             <p role="status">
               {{ t('states.once') }}
             </p>
-            <label>{{ t('states.username') }}<input
+            <label class="field">{{ t('states.username') }}<input
               :value="credential.username"
               readonly
             ></label>
-            <label>{{ t('states.password') }}<input
+            <label class="field">{{ t('states.password') }}<input
               :value="credential.password"
               readonly
               autocomplete="off"
@@ -459,7 +461,8 @@ onMounted(() => { void setup() })
 
 <style scoped>
 .state-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
-.state-tools label, .state-copy, .state-copy label { display: grid; gap: .35rem; min-width: 0; }
+.state-tools .field { margin: 0; min-width: 0; max-width: 100%; }
+.state-tools select { max-width: 100%; }
 .state-copy { max-width: 36rem; margin-block: .75rem; }
 .state-copy input { width: 100%; }
 h2 { overflow-wrap: anywhere; }
