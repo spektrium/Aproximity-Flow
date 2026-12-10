@@ -96,6 +96,20 @@ func TestProjectStorageImmutableVersionsAndCAS(t *testing.T) {
 	if err != nil || len(versions) != 2 {
 		t.Fatalf("version history: %+v %v", versions, err)
 	}
+
+	if _, err := store.ChangeProjectPointer(ctx, f.actor, f.project, o.ID, uuid.Nil, restored.Revision, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Pool.Exec(ctx, "UPDATE project_storage_objects SET deleted_at=now()-interval '15 days' WHERE id=$1", o.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SweepProjectStorage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	versions, err = store.ProjectVersions(ctx, f.actor, f.project, o.ID)
+	if err != nil || len(versions) != 0 {
+		t.Fatalf("GC retained expired deleted versions: %+v %v", versions, err)
+	}
 }
 
 func TestProjectStorageBetweenPipelineRuns(t *testing.T) {

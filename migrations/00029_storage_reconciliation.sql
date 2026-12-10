@@ -21,7 +21,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM storage_blob_reap) OR EXISTS (SELECT 1 FROM caches WHERE backend='s3')
        OR EXISTS (SELECT 1 FROM infrastructure_states WHERE archived_at IS NOT NULL)
        OR EXISTS (SELECT 1 FROM infrastructure_state_credentials WHERE revoked_at IS NOT NULL) THEN
-        RAISE EXCEPTION 'schema 28 cannot represent pending storage cleanup or S3 caches';
+        RAISE EXCEPTION 'schema 28 cannot represent pending cleanup, S3 caches, archived state or revoked credentials';
     END IF;
 END
 $$;

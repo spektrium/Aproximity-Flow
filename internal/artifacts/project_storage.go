@@ -477,8 +477,11 @@ func (s *Store) SweepProjectStorage(ctx context.Context) error {
 			       OR (v.published_at<$1
 			           AND (SELECT count(*) FROM project_storage_versions newer WHERE newer.object_id=o.id
 			               AND (newer.published_at,newer.id)>(v.published_at,v.id))>=5))
-			      AND NOT EXISTS (SELECT FROM project_storage_bindings b JOIN leases l ON l.attempt_id=b.attempt_id
-			          WHERE b.version_id=v.id AND l.released_at IS NULL AND l.expires_at>clock_timestamp())))
+			      AND NOT EXISTS (SELECT FROM project_storage_bindings b JOIN job_attempts a ON a.id=b.attempt_id
+			          JOIN job_runs j ON j.id=a.job_id JOIN pipeline_runs r ON r.id=j.pipeline_id
+			          LEFT JOIN leases l ON l.attempt_id=a.id
+			          WHERE b.version_id=v.id AND (r.finished_at IS NULL
+			              OR (l.released_at IS NULL AND l.expires_at>clock_timestamp())))))
 			ORDER BY v.created_at LIMIT 1 FOR UPDATE OF o,v SKIP LOCKED
 		)
 		UPDATE project_storage_versions v SET cleanup_claim_until=clock_timestamp()+interval '10 minutes'

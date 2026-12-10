@@ -120,6 +120,42 @@ func requestState(method, endpoint, body string, c tfstate.Credential) (int, str
 	return resp.StatusCode, string(raw), err
 }
 
+func TestManagedStateArchiveRevokesCredentials(t *testing.T) {
+	f := setupState(t)
+	ctx := t.Context()
+	old := f.issue(t, true)
+	addr := f.address(f.project)
+	lock := uuid.NewString()
+	lockPayload := `{"ID":"` + lock + `"}`
+	state := `{"version":4,"lineage":"archive-test","serial":1}`
+	expect := func(status int, method, url, payload string, credential tfstate.Credential) {
+		t.Helper()
+		code, _, err := requestState(method, url, payload, credential)
+		if code != status || err != nil {
+			t.Fatalf("%s returned %d (want %d): %v", method, code, status, err)
+		}
+	}
+	expect(200, "POST", addr+"/lock", lockPayload, old)
+	expect(200, "POST", addr+"?ID="+lock, state, old)
+	var locked *tfstate.Locked
+	if err := f.store.Archive(ctx, f.actor, f.project, "lab", true, "test"); !errors.As(err, &locked) {
+		t.Fatalf("archive while locked: %v", err)
+	}
+	expect(200, "DELETE", addr+"/lock", lockPayload, old)
+	if err := f.store.Archive(ctx, f.actor, f.project, "lab", true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	expect(401, "GET", addr, "", old)
+	if _, err := f.store.Issue(ctx, f.actor, f.project, "lab", false, time.Hour, "test"); err == nil {
+		t.Fatal("issued credentials for an archived state")
+	}
+	if err := f.store.Archive(ctx, f.actor, f.project, "lab", false, "test"); err != nil {
+		t.Fatal(err)
+	}
+	expect(401, "GET", addr, "", old)
+	expect(200, "GET", addr, "", f.issue(t, false))
+}
+
 func TestManagedStateFencingAndRestore(t *testing.T) {
 	f := setupState(t)
 	write, competing, read := f.issue(t, true), f.issue(t, true), f.issue(t, false)

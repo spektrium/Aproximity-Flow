@@ -71,7 +71,7 @@ The runner keeps the confirmed plan result and resumes any unfinished artifact u
 
 In the supported workflow, a protected environment approval permits a job to run plan and apply together. Pass the checksum from the plan step to `tofu.apply@1` in the same workspace. The runner verifies the saved plan before applying it. A binary plan and state may contain credentials or sensitive outputs. Keep them out of general artifacts.
 
-Approval of an already generated binary plan between jobs remains an open release requirement. The existing environment approval occurs before the job starts. Any future split must apply that exact reviewed plan.
+For approval after generating the plan, use the split workflow under [Approved infrastructure plans](#approved-infrastructure-plans).
 
 ## Private job data
 

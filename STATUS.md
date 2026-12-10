@@ -1,12 +1,12 @@
 # Состояние
 
-Сервер требует схему PostgreSQL 24. Типизированная выдача credentials требует протокол раннера 2. Встроенные модули используют Module ABI 1. [Развёртывание](docs/deployment.md) · [Обновление](docs/upgrades/server.md)
+Сервер требует схему PostgreSQL 29. Типизированная выдача credentials требует протокол раннера 2. Для задач с Managed State нужен Module ABI 2. Приватная передача файлов, подтверждённые планы и команды Project Storage требуют Module ABI 3. [Развёртывание](docs/deployment.md) · [Обновление](docs/upgrades/server.md)
 
-## Unified Storage и Managed State — 0.3.2
+## Unified Storage — 0.3.2
 
-- Ветка `feature/unified-storage` от `6ca19e5`. Добавлены ADR 0024, атомарные локальные blobs, миграция 24, зашифрованный HTTP backend для state, защищённый доступ из v3 и интерфейс управления состояниями.
-- Целевые проверки прошли на PostgreSQL 18.7, Terraform 1.12.2, OpenTofu 1.10.8 и SeaweedFS TLS 4.57. Подтверждено восстановление Local из дампа и архива blobs. Проверены E2E Chromium для state, обе темы и русский интерфейс на 390 px. В полном пакете integration два сбоя Docker воспроизвелись на исходном `main`.
-- Релиз не готов. Межзадачные приватные данные, согласование конкретного плана, persistent project storage, полный GC и сценарий Proxmox остаются открытыми. [Аудит и критерии](docs/audit/unified-storage-0.3.2.md) · [Обновление и откат](docs/upgrades/server.md)
+- [PR #18](https://github.com/spektrium/Aproximity-Flow/pull/18) содержит управляемый state, приватную передачу между заданиями, подтверждение неизменяемого плана Terraform/OpenTofu и версионируемые файлы проекта. Local работает по умолчанию. Настроенный S3 обрабатывает запросы через сервер.
+- Подтверждены живые Terraform и OpenTofu, PostgreSQL, TLS на SeaweedFS, межраннерная передача, восстановление из локального снимка и Chromium. Проверки и версии компонентов перечислены в аудите.
+- Релиз ожидает приёмку на реальном Proxmox и production-образах. Перенос всех классов между backend, настраиваемые политики проекта и часть эксплуатационных критериев открыты. [Аудит и матрица](docs/audit/unified-storage-0.3.2.md)
 
 ## Подготовка 0.3.1
 

@@ -361,7 +361,7 @@ func checkoutArgs(volume, repository, sha string) []string {
 	script := `set -eu
 IFS= read -r user
 IFS= read -r secret
-apk add --no-cache git >/dev/null
+if ! command -v git >/dev/null 2>&1; then apk add --no-cache git >/dev/null; fi
 if [ -n "$secret" ]; then
   auth=$(printf '%s:%s' "$user" "$secret" | base64 | tr -d '\n')
   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" git clone "$AFLOW_REPO" /workspace

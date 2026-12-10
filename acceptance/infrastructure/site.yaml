@@ -2,6 +2,9 @@
   hosts: acceptance
   gather_facts: false
   tasks:
+    - name: Wait for the guest over trusted SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 180
     - name: Check that the guest responds over trusted SSH
       ansible.builtin.ping:
     - name: Write the marker

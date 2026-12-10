@@ -72,7 +72,7 @@ export default defineConfig({
     {
       name: 'states',
       dependencies: ['identity'],
-      testMatch: /states\.spec\.ts/,
+      testMatch: /(?:states|project-storage)\.spec\.ts/,
       use: { ...chromium, baseURL: statusURL, storageState: authState, viewport: { width: 1440, height: 900 } },
     },
     {

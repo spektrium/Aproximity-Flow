@@ -1,0 +1,18 @@
+- name: Verify the configured Proxmox guest
+  hosts: acceptance
+  gather_facts: false
+  tasks:
+    - name: Read the acceptance marker
+      ansible.builtin.slurp:
+        src: /tmp/aflow-acceptance.txt
+      register: acceptance_marker
+
+    - name: Check the configured marker
+      ansible.builtin.assert:
+        that:
+          - (acceptance_marker.content | b64decode | trim) == 'Aproximity Flow acceptance'
+
+    - name: Check access to the guest Docker daemon
+      ansible.builtin.command: docker info
+      check_mode: false
+      changed_when: false
