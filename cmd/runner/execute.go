@@ -49,6 +49,7 @@ type execution struct {
 	LogSeq          int64                `json:"log_sequence,omitempty"`
 	LogOffset       int64                `json:"log_offset,omitempty"`
 	LogPending      int                  `json:"log_pending,omitempty"`
+	PrivateUploads  map[string]string    `json:"private_uploads,omitempty"`
 	Artifacts       []string             `json:"artifacts,omitempty"`
 	ArtifactsDone   []string             `json:"artifacts_done,omitempty"`
 	ArtifactsSent   bool                 `json:"artifacts_sent,omitempty"`
@@ -85,7 +86,7 @@ func loadExecution(path string) (*execution, error) {
 	if len(rec.Journal) > 128 {
 		return nil, errors.New("invalid saved job result")
 	}
-	if len(rec.Artifacts) > 20 || len(rec.ArtifactsDone) > 20 {
+	if len(rec.PrivateUploads) > compiler.MaxPrivateFiles || len(rec.Artifacts) > 20+compiler.MaxPrivateFiles || len(rec.ArtifactsDone) > 20+compiler.MaxPrivateFiles {
 		return nil, errors.New("invalid saved job result")
 	}
 	for _, path := range append(append([]string{}, rec.Artifacts...), rec.ArtifactsDone...) {
@@ -244,7 +245,7 @@ func (p *protocol) heartbeat(ctx context.Context, draining bool) (time.Duration,
 	body["service_abi"] = 1
 	err := p.call(requestCtx, "heartbeat", nil, body, true, uuid.Nil, &info)
 	if err == nil && info.ModuleABIMax >= 1 {
-		p.advertiseABI.Store(int32(min(2, info.ModuleABIMax)))
+		p.advertiseABI.Store(int32(min(3, info.ModuleABIMax)))
 	}
 	if errors.Is(err, errEmpty) || (err == nil && (!info.Compatible || info.ProtocolMax < engine.CurrentProtocolVersion)) {
 		return 0, &responseError{status: 409, code: "unsupported"}
@@ -531,6 +532,13 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			}
 		}
 		rec.Artifacts = append([]string{}, grant.Artifacts...)
+		if len(grant.PrivatePublish) > 0 {
+			rec.PrivateUploads = make(map[string]string, len(grant.PrivatePublish))
+			for _, out := range grant.PrivatePublish {
+				rec.Artifacts = append(rec.Artifacts, out.Path)
+				rec.PrivateUploads[out.Path] = out.Name
+			}
+		}
 		for _, file := range grant.Files {
 			downloaded, err := os.CreateTemp("", "aflow-artifact-*")
 			if err != nil {
@@ -547,7 +555,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 						return err
 					}
 					var err error
-					size, err = p.downloadArtifactTo(ctx, rec.Attempt, rec.Epoch, file.ID, file.SHA256, downloaded)
+					size, err = p.downloadArtifactTo(ctx, rec.Attempt, rec.Epoch, file.ID, file.SHA256, downloaded, file.Private)
 					return err
 				})
 				if err != nil {
@@ -598,7 +606,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				return err
 			}
 			downloadedFiles = append(downloadedFiles, downloaded.Name())
-			spec.Files = append(spec.Files, executor.WorkspaceFile{Path: file.Path, From: downloaded.Name(), Size: size})
+			spec.Files = append(spec.Files, executor.WorkspaceFile{Path: file.Path, From: downloaded.Name(), Size: size, Private: file.Private})
 		}
 		rec.SecretBootstrap = spec.NeedsSecretBootstrap()
 		rec.CaptureMasks = len(grant.Secrets) > 0 || len(grant.SecretFiles) > 0 || grant.CheckoutSecret != ""
@@ -709,7 +717,14 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			if err != nil {
 				return errors.New("could not store an artifact for upload")
 			}
-			err = docker.CopyFile(runCtx, owner, artifactPath, uploaded, streamLimit)
+			copyFile := docker.CopyFile
+			limit := int64(streamLimit)
+			privateName := rec.PrivateUploads[artifactPath]
+			if privateName != "" {
+				copyFile = docker.CopyPrivateFile
+				limit = 16 << 20
+			}
+			err = copyFile(runCtx, owner, artifactPath, uploaded, limit)
 			if err != nil {
 				uploaded.Close()
 				os.Remove(uploaded.Name())
@@ -744,7 +759,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				return errors.New("could not checksum the artifact")
 			}
 			err = retryProtocol(runCtx, func(ctx context.Context) error {
-				return p.uploadArtifact(ctx, rec.Attempt, rec.Epoch, artifactPath, sum, io.NewSectionReader(uploaded, 0, info.Size()), info.Size())
+				return p.uploadArtifact(ctx, rec.Attempt, rec.Epoch, artifactPath, sum, io.NewSectionReader(uploaded, 0, info.Size()), info.Size(), privateName)
 			})
 			uploaded.Close()
 			os.Remove(uploaded.Name())

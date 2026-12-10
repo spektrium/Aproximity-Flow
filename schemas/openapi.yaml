@@ -1570,6 +1570,40 @@ paths:
           description: Revoked the credential
         default:
           description: Authorization, validation, storage or lock error
+  /api/v1/jobs/{id}/private-data:
+    get:
+      operationId: listPrivateJobData
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Metadata for private files from successful attempts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, attempt_id, bytes, sha256, published_at, expires_at]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        attempt_id: {type: string, format: uuid}
+                        bytes: {type: integer}
+                        sha256: {type: string}
+                        published_at: {type: string, format: date-time}
+                        expires_at: {type: string, format: date-time}
+        '403':
+          description: Project administrator rights required
+        '404':
+          description: Job or capability unavailable
+
 components:
   securitySchemes:
     sessionAuth: {type: apiKey, in: cookie, name: aflow_session}

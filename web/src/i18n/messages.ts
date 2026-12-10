@@ -1,5 +1,6 @@
 export const messages = {
   en: {
+    privateData: { title: "Private job data", name: "Name", bytes: "Bytes" },
     states: {
       title: 'Infrastructure states', unavailable: 'State storage is unavailable. Ask your server administrator to check the encryption key and storage backend.',
       noAccess: 'You need project administrator access to manage state.', empty: 'This project has no states.',
@@ -701,6 +702,7 @@ export const messages = {
     },
   },
   ru: {
+    privateData: { title: "Приватные данные задачи", name: "Имя", bytes: "Байты" },
     states: {
       title: 'Состояния инфраструктуры', unavailable: 'Хранилище state недоступно. Администратор сервера может проверить ключ шифрования и настройку хранилища.',
       noAccess: 'Для управления state нужны права администратора проекта.', empty: 'В проекте пока нет состояний.',

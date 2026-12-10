@@ -25,13 +25,15 @@ import (
 
 // Store keeps artifact and cache bytes inside one project.
 type Store struct {
-	Pool       *pgxpool.Pool
-	Accounts   *identity.Service
-	Root       fileRoot
-	Now        func() time.Time
-	Keep       time.Duration
-	MaxStream  int64
-	MaxProject int64
+	PrivateKey          []byte
+	PreviousPrivateKeys [][]byte
+	Pool                *pgxpool.Pool
+	Accounts            *identity.Service
+	Root                fileRoot
+	Now                 func() time.Time
+	Keep                time.Duration
+	MaxStream           int64
+	MaxProject          int64
 	// Remote stores new objects when Backend is s3. Existing local objects stay readable.
 	Remote  *S3
 	Backend string

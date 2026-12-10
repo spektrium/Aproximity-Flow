@@ -64,6 +64,8 @@ type draft struct {
 	runnerProtection string
 	usesJobOutputs   bool
 	managedState     string
+	dataPublish      []PrivatePublication
+	dataConsume      []PrivateConsumption
 	secretScope      *[]string
 	name             string
 	display          string
@@ -1726,6 +1728,8 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 				orderedJob.Language = "3"
 				orderedJob.SecretScope = job.secretScope
 				orderedJob.ManagedState = job.managedState
+				orderedJob.DataPublish = job.dataPublish
+				orderedJob.DataConsume = job.dataConsume
 				orderedJob.UsesJobOutputs = job.usesJobOutputs
 				orderedJob.RunnerProtection = job.runnerProtection
 				orderedJob.Env = cloneEnv(job.env)

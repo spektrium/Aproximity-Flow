@@ -246,8 +246,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 25 {
-		log.Error("schema migration 00025 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 26 {
+		log.Error("schema migration 00026 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -286,7 +286,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		return 1
 	}
 	defer filesRoot.Close()
-	blobs := &artifacts.Store{Pool: pool, Accounts: accounts, Root: filesRoot, MaxStream: cfg.ArtifactMaxBytes, MaxProject: cfg.ArtifactQuota, Backend: cfg.StorageBackend}
+	blobs := &artifacts.Store{PrivateKey: cfg.CredentialKey, PreviousPrivateKeys: cfg.PreviousStateKeys, Pool: pool, Accounts: accounts, Root: filesRoot, MaxStream: cfg.ArtifactMaxBytes, MaxProject: cfg.ArtifactQuota, Backend: cfg.StorageBackend}
 	if cfg.S3Endpoint != "" {
 		remote, err := artifacts.OpenS3(cfg.S3Endpoint, cfg.S3Bucket, cfg.S3Region, cfg.S3Prefix, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3CAFile, cfg.S3PathStyle)
 		if err != nil {
@@ -295,6 +295,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		}
 		blobs.Remote = remote
 	}
+	queue.PrivateDataEnabled = len(blobs.PrivateKey) == 32
 	states := &tfstate.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, EncryptionKey: cfg.StateEncryptionKey, PreviousEncryptionKeys: cfg.PreviousStateKeys, Local: filesRoot.Blobs(), Backend: cfg.StorageBackend}
 	if blobs.Remote != nil {
 		states.Remote = blobs.Remote
@@ -360,6 +361,9 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 					sweepCtx, cancel := context.WithTimeout(recoveryCtx, 3*time.Second)
 					if err := states.Sweep(sweepCtx); err != nil {
 						log.Warn("state sweep deferred", "error", err.Error())
+					}
+					if err := blobs.SweepPrivate(sweepCtx); err != nil {
+						log.Warn("private data sweep deferred", "error", err.Error())
 					}
 					cancel()
 				}

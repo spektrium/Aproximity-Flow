@@ -12,6 +12,7 @@ const (
 	PermEnvironmentManage    = "environment.manage"
 	PermSecretManage         = "secret.manage"
 	PermRunnerManage         = "runner.manage"
+	PermPrivateDataInspect   = "storage.private_data.inspect"
 	PermStateRead            = "state.read"
 	PermStateWrite           = "state.write"
 	PermStateManage          = "state.manage"
@@ -27,7 +28,7 @@ func RoleAllows(role, permission string) bool {
 	case PermPipelineRun, PermPipelineRetry:
 		return role == "owner" || role == "admin" || role == "write"
 	case PermPipelineRunProtected, PermEnvironmentManage, PermSecretManage, PermRunnerManage,
-		PermStateRead, PermStateWrite, PermStateManage, PermStateForceUnlock:
+		PermStateRead, PermStateWrite, PermStateManage, PermStateForceUnlock, PermPrivateDataInspect:
 		return role == "owner" || role == "admin"
 	case PermEnvironmentDeploy, PermEnvironmentApprove:
 		return role == "owner" || role == "admin"

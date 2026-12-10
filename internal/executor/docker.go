@@ -30,10 +30,11 @@ type Step struct {
 
 // WorkspaceFile is written into the job workspace after checkout and before the job starts.
 type WorkspaceFile struct {
-	Path string
-	Body []byte
-	From string
-	Size int64
+	Private bool
+	Path    string
+	Body    []byte
+	From    string
+	Size    int64
 }
 
 // Spec is the work for one attempt. The container does not see the host filesystem

@@ -32,6 +32,7 @@ type Store struct {
 	// Environment supplies job variables after the lease is committed. A failure hides the grant.
 	Environment        func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
 	AttemptEnvironment func(context.Context, uuid.UUID, bool) (variables.Resolved, error)
+	PrivateDataEnabled bool
 	ManagedStateEnv    func(context.Context, uuid.UUID, string) (map[string]string, error)
 	OutputMasks        func(context.Context, pgx.Tx, uuid.UUID) ([]string, error)
 	// Checkout supplies a private-repository credential for the checkout container only.
@@ -124,57 +125,60 @@ type Attempt struct {
 
 // Grant is the work a runner acquired.
 type Grant struct {
-	JobOutputDecls        []compiler.JobOutput         `json:"job_output_decls,omitempty"`
-	NeedsOutputs          map[string]map[string]string `json:"needs_outputs,omitempty"`
-	InstanceID            uuid.UUID                    `json:"instance_id"`
-	RunnerID              uuid.UUID                    `json:"runner_id"`
-	AttemptID             uuid.UUID                    `json:"attempt_id"`
-	LeaseID               uuid.UUID                    `json:"lease_id"`
-	JobID                 uuid.UUID                    `json:"job_id"`
-	JobName               string                       `json:"job_name"`
-	PipelineID            uuid.UUID                    `json:"pipeline_id"`
-	FencingEpoch          int64                        `json:"fencing_epoch"`
-	ExpiresAt             time.Time                    `json:"expires_at"`
-	Image                 string                       `json:"image"`
-	Steps                 []compiler.Step              `json:"steps"`
-	TimeoutSeconds        int                          `json:"timeout_seconds"`
-	Repository            string                       `json:"repository,omitempty"`
-	SHA                   string                       `json:"sha,omitempty"`
-	Env                   map[string]string            `json:"env,omitempty"`
-	SecretScope           *[]string                    `json:"secret_scope,omitempty"`
-	TypedSecrets          bool                         `json:"typed_secrets,omitempty"`
-	Secrets               map[string]string            `json:"secrets,omitempty"`
-	SecretFiles           map[string]string            `json:"secret_files,omitempty"`
-	LogMasks              []string                     `json:"log_masks,omitempty"`
-	SecretErrors          map[string]string            `json:"secret_errors,omitempty"`
-	ManagedState          string                       `json:"-"`
-	Artifacts             []string                     `json:"artifacts,omitempty"`
-	Files                 []GrantFile                  `json:"files,omitempty"`
-	UseDocker             bool                         `json:"use_docker,omitempty"`
-	CheckoutUser          string                       `json:"checkout_user,omitempty"`
-	CheckoutSecret        string                       `json:"checkout_secret,omitempty"`
-	Language              string                       `json:"language,omitempty"`
-	JobEnv                map[string]string            `json:"job_env,omitempty"`
-	Shell                 string                       `json:"shell,omitempty"`
-	Workdir               string                       `json:"workdir,omitempty"`
-	FinallyTimeoutSeconds int                          `json:"finally_timeout_seconds,omitempty"`
-	Locked                []string                     `json:"locked,omitempty"`
-	Services              []compiler.Service           `json:"services,omitempty"`
-	NetworkEnforced       string                       `json:"network_enforced,omitempty"`
-	JobCA                 string                       `json:"job_ca,omitempty"`
-	HTTPProxy             string                       `json:"http_proxy,omitempty"`
-	HTTPSProxy            string                       `json:"https_proxy,omitempty"`
-	NoProxy               string                       `json:"no_proxy,omitempty"`
-	DNS                   []string                     `json:"dns,omitempty"`
-	KnownHosts            string                       `json:"known_hosts,omitempty"`
+	JobOutputDecls        []compiler.JobOutput          `json:"job_output_decls,omitempty"`
+	NeedsOutputs          map[string]map[string]string  `json:"needs_outputs,omitempty"`
+	InstanceID            uuid.UUID                     `json:"instance_id"`
+	RunnerID              uuid.UUID                     `json:"runner_id"`
+	AttemptID             uuid.UUID                     `json:"attempt_id"`
+	LeaseID               uuid.UUID                     `json:"lease_id"`
+	JobID                 uuid.UUID                     `json:"job_id"`
+	JobName               string                        `json:"job_name"`
+	PipelineID            uuid.UUID                     `json:"pipeline_id"`
+	FencingEpoch          int64                         `json:"fencing_epoch"`
+	ExpiresAt             time.Time                     `json:"expires_at"`
+	Image                 string                        `json:"image"`
+	Steps                 []compiler.Step               `json:"steps"`
+	TimeoutSeconds        int                           `json:"timeout_seconds"`
+	Repository            string                        `json:"repository,omitempty"`
+	SHA                   string                        `json:"sha,omitempty"`
+	Env                   map[string]string             `json:"env,omitempty"`
+	SecretScope           *[]string                     `json:"secret_scope,omitempty"`
+	TypedSecrets          bool                          `json:"typed_secrets,omitempty"`
+	Secrets               map[string]string             `json:"secrets,omitempty"`
+	SecretFiles           map[string]string             `json:"secret_files,omitempty"`
+	LogMasks              []string                      `json:"log_masks,omitempty"`
+	SecretErrors          map[string]string             `json:"secret_errors,omitempty"`
+	ManagedState          string                        `json:"-"`
+	PrivatePublish        []compiler.PrivatePublication `json:"private_publish,omitempty"`
+	privateFiles          []GrantFile
+	Artifacts             []string           `json:"artifacts,omitempty"`
+	Files                 []GrantFile        `json:"files,omitempty"`
+	UseDocker             bool               `json:"use_docker,omitempty"`
+	CheckoutUser          string             `json:"checkout_user,omitempty"`
+	CheckoutSecret        string             `json:"checkout_secret,omitempty"`
+	Language              string             `json:"language,omitempty"`
+	JobEnv                map[string]string  `json:"job_env,omitempty"`
+	Shell                 string             `json:"shell,omitempty"`
+	Workdir               string             `json:"workdir,omitempty"`
+	FinallyTimeoutSeconds int                `json:"finally_timeout_seconds,omitempty"`
+	Locked                []string           `json:"locked,omitempty"`
+	Services              []compiler.Service `json:"services,omitempty"`
+	NetworkEnforced       string             `json:"network_enforced,omitempty"`
+	JobCA                 string             `json:"job_ca,omitempty"`
+	HTTPProxy             string             `json:"http_proxy,omitempty"`
+	HTTPSProxy            string             `json:"https_proxy,omitempty"`
+	NoProxy               string             `json:"no_proxy,omitempty"`
+	DNS                   []string           `json:"dns,omitempty"`
+	KnownHosts            string             `json:"known_hosts,omitempty"`
 }
 
 // GrantFile is one artifact from a needed job. Dotenv marks a KEY=VALUE file.
 type GrantFile struct {
-	ID     uuid.UUID `json:"id"`
-	Path   string    `json:"path"`
-	SHA256 string    `json:"sha256"`
-	Dotenv bool      `json:"dotenv,omitempty"`
+	Private bool      `json:"private,omitempty"`
+	ID      uuid.UUID `json:"id"`
+	Path    string    `json:"path"`
+	SHA256  string    `json:"sha256"`
+	Dotenv  bool      `json:"dotenv,omitempty"`
 }
 
 // Renewal is a lease extension. CancelRequested tells the runner to stop the container.
@@ -952,11 +956,11 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 				`+runnerProtectionMatch("j", "$2::text[]", "$3::boolean")+`
 				`+runnerJobMatch("j", "pr", "$2::text[]", "$3::boolean")+`
 				`+runnerModuleMatch("$4::int")+`
-				`+runnerServiceMatch("j", "$5::int")+runnerStateMatch("j", "$3::boolean")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
+				`+runnerServiceMatch("j", "$5::int")+runnerStateMatch("j", "$3::boolean")+runnerPrivateDataMatch("j", "$4::int", "$8::boolean")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
 			)
 			ORDER BY pr.created_at, pr.id
 			`+lock+`
-			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI, typed, s.AttemptEnvironment != nil).Scan(&pipelineID)
+			LIMIT 1`, runner.Organization, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI, typed, s.AttemptEnvironment != nil, s.PrivateDataEnabled).Scan(&pipelineID)
 		}
 		err = claimPipeline(true)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -976,10 +980,10 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			`+runnerProtectionMatch("j", "$2::text[]", "$3::boolean")+`
 			`+runnerJobMatch("j", "pr", "$2::text[]", "$3::boolean")+`
 			`+runnerModuleMatch("$4::int")+`
-			`+runnerServiceMatch("j", "$5::int")+runnerStateMatch("j", "$3::boolean")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
+			`+runnerServiceMatch("j", "$5::int")+runnerStateMatch("j", "$3::boolean")+runnerPrivateDataMatch("j", "$4::int", "$8::boolean")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
 			ORDER BY j.created_at, j.name
 			FOR UPDATE OF j SKIP LOCKED
-			LIMIT 1`, pipelineID, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI, typed, s.AttemptEnvironment != nil).Scan(&jobID, &name, &version, &jobProtected)
+			LIMIT 1`, pipelineID, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI, typed, s.AttemptEnvironment != nil, s.PrivateDataEnabled).Scan(&jobID, &name, &version, &jobProtected)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -987,7 +991,7 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			return err
 		}
 		spec, err := s.jobSpec(ctx, tx, jobID, runner, true)
-		if errors.Is(err, ErrArtifactCollision) {
+		if errors.Is(err, ErrArtifactCollision) || errors.Is(err, ErrPrivateInput) {
 			now = s.now()
 			if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', finished_at = $2, version = version + 1 WHERE id = $1 AND version = $3 AND status = 'queued'`, jobID, now, version); err != nil {
 				return err
@@ -1053,6 +1057,10 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, leaseID, attemptID, runner.ID, epoch, expires, claimKey, now, spec.NeedsOutputs); err != nil {
 			return err
 		}
+		if err := pinPrivateBindings(ctx, tx, attemptID, spec.privateFiles); err != nil {
+			return err
+		}
+		spec.Files = append(spec.Files, spec.privateFiles...)
 		if jobProtected {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
@@ -1706,6 +1714,12 @@ func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner R
 	grant.ManagedState = spec.ManagedState
 	grant.Artifacts = spec.Artifacts
 	grant.Files = spec.Files
+	grant.PrivatePublish = spec.PrivatePublish
+	private, err := readPrivateBindings(ctx, tx, grant.AttemptID)
+	if err != nil {
+		return err
+	}
+	grant.Files = append(grant.Files, private...)
 	grant.UseDocker = spec.UseDocker
 	grant.Language = spec.Language
 	grant.JobOutputDecls = spec.JobOutputDecls
@@ -1752,6 +1766,7 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 				continue
 			}
 			spec.Artifacts = append([]string{}, job.Artifacts...)
+			spec.PrivatePublish = job.DataPublish
 			spec.Language = job.Language
 			spec.JobOutputDecls = job.Outputs
 			if job.UsesJobOutputs && loadOutputs {
@@ -1772,6 +1787,12 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 				return Grant{}, err
 			}
 			spec.Files = files
+			if loadOutputs && len(job.DataConsume) > 0 {
+				spec.privateFiles, err = privateDependencies(ctx, tx, pipelineID, jobProtected || runner.Protected, job.DataConsume, files)
+				if err != nil {
+					return Grant{}, err
+				}
+			}
 		}
 	}
 	return spec, nil
@@ -1793,9 +1814,24 @@ func (s *Store) requireArtifacts(ctx context.Context, tx pgx.Tx, attempt attempt
 		return ErrInvalid
 	}
 	var paths []string
+	var private []string
 	for _, job := range snapshot.Jobs {
 		if job.Name == name {
 			paths = append(paths, job.Artifacts...)
+			for _, item := range job.DataPublish {
+				private = append(private, item.Name)
+			}
+		}
+	}
+	if len(private) > 0 {
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM private_job_objects
+			WHERE producer_attempt_id=$1 AND name=ANY($2::text[]) AND published_at IS NOT NULL AND cleanup_claim_until IS NULL`,
+			attempt.ID, private).Scan(&count); err != nil {
+			return err
+		}
+		if count != len(private) {
+			return ErrInvalid
 		}
 	}
 	if len(paths) == 0 {

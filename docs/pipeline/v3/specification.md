@@ -72,3 +72,11 @@ The runner keeps the confirmed plan result and resumes any unfinished artifact u
 In the supported workflow, a protected environment approval permits a job to run plan and apply together. Pass the checksum from the plan step to `tofu.apply@1` in the same workspace. The runner verifies the saved plan before applying it. A binary plan and state may contain credentials or sensitive outputs. Keep them out of general artifacts.
 
 Approval of an already generated binary plan between jobs remains an open release requirement. The existing environment approval occurs before the job starts. Any future split must apply that exact reviewed plan.
+
+## Private job data
+
+Use `jobs.<id>.data.publish` to name files relative to the workspace root. Downstream jobs use `data.consume` with `from`, `name`, and the destination `path`. Inputs are required unless `required: false` is set. The consumer must list the producer in `needs`. Each declaration is scoped to the current pipeline run and its execution snapshot. The server pins object IDs to the consumer attempt and reuses them during assignment replay. A protected consumer cannot read a publication from an untrusted producer.
+
+Files are always encrypted with an authenticated, domain-separated key. Published objects are available to authorized runner attempts through the Flow server. Only project administrators can view metadata in the job screen. Up to eight inputs and eight publications per job are supported, with 16 MiB per object and 256 MiB per project. These jobs require Module ABI 3 and the server credential key. V1 and v2 retain their existing contract.
+
+The producer and consumer workspace is the trust boundary. Job code can disclose any bytes it can read, so access policy must control which code and runners execute the job. Flow refuses symlink and hardlink sources, refuses to overwrite a consumer destination, and checks the published digest after transfer. Private uploads use the regular job workspace volume, which remains isolated per attempt. [Example](../../../examples/v3/private-job-data.yaml)

@@ -24,11 +24,14 @@ func artifactRejected(err error) bool {
 		response.status == http.StatusRequestEntityTooLarge || response.status == http.StatusConflict && response.code == "conflict")
 }
 
-func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, epoch int64, fileID uuid.UUID, sum string, dst io.Writer) (int64, error) {
+func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, epoch int64, fileID uuid.UUID, sum string, dst io.Writer, private ...bool) (int64, error) {
 	requestCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
 	defer stop()
 	endpoint := *p.server
 	endpoint.Path = "/runner/v1/artifacts/" + fileID.String()
+	if len(private) > 0 && private[0] {
+		endpoint.Path = "/runner/v1/private-data/" + fileID.String()
+	}
 	query := url.Values{}
 	query.Set("attempt_id", attempt.String())
 	query.Set("fencing_epoch", strconv.FormatInt(epoch, 10))
@@ -64,11 +67,14 @@ func (p *protocol) downloadArtifactTo(ctx context.Context, attempt uuid.UUID, ep
 	return n, nil
 }
 
-func (p *protocol) uploadArtifact(ctx context.Context, attempt uuid.UUID, epoch int64, path, sum string, body io.Reader, size int64) error {
+func (p *protocol) uploadArtifact(ctx context.Context, attempt uuid.UUID, epoch int64, path, sum string, body io.Reader, size int64, privateName ...string) error {
 	requestCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
 	defer stop()
 	endpoint := *p.server
 	endpoint.Path = "/runner/v1/artifacts"
+	if len(privateName) > 0 && privateName[0] != "" {
+		endpoint.Path = "/runner/v1/private-data"
+	}
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint.String(), body)
 	if err != nil {
 		return errors.New("could not build artifact request")
@@ -78,6 +84,9 @@ func (p *protocol) uploadArtifact(ctx context.Context, attempt uuid.UUID, epoch 
 	req.Header.Set("X-Attempt-Id", attempt.String())
 	req.Header.Set("X-Fencing-Epoch", strconv.FormatInt(epoch, 10))
 	req.Header.Set("X-Artifact-Path", path)
+	if len(privateName) > 0 && privateName[0] != "" {
+		req.Header.Set("X-Private-Name", privateName[0])
+	}
 	req.Header.Set("X-Checksum-SHA256", sum)
 	req.Header.Set("Authorization", "Bearer "+p.token)
 	if p.session != uuid.Nil {

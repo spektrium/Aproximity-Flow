@@ -75,7 +75,7 @@ func NewHandler(opts Options) http.Handler {
 		Draining: draining.Load,
 		Log:      opts.Logger,
 	}}
-	catalog := features.Handler{}
+	catalog := features.Handler{PrivateJobDataEnabled: opts.Artifacts.PrivateEnabled()}
 	if opts.States != nil {
 		catalog.StateStorageEnabled = opts.States.Store.Enabled()
 	}

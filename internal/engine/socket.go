@@ -136,3 +136,9 @@ func runnerStateMatch(job, protected string) string {
 		OR (` + protected + ` AND ` + job + `.protected AND pr.protected
 			AND pr.trigger_source <> 'pull_request' AND pr.git_ref LIKE 'refs/%' AND pr.git_ref NOT LIKE 'refs/pull/%'))`
 }
+
+func runnerPrivateDataMatch(job, abi, enabled string) string {
+	spec := jobContract(job)
+	return ` AND (NOT COALESCE(` + spec + ` ?| ARRAY['data_publish','data_consume'],false)
+		OR (` + enabled + ` AND ` + abi + `>=3))`
+}
