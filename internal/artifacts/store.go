@@ -1,6 +1,7 @@
 package artifacts
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"aproximity.dev/flow/internal/blobstore"
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/runnerauth"
@@ -36,6 +38,7 @@ type Store struct {
 }
 
 type fileRoot interface {
+	Blobs() *blobstore.Local
 	Create(name string) (io.WriteCloser, error)
 	Open(name string) (io.ReadCloser, error)
 	Remove(name string) error
@@ -530,15 +533,25 @@ func OpenDir(dir string) (fileRoot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return disk{root}, nil
+	blobs, err := blobstore.OpenLocal(dir)
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	return disk{root: root, blobs: blobs}, nil
 }
 
-type disk struct{ root *os.Root }
+type disk struct {
+	root  *os.Root
+	blobs *blobstore.Local
+}
+
+func (d disk) Blobs() *blobstore.Local { return d.blobs }
 
 func (d disk) Create(name string) (io.WriteCloser, error) { return d.root.Create(name) }
 func (d disk) Open(name string) (io.ReadCloser, error)    { return d.root.Open(name) }
 func (d disk) Remove(name string) error                   { return d.root.Remove(name) }
-func (d disk) Close() error                               { return d.root.Close() }
+func (d disk) Close() error                               { return errors.Join(d.root.Close(), d.blobs.Close()) }
 
 // OpenCache returns a cache object from the caller's project.
 func (s *Store) OpenCache(ctx context.Context, actor, projectID uuid.UUID, name string) (Cache, io.ReadCloser, error) {
@@ -607,7 +620,7 @@ func (s *Store) insert(ctx context.Context, tx pgx.Tx, projectID, jobID, attempt
 		ID: uuid.New(), ProjectID: projectID, JobID: jobID, AttemptID: attemptID,
 		Path: path, Bytes: int64(len(body)), SHA256: sum, ExpiresAt: s.now().Add(s.keep()),
 	}
-	if err := s.write(item.ID.String(), body); err != nil {
+	if _, _, err := s.Root.Blobs().Put(ctx, item.ID.String(), bytes.NewReader(body)); err != nil {
 		return File{}, err
 	}
 	_, err = tx.Exec(ctx, `
@@ -655,30 +668,28 @@ func (s *Store) write(name string, body []byte) error {
 }
 
 func (s *Store) writeLimited(ctx context.Context, name string, r io.Reader, limit int64, cappedByStream bool) (int64, string, error) {
-	file, err := s.Root.Create(name)
-	if err != nil {
-		return 0, "", err
-	}
-	defer file.Close()
-	sum := sha256.New()
-	n, err := io.Copy(io.MultiWriter(file, sum), &limitedReader{ctx: ctx, r: r, left: limit + 1})
-	if err != nil {
-		return 0, "", err
-	}
-	if n > limit {
+	return putLimited(ctx, s.Root.Blobs(), name, r, limit, cappedByStream)
+}
+
+func putLimited(ctx context.Context, backend blobstore.Backend, key string, r io.Reader, limit int64, cappedByStream bool) (int64, string, error) {
+	size, sum, err := backend.Put(ctx, key, blobstore.Limit(ctx, r, limit))
+	if errors.Is(err, blobstore.ErrTooLarge) {
 		if cappedByStream {
 			return 0, "", ErrTooLarge
 		}
 		return 0, "", ErrInvalid
 	}
-	if n == 0 {
+	if err != nil {
+		return 0, "", err
+	}
+	if size == 0 {
 		return 0, "", ErrInvalid
 	}
-	return n, hex.EncodeToString(sum.Sum(nil)), nil
+	return size, sum, nil
 }
 
-func (s *Store) rejectZip(name string) error {
-	file, err := s.Root.Open(name)
+func (s *Store) rejectZip(ctx context.Context, name string) error {
+	file, err := s.Root.Blobs().Open(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -693,27 +704,6 @@ func (s *Store) rejectZip(name string) error {
 	return safeZip(body)
 }
 
-type limitedReader struct {
-	ctx  context.Context
-	r    io.Reader
-	left int64
-}
-
-func (l *limitedReader) Read(p []byte) (int, error) {
-	if err := l.ctx.Err(); err != nil {
-		return 0, err
-	}
-	if l.left <= 0 {
-		return 0, io.EOF
-	}
-	if int64(len(p)) > l.left {
-		p = p[:l.left]
-	}
-	n, err := l.r.Read(p)
-	l.left -= int64(n)
-	return n, err
-}
-
 func (s *Store) backend() string {
 	if s.Backend == "s3" && s.Remote != nil {
 		return "s3"
@@ -725,18 +715,7 @@ func (s *Store) writeRemote(ctx context.Context, key string, r io.Reader, limit 
 	if s.Remote == nil {
 		return 0, "", ErrUnavailable
 	}
-	size, sum, err := s.Remote.Put(ctx, key, &limitedReader{ctx: ctx, r: r, left: limit + 1})
-	if err != nil {
-		return 0, "", err
-	}
-	if size > limit || size == 0 {
-		_ = s.Remote.Delete(ctx, key)
-		if size > limit && cappedByStream {
-			return 0, "", ErrTooLarge
-		}
-		return 0, "", ErrInvalid
-	}
-	return size, sum, nil
+	return putLimited(ctx, s.Remote, key, r, limit, cappedByStream)
 }
 
 func (s *Store) openObject(ctx context.Context, item File) (io.ReadCloser, error) {
@@ -753,11 +732,14 @@ func (s *Store) openObject(ctx context.Context, item File) (io.ReadCloser, error
 	if s.Root == nil {
 		return nil, ErrUnavailable
 	}
-	return s.Root.Open(item.ID.String())
+	return s.Root.Blobs().Open(ctx, item.ID.String())
 }
 
 func (s *Store) removeObject(ctx context.Context, item File) error {
-	if item.Backend == "s3" && s.Remote != nil {
+	if item.Backend == "s3" {
+		if s.Remote == nil {
+			return ErrUnavailable
+		}
 		key := item.ObjectKey
 		if key == "" {
 			key = item.ID.String()
@@ -767,12 +749,12 @@ func (s *Store) removeObject(ctx context.Context, item File) error {
 	if s.Root == nil {
 		return nil
 	}
-	return s.Root.Remove(item.ID.String())
+	return s.Root.Blobs().Delete(ctx, item.ID.String())
 }
 
 func (s *Store) rejectStoredZip(ctx context.Context, item File) error {
 	if item.Backend != "s3" {
-		return s.rejectZip(item.ID.String())
+		return s.rejectZip(ctx, item.ID.String())
 	}
 	file, err := s.openObject(ctx, item)
 	if err != nil {
