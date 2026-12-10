@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -186,16 +187,17 @@ func (s *Store) Sweep(ctx context.Context) error {
 }
 
 func (s *Store) sweepOne(ctx context.Context) error {
-	tx, err := s.Pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
 	var id uuid.UUID
 	var backend string
-	err = tx.QueryRow(ctx, `SELECT id,backend FROM infrastructure_state_versions
-		WHERE published_at IS NULL AND created_at<now()-interval '1 hour' ORDER BY created_at
-		LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &backend)
+	var claim time.Time
+	err := s.Pool.QueryRow(ctx, `WITH candidate AS (
+		SELECT id FROM infrastructure_state_versions
+		WHERE published_at IS NULL AND created_at<clock_timestamp()-interval '1 hour'
+		  AND (cleanup_claim_until IS NULL OR cleanup_claim_until<clock_timestamp())
+		ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
+	)
+	UPDATE infrastructure_state_versions v SET cleanup_claim_until=clock_timestamp()+interval '10 minutes'
+	FROM candidate WHERE v.id=candidate.id RETURNING v.id,v.backend,v.cleanup_claim_until`).Scan(&id, &backend, &claim)
 	if err != nil {
 		return err
 	}
@@ -203,11 +205,13 @@ func (s *Store) sweepOne(ctx context.Context) error {
 	if b == nil {
 		return ErrUnavailable
 	}
-	if err := b.Delete(ctx, objectKey(id)); err != nil {
+	deleteCtx, cancel := context.WithTimeout(ctx, blobTimeout)
+	err = b.Delete(deleteCtx, objectKey(id))
+	cancel()
+	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM infrastructure_state_versions WHERE id=$1`, id); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	_, err = s.Pool.Exec(ctx, `DELETE FROM infrastructure_state_versions
+		WHERE id=$1 AND published_at IS NULL AND cleanup_claim_until=$2`, id, claim)
+	return err
 }

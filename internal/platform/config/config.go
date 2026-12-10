@@ -41,6 +41,8 @@ type Config struct {
 	SessionTTL                time.Duration
 	RememberTTL               time.Duration
 	CredentialKey             []byte
+	StateEncryptionKey        []byte
+	PreviousStateKeys         [][]byte
 	GitAllow                  []string
 	PublicURL                 string
 	ArtifactDir               string
@@ -119,6 +121,25 @@ func Load(environ []string) (Config, error) {
 			return Config{}, fmt.Errorf("AFLOW_CREDENTIAL_KEY must be 32 bytes")
 		}
 		cfg.CredentialKey = key
+	}
+
+	if raw := lookup(env, "AFLOW_STATE_ENCRYPTION_KEY", ""); raw != "" {
+		key, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil || len(key) != 32 {
+			return Config{}, fmt.Errorf("AFLOW_STATE_ENCRYPTION_KEY must be 32 bytes")
+		}
+		cfg.StateEncryptionKey = key
+	}
+	previous := splitList(env["AFLOW_STATE_PREVIOUS_KEYS"])
+	if len(previous) > 16 {
+		return Config{}, fmt.Errorf("AFLOW_STATE_PREVIOUS_KEYS accepts at most 16 keys")
+	}
+	for _, raw := range previous {
+		key, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil || len(key) != 32 {
+			return Config{}, fmt.Errorf("AFLOW_STATE_PREVIOUS_KEYS entries must be 32 bytes")
+		}
+		cfg.PreviousStateKeys = append(cfg.PreviousStateKeys, key)
 	}
 
 	var err error

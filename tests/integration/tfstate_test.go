@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -404,5 +406,101 @@ func TestManagedStateS3(t *testing.T) {
 	got, err := f.store.Read(t.Context(), c, "test")
 	if err != nil || !bytes.Equal(raw, got) {
 		t.Fatalf("remote state after changing the default backend: %v", err)
+	}
+}
+
+type stateDelayedBackend struct {
+	blobstore.Backend
+	opening, writing, resume chan struct{}
+}
+
+func (b stateDelayedBackend) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	if b.opening != nil {
+		close(b.opening)
+		select {
+		case <-b.resume:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return b.Backend.Open(ctx, key)
+}
+
+func (b stateDelayedBackend) Put(ctx context.Context, key string, src io.Reader) (int64, string, error) {
+	if b.writing != nil {
+		close(b.writing)
+		select {
+		case <-b.resume:
+		case <-ctx.Done():
+			return 0, "", ctx.Err()
+		}
+	}
+	return b.Backend.Put(ctx, key, src)
+}
+
+func TestManagedStateRevalidatesAfterSlowReadsAndWrites(t *testing.T) {
+	f := setupState(t)
+	ctx := t.Context()
+	admin := f.issue(t, true)
+	writer, err := f.store.Authenticate(ctx, f.project, "lab", admin.Password, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := uuid.New()
+	if err := f.store.Lock(ctx, writer, []byte(`{"ID":"`+lock.String()+`"}`), "test"); err != nil {
+		t.Fatal(err)
+	}
+	put := func(serial int) error {
+		return f.store.Update(ctx, writer, lock.String(), []byte(fmt.Sprintf(`{"version":4,"lineage":"concurrent","serial":%d}`, serial)), "test")
+	}
+	if err := put(1); err != nil {
+		t.Fatal(err)
+	}
+	reader := f.issue(t, false)
+	c, err := f.store.Authenticate(ctx, f.project, "lab", reader.Password, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := f.store.Local
+	delayed := stateDelayedBackend{Backend: local, opening: make(chan struct{}), resume: make(chan struct{})}
+	f.store.Local = delayed
+	result := make(chan error, 1)
+	go func() {
+		raw, err := f.store.Read(ctx, c, "test")
+		if len(raw) > 0 {
+			err = fmt.Errorf("read exposed state after revoke")
+		}
+		result <- err
+	}()
+	select {
+	case <-delayed.opening:
+	case <-time.After(5 * time.Second):
+		t.Fatal("read did not reach blob backend")
+	}
+	err = f.store.Revoke(ctx, f.actor, f.project, "lab", reader.ID, "test")
+	close(delayed.resume)
+	readErr := <-result
+	if err != nil || !errors.Is(readErr, tfstate.ErrUnauthorized) {
+		t.Fatalf("revoke: %v; revalidation: %v", err, readErr)
+	}
+
+	delayed = stateDelayedBackend{Backend: local, writing: make(chan struct{}), resume: make(chan struct{})}
+	f.store.Local = delayed
+	go func() { result <- put(2) }()
+	select {
+	case <-delayed.writing:
+	case <-time.After(5 * time.Second):
+		t.Fatal("write did not reach blob backend")
+	}
+	acquired := f.store.Pool.Stat().AcquiredConns()
+	err = f.store.Revoke(ctx, f.actor, f.project, "lab", admin.ID, "test")
+	close(delayed.resume)
+	writeErr := <-result
+	if acquired != 0 || err != nil || !errors.Is(writeErr, tfstate.ErrUnauthorized) {
+		t.Fatalf("held DB connections=%d, revoke=%v, write=%v", acquired, err, writeErr)
+	}
+	history, err := f.store.History(ctx, f.actor, f.project, "lab")
+	if err != nil || len(history) != 1 || history[0].Serial != 1 {
+		t.Fatalf("unexpected history: %+v %v", history, err)
 	}
 }

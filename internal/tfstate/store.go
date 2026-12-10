@@ -4,8 +4,6 @@ package tfstate
 import (
 	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -21,10 +19,10 @@ import (
 	"aproximity.dev/flow/internal/blobstore"
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/identity"
-	"aproximity.dev/flow/internal/variables"
 )
 
 const MaxBytes = 16 << 20
+const blobTimeout = 2 * time.Minute
 
 var (
 	ErrInvalid      = errors.New("invalid state request")
@@ -35,11 +33,13 @@ var (
 )
 
 type Store struct {
-	Pool          *pgxpool.Pool
-	Accounts      *identity.Service
-	Local, Remote blobstore.Backend
-	Backend       string
-	Key           []byte
+	Pool                   *pgxpool.Pool
+	Accounts               *identity.Service
+	Local, Remote          blobstore.Backend
+	Backend                string
+	Key                    []byte
+	EncryptionKey          []byte
+	PreviousEncryptionKeys [][]byte
 }
 
 type State struct {
@@ -254,23 +254,43 @@ func (s *Store) Authenticate(ctx context.Context, project uuid.UUID, name, token
 	return c, nil
 }
 
-func authenticate(ctx context.Context, q rowQuery, project uuid.UUID, name, hash string) (Credential, error) {
+const liveCredential = `SELECT c.id,c.state_id,c.actor_id,c.writable,
+	coalesce(m.role,''),coalesce(pm.role,'')
+	FROM infrastructure_state_credentials c
+	JOIN infrastructure_states s ON s.id=c.state_id
+	JOIN projects p ON p.id=s.project_id JOIN users u ON u.id=c.actor_id
+	LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=c.actor_id
+	LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=c.actor_id
+	WHERE u.status='active' AND c.expires_at>clock_timestamp()
+	  AND (c.attempt_id IS NULL OR EXISTS (SELECT 1 FROM infrastructure_state_live_attempts a
+	      WHERE a.id=c.attempt_id AND a.project_id=s.project_id))`
+
+func scanCredential(row pgx.Row, permission string) (Credential, error) {
 	var c Credential
-	err := q.QueryRow(ctx, `SELECT c.id,c.state_id,c.actor_id,
-		c.writable AND (coalesce(m.role IN ('owner','admin'),false) OR coalesce(pm.role='admin',false))
-		FROM infrastructure_state_credentials c
-		JOIN infrastructure_states s ON s.id=c.state_id
-		JOIN projects p ON p.id=s.project_id JOIN users u ON u.id=c.actor_id
-		LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=c.actor_id
-		LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=c.actor_id
-		WHERE s.project_id=$1 AND s.name=$2 AND c.token_hash=$3 AND c.expires_at>clock_timestamp() AND u.status='active'
-		AND (m.role IN ('owner','admin') OR pm.role='admin')
-		AND (c.attempt_id IS NULL OR EXISTS (SELECT 1 FROM infrastructure_state_live_attempts a WHERE a.id=c.attempt_id AND a.project_id=s.project_id))`, project, name, hash).
-		Scan(&c.ID, &c.State, &c.Actor, &c.Writable)
+	var orgRole, projectRole string
+	err := row.Scan(&c.ID, &c.State, &c.Actor, &c.Writable, &orgRole, &projectRole)
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = ErrUnauthorized
+		return Credential{}, ErrUnauthorized
 	}
-	return c, err
+	if err != nil {
+		return Credential{}, err
+	}
+	role := identity.ProjectRole(orgRole, projectRole)
+	if !identity.RoleAllows(role, permission) {
+		return Credential{}, ErrUnauthorized
+	}
+	c.Writable = c.Writable && identity.RoleAllows(role, identity.PermStateWrite)
+	return c, nil
+}
+
+func authenticate(ctx context.Context, q rowQuery, project uuid.UUID, name, hash string) (Credential, error) {
+	return scanCredential(q.QueryRow(ctx, liveCredential+` AND s.project_id=$1 AND s.name=$2 AND c.token_hash=$3`,
+		project, name, hash), identity.PermStateRead)
+}
+
+func revalidate(ctx context.Context, q rowQuery, credential Credential, permission string) (Credential, error) {
+	return scanCredential(q.QueryRow(ctx, liveCredential+` AND c.id=$1 AND c.state_id=$2 AND c.actor_id=$3`,
+		credential.ID, credential.State, credential.Actor), permission)
 }
 
 func liveWriter(ctx context.Context, tx pgx.Tx, c Credential) error {
@@ -299,20 +319,11 @@ func liveWriter(ctx context.Context, tx pgx.Tx, c Credential) error {
 			return err
 		}
 	}
-	var live bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM infrastructure_state_credentials c
-		JOIN infrastructure_states s ON s.id=c.state_id
-		JOIN projects p ON p.id=s.project_id JOIN users u ON u.id=c.actor_id
-		LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=c.actor_id
-		LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=c.actor_id
-		WHERE c.id=$1 AND c.state_id=$2 AND u.status='active' AND c.writable
-		AND c.expires_at>clock_timestamp() AND (m.role IN ('owner','admin') OR pm.role='admin')
-		AND (c.attempt_id IS NULL OR EXISTS (SELECT 1 FROM infrastructure_state_live_attempts a WHERE a.id=c.attempt_id AND a.project_id=s.project_id)))`, c.ID, c.State).Scan(&live)
+	fresh, err := revalidate(ctx, tx, c, identity.PermStateWrite)
 	if err != nil {
 		return err
 	}
-	if !live {
+	if !fresh.Writable {
 		return ErrUnauthorized
 	}
 	return nil
@@ -339,18 +350,13 @@ func (s *Store) Read(ctx context.Context, c Credential, request string) ([]byte,
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if _, err := revalidate(ctx, tx, c, identity.PermStateRead); err != nil {
+		return nil, err
+	}
 	if err := audit(ctx, tx, c.Actor, c.State, "read", request); err != nil {
 		return nil, err
 	}
 	return data, tx.Commit(ctx)
-}
-
-func (s *Store) aead() (cipher.AEAD, error) {
-	block, err := aes.NewCipher(s.Key)
-	if err != nil || len(s.Key) != 32 {
-		return nil, ErrUnavailable
-	}
-	return cipher.NewGCMWithRandomNonce(block)
 }
 
 func objectIdentity(state, version uuid.UUID) []byte {
@@ -361,19 +367,21 @@ func objectKey(version uuid.UUID) string { return "state-" + version.String() }
 
 func (s *Store) open(ctx context.Context, state uuid.UUID, v Version) ([]byte, error) {
 	b := s.storage(v.backend)
-	if b == nil || variables.KeyID(s.Key) != v.keyID || v.Bytes > MaxBytes {
+	if b == nil || v.Bytes > MaxBytes {
 		return nil, ErrUnavailable
 	}
-	aead, err := s.aead()
+	aead, err := s.stateAEAD(v.keyID)
 	if err != nil {
 		return nil, err
 	}
-	file, err := b.Open(ctx, objectKey(v.ID))
+	readCtx, cancel := context.WithTimeout(ctx, blobTimeout)
+	defer cancel()
+	file, err := b.Open(readCtx, objectKey(v.ID))
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	envelope, err := io.ReadAll(blobstore.Limit(ctx, file, v.Bytes+int64(aead.Overhead())))
+	envelope, err := io.ReadAll(blobstore.Limit(readCtx, file, v.Bytes+int64(aead.Overhead())))
 	if err != nil {
 		return nil, err
 	}
@@ -443,24 +451,14 @@ func (s *Store) publish(ctx context.Context, c Credential, id string, raw []byte
 		return err
 	}
 	v := Version{ID: uuid.New(), Actor: c.Actor, Lineage: lineage, Serial: serial, Bytes: int64(len(raw)),
-		SHA256: checksum(raw), backend: s.Backend, keyID: variables.KeyID(s.Key)}
+		SHA256: checksum(raw), backend: s.Backend, keyID: stateKeyID(s.currentEncryptionKey())}
 	if err := s.reserve(ctx, c, id, v, restoreFrom); err != nil {
 		if errors.Is(err, errSameVersion) {
 			return nil
 		}
 		return err
 	}
-	tx, err := s.Pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	var reserved uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT id FROM infrastructure_state_versions
-		WHERE id=$1 AND published_at IS NULL FOR UPDATE`, v.ID).Scan(&reserved); err != nil {
-		return err
-	}
-	aead, err := s.aead()
+	aead, err := s.stateAEAD(v.keyID)
 	if err != nil {
 		return err
 	}
@@ -469,12 +467,29 @@ func (s *Store) publish(ctx context.Context, c Credential, id string, raw []byte
 	if backend == nil {
 		return ErrUnavailable
 	}
-	n, sum, err := backend.Put(ctx, objectKey(v.ID), bytes.NewReader(encrypted))
+	uploadCtx, cancel := context.WithTimeout(ctx, blobTimeout)
+	n, sum, err := backend.Put(uploadCtx, objectKey(v.ID), bytes.NewReader(encrypted))
+	cancel()
 	if err != nil {
 		return err
 	}
 	if n != int64(len(encrypted)) || sum != checksum(encrypted) {
 		return ErrUnavailable
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var reserved uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT id FROM infrastructure_state_versions
+		WHERE id=$1 AND published_at IS NULL AND created_at>clock_timestamp()-interval '10 minutes'
+		    AND cleanup_claim_until IS NULL FOR UPDATE`, v.ID).Scan(&reserved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
 	}
 	cur, err := lockRow(ctx, tx, c.State)
 	if err != nil {

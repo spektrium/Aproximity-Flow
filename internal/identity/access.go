@@ -66,3 +66,13 @@ func CanAssignRole(actorRole, targetRole string) bool {
 		return false
 	}
 }
+
+// ProjectRole folds an organization manager role and a direct project grant.
+func ProjectRole(orgRole, projectRole string) string {
+	switch orgRole {
+	case "owner", "admin":
+		return orgRole
+	default:
+		return projectRole
+	}
+}

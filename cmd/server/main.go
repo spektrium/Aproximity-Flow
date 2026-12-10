@@ -246,8 +246,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 24 {
-		log.Error("schema migration 00024 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 25 {
+		log.Error("schema migration 00025 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -295,7 +295,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		}
 		blobs.Remote = remote
 	}
-	states := &tfstate.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, Local: filesRoot.Blobs(), Backend: cfg.StorageBackend}
+	states := &tfstate.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, EncryptionKey: cfg.StateEncryptionKey, PreviousEncryptionKeys: cfg.PreviousStateKeys, Local: filesRoot.Blobs(), Backend: cfg.StorageBackend}
 	if blobs.Remote != nil {
 		states.Remote = blobs.Remote
 	}

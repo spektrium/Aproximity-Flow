@@ -67,10 +67,13 @@ func TestMigrationReadinessRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 24 || rows[0].Version != 1 || rows[12].Version != 13 || rows[13].Version != 14 || rows[14].Version != 15 || rows[15].Version != 16 || rows[16].Version != 17 || rows[17].Version != 18 || rows[18].Version != 19 || rows[19].Version != 20 || !rows[19].Applied || rows[20].Version != 21 || !rows[20].Applied || rows[21].Version != 22 || !rows[21].Applied || rows[22].Version != 23 || !rows[22].Applied || rows[23].Version != 24 || !rows[23].Applied {
+	if len(rows) != 25 || rows[0].Version != 1 || rows[12].Version != 13 || rows[13].Version != 14 || rows[14].Version != 15 || rows[15].Version != 16 || rows[16].Version != 17 || rows[17].Version != 18 || rows[18].Version != 19 || rows[19].Version != 20 || !rows[19].Applied || rows[20].Version != 21 || !rows[20].Applied || rows[21].Version != 22 || !rows[21].Applied || rows[22].Version != 23 || !rows[22].Applied || rows[23].Version != 24 || !rows[23].Applied || rows[24].Version != 25 || !rows[24].Applied {
 		t.Fatalf("status %+v", rows)
 	}
 
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}

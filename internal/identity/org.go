@@ -310,11 +310,7 @@ func (s *Service) visibleProject(ctx context.Context, actor, projectID uuid.UUID
 	if !CanReadProject(org, grant) {
 		return Project{}, "", ErrNotFound
 	}
-	if org == "owner" || org == "admin" {
-		project.Role = org
-	} else {
-		project.Role = grant
-	}
+	project.Role = ProjectRole(org, grant)
 	return project, org, nil
 }
 
