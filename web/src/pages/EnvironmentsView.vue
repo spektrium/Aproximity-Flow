@@ -373,8 +373,28 @@ async function rollback(deploymentID: string) {
             :key="item.id"
           >
             {{ item.status }} · {{ item.commit_sha ? item.commit_sha.slice(0, 12) : '' }}
+            <div
+              v-if="item.infrastructure_plan"
+              class="plan-review"
+            >
+              <strong>{{ item.infrastructure_plan.state_name }} · {{ item.infrastructure_plan.producer_job }}</strong>
+              <p>
+                {{ item.infrastructure_plan.report.tool }} {{ item.infrastructure_plan.report.version }} ·
+                {{ t('planReview.counts', item.infrastructure_plan.report) }}
+              </p>
+              <p
+                v-if="item.infrastructure_plan.report.delete || item.infrastructure_plan.report.replace"
+                class="alert"
+                role="status"
+              >
+                {{ t('planReview.destructive') }}
+              </p>
+              <p><code :title="item.infrastructure_plan.sha256">{{ item.infrastructure_plan.sha256 }}</code></p>
+              <p>{{ t('planReview.published') }} {{ new Date(item.infrastructure_plan.published_at).toLocaleString() }}</p>
+              <p>{{ t('states.expires') }} {{ new Date(item.expires_at || item.infrastructure_plan.expires_at).toLocaleString() }}</p>
+            </div>
             <AppButton
-              v-if="item.status === 'pending'"
+              v-if="item.can_approve"
               type="button"
               :disabled="pending !== ''"
               @click="decide(item.id, 'approve')"
@@ -382,7 +402,7 @@ async function rollback(deploymentID: string) {
               {{ t('deployments.approve') }}
             </AppButton>
             <AppButton
-              v-if="item.status === 'pending'"
+              v-if="item.can_reject"
               type="button"
               :disabled="pending !== ''"
               @click="decide(item.id, 'reject')"
@@ -420,3 +440,7 @@ async function rollback(deploymentID: string) {
     </section>
   </AuthGate>
 </template>
+
+<style scoped>
+.plan-review { overflow-wrap: anywhere; margin-block: .5rem; }
+</style>

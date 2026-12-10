@@ -32,6 +32,7 @@ import (
 	"aproximity.dev/flow/internal/platform/db"
 	"aproximity.dev/flow/internal/platform/health"
 	"aproximity.dev/flow/internal/server"
+	"aproximity.dev/flow/internal/tfstate"
 	"aproximity.dev/flow/internal/variables"
 )
 
@@ -245,8 +246,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 23 {
-		log.Error("schema migration 00023 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 29 {
+		log.Error("schema migration 00029 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -284,8 +285,9 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		log.Error("artifact directory failed", "error", err.Error())
 		return 1
 	}
-	blobs := &artifacts.Store{Pool: pool, Accounts: accounts, Root: filesRoot, MaxStream: cfg.ArtifactMaxBytes, MaxProject: cfg.ArtifactQuota, Backend: cfg.StorageBackend}
-	if cfg.StorageBackend == "s3" {
+	defer filesRoot.Close()
+	blobs := &artifacts.Store{CacheKeep: cfg.CacheKeep, PrivateKeep: cfg.PrivateKeep, ProjectHistoryKeep: cfg.ProjectHistoryKeep, PrivateKey: cfg.CredentialKey, PreviousPrivateKeys: cfg.PreviousStateKeys, Pool: pool, Accounts: accounts, Root: filesRoot, MaxStream: cfg.ArtifactMaxBytes, MaxProject: cfg.ArtifactQuota, Backend: cfg.StorageBackend}
+	if cfg.S3Endpoint != "" {
 		remote, err := artifacts.OpenS3(cfg.S3Endpoint, cfg.S3Bucket, cfg.S3Region, cfg.S3Prefix, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3CAFile, cfg.S3PathStyle)
 		if err != nil {
 			log.Error("s3 storage setup failed", "error", err.Error())
@@ -293,10 +295,28 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		}
 		blobs.Remote = remote
 	}
+	queue.PrivateDataEnabled = len(blobs.PrivateKey) == 32
+	states := &tfstate.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, EncryptionKey: cfg.StateEncryptionKey, PreviousEncryptionKeys: cfg.PreviousStateKeys, HistoryKeep: cfg.StateHistoryKeep, Local: filesRoot.Blobs(), Backend: cfg.StorageBackend}
+	if blobs.Remote != nil {
+		states.Remote = blobs.Remote
+	}
+	if err := filesRoot.Blobs().SweepTemps(time.Now().Add(-time.Hour)); err != nil {
+		log.Warn("temporary storage sweep skipped", "error", err.Error())
+	}
 	if err := blobs.Sweep(ctx); err != nil {
 		log.Warn("artifact sweep skipped", "error", err.Error())
 	}
-	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, AdditionalLogMasks: deployments.LogMasks}
+	queue.ManagedStateEnv = func(ctx context.Context, attempt uuid.UUID, name string) (map[string]string, error) {
+		return states.AttemptEnvironment(ctx, attempt, name, cfg.PublicURL)
+	}
+	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, AdditionalLogMasks: func(ctx context.Context, attempt uuid.UUID) ([]string, error) {
+		masks, err := deployments.LogMasks(ctx, attempt)
+		if err != nil {
+			return nil, err
+		}
+		stateMasks, err := states.AttemptMasks(ctx, attempt)
+		return append(masks, stateMasks...), err
+	}}
 	queue.AttemptEnvironment = projectVariables.ForAttempt
 	queue.OutputMasks = func(ctx context.Context, tx pgx.Tx, attempt uuid.UUID) ([]string, error) {
 		projectMasks, err := projectVariables.ProjectLogMasks(ctx, tx, attempt)
@@ -304,7 +324,11 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 			return nil, err
 		}
 		environmentMasks, err := deployments.LogMasksQuery(ctx, tx, attempt)
-		return append(projectMasks, environmentMasks...), err
+		if err != nil {
+			return nil, err
+		}
+		stateMasks, err := states.AttemptMasksQuery(ctx, tx, attempt)
+		return append(append(projectMasks, environmentMasks...), stateMasks...), err
 	}
 	spool := &logs.Store{Pool: pool, Accounts: accounts, Redact: func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
 		out, err := projectVariables.Redact(ctx, attemptID, payload)
@@ -325,13 +349,30 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		defer close(recoveryDone)
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
-		var lastSchedule time.Time
+		var lastSchedule, lastStateSweep time.Time
 		for {
 			select {
 			case <-recoveryCtx.Done():
 				return
 			case <-ticker.C:
 				sweepExecutions(recoveryCtx, queue, log)
+				if states.Enabled() && time.Since(lastStateSweep) >= time.Minute {
+					lastStateSweep = time.Now()
+					sweepCtx, cancel := context.WithTimeout(recoveryCtx, 3*time.Second)
+					if err := blobs.Sweep(sweepCtx); err != nil {
+						log.Warn("blob sweep deferred", "error", err.Error())
+					}
+					if err := states.Sweep(sweepCtx); err != nil {
+						log.Warn("state sweep deferred", "error", err.Error())
+					}
+					if err := blobs.SweepPrivate(sweepCtx); err != nil {
+						log.Warn("private data sweep deferred", "error", err.Error())
+					}
+					if err := blobs.SweepProjectStorage(sweepCtx); err != nil {
+						log.Warn("project storage sweep deferred", "error", err.Error())
+					}
+					cancel()
+				}
 				if time.Since(lastSchedule) >= 20*time.Second {
 					lastSchedule = time.Now()
 					queue.TickSchedules(recoveryCtx, log)
@@ -354,6 +395,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Logs:      &logs.Handler{Store: spool, Log: log},
 		Git:       &git.Handler{Store: connections, Log: log},
 		Variables: &variables.Handler{Store: projectVariables, Log: log},
+		States:    &tfstate.Handler{Store: states},
 		Artifacts: &artifacts.Handler{Store: blobs, Log: log, StreamTimeout: cfg.StreamTimeout},
 		Deployments: &deploy.Handler{Store: deployments, Log: log, Launch: func(ctx context.Context, actor, environmentID, deploymentID uuid.UUID, requestID string) (uuid.UUID, error) {
 			run, err := queue.Rollback(ctx, actor, environmentID, deploymentID, requestID)

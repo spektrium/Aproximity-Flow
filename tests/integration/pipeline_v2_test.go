@@ -56,9 +56,8 @@ jobs:
       paths: [out/note.txt, out/build.env]
     steps:
       - run: |
-          apk add --no-cache curl
           mkdir -p out
-          curl -fsS "$DEPS" -o out/note.txt
+          wget -Y off -qO out/note.txt "$DEPS"
           printf 'DISPATCH_IMAGE_TAG=test-1\n' > out/build.env
           test -f README
           echo BEFORE_SERVER_RESTART

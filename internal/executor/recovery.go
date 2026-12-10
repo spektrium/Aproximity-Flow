@@ -103,7 +103,11 @@ func (d Docker) Launch(ctx context.Context, owner Ownership, spec Spec) (possibl
 			if err != nil {
 				return false, err
 			}
-			err = d.WriteFileFrom(ctx, owner, file.Path, source, file.Size)
+			write := d.WriteFileFrom
+			if file.Private {
+				write = d.WritePrivateFileFrom
+			}
+			err = write(ctx, owner, file.Path, source, file.Size)
 			source.Close()
 			if err != nil {
 				return false, err

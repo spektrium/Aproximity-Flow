@@ -21,6 +21,7 @@ import (
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/executor"
+	"aproximity.dev/flow/internal/modules"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/variables"
 )
@@ -49,10 +50,13 @@ type execution struct {
 	LogSeq          int64                `json:"log_sequence,omitempty"`
 	LogOffset       int64                `json:"log_offset,omitempty"`
 	LogPending      int                  `json:"log_pending,omitempty"`
+	ProjectUploads  map[string]bool      `json:"project_uploads,omitempty"`
+	PrivateUploads  map[string]string    `json:"private_uploads,omitempty"`
 	Artifacts       []string             `json:"artifacts,omitempty"`
 	ArtifactsDone   []string             `json:"artifacts_done,omitempty"`
 	ArtifactsSent   bool                 `json:"artifacts_sent,omitempty"`
 	Language        string               `json:"language,omitempty"`
+	PlanEvidence    string               `json:"plan_evidence,omitempty"`
 	PlanResult      string               `json:"plan_result,omitempty"`
 	Journal         []executor.StepState `json:"journal,omitempty"`
 }
@@ -85,7 +89,7 @@ func loadExecution(path string) (*execution, error) {
 	if len(rec.Journal) > 128 {
 		return nil, errors.New("invalid saved job result")
 	}
-	if len(rec.Artifacts) > 20 || len(rec.ArtifactsDone) > 20 {
+	if len(rec.PlanEvidence) > 1024 || len(rec.ProjectUploads) > compiler.MaxPrivateFiles || len(rec.PrivateUploads) > compiler.MaxPrivateFiles || len(rec.Artifacts) > 20+2*compiler.MaxPrivateFiles || len(rec.ArtifactsDone) > 20+2*compiler.MaxPrivateFiles {
 		return nil, errors.New("invalid saved job result")
 	}
 	for _, path := range append(append([]string{}, rec.Artifacts...), rec.ArtifactsDone...) {
@@ -244,7 +248,7 @@ func (p *protocol) heartbeat(ctx context.Context, draining bool) (time.Duration,
 	body["service_abi"] = 1
 	err := p.call(requestCtx, "heartbeat", nil, body, true, uuid.Nil, &info)
 	if err == nil && info.ModuleABIMax >= 1 {
-		p.advertiseABI.Store(int32(min(2, info.ModuleABIMax)))
+		p.advertiseABI.Store(int32(min(3, info.ModuleABIMax)))
 	}
 	if errors.Is(err, errEmpty) || (err == nil && (!info.Compatible || info.ProtocolMax < engine.CurrentProtocolVersion)) {
 		return 0, &responseError{status: 409, code: "unsupported"}
@@ -531,6 +535,20 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			}
 		}
 		rec.Artifacts = append([]string{}, grant.Artifacts...)
+		if len(grant.PrivatePublish) > 0 {
+			rec.PrivateUploads = make(map[string]string, len(grant.PrivatePublish))
+			for _, out := range grant.PrivatePublish {
+				rec.Artifacts = append(rec.Artifacts, out.Path)
+				rec.PrivateUploads[out.Path] = out.Name
+			}
+		}
+		if len(grant.StoragePublish) > 0 {
+			rec.ProjectUploads = make(map[string]bool, len(grant.StoragePublish))
+			for _, out := range grant.StoragePublish {
+				rec.Artifacts = append(rec.Artifacts, out.Path)
+				rec.ProjectUploads[out.Path] = true
+			}
+		}
 		for _, file := range grant.Files {
 			downloaded, err := os.CreateTemp("", "aflow-artifact-*")
 			if err != nil {
@@ -547,7 +565,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 						return err
 					}
 					var err error
-					size, err = p.downloadArtifactTo(ctx, rec.Attempt, rec.Epoch, file.ID, file.SHA256, downloaded)
+					size, err = p.downloadArtifactTo(ctx, rec.Attempt, rec.Epoch, file, downloaded)
 					return err
 				})
 				if err != nil {
@@ -598,7 +616,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				return err
 			}
 			downloadedFiles = append(downloadedFiles, downloaded.Name())
-			spec.Files = append(spec.Files, executor.WorkspaceFile{Path: file.Path, From: downloaded.Name(), Size: size})
+			spec.Files = append(spec.Files, executor.WorkspaceFile{Path: file.Path, From: downloaded.Name(), Size: size, Private: file.Private})
 		}
 		rec.SecretBootstrap = spec.NeedsSecretBootstrap()
 		rec.CaptureMasks = len(grant.Secrets) > 0 || len(grant.SecretFiles) > 0 || grant.CheckoutSecret != ""
@@ -709,7 +727,14 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			if err != nil {
 				return errors.New("could not store an artifact for upload")
 			}
-			err = docker.CopyFile(runCtx, owner, artifactPath, uploaded, streamLimit)
+			copyFile := docker.CopyFile
+			limit := int64(streamLimit)
+			privateName := rec.PrivateUploads[artifactPath]
+			if privateName != "" || rec.ProjectUploads[artifactPath] {
+				copyFile = docker.CopyPrivateFile
+				limit = 16 << 20
+			}
+			err = copyFile(runCtx, owner, artifactPath, uploaded, limit)
 			if err != nil {
 				uploaded.Close()
 				os.Remove(uploaded.Name())
@@ -743,8 +768,12 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				os.Remove(uploaded.Name())
 				return errors.New("could not checksum the artifact")
 			}
+			var evidence string
+			if privateName != "" {
+				evidence = rec.PlanEvidence
+			}
 			err = retryProtocol(runCtx, func(ctx context.Context) error {
-				return p.uploadArtifact(ctx, rec.Attempt, rec.Epoch, artifactPath, sum, io.NewSectionReader(uploaded, 0, info.Size()), info.Size())
+				return p.uploadArtifact(ctx, rec.Attempt, rec.Epoch, artifactPath, sum, io.NewSectionReader(uploaded, 0, info.Size()), info.Size(), uploadDestination{privateName: privateName, planEvidence: evidence, project: rec.ProjectUploads[artifactPath]})
 			})
 			uploaded.Close()
 			os.Remove(uploaded.Name())
@@ -804,6 +833,7 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 			}
 			report := executor.RunPlan(planCtx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
 				Steps: grant.Steps, JobOutputDecls: grant.JobOutputDecls, NeedsOutputs: grant.NeedsOutputs, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell, Workdir: grant.Workdir,
+				SummarizePlan: grant.PlanProducer, ApprovedPlan: grant.ApprovedPlanReport,
 				FinallyTimeout: time.Duration(grant.FinallyTimeoutSeconds) * time.Second,
 				Secrets:        grantSecrets(grant), ShellCredentials: grant.Secrets, SecretScope: grant.SecretScope, SecretPaths: secretPaths, CredentialMasks: grantMasks(grant), SecretErrors: grant.SecretErrors, Log: log, FinalContext: finalCtx,
 			})
@@ -822,6 +852,11 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 			}
 			rec.PlanResult = report.Status
 			rec.JobOutputs = report.JobOutputs
+			for _, step := range report.Records {
+				if evidence := step.Outputs[modules.PlanEvidenceOutput]; evidence != "" {
+					rec.PlanEvidence = evidence
+				}
+			}
 			if timedOut && rec.PlanResult == "canceled" {
 				rec.PlanResult = "failed"
 			}

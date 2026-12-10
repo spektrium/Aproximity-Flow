@@ -18,3 +18,17 @@ export function listArtifacts(projectID: string) {
 export function deleteArtifact(csrf: string, id: string) {
   return sendJSON<null>(`/api/v1/artifacts/${id}`, 'DELETE', {}, csrf)
 }
+
+export interface PrivateJobData {
+  id: string
+  name: string
+  attempt_id: string
+  bytes: number
+  sha256: string
+  published_at: string
+  expires_at: string
+}
+
+export function listPrivateJobData(job: string) {
+  return getJSON<{ items: PrivateJobData[] }>(`/api/v1/jobs/${encodeURIComponent(job)}/private-data`)
+}

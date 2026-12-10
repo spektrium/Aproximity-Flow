@@ -25,7 +25,20 @@ export interface DeploymentRecord {
   created_at?: string
 }
 
+export interface InfrastructurePlanReview {
+  producer_job: string
+  state_name: string
+  state_serial?: number
+  sha256: string
+  published_at: string
+  expires_at: string
+  report: { tool: string; version: string; create: number; update: number; delete: number; replace: number }
+}
+
 export interface ApprovalRecord {
+  can_approve: boolean
+  can_reject: boolean
+  infrastructure_plan?: InfrastructurePlanReview
   id: string
   job_id: string
   pipeline_id: string
@@ -131,7 +144,7 @@ export function putTrust(csrf: string, body: TrustBundle) {
 }
 
 export function storageBackend() {
-  return getJSON<{ backend: string }>('/api/v1/instance/storage')
+  return getJSON<{ backend: string; classes?: { class: string; objects: number; bytes: number }[]; pending_cleanup?: number }>('/api/v1/instance/storage')
 }
 
 export function migrateStorage(csrf: string, dryRun: boolean) {

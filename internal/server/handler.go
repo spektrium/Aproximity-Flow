@@ -26,6 +26,7 @@ import (
 	"aproximity.dev/flow/internal/platform/features"
 	"aproximity.dev/flow/internal/platform/health"
 	"aproximity.dev/flow/internal/platform/httpx"
+	"aproximity.dev/flow/internal/tfstate"
 	"aproximity.dev/flow/internal/variables"
 	"aproximity.dev/flow/schemas"
 )
@@ -49,6 +50,7 @@ type Options struct {
 	Artifacts    *artifacts.Handler
 	Distribution *distribution.Handler
 	Deployments  *deploy.Handler
+	States       *tfstate.Handler
 }
 
 // NewHandler builds the public HTTP handler.
@@ -73,7 +75,10 @@ func NewHandler(opts Options) http.Handler {
 		Draining: draining.Load,
 		Log:      opts.Logger,
 	}}
-	catalog := features.Handler{}
+	catalog := features.Handler{PrivateJobDataEnabled: opts.Artifacts.PrivateEnabled()}
+	if opts.States != nil {
+		catalog.StateStorageEnabled = opts.States.Store.Enabled()
+	}
 
 	r := chi.NewRouter()
 	r.Use(httpx.RequestIDMiddleware)
@@ -109,6 +114,9 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Distribution != nil {
 			opts.Distribution.Mount(api)
+		}
+		if opts.States != nil {
+			opts.States.Mount(api)
 		}
 		if opts.Deployments != nil {
 			opts.Deployments.Mount(api)

@@ -145,3 +145,48 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 	l.left -= int64(n)
 	return n, err
 }
+
+// Private file paths are resolved component by component inside the owned volume.
+// Checkout and file staging complete before the consumer container starts.
+const privateWorkspace = `set -eu
+cd /workspace
+leaf="$AFLOW_PATH"
+while [ "${leaf#*/}" != "$leaf" ]; do
+	part="${leaf%%/*}"
+	test ! -L "$part"
+	if [ "$AFLOW_WRITE" = yes ] && [ ! -e "$part" ]; then mkdir -- "$part"; fi
+	test -d "$part"
+	cd -- "$part"
+	leaf="${leaf#*/}"
+done
+test ! -L "$leaf"
+`
+
+func (d Docker) CopyPrivateFile(ctx context.Context, owner Ownership, path string, dst io.Writer, limit int64) error {
+	if err := WorkspacePath(path); err != nil || limit < 1 {
+		return errors.New("invalid private workspace file")
+	}
+	script := privateWorkspace + `
+test -f "$leaf"
+exec 3<"./$leaf"
+test "$(readlink /proc/self/fd/3)" = "/workspace/$AFLOW_PATH"
+test "$(stat -Lc %h /proc/self/fd/3)" = 1
+cat <&3`
+	return d.runTo(ctx, nil, dst, limit, "run", "--rm", "--network", "none", "--memory", "64m", "--pids-limit", "32",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-e", "AFLOW_PATH="+path, "-e", "AFLOW_WRITE=no",
+		"-v", owner.volume()+":/workspace:ro", helperImage(), "sh", "-c", script)
+}
+
+func (d Docker) WritePrivateFileFrom(ctx context.Context, owner Ownership, path string, src io.Reader, limit int64) error {
+	if err := WorkspacePath(path); err != nil || limit < 1 {
+		return errors.New("invalid private workspace file")
+	}
+	script := privateWorkspace + `
+test ! -e "$leaf"
+umask 022
+set -C
+cat > "./$leaf"`
+	return d.runTo(ctx, &io.LimitedReader{R: src, N: limit}, nil, 0, "run", "--rm", "-i", "--network", "none", "--memory", "64m", "--pids-limit", "32",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-e", "AFLOW_PATH="+path, "-e", "AFLOW_WRITE=yes",
+		"-v", owner.volume()+":/workspace", helperImage(), "sh", "-c", script)
+}

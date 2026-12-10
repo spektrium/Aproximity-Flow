@@ -11,16 +11,17 @@ import (
 
 // Credential is the material a runner may see after the gate is checked again.
 type Credential struct {
-	Env             map[string]string  `json:"env,omitempty"`
-	Locked          []string           `json:"locked,omitempty"`
-	Services        []compiler.Service `json:"services,omitempty"`
-	NetworkEnforced string             `json:"network_enforced,omitempty"`
-	JobCA           string             `json:"job_ca,omitempty"`
-	HTTPProxy       string             `json:"http_proxy,omitempty"`
-	HTTPSProxy      string             `json:"https_proxy,omitempty"`
-	NoProxy         string             `json:"no_proxy,omitempty"`
-	DNS             []string           `json:"dns,omitempty"`
-	KnownHosts      string             `json:"known_hosts,omitempty"`
+	InfrastructurePlan *InfrastructurePlan
+	Env                map[string]string  `json:"env,omitempty"`
+	Locked             []string           `json:"locked,omitempty"`
+	Services           []compiler.Service `json:"services,omitempty"`
+	NetworkEnforced    string             `json:"network_enforced,omitempty"`
+	JobCA              string             `json:"job_ca,omitempty"`
+	HTTPProxy          string             `json:"http_proxy,omitempty"`
+	HTTPSProxy         string             `json:"https_proxy,omitempty"`
+	NoProxy            string             `json:"no_proxy,omitempty"`
+	DNS                []string           `json:"dns,omitempty"`
+	KnownHosts         string             `json:"known_hosts,omitempty"`
 }
 
 // Environment is one project deployment target. Kind does not set Protected.
@@ -54,16 +55,19 @@ type approvalPolicy struct {
 
 // Approval is one gate for one job, snapshot, and payload digest.
 type Approval struct {
-	ID            uuid.UUID  `json:"id"`
-	JobID         uuid.UUID  `json:"job_id"`
-	PipelineID    uuid.UUID  `json:"pipeline_id"`
-	EnvironmentID uuid.UUID  `json:"environment_id"`
-	CommitSHA     string     `json:"commit_sha"`
-	PayloadDigest string     `json:"payload_digest"`
-	RequiredCount int        `json:"required_count"`
-	Status        string     `json:"status"`
-	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
+	CanApprove         bool                `json:"can_approve"`
+	CanReject          bool                `json:"can_reject"`
+	InfrastructurePlan *InfrastructurePlan `json:"infrastructure_plan,omitempty"`
+	ID                 uuid.UUID           `json:"id"`
+	JobID              uuid.UUID           `json:"job_id"`
+	PipelineID         uuid.UUID           `json:"pipeline_id"`
+	EnvironmentID      uuid.UUID           `json:"environment_id"`
+	CommitSHA          string              `json:"commit_sha"`
+	PayloadDigest      string              `json:"payload_digest"`
+	RequiredCount      int                 `json:"required_count"`
+	Status             string              `json:"status"`
+	ExpiresAt          *time.Time          `json:"expires_at,omitempty"`
+	CreatedAt          time.Time           `json:"created_at"`
 }
 
 // Deployment is one attempt to put a version on an environment.

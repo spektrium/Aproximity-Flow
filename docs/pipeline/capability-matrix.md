@@ -1,6 +1,6 @@
 # Матрица возможностей pipeline
 
-Состояние на ветке подготовки 0.3.1. `Implemented` означает, что есть runtime и автоматическая проверка. `Compile only` означает, что доступность на уровне синтаксиса не даёт сценария исполнения.
+Состояние на ветке подготовки 0.3.2. `Implemented` означает, что есть runtime и автоматическая проверка. `Compile only` означает, что доступность на уровне синтаксиса не даёт сценария исполнения.
 
 | Возможность | v1 | v2 | v3 | Контракт и проверка |
 |---|---|---|---|---|
@@ -18,6 +18,10 @@
 | Environments, concurrency, services | Нет | Поддерживаемые gates и network profiles | Как v2 | [Deployments](../deployment.md), [queue](../../tests/integration/deploy_queue_test.go), [services](../../tests/integration/deploy_services_test.go) |
 | Runner protection class | Защищённые назначения на сервере | Защищённые назначения на сервере | Явный запрос класса в модели доверия | [Тесты назначения](../../tests/integration/runner_protection_test.go) |
 | Docker/SSH/Ansible/OpenTofu native | Shell | Shell | Реестр модулей и подключённые контексты | [Модули](v3/specification.md#modules), [приёмка](../../acceptance/README.md) |
+| Managed State | Через внешний HTTP backend | Через внешний HTTP backend | `state.name`, ABI 2 | [HTTP backend и права](../infrastructure-state.md) |
+| Private Job Data | — | — | `data.publish/consume`, ABI 3 | [Разные процессы раннеров](../../examples/v3/private-job-data.yaml) |
+| Согласование сохранённого плана | — | — | `approval.plan`, `plan_checksum: approved`, ABI 3 | [Terraform и OpenTofu](../../tests/integration/approved_plan_test.go) |
+| Постоянные версии проекта | — | — | `storage.publish/consume`, ABI 3 | [Пример между запусками](../../examples/v3/project-storage.yaml) |
 
 ## Историческая матрица переноса
 
