@@ -347,6 +347,11 @@ jobs:
 		if err != nil || status != 200 {
 			t.Fatalf("state update: %d %v", status, err)
 		}
+		history, err := f.store.History(ctx, f.actor, f.project, "lab")
+		if err != nil || len(history) != 1 || history[0].Attempt == nil || *history[0].Attempt != grant.AttemptID ||
+			history[0].Pipeline == nil || *history[0].Pipeline != run.ID || history[0].Lock == nil || history[0].Lock.String() != lockID {
+			t.Fatalf("state provenance: %+v %v", history, err)
+		}
 		if _, err := f.store.Pool.Exec(ctx, "UPDATE leases SET expires_at=now()-interval '1 second' WHERE attempt_id=$1", grant.AttemptID); err != nil {
 			t.Fatal(err)
 		}

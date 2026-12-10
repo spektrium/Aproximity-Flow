@@ -53,13 +53,16 @@ type State struct {
 }
 
 type Version struct {
-	ID        uuid.UUID `json:"id"`
-	Actor     uuid.UUID `json:"actor_id"`
-	Serial    int64     `json:"serial"`
-	Lineage   string    `json:"lineage"`
-	Bytes     int64     `json:"bytes"`
-	SHA256    string    `json:"sha256"`
-	Published time.Time `json:"published_at"`
+	ID        uuid.UUID  `json:"id"`
+	Actor     uuid.UUID  `json:"actor_id"`
+	Attempt   *uuid.UUID `json:"attempt_id,omitempty"`
+	Pipeline  *uuid.UUID `json:"pipeline_id,omitempty"`
+	Lock      *uuid.UUID `json:"lock_id,omitempty"`
+	Serial    int64      `json:"serial"`
+	Lineage   string     `json:"lineage"`
+	Bytes     int64      `json:"bytes"`
+	SHA256    string     `json:"sha256"`
+	Published time.Time  `json:"published_at"`
 	backend   string
 	keyID     string
 }
@@ -164,11 +167,11 @@ func lookup(ctx context.Context, q rowQuery, project uuid.UUID, name string) (uu
 	return id, err
 }
 
-const versionColumns = "id, actor_id, serial, lineage, bytes, sha256, published_at, backend, key_id"
+const versionColumns = "id, actor_id, serial, lineage, bytes, sha256, published_at, backend, key_id, attempt_id, pipeline_id, lock_id"
 
 func scanVersion(row pgx.Row) (Version, error) {
 	var v Version
-	err := row.Scan(&v.ID, &v.Actor, &v.Serial, &v.Lineage, &v.Bytes, &v.SHA256, &v.Published, &v.backend, &v.keyID)
+	err := row.Scan(&v.ID, &v.Actor, &v.Serial, &v.Lineage, &v.Bytes, &v.SHA256, &v.Published, &v.backend, &v.keyID, &v.Attempt, &v.Pipeline, &v.Lock)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = identity.ErrNotFound
 	}
@@ -561,8 +564,14 @@ func (s *Store) reserve(ctx context.Context, c Credential, id string, v Version,
 	if v.Bytes+used > 1<<30 {
 		return ErrQuota
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO infrastructure_state_versions (id,state_id,actor_id,serial,lineage,bytes,sha256,backend,key_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, v.ID, c.State, v.Actor, v.Serial, v.Lineage, v.Bytes, v.SHA256, v.backend, v.keyID)
+	_, err = tx.Exec(ctx, `INSERT INTO infrastructure_state_versions
+			(id,state_id,actor_id,serial,lineage,bytes,sha256,backend,key_id,attempt_id,pipeline_id,lock_id)
+		SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,c.attempt_id,j.pipeline_id,NULLIF($11,'')::uuid
+		FROM (VALUES ($10::uuid)) binding(credential_id)
+		LEFT JOIN infrastructure_state_credentials c ON c.id=binding.credential_id
+		LEFT JOIN job_attempts a ON a.id=c.attempt_id
+		LEFT JOIN job_runs j ON j.id=a.job_id`,
+		v.ID, c.State, v.Actor, v.Serial, v.Lineage, v.Bytes, v.SHA256, v.backend, v.keyID, c.ID, id)
 	if err != nil {
 		return err
 	}

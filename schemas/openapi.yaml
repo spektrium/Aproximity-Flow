@@ -1625,6 +1625,9 @@ components:
       properties:
         id: {type: string, format: uuid}
         actor_id: {type: string, format: uuid}
+        attempt_id: {type: string, format: uuid}
+        pipeline_id: {type: string, format: uuid}
+        lock_id: {type: string, format: uuid}
         serial: {type: integer}
         lineage: {type: string}
         bytes: {type: integer}

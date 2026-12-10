@@ -1266,6 +1266,12 @@ export interface components {
             id: string;
             /** Format: uuid */
             actor_id: string;
+            /** Format: uuid */
+            attempt_id?: string;
+            /** Format: uuid */
+            pipeline_id?: string;
+            /** Format: uuid */
+            lock_id?: string;
             serial: number;
             lineage: string;
             bytes: number;
