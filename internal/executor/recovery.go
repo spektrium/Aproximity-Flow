@@ -131,6 +131,11 @@ func (d Docker) Launch(ctx context.Context, owner Ownership, spec Spec) (possibl
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	if spec.Repository == "" {
+		if err := d.prepareEmptyWorkspace(ctx, owner.volume()); err != nil {
+			return false, err
+		}
+	}
 	if err := d.exec(ctx, "container", "start", owner.job()); err != nil {
 		return true, err
 	}

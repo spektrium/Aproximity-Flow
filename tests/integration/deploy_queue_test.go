@@ -320,3 +320,80 @@ jobs:
 		t.Fatalf("second deployment did not lease after lock release: %v", err)
 	}
 }
+
+func TestManualDeploymentChecksTheActorAfterApproval(t *testing.T) {
+	const document = `version: 3
+jobs:
+  deploy:
+    image: alpine:3.22
+    environment: staging
+    manual: true
+    steps: [{run: echo deploy}]
+  verify:
+    image: alpine:3.22
+    needs: [deploy]
+    steps: [{run: echo verify}]
+`
+	queue, owner, project, runners := engineFixture(t, document)
+	ctx := t.Context()
+	service := &deploy.Service{Pool: queue.Pool, Accounts: queue.Accounts}
+	queue.Deploy = service
+	_, err := service.CreateEnvironment(ctx, owner, project, deploy.Environment{
+		Name: "staging", Kind: "testing", Protected: true, AllowedRefs: []string{"refs/heads/main"},
+		ApprovalPolicy: json.RawMessage(`{"required_count":1}`),
+	}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := queue.Accounts.GetProject(ctx, owner, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, _, err := queue.Accounts.CreateUser(ctx, owner, "operator", "operator@example.com", "Operator", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Accounts.AddMember(ctx, owner, p.OrganizationID, "operator", "member", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Accounts.GrantProject(ctx, owner, project, "operator", "write", "test"); err != nil {
+		t.Fatal(err)
+	}
+	run, _, err := queue.CreateRun(ctx, owner, project, "", "test", engine.RunMeta{
+		Trigger: "manual", Ref: "refs/heads/main", Protected: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approvals, err := service.ListApprovals(ctx, owner, project)
+	if err != nil || len(approvals) != 1 {
+		t.Fatalf("expected one approval: %+v %v", approvals, err)
+	}
+	if err := service.DecideApproval(ctx, writer.ID, approvals[0].ID, "approve", "", "test"); !errors.Is(err, deploy.ErrForbidden) {
+		t.Fatalf("write access authorized approval: %v", err)
+	}
+	if err := service.DecideApproval(ctx, owner, approvals[0].ID, "approve", "", "test"); err != nil {
+		t.Fatal(err)
+	}
+	// A new engine instance must observe the same manual gate from PostgreSQL.
+	restarted := &engine.Store{Pool: queue.Pool, Accounts: queue.Accounts, Deploy: service}
+	jobs := runJobs(t, restarted, owner, run.ID)
+	if statusOf(jobs, "deploy") != "manual" || statusOf(jobs, "verify") != "pending" {
+		t.Fatalf("manual and downstream state: %+v", jobs)
+	}
+	if grant, err := restarted.Acquire(ctx, runners[0]); err != nil || grant != nil {
+		t.Fatalf("manual deployed before Play: %+v %v", grant, err)
+	}
+	if err := restarted.Play(ctx, writer.ID, approvals[0].JobID, "test"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("write access started a protected deployment: %v", err)
+	}
+	if err := restarted.Play(ctx, owner, approvals[0].JobID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.Play(ctx, owner, approvals[0].JobID, "test"); !errors.Is(err, engine.ErrConflict) {
+		t.Fatalf("duplicate Play: %v", err)
+	}
+	if statusOf(runJobs(t, restarted, owner, run.ID), "verify") != "pending" {
+		t.Fatal("verify became ready before deployment finished")
+	}
+}

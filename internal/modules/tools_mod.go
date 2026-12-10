@@ -230,7 +230,7 @@ func ansibleRun(ctx context.Context, call Call) (Result, error) {
 		}
 		return cli(ctx, call, argv, nil, env)
 	case "inventory":
-		return cli(ctx, call, []string{"ansible-inventory", "-i", text(call.Inputs, "inventory"), "--list"}, nil, nil)
+		return ansibleInventory(ctx, call)
 	case "lint":
 		return cli(ctx, call, []string{"ansible-lint", text(call.Inputs, "playbook")}, nil, nil)
 	default:
@@ -283,7 +283,7 @@ func ansibleRun(ctx context.Context, call Call) (Result, error) {
 			}
 			argv = append(argv, "--private-key", file)
 		}
-		return cli(ctx, call, argv, nil, env)
+		return ansiblePlaybook(ctx, call, argv, env)
 	}
 }
 

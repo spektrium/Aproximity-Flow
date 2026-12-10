@@ -94,6 +94,21 @@ func (s *Service) Bind(ctx context.Context, tx pgx.Tx, plan Plan) error {
 	return err
 }
 
+// RequireJobDeploy checks the operator independently of the pipeline initiator.
+func (s *Service) RequireJobDeploy(ctx context.Context, tx pgx.Tx, projectID, actor uuid.UUID, role, environment string) error {
+	env, err := s.environmentByName(ctx, tx, projectID, environment)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return identity.ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	if !s.can(ctx, tx, env.ID, actor, role, "deploy") {
+		return identity.ErrForbidden
+	}
+	return nil
+}
+
 // Place applies the current environment policy and returns the job status to store.
 func (s *Service) Place(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, proposed string) (string, error) {
 	row, err := loadGate(ctx, tx, jobID)

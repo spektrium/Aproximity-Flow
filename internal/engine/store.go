@@ -762,6 +762,36 @@ func (s *Store) Cancel(ctx context.Context, actor, runID uuid.UUID, requestID st
 	return err
 }
 
+func (s *Store) authorizeJobAction(ctx context.Context, tx pgx.Tx, actor, jobID uuid.UUID, retry bool) error {
+	var protected bool
+	var projectID uuid.UUID
+	var environment string
+	if err := tx.QueryRow(ctx, `
+		SELECT j.protected, pr.project_id, coalesce(g.environment_name, '')
+		FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		LEFT JOIN job_gates g ON g.job_id = j.id
+		WHERE j.id = $1`, jobID).Scan(&protected, &projectID, &environment); err != nil {
+		return err
+	}
+	if !protected && environment == "" {
+		return nil
+	}
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
+		return err
+	}
+	if protected && (retry || environment == "") && !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected) {
+		return identity.ErrForbidden
+	}
+	if environment != "" {
+		if s.Deploy == nil {
+			return identity.ErrForbidden
+		}
+		return s.Deploy.RequireJobDeploy(ctx, tx, projectID, actor, project.Role, environment)
+	}
+	return nil
+}
+
 // Play queues a manual job whose dependencies are already satisfied.
 func (s *Store) Play(ctx context.Context, actor, jobID uuid.UUID, requestID string) error {
 	return s.withJob(ctx, actor, jobID, true, func(tx pgx.Tx, job jobRow, jobs []jobRow) error {
@@ -770,6 +800,9 @@ func (s *Store) Play(ctx context.Context, actor, jobID uuid.UUID, requestID stri
 		}
 		if !satisfied(job, jobs) {
 			return ErrConflict
+		}
+		if err := s.authorizeJobAction(ctx, tx, actor, job.ID, false); err != nil {
+			return err
 		}
 		next := "queued"
 		if s.Deploy != nil {
@@ -810,19 +843,8 @@ func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID 
 		default:
 			return ErrConflict
 		}
-		var protected bool
-		var projectID uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT j.protected, pr.project_id FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id WHERE j.id = $1`, job.ID).Scan(&protected, &projectID); err != nil {
+		if err := s.authorizeJobAction(ctx, tx, actor, job.ID, true); err != nil {
 			return err
-		}
-		if protected {
-			project, err := s.Accounts.GetProject(ctx, actor, projectID)
-			if err != nil {
-				return err
-			}
-			if !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected) {
-				return identity.ErrForbidden
-			}
 		}
 		next := "queued"
 		if s.Deploy != nil {

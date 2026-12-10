@@ -301,11 +301,22 @@ test('file secret policy is editable and values stay hidden', async ({ page }) =
   await drawer.getByLabel('Only protected refs').uncheck()
   await drawer.getByLabel('Only protected runners').uncheck()
   await expect(drawer.getByText('Use only with trusted code and runner operators.', { exact: false })).toBeVisible()
-  await drawer.getByLabel('Value', { exact: true }).fill('fixture credential\nsecond fixture line\n')
+  await drawer.getByRole('combobox', { name: 'Input method' }).selectOption('file')
+  const upload = drawer.getByLabel('UTF-8 text file')
+  await upload.setInputFiles({ name: 'too-large.txt', mimeType: 'text/plain', buffer: Buffer.alloc(65537, 'x') })
+  await expect(drawer.getByRole('alert')).toContainText('65')
+  await upload.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.alloc(8, 0xff) })
+  await expect(drawer.getByRole('alert')).toHaveText('Choose a UTF-8 text file without NUL bytes.')
+  const fixture = 'fixture credential\r\nsecond fixture line\n'
+  await upload.setInputFiles({ name: 'fixture.txt', mimeType: 'text/plain', buffer: Buffer.from(fixture) })
+  await expect(drawer.getByRole('button', { name: 'Save' })).toBeEnabled()
+  await page.screenshot({ path: test.info().outputPath('file-secret-upload-light-en.png'), animations: 'disabled' })
+  const saving = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith(endpoint))
   await drawer.getByRole('button', { name: 'Save' }).click()
+  expect((await saving).postDataJSON().value).toBe(fixture)
   await expect(drawer).toBeHidden()
   const row = page.getByRole('row').filter({ hasText: 'TF_VAR_lab_key' })
-  await expect(row.getByText('File path')).toBeVisible()
+  await expect(row.getByText('File secret')).toBeVisible()
   await expect(row.getByText('Verified runs')).toBeVisible()
   await expect(row).not.toContainText('fixture credential')
   await row.getByRole('button', { name: 'Edit TF_VAR_lab_key' }).click()
@@ -321,4 +332,55 @@ test('file secret policy is editable and values stay hidden', async ({ page }) =
     policy: { protected_refs_only: true, protected_runners_only: false, environments: [environment.id], sources: ['manual', 'schedule'] },
   })
   expect(item).not.toHaveProperty('value')
+
+  await preference(page, 'Dark')
+  await preference(page, 'RU')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Добавить секрет' }).click()
+  await drawer.locator('#variable-editor-delivery').selectOption('file')
+  await drawer.locator('#variable-editor-file-source').selectOption('file')
+  const localFile = drawer.getByLabel('Текстовый файл UTF-8')
+  await localFile.scrollIntoViewIfNeeded()
+  await expect(localFile).toBeVisible()
+  expect(await drawer.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(390)
+  await screenshot(page, 'file-secret-upload-dark-ru.png')
+})
+
+test('DAG keeps parallel, implicit and explicit dependencies from the published run', async ({ page }) => {
+  await signIn(page)
+  const { project, headers } = await createProject(page, 'parallel-dag')
+  const source = `version: 1
+stages: [build, test]
+defaults:
+  image: alpine:3.22
+jobs:
+  compile_a:
+    stage: build
+    steps: [{run: echo A}]
+  compile_b:
+    stage: build
+    steps: [{run: echo B}]
+  smoke:
+    stage: test
+    steps: [{run: echo smoke}]
+  follow_a:
+    stage: test
+    needs: [compile_a]
+    when: manual
+    steps: [{run: echo manual}]
+  independent:
+    stage: test
+    needs: []
+    steps: [{run: echo independent}]
+`
+  expect((await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })).status()).toBe(201)
+  const response = await page.request.post(`/api/v1/projects/${project.id}/pipelines`, { headers, data: {} })
+  expect(response.status()).toBe(201)
+  const run = await response.json()
+  await page.goto(`/pipelines/${run.id}`)
+  await expect(page.locator('.graph-edges > path')).toHaveCount(3)
+  for (const [job, count] of [['compile_a', 2], ['compile_b', 1], ['smoke', 2], ['follow_a', 1], ['independent', 0]] as const) {
+    await page.locator('.graph-select').filter({ hasText: job }).click()
+    await expect(page.locator('.graph-edges > path[data-selected="true"]')).toHaveCount(count)
+  }
 })

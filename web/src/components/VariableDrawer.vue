@@ -28,6 +28,9 @@ const name = ref('')
 const description = ref('')
 const value = ref('')
 const delivery = ref<SecretDelivery>('env')
+const valueSource = ref<'paste' | 'file'>('paste')
+const readingFile = ref(false)
+let fileRead = 0
 const refsOnly = ref(true)
 const runnersOnly = ref(true)
 const selectedEnvironments = ref<string[]>([])
@@ -67,9 +70,12 @@ const characters = computed(() => Array.from(value.value).length)
 const lines = computed(() => value.value === '' ? 0 : displayValue.value.split('\n').length)
 const bytes = (text: string) => new TextEncoder().encode(text).length
 const maxBytes = computed(() => !props.secret ? 4096 : delivery.value === 'file' ? 65536 : 16384)
+const fileSecret = computed(() => props.secret && delivery.value === 'file')
 const limits = computed(() => t(!props.secret ? 'variables.plainLimits' : delivery.value === 'file' ? 'variables.fileLimits' : 'variables.secretLimits'))
 
 watch(() => props.open, (open, _previous, onCleanup) => {
+  valueSource.value = 'paste'
+  resetFileRead()
   if (!open) {
     value.value = ''
     return
@@ -103,6 +109,50 @@ watch(() => props.open, (open, _previous, onCleanup) => {
   discarding.value = false
   lastFocused = null
 })
+
+watch(delivery, () => {
+  if (valueSource.value === 'file') valueSource.value = 'paste'
+})
+
+watch(valueSource, () => {
+  resetFileRead()
+  value.value = ''
+  error.value = ''
+}, { flush: 'sync' })
+
+function resetFileRead() {
+  fileRead++
+  readingFile.value = false
+}
+
+async function readFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  resetFileRead()
+  value.value = ''
+  error.value = ''
+  if (!file) return
+  if (file.size < 8 || file.size > maxBytes.value) {
+    input.value = ''
+    error.value = limits.value
+    return
+  }
+  const read = fileRead
+  readingFile.value = true
+  try {
+    const body = await file.arrayBuffer()
+    if (read !== fileRead) return
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body)
+    if (text.includes('\0')) throw new Error('Invalid text file')
+    value.value = text
+  } catch {
+    if (read !== fileRead) return
+    input.value = ''
+    error.value = t('variables.fileEncodingError')
+  } finally {
+    if (read === fileRead) readingFile.value = false
+  }
+}
 
 function rawOffset(offset: number) {
   let index = 0
@@ -156,7 +206,7 @@ async function continueEditing() {
 }
 
 async function save() {
-  if (viewOnly.value || pending.value || discarding.value || !dirty.value) return
+  if (viewOnly.value || pending.value || readingFile.value || discarding.value || !dirty.value) return
   error.value = ''
   if (editingMetadata.value && (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name.value) || name.value.startsWith('AFLOW_'))) {
     error.value = t('variables.nameRule')
@@ -195,6 +245,7 @@ async function save() {
     }
     if (projectId !== props.projectId || !props.open) return
     if (result && (result.status === 200 || result.status === 201)) {
+      if (props.secret) value.value = ''
       emit('saved', result.body)
       return
     }
@@ -354,6 +405,45 @@ async function save() {
             </template>
             <template v-if="editingValue">
               <FormField
+                v-if="fileSecret"
+                :label="t('variables.fileSource')"
+                name="variable-editor-file-source"
+              >
+                <select
+                  id="variable-editor-file-source"
+                  v-model="valueSource"
+                  aria-describedby="variable-editor-file-hint"
+                >
+                  <option value="paste">
+                    {{ t('variables.filePaste') }}
+                  </option>
+                  <option value="file">
+                    {{ t('variables.fileUpload') }}
+                  </option>
+                </select>
+              </FormField>
+              <p
+                v-if="fileSecret"
+                id="variable-editor-file-hint"
+                class="summary variable-value-hint"
+              >
+                {{ t('variables.filePathHint') }}
+              </p>
+              <FormField
+                v-if="fileSecret && valueSource === 'file'"
+                :label="t('variables.fileInput')"
+                name="variable-editor-file"
+              >
+                <input
+                  id="variable-editor-file"
+                  type="file"
+                  required
+                  aria-describedby="variable-editor-value-hint"
+                  @change="readFile"
+                >
+              </FormField>
+              <FormField
+                v-else
                 :label="t('variables.value')"
                 name="variable-editor-value"
               >
@@ -436,7 +526,7 @@ async function save() {
           <AppButton
             v-if="!viewOnly"
             type="submit"
-            :disabled="!dirty"
+            :disabled="!dirty || readingFile"
             :pending="pending"
           >
             {{ t('variables.save') }}

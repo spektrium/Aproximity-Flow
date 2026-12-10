@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -13,15 +14,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"aproximity.dev/flow/internal/artifacts"
+	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/executor"
 	"aproximity.dev/flow/internal/logs"
+	"aproximity.dev/flow/internal/modules"
 	"aproximity.dev/flow/internal/platform/config"
 	"aproximity.dev/flow/internal/server"
 )
 
 func TestRunnerV3PublishesOutputsLogsAndArtifacts(t *testing.T) {
-	ctx, stop := context.WithTimeout(t.Context(), 80*time.Second)
+	ctx, stop := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer stop()
 	queue, actor, project, _ := engineFixture(t, `version: 3
 jobs:
@@ -101,5 +107,94 @@ jobs:
 	files, err := blobs.List(ctx, actor, project)
 	if err != nil || len(files) != 1 || files[0].Path != "report.txt" {
 		t.Fatalf("artifact list %+v: %v", files, err)
+	}
+
+	blocking := `version: 3
+defaults:
+  image: alpine:3.22
+jobs:
+  deploy:
+    before:
+      - run: |
+          (exit 23)
+          echo MASKED_EXIT
+    steps:
+      - run: echo DEPLOY_SHOULD_NOT_RUN
+    finally:
+      - run: echo CLEANED; exit 41
+  verify:
+    needs: [deploy]
+    steps:
+      - run: echo VERIFY_SHOULD_NOT_RUN
+`
+	snapshots := &compiler.Store{Pool: queue.Pool, Accounts: queue.Accounts}
+	if _, err := snapshots.Save(ctx, actor, project, blocking, "test"); err != nil {
+		t.Fatal(err)
+	}
+	failed, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitRunner(t, ctx, 35*time.Second, func() bool {
+		result, err := queue.GetRun(ctx, actor, failed.ID)
+		return err == nil && result.Status == "failed"
+	})
+	jobs = runJobs(t, queue, actor, failed.ID)
+	if statusOf(jobs, "deploy") != "failed" || statusOf(jobs, "verify") != "skipped" || len(jobs[1].Attempts) != 0 {
+		t.Fatalf("required failure did not block downstream: %+v", jobs)
+	}
+	page, err = spool.Read(ctx, actor, jobs[0].Attempts[0].ID, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	for _, chunk := range page.Chunks {
+		output.WriteString(chunk.Text)
+	}
+	if !strings.Contains(output.String(), "CLEANED") || !strings.Contains(output.String(), "the command failed (exit 23)") ||
+		strings.Contains(output.String(), "MASKED_EXIT") || strings.Contains(output.String(), "DEPLOY_SHOULD_NOT_RUN") {
+		t.Fatalf("unexpected failure log: %s", output.String())
+	}
+}
+
+func TestDockerWorkspaceForImageUser(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	image := "aflow-test-user:" + uuid.NewString()
+	build := exec.CommandContext(ctx, "docker", "build", "-t", image, "-")
+	build.Stdin = strings.NewReader("FROM alpine:3.22\nUSER 65534:65534\n")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build non-root image: %v\n%s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", image).Run() })
+	owner := executor.Ownership{Instance: uuid.New(), Runner: uuid.New(), Attempt: uuid.New(), Lease: uuid.New()}
+	docker := executor.Docker{}
+	t.Cleanup(func() {
+		_, _ = docker.Stop(context.Background(), owner)
+		if err := docker.CleanupOwned(context.Background(), owner); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := docker.Launch(ctx, owner, executor.Spec{
+		AttemptID: owner.Attempt.String(), Image: image, Hold: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	container := &executor.JobContainer{Docker: docker, Owner: owner}
+	inventory, _ := modules.Find("ansible.inventory")
+	_, err := modules.Execute(ctx, modules.Call{
+		Context: container, Module: inventory, Inputs: map[string]any{"inventory": "hosts.ini"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "required executable 'ansible-inventory' was not found") {
+		t.Fatalf("missing Ansible CLI: %v", err)
+	}
+	steps := []compiler.Step{
+		{ExecutionID: "write", Run: `test "$(id -u):$(id -g)" = 65534:65534; mkdir probe; printf ok > probe/result`},
+		{ExecutionID: "read", Run: `test "$(cat probe/result)" = ok`},
+	}
+	var output bytes.Buffer
+	report := executor.RunPlan(ctx, container, executor.Plan{Steps: steps, Log: &output})
+	if report.Status != "succeeded" {
+		t.Fatalf("non-root job failed: %+v\n%s", report, output.String())
 	}
 }

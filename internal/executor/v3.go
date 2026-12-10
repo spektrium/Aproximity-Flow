@@ -334,7 +334,7 @@ func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.
 		shell = "sh"
 	}
 	timeout := time.Duration(step.StepTimeout) * time.Second
-	ran, err := run.ctx.Execute(ctx, runctx.Exec{Shell: shell, Script: step.Run, Dir: dir, Env: env, Timeout: timeout})
+	ran, err := run.ctx.Execute(ctx, runctx.Exec{Shell: shell, Script: "set -e\n" + step.Run, Dir: dir, Env: env, Timeout: timeout})
 	if run.plan.Log != nil {
 		_, _ = run.plan.Log.Write(ran.Stdout)
 		_, _ = run.plan.Log.Write(ran.Stderr)
@@ -352,8 +352,9 @@ func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.
 		return "unknown", "the command result is unknown"
 	}
 	if ran.ExitCode != 0 {
-		run.finish(step, "failed", ran.ExitCode, "the command failed", nil, nil, started)
-		return "failed", "the command failed"
+		message := fmt.Sprintf("the command failed (exit %d)", ran.ExitCode)
+		run.finish(step, "failed", ran.ExitCode, message, nil, nil, started)
+		return "failed", message
 	}
 	var body []byte
 	if outputFile != "" {

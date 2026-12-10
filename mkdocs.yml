@@ -61,6 +61,7 @@ nav:
   - Пайплайны:
       - С чего начать: portal/pipelines.md
       - Рецепты: portal/recipes.md
+      - Образы выполнения: portal/execution-images.md
       - Язык v1 и v2: pipeline/specification.md
       - Язык v3 (EN): pipeline/v3/specification.md
       - Возможности по версиям: pipeline/capability-matrix.md
@@ -69,6 +70,7 @@ nav:
       - Переменные и секреты: variables.md
       - Согласования и окружения: portal/approvals.md
       - Артефакты и кеш: portal/artifacts.md
+      - Хранилище 0.3.2: unified-storage.md
   - Эксплуатация:
       - Развёртывание: deployment.md
       - Обновление сервера: upgrades/server.md

@@ -45,6 +45,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -54,10 +56,17 @@ jobs:
         with:
           go-version-file: go.mod
       - run: pip install --require-hashes -r documentation/requirements.txt
+      - name: Verify the released 0.3.1 archive
+        run: sh scripts/docs/backfill-0.3.1.sh
       - name: Code-backed docs and strict links
         env:
           DOCS_WORK_DIR: ${{ runner.temp }}/aflow-docs
-        run: sh scripts/docs/check.sh
+        run: |
+          python -m unittest discover -s scripts/docs -p 'test_*.py'
+          sh scripts/docs/check.sh
+          test "$(readlink "$DOCS_WORK_DIR/public/stable")" = 0.3.1
+          test -f "$DOCS_WORK_DIR/public/0.3.1/index.html"
+          test -f "$DOCS_WORK_DIR/public/preview/index.html"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

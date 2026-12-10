@@ -36,7 +36,7 @@ def assemble(site, output, release, archives):
     if release:
         versions.append(release)
     versions.sort(key=lambda version: tuple(map(int, version.split("."))), reverse=True)
-    stable = release or (versions[0] if versions else None)
+    stable = versions[0] if versions else None
     if stable:
         (output / "stable").symlink_to(stable, target_is_directory=True)
     selected = "stable" if stable else "preview"

@@ -13,6 +13,15 @@ import (
 
 const maxWorkspaceFile = 8 << 20
 
+// A repository checkout already prepares permissions. A fresh named volume starts
+// root-owned even for a non-root job image. Run after Docker copies the image's
+// workspace into the new volume and set access on this attempt's root only.
+func (d Docker) prepareEmptyWorkspace(ctx context.Context, volume string) error {
+	return d.exec(ctx, "run", "--rm", "--network", "none", "--memory", "64m", "--pids-limit", "32",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"-v", volume+":/workspace", helperImage(), "chmod", "a+rwx", "/workspace")
+}
+
 // WorkspacePath reports whether a relative workspace path is safe to pass to Docker.
 func WorkspacePath(path string) error {
 	if path == "" || len(path) > 256 || !utf8.ValidString(path) || strings.Contains(path, "\\") || strings.Contains(path, "\x00") || strings.Contains(path, ":") || strings.HasPrefix(path, "/") {

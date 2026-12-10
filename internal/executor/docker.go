@@ -147,6 +147,11 @@ func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, erro
 	if err != nil {
 		return 1, err
 	}
+	if spec.Repository == "" {
+		if err := d.prepareEmptyWorkspace(ctx, volume); err != nil {
+			return 1, err
+		}
+	}
 	if spec.NeedsSecretBootstrap() {
 		if err := d.exec(ctx, "container", "start", name); err != nil {
 			return 1, err
