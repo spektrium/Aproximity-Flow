@@ -35,6 +35,7 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Use(h.requireSession)
 		protected.Get("/projects/{id}/artifacts", h.list)
 		protected.Get("/instance/storage", h.storage)
+		h.mountProjectStorage(protected)
 		protected.Get("/artifacts/{id}", h.download)
 		protected.Get("/jobs/{id}/private-data", h.privateMetadata)
 		protected.Get("/projects/{id}/caches/{name}", h.cache)
@@ -53,6 +54,8 @@ func (h *Handler) MountProtocol(r chi.Router) {
 	r.Get("/runner/v1/artifacts/{id}", h.runnerDownload(false))
 	r.Post("/runner/v1/private-data", h.privateUpload)
 	r.Get("/runner/v1/private-data/{id}", h.runnerDownload(true))
+	r.Post("/runner/v1/project-storage", h.runnerProjectStorage(true))
+	r.Get("/runner/v1/project-storage/{id}", h.runnerProjectStorage(false))
 }
 
 func (h *Handler) storage(w http.ResponseWriter, r *http.Request) {

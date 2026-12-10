@@ -139,6 +139,6 @@ func runnerStateMatch(job, protected string) string {
 
 func runnerPrivateDataMatch(job, abi, enabled string) string {
 	spec := jobContract(job)
-	return ` AND (NOT COALESCE(` + spec + ` ?| ARRAY['data_publish','data_consume'],false)
+	return ` AND (NOT COALESCE(` + spec + ` ?| ARRAY['data_publish','data_consume','storage_publish','storage_consume'],false)
 		OR (` + enabled + ` AND ` + abi + `>=3))`
 }

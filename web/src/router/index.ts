@@ -57,6 +57,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/pipelines/:id', name: 'pipeline', component: () => import('../pages/PipelineDetailView.vue') },
   { path: '/jobs/:id', name: 'job', component: () => import('../pages/JobView.vue') },
   { path: '/artifacts', name: 'artifacts', component: ArtifactsView },
+  { path: '/project-storage', name: 'project-storage', component: () => import('../pages/ProjectStorageView.vue') },
   { path: '/infrastructure/states', name: 'infrastructure-states', component: () => import('../pages/InfrastructureStatesView.vue') },
   { path: '/environments', name: 'environments', component: EnvironmentsView },
   { path: '/admin/infrastructure', name: 'infrastructure', component: InfrastructureView },

@@ -1,5 +1,14 @@
 export const messages = {
   en: {
+    projectStorage: {
+      title: 'Project storage', noProject: 'Create a project to store files.', unavailable: 'Project storage is unavailable.',
+      name: 'Object name', protected: 'Protected', shared: 'Project members', deleted: 'Deleted', access: 'Access', revision: 'Revision',
+      create: 'Create object', empty: 'This project has no stored objects.', file: 'File', upload: 'Upload version',
+      delete: 'Delete object', download: 'Download', noVersions: 'No versions have been uploaded.',
+      conflict: 'The object changed. Check its current revision and retry.',
+      deleteBody: 'Remove the current pointer? Existing versions are retained according to the storage policy.',
+      restoreBody: 'Make this immutable version the current version?',
+    },
     planReview: { counts: '{create} to create, {update} to update, {delete} to delete, {replace} to replace', destructive: 'This plan deletes or replaces infrastructure.', published: 'Published' },
     privateData: { title: "Private job data", name: "Name", bytes: "Bytes" },
     states: {
@@ -703,6 +712,15 @@ export const messages = {
     },
   },
   ru: {
+    projectStorage: {
+      title: 'Хранилище проекта', noProject: 'Создайте проект для хранения файлов.', unavailable: 'Хранилище проекта недоступно.',
+      name: 'Имя объекта', protected: 'Защищённый', shared: 'Участники проекта', deleted: 'Удалён', access: 'Доступ', revision: 'Ревизия',
+      create: 'Создать объект', empty: 'В проекте пока нет объектов.', file: 'Файл', upload: 'Загрузить версию',
+      delete: 'Удалить объект', download: 'Скачать', noVersions: 'Версии ещё не загружены.',
+      conflict: 'Объект изменился. Проверьте текущую ревизию и повторите операцию.',
+      deleteBody: 'Удалить указатель на текущую версию? Версии сохранятся согласно политике хранения.',
+      restoreBody: 'Сделать эту неизменяемую версию текущей?',
+    },
     planReview: { counts: 'Создать: {create}, изменить: {update}, удалить: {delete}, заменить: {replace}', destructive: 'План удаляет или заменяет ресурсы инфраструктуры.', published: 'Опубликован' },
     privateData: { title: "Приватные данные задачи", name: "Имя", bytes: "Байты" },
     states: {

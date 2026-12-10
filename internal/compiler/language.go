@@ -61,6 +61,8 @@ type needRef struct {
 }
 
 type draft struct {
+	storagePublish   []StorageBinding
+	storageConsume   []StorageBinding
 	approvedPlan     *ApprovedPlan
 	planProducer     bool
 	runnerProtection string
@@ -1734,6 +1736,8 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 				orderedJob.Language = "3"
 				orderedJob.SecretScope = job.secretScope
 				orderedJob.ManagedState = job.managedState
+				orderedJob.StoragePublish = job.storagePublish
+				orderedJob.StorageConsume = job.storageConsume
 				orderedJob.ApprovedPlan = job.approvedPlan
 				orderedJob.PlanProducer = job.planProducer
 				orderedJob.DataPublish = job.dataPublish

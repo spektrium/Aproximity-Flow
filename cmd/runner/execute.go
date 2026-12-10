@@ -31,34 +31,34 @@ var errCancelRequested = errors.New("server requested cancellation")
 var errJobTimeout = errors.New("job execution deadline reached")
 
 type execution struct {
-	LogFormat       int               `json:"log_format,omitempty"`
-	JobOutputs      map[string]string `json:"job_outputs,omitempty"`
-	Claim           uuid.UUID         `json:"claim"`
-	Instance        uuid.UUID         `json:"instance,omitzero"`
-	Runner          uuid.UUID         `json:"runner,omitzero"`
-	Pipeline        uuid.UUID         `json:"pipeline,omitzero"`
-	Job             uuid.UUID         `json:"job,omitzero"`
-	Attempt         uuid.UUID         `json:"attempt,omitzero"`
-	Lease           uuid.UUID         `json:"lease,omitzero"`
-	Epoch           int64             `json:"epoch,omitempty"`
-	SecretBootstrap bool              `json:"secret_bootstrap,omitempty"`
-	CaptureMasks    bool              `json:"capture_masks,omitempty"`
-	LaunchIntent    bool              `json:"launch_intent,omitempty"`
-	Deadline        time.Time         `json:"deadline,omitzero"`
-	Result          string            `json:"result,omitempty"`
-	Acknowledged    bool              `json:"acknowledged,omitempty"`
-	LogSeq          int64             `json:"log_sequence,omitempty"`
-	LogOffset       int64             `json:"log_offset,omitempty"`
-	LogPending      int               `json:"log_pending,omitempty"`
-
-	PrivateUploads map[string]string    `json:"private_uploads,omitempty"`
-	Artifacts      []string             `json:"artifacts,omitempty"`
-	ArtifactsDone  []string             `json:"artifacts_done,omitempty"`
-	ArtifactsSent  bool                 `json:"artifacts_sent,omitempty"`
-	Language       string               `json:"language,omitempty"`
-	PlanEvidence   string               `json:"plan_evidence,omitempty"`
-	PlanResult     string               `json:"plan_result,omitempty"`
-	Journal        []executor.StepState `json:"journal,omitempty"`
+	LogFormat       int                  `json:"log_format,omitempty"`
+	JobOutputs      map[string]string    `json:"job_outputs,omitempty"`
+	Claim           uuid.UUID            `json:"claim"`
+	Instance        uuid.UUID            `json:"instance,omitzero"`
+	Runner          uuid.UUID            `json:"runner,omitzero"`
+	Pipeline        uuid.UUID            `json:"pipeline,omitzero"`
+	Job             uuid.UUID            `json:"job,omitzero"`
+	Attempt         uuid.UUID            `json:"attempt,omitzero"`
+	Lease           uuid.UUID            `json:"lease,omitzero"`
+	Epoch           int64                `json:"epoch,omitempty"`
+	SecretBootstrap bool                 `json:"secret_bootstrap,omitempty"`
+	CaptureMasks    bool                 `json:"capture_masks,omitempty"`
+	LaunchIntent    bool                 `json:"launch_intent,omitempty"`
+	Deadline        time.Time            `json:"deadline,omitzero"`
+	Result          string               `json:"result,omitempty"`
+	Acknowledged    bool                 `json:"acknowledged,omitempty"`
+	LogSeq          int64                `json:"log_sequence,omitempty"`
+	LogOffset       int64                `json:"log_offset,omitempty"`
+	LogPending      int                  `json:"log_pending,omitempty"`
+	ProjectUploads  map[string]bool      `json:"project_uploads,omitempty"`
+	PrivateUploads  map[string]string    `json:"private_uploads,omitempty"`
+	Artifacts       []string             `json:"artifacts,omitempty"`
+	ArtifactsDone   []string             `json:"artifacts_done,omitempty"`
+	ArtifactsSent   bool                 `json:"artifacts_sent,omitempty"`
+	Language        string               `json:"language,omitempty"`
+	PlanEvidence    string               `json:"plan_evidence,omitempty"`
+	PlanResult      string               `json:"plan_result,omitempty"`
+	Journal         []executor.StepState `json:"journal,omitempty"`
 }
 
 func (e *execution) save(path string) error {
@@ -89,7 +89,7 @@ func loadExecution(path string) (*execution, error) {
 	if len(rec.Journal) > 128 {
 		return nil, errors.New("invalid saved job result")
 	}
-	if len(rec.PlanEvidence) > 1024 || len(rec.PrivateUploads) > compiler.MaxPrivateFiles || len(rec.Artifacts) > 20+compiler.MaxPrivateFiles || len(rec.ArtifactsDone) > 20+compiler.MaxPrivateFiles {
+	if len(rec.PlanEvidence) > 1024 || len(rec.ProjectUploads) > compiler.MaxPrivateFiles || len(rec.PrivateUploads) > compiler.MaxPrivateFiles || len(rec.Artifacts) > 20+2*compiler.MaxPrivateFiles || len(rec.ArtifactsDone) > 20+2*compiler.MaxPrivateFiles {
 		return nil, errors.New("invalid saved job result")
 	}
 	for _, path := range append(append([]string{}, rec.Artifacts...), rec.ArtifactsDone...) {
@@ -542,6 +542,13 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				rec.PrivateUploads[out.Path] = out.Name
 			}
 		}
+		if len(grant.StoragePublish) > 0 {
+			rec.ProjectUploads = make(map[string]bool, len(grant.StoragePublish))
+			for _, out := range grant.StoragePublish {
+				rec.Artifacts = append(rec.Artifacts, out.Path)
+				rec.ProjectUploads[out.Path] = true
+			}
+		}
 		for _, file := range grant.Files {
 			downloaded, err := os.CreateTemp("", "aflow-artifact-*")
 			if err != nil {
@@ -723,7 +730,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			copyFile := docker.CopyFile
 			limit := int64(streamLimit)
 			privateName := rec.PrivateUploads[artifactPath]
-			if privateName != "" {
+			if privateName != "" || rec.ProjectUploads[artifactPath] {
 				copyFile = docker.CopyPrivateFile
 				limit = 16 << 20
 			}
@@ -766,7 +773,7 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				evidence = rec.PlanEvidence
 			}
 			err = retryProtocol(runCtx, func(ctx context.Context) error {
-				return p.uploadArtifact(ctx, rec.Attempt, rec.Epoch, artifactPath, sum, io.NewSectionReader(uploaded, 0, info.Size()), info.Size(), uploadDestination{privateName: privateName, planEvidence: evidence})
+				return p.uploadArtifact(ctx, rec.Attempt, rec.Epoch, artifactPath, sum, io.NewSectionReader(uploaded, 0, info.Size()), info.Size(), uploadDestination{privateName: privateName, planEvidence: evidence, project: rec.ProjectUploads[artifactPath]})
 			})
 			uploaded.Close()
 			os.Remove(uploaded.Name())

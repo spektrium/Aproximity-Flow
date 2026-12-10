@@ -159,6 +159,9 @@ func compileV3(doc *yaml.Node, source []byte, opts CompileOptions) (Snapshot, er
 		if err := validatePrivateData(job, jobs); err != nil {
 			return Snapshot{}, err
 		}
+		if err := validateProjectStorage(job); err != nil {
+			return Snapshot{}, err
+		}
 		if err := validateJobBindings(job, job.steps, jobs); err != nil {
 			return Snapshot{}, err
 		}
@@ -341,7 +344,7 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 		"name": {}, "description": {}, "stage": {}, "image": {}, "runner": {}, "timeout": {}, "needs": {},
 		"manual": {}, "allow_failure": {}, "env": {}, "steps": {}, "before": {}, "after": {}, "finally": {},
 		"artifacts": {}, "dotenv": {}, "matrix": {}, "if": {}, "shell": {}, "workdir": {}, "outputs": {}, "secrets": {},
-		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {}, "state": {}, "data": {}, "approval": {},
+		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {}, "state": {}, "data": {}, "approval": {}, "storage": {},
 	}, map[string]string{
 		"run":   "Put the command in steps as a run step. A job does not have a second command form.",
 		"cache": "Cache restore is not available in this build.",
@@ -535,6 +538,11 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 	_ = inputs
 	if err := applyDeployment(job, fields, path); err != nil {
 		return nil, err
+	}
+	if item, ok := fields["storage"]; ok {
+		if err := decodeProjectStorage(job, item.node, path+".storage"); err != nil {
+			return nil, err
+		}
 	}
 	if item, ok := fields["approval"]; ok {
 		job.approvedPlan, err = decodeApprovedPlan(item.node, path+".approval")

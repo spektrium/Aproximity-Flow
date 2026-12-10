@@ -126,6 +126,10 @@ type Attempt struct {
 
 // Grant is the work a runner acquired.
 type Grant struct {
+	StoragePublish  []compiler.StorageBinding `json:"storage_publish,omitempty"`
+	projectBindings []projectBinding
+	projectFiles    []GrantFile
+
 	JobOutputDecls        []compiler.JobOutput          `json:"job_output_decls,omitempty"`
 	NeedsOutputs          map[string]map[string]string  `json:"needs_outputs,omitempty"`
 	InstanceID            uuid.UUID                     `json:"instance_id"`
@@ -179,11 +183,12 @@ type Grant struct {
 
 // GrantFile is one artifact from a needed job. Dotenv marks a KEY=VALUE file.
 type GrantFile struct {
-	Private bool      `json:"private,omitempty"`
-	ID      uuid.UUID `json:"id"`
-	Path    string    `json:"path"`
-	SHA256  string    `json:"sha256"`
-	Dotenv  bool      `json:"dotenv,omitempty"`
+	ProjectStorage bool      `json:"project_storage,omitempty"`
+	Private        bool      `json:"private,omitempty"`
+	ID             uuid.UUID `json:"id"`
+	Path           string    `json:"path"`
+	SHA256         string    `json:"sha256"`
+	Dotenv         bool      `json:"dotenv,omitempty"`
 }
 
 // Renewal is a lease extension. CancelRequested tells the runner to stop the container.
@@ -1067,6 +1072,10 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			return err
 		}
 		spec.Files = append(spec.Files, spec.privateFiles...)
+		if err := pinProjectBindings(ctx, tx, attemptID, spec.projectBindings); err != nil {
+			return err
+		}
+		spec.Files = append(spec.Files, spec.projectFiles...)
 		if err := pinPlanOrigin(ctx, tx, &spec, attemptID); err != nil {
 			return err
 		}
@@ -1749,6 +1758,12 @@ func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner R
 		return err
 	}
 	grant.Files = append(grant.Files, private...)
+	projectFiles, err := readProjectBindings(ctx, tx, grant.AttemptID)
+	if err != nil {
+		return err
+	}
+	grant.Files = append(grant.Files, projectFiles...)
+	grant.StoragePublish = spec.StoragePublish
 	grant.privateFiles = private
 	grant.requiresPlan = spec.requiresPlan
 	if err := readApprovedPlan(ctx, tx, grant); err != nil {
@@ -1801,6 +1816,7 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 			}
 			spec.Artifacts = append([]string{}, job.Artifacts...)
 			spec.PrivatePublish = job.DataPublish
+			spec.StoragePublish = job.StoragePublish
 			spec.PlanProducer = job.PlanProducer
 			spec.requiresPlan = job.ApprovedPlan != nil
 			if job.PlanProducer && loadOutputs {
@@ -1840,7 +1856,13 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 					return Grant{}, err
 				}
 			}
-
+			if loadOutputs {
+				other := append(append([]GrantFile{}, spec.Files...), spec.privateFiles...)
+				spec.projectBindings, spec.projectFiles, err = projectStorageContracts(ctx, tx, pipelineID, jobID, jobProtected && runner.Protected, job, other)
+				if err != nil {
+					return Grant{}, err
+				}
+			}
 		}
 	}
 	return spec, nil
@@ -1863,12 +1885,25 @@ func (s *Store) requireArtifacts(ctx context.Context, tx pgx.Tx, attempt attempt
 	}
 	var paths []string
 	var private []string
+	var storageCount int
 	for _, job := range snapshot.Jobs {
 		if job.Name == name {
 			paths = append(paths, job.Artifacts...)
+			storageCount = len(job.StoragePublish)
 			for _, item := range job.DataPublish {
 				private = append(private, item.Name)
 			}
+		}
+	}
+	if storageCount > 0 {
+		var count int
+		err := tx.QueryRow(ctx, `SELECT count(*) FROM project_storage_versions
+			WHERE attempt_id=$1 AND published_at IS NOT NULL AND cleanup_claim_until IS NULL`, attempt.ID).Scan(&count)
+		if err != nil {
+			return err
+		}
+		if count != storageCount {
+			return ErrInvalid
 		}
 	}
 	if len(private) > 0 {

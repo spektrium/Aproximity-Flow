@@ -246,8 +246,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 27 {
-		log.Error("schema migration 00027 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 28 {
+		log.Error("schema migration 00028 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -364,6 +364,9 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 					}
 					if err := blobs.SweepPrivate(sweepCtx); err != nil {
 						log.Warn("private data sweep deferred", "error", err.Error())
+					}
+					if err := blobs.SweepProjectStorage(sweepCtx); err != nil {
+						log.Warn("project storage sweep deferred", "error", err.Error())
 					}
 					cancel()
 				}

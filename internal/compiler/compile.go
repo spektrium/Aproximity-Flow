@@ -95,6 +95,8 @@ type Retry struct {
 
 // Job is one isolated container in the DAG.
 type Job struct {
+	StoragePublish        []StorageBinding     `json:"storage_publish,omitempty"`
+	StorageConsume        []StorageBinding     `json:"storage_consume,omitempty"`
 	ApprovedPlan          *ApprovedPlan        `json:"approved_plan,omitempty"`
 	PlanProducer          bool                 `json:"plan_producer,omitempty"`
 	DataPublish           []PrivatePublication `json:"data_publish,omitempty"`

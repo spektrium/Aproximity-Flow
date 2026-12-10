@@ -80,3 +80,13 @@ Use `jobs.<id>.data.publish` to name files relative to the workspace root. Downs
 Files are always encrypted with an authenticated, domain-separated key. Published objects are available to authorized runner attempts through the Flow server. Only project administrators can view metadata in the job screen. Up to eight inputs and eight publications per job are supported, with 16 MiB per object and 256 MiB per project. These jobs require Module ABI 3 and the server credential key. V1 and v2 retain their existing contract.
 
 The producer and consumer workspace is the trust boundary. Job code can disclose any bytes it can read, so access policy must control which code and runners execute the job. Flow refuses symlink and hardlink sources, refuses to overwrite a consumer destination, and checks the published digest after transfer. Private uploads use the regular job workspace volume, which remains isolated per attempt. [Example](../../../examples/v3/private-job-data.yaml)
+
+## Approved infrastructure plans
+
+`approval.plan.from` and `approval.plan.name` select a native Terraform/OpenTofu plan published as private job data. The producer uses the same managed state, image and working directory as the apply job. The apply job names an environment with an approval policy and uses `plan_checksum: approved` to receive the digest from Flow. The compiler adds the required private input when the apply job omits it. Both jobs use protected refs and protected runners. The apply job reuses the saved plan and checks the CLI version, provider lock file and digest. The state backend checks the captured version when the apply process obtains its lock. Native stale-plan checks remain active.
+
+Flow shows structured counts from `show -json`. Only actions, CLI version and hashes leave the runner as review metadata. [Approved plan example](../../../examples/v3/approved-infrastructure-plan.yaml)
+
+## Project storage
+
+Create an object in **Project storage** before referring to it by name in a pipeline. Use `storage.publish` to write a new immutable version and `storage.consume` to read `latest` or pin a version UUID. Paths are workspace-relative. Flow resolves `latest` into an immutable ID when it claims the job. Lease replay and a retry of the same job use that version. A separate pipeline run resolves its own version. Publication compares against the revision observed when the job was assigned. Concurrent modifications return a conflict. Protected objects also require a protected run and runner with a project administrator as the launch identity. [Project storage example](../../../examples/v3/project-storage.yaml)
