@@ -259,7 +259,7 @@ async function remove() {
               <span
                 class="variable-compact caption variable-cell"
                 :title="item.description"
-              >{{ item.description || access }}</span>
+              >{{ item.description || access(item) }}</span>
             </th>
             <td class="variable-extra">
               <span

@@ -449,13 +449,14 @@ async function save() {
                     class="sr-only"
                     type="file"
                     tabindex="-1"
-                    aria-describedby="variable-editor-value-hint"
+                    aria-hidden="true"
                     @change="readFile"
                   >
                   <AppButton
                     type="button"
                     variant="secondary"
                     size="sm"
+                    aria-describedby="variable-editor-value-hint"
                     @click="fileInput?.click()"
                   >
                     {{ t('variables.fileChoose') }}
