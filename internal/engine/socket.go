@@ -130,3 +130,9 @@ func runnerProtectionMatch(job, tags, protected string) string {
 		)
 	)`
 }
+
+func runnerStateMatch(job, protected string) string {
+	return ` AND (NOT COALESCE(` + jobContract(job) + ` ? 'managed_state', false)
+		OR (` + protected + ` AND ` + job + `.protected AND pr.protected
+			AND pr.trigger_source <> 'pull_request' AND pr.git_ref LIKE 'refs/%' AND pr.git_ref NOT LIKE 'refs/pull/%'))`
+}

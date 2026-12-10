@@ -1339,8 +1339,241 @@ paths:
       responses:
         "200":
           description: Migration report.
+  /api/v1/projects/{project}/terraform/state:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listInfrastructureStates
+      security:
+        - sessionAuth: []
+      responses:
+        '200':
+          description: State metadata
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/InfrastructureState' }
+        default:
+          description: Authorization, validation, storage or lock error
+    post:
+      operationId: createInfrastructureState
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+              required: [name]
+      responses:
+        '201':
+          description: Created state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureState'
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getHTTPState
+      security:
+        - stateBasic: []
+      responses:
+        '200':
+          description: Current Terraform state
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Authorization, validation, storage or lock error
+    post:
+      operationId: updateHTTPState
+      security:
+        - stateBasic: []
+      parameters:
+        - {name: ID, in: query, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Published state
+        default:
+          description: Authorization, validation, storage or lock error
+    delete:
+      operationId: deleteHTTPState
+      security:
+        - stateBasic: []
+      parameters:
+        - {name: ID, in: query, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Removed current state pointer
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/lock:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: lockHTTPState
+      security:
+        - stateBasic: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Reserved state lock
+        default:
+          description: Authorization, validation, storage or lock error
+    delete:
+      operationId: unlockHTTPState
+      security:
+        - stateBasic: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Released state lock
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/versions:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: listStateVersions
+      security:
+        - sessionAuth: []
+      responses:
+        '200':
+          description: The latest 100 published versions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/InfrastructureStateVersion' }
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/restore:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: restoreStateVersion
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                version_id: {type: string, format: uuid}
+              required: [version_id]
+      responses:
+        '204':
+          description: Restored as a new version
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/force-unlock:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: forceUnlockState
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                lock_id: {type: string, format: uuid}
+              required: [lock_id]
+      responses:
+        '204':
+          description: Removed the specified lock
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/credentials:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: issueStateCredential
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                writable: {type: boolean}
+                minutes: {type: integer}
+              required: [writable, minutes]
+      responses:
+        '201':
+          description: One-time credential response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureStateCredential'
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/credentials/{credential}:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: credential, in: path, required: true, schema: {type: string, format: uuid}}
+    delete:
+      operationId: revokeStateCredential
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        '204':
+          description: Revoked the credential
+        default:
+          description: Authorization, validation, storage or lock error
 components:
   securitySchemes:
+    sessionAuth: {type: apiKey, in: cookie, name: aflow_session}
+    stateBasic: {type: http, scheme: basic}
     RunnerCredential:
       type: http
       scheme: bearer
@@ -1375,6 +1608,37 @@ components:
         minLength: 1
         maxLength: 128
   schemas:
+    InfrastructureState:
+      type: object
+      required: [id, name, created_at, locked]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+        locked: {type: boolean}
+        lock_id: {type: string, format: uuid}
+        current_version: {type: string, format: uuid}
+        serial: {type: integer}
+    InfrastructureStateVersion:
+      type: object
+      required: [id, actor_id, serial, lineage, bytes, sha256, published_at]
+      properties:
+        id: {type: string, format: uuid}
+        actor_id: {type: string, format: uuid}
+        serial: {type: integer}
+        lineage: {type: string}
+        bytes: {type: integer}
+        sha256: {type: string}
+        published_at: {type: string, format: date-time}
+    InfrastructureStateCredential:
+      type: object
+      required: [id, username, password, writable, expires_at]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        password: {type: string}
+        writable: {type: boolean}
+        expires_at: {type: string, format: date-time}
     RunnerAttemptReference:
       type: object
       required: [attempt_id, fencing_epoch]

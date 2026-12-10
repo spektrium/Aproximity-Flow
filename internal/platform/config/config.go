@@ -140,11 +140,15 @@ func Load(environ []string) (Config, error) {
 	if cfg.StorageBackend != "local" && cfg.StorageBackend != "s3" {
 		return Config{}, fmt.Errorf("AFLOW_STORAGE_BACKEND must be local or s3")
 	}
-	if cfg.StorageBackend == "s3" && (cfg.S3Endpoint == "" || cfg.S3Bucket == "" || cfg.S3AccessKey == "" || cfg.S3SecretKey == "") {
-		return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT, AFLOW_S3_BUCKET, AFLOW_S3_ACCESS_KEY, and AFLOW_S3_SECRET_KEY are required")
-	}
-	if cfg.StorageBackend == "s3" && !cfg.S3AllowHTTP && !strings.HasPrefix(cfg.S3Endpoint, "https://") {
-		return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT must use https")
+	if cfg.StorageBackend == "s3" || cfg.S3Endpoint != "" {
+		if cfg.S3Endpoint == "" || cfg.S3Bucket == "" || cfg.S3AccessKey == "" || cfg.S3SecretKey == "" {
+			return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT, AFLOW_S3_BUCKET, AFLOW_S3_ACCESS_KEY, and AFLOW_S3_SECRET_KEY are required")
+		}
+		endpoint, err := url.Parse(cfg.S3Endpoint)
+		if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" ||
+			endpoint.ForceQuery || endpoint.Fragment != "" || (endpoint.Scheme != "https" && !(cfg.S3AllowHTTP && endpoint.Scheme == "http")) {
+			return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT must be a storage origin using HTTPS")
+		}
 	}
 	for _, raw := range splitList(env["AFLOW_TRUSTED_PROXIES"]) {
 		prefix, err := netip.ParsePrefix(raw)

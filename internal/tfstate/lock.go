@@ -1,0 +1,213 @@
+package tfstate
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"aproximity.dev/flow/internal/identity"
+)
+
+func lockID(payload []byte) (uuid.UUID, error) {
+	var lock struct{ ID uuid.UUID }
+	if err := json.Unmarshal(payload, &lock); err != nil || lock.ID == uuid.Nil {
+		return uuid.Nil, ErrInvalid
+	}
+	return lock.ID, nil
+}
+
+func (s *Store) Lock(ctx context.Context, c Credential, payload []byte, request string) error {
+	id, err := lockID(payload)
+	if err != nil {
+		return err
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	cur, err := lockRow(ctx, tx, c.State)
+	if err != nil {
+		return err
+	}
+	if err := liveWriter(ctx, tx, c); err != nil {
+		return err
+	}
+	if cur.lockID != nil {
+		return cur.checkLock(c.ID, id.String())
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO infrastructure_state_lock_ids (state_id,lock_id)
+		VALUES ($1,$2) ON CONFLICT DO NOTHING`, c.State, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	_, err = tx.Exec(ctx, `UPDATE infrastructure_states SET lock_id=$2,lock_credential_id=$3,lock_payload=$4
+		WHERE id=$1`, c.State, id.String(), c.ID, json.RawMessage(payload))
+	if err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, c.Actor, c.State, "lock", request); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) Unlock(ctx context.Context, c Credential, payload []byte, request string) error {
+	id, err := lockID(payload)
+	if err != nil {
+		return err
+	}
+	return s.clearLock(ctx, c, id.String(), false, request)
+}
+
+func (s *Store) ForceUnlock(ctx context.Context, actor, project uuid.UUID, name string, lock uuid.UUID, request string) error {
+	if err := s.project(ctx, actor, project, identity.PermStateForceUnlock); err != nil {
+		return err
+	}
+	state, err := lookup(ctx, s.Pool, project, name)
+	if err != nil {
+		return err
+	}
+	return s.clearLock(ctx, Credential{State: state, Actor: actor}, lock.String(), true, request)
+}
+
+func (s *Store) clearLock(ctx context.Context, c Credential, id string, force bool, request string) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	cur, err := lockRow(ctx, tx, c.State)
+	if err != nil {
+		return err
+	}
+	action := "unlock"
+	if force {
+		if cur.lockID == nil || *cur.lockID != id {
+			return ErrConflict
+		}
+		action = "force_unlock"
+	} else {
+		if err := liveWriter(ctx, tx, c); err != nil {
+			return err
+		}
+		if err := cur.checkLock(c.ID, id); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE infrastructure_states SET lock_id=NULL,lock_credential_id=NULL,lock_payload=NULL
+		WHERE id=$1`, c.State)
+	if err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, c.Actor, c.State, action, request); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) Delete(ctx context.Context, c Credential, lockID, request string) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	cur, err := lockRow(ctx, tx, c.State)
+	if err != nil {
+		return err
+	}
+	if err := liveWriter(ctx, tx, c); err != nil {
+		return err
+	}
+	if err := cur.checkLock(c.ID, lockID); err != nil {
+		return err
+	}
+	if cur.version == nil {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE infrastructure_states SET current_id=NULL WHERE id=$1`, c.State); err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, c.Actor, c.State, "delete", request); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) Revoke(ctx context.Context, actor, project uuid.UUID, name string, credential uuid.UUID, request string) error {
+	if err := s.project(ctx, actor, project, identity.PermStateManage); err != nil {
+		return err
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	state, err := lookup(ctx, tx, project, name)
+	if err != nil {
+		return err
+	}
+	if _, err := lockRow(ctx, tx, state); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM infrastructure_state_credentials WHERE id=$1 AND state_id=$2`, credential, state)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return identity.ErrNotFound
+	}
+	if err := audit(ctx, tx, actor, state, "credential.revoke", request); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// Sweep recovers interrupted publications, leaving committed history intact.
+func (s *Store) Sweep(ctx context.Context) error {
+	for range 50 {
+		err := s.sweepOne(ctx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err := s.Pool.Exec(ctx, `DELETE FROM infrastructure_state_credentials WHERE id IN
+		(SELECT id FROM infrastructure_state_credentials WHERE expires_at<now() LIMIT 1000)`)
+	return err
+}
+
+func (s *Store) sweepOne(ctx context.Context) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var id uuid.UUID
+	var backend string
+	err = tx.QueryRow(ctx, `SELECT id,backend FROM infrastructure_state_versions
+		WHERE published_at IS NULL AND created_at<now()-interval '1 hour' ORDER BY created_at
+		LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &backend)
+	if err != nil {
+		return err
+	}
+	b := s.storage(backend)
+	if b == nil {
+		return ErrUnavailable
+	}
+	if err := b.Delete(ctx, objectKey(id)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM infrastructure_state_versions WHERE id=$1`, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

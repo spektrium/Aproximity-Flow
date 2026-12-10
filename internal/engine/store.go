@@ -32,6 +32,7 @@ type Store struct {
 	// Environment supplies job variables after the lease is committed. A failure hides the grant.
 	Environment        func(ctx context.Context, jobID uuid.UUID) (map[string]string, error)
 	AttemptEnvironment func(context.Context, uuid.UUID, bool) (variables.Resolved, error)
+	ManagedStateEnv    func(context.Context, uuid.UUID, string) (map[string]string, error)
 	OutputMasks        func(context.Context, pgx.Tx, uuid.UUID) ([]string, error)
 	// Checkout supplies a private-repository credential for the checkout container only.
 	Checkout func(ctx context.Context, pipelineID uuid.UUID) (user, secret string)
@@ -146,6 +147,7 @@ type Grant struct {
 	SecretFiles           map[string]string            `json:"secret_files,omitempty"`
 	LogMasks              []string                     `json:"log_masks,omitempty"`
 	SecretErrors          map[string]string            `json:"secret_errors,omitempty"`
+	ManagedState          string                       `json:"-"`
 	Artifacts             []string                     `json:"artifacts,omitempty"`
 	Files                 []GrantFile                  `json:"files,omitempty"`
 	UseDocker             bool                         `json:"use_docker,omitempty"`
@@ -950,7 +952,7 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 				`+runnerProtectionMatch("j", "$2::text[]", "$3::boolean")+`
 				`+runnerJobMatch("j", "pr", "$2::text[]", "$3::boolean")+`
 				`+runnerModuleMatch("$4::int")+`
-				`+runnerServiceMatch("j", "$5::int")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
+				`+runnerServiceMatch("j", "$5::int")+runnerStateMatch("j", "$3::boolean")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
 			)
 			ORDER BY pr.created_at, pr.id
 			`+lock+`
@@ -974,7 +976,7 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			`+runnerProtectionMatch("j", "$2::text[]", "$3::boolean")+`
 			`+runnerJobMatch("j", "pr", "$2::text[]", "$3::boolean")+`
 			`+runnerModuleMatch("$4::int")+`
-			`+runnerServiceMatch("j", "$5::int")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
+			`+runnerServiceMatch("j", "$5::int")+runnerStateMatch("j", "$3::boolean")+runnerCredentialMatch("j", "$4::int", "$6::boolean", "$7::boolean")+`
 			ORDER BY j.created_at, j.name
 			FOR UPDATE OF j SKIP LOCKED
 			LIMIT 1`, pipelineID, runner.Tags, runner.Protected, runner.ModuleABI, runner.ServiceABI, typed, s.AttemptEnvironment != nil).Scan(&jobID, &name, &version, &jobProtected)
@@ -1544,8 +1546,50 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 		}
 		env[key] = value
 	}
+	if grant.ManagedState != "" {
+		names := []string{"TF_HTTP_PASSWORD"}
+		if grant.SecretScope != nil {
+			for _, name := range *grant.SecretScope {
+				if name != "TF_HTTP_PASSWORD" {
+					names = append(names, name)
+				}
+			}
+		}
+		grant.SecretScope = &names
+		if grant.SecretErrors == nil {
+			grant.SecretErrors = map[string]string{}
+		}
+		s.attachManagedState(ctx, grant, env)
+	}
 	grant.Env = env
 	return nil
+}
+
+func (s *Store) attachManagedState(ctx context.Context, grant *Grant, env map[string]string) {
+	if s.ManagedStateEnv == nil || !grant.TypedSecrets {
+		grant.SecretErrors["TF_HTTP_PASSWORD"] = "managed state is unavailable"
+		return
+	}
+	binding, err := s.ManagedStateEnv(ctx, grant.AttemptID, grant.ManagedState)
+	if err != nil {
+		grant.SecretErrors["TF_HTTP_PASSWORD"] = "managed state is unavailable for this attempt"
+		return
+	}
+	if grant.Secrets == nil {
+		grant.Secrets = map[string]string{}
+	}
+	for name, value := range binding {
+		delete(grant.SecretFiles, name)
+		delete(grant.SecretErrors, name)
+		grant.Locked = append(grant.Locked, name)
+		if name == "TF_HTTP_PASSWORD" {
+			delete(env, name)
+			grant.Secrets[name] = value
+		} else {
+			delete(grant.Secrets, name)
+			env[name] = value
+		}
+	}
 }
 
 func requestedSecrets(grant *Grant) map[string]struct{} {
@@ -1659,6 +1703,7 @@ func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner R
 	if err != nil {
 		return err
 	}
+	grant.ManagedState = spec.ManagedState
 	grant.Artifacts = spec.Artifacts
 	grant.Files = spec.Files
 	grant.UseDocker = spec.UseDocker
@@ -1717,6 +1762,7 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 				spec.NeedsOutputs = needsOutputs
 			}
 			spec.SecretScope = job.SecretScope
+			spec.ManagedState = job.ManagedState
 			spec.JobEnv = job.Env
 			spec.Shell = job.Shell
 			spec.Workdir = job.Workdir

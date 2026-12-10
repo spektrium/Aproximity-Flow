@@ -335,7 +335,7 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 		"name": {}, "description": {}, "stage": {}, "image": {}, "runner": {}, "timeout": {}, "needs": {},
 		"manual": {}, "allow_failure": {}, "env": {}, "steps": {}, "before": {}, "after": {}, "finally": {},
 		"artifacts": {}, "dotenv": {}, "matrix": {}, "if": {}, "shell": {}, "workdir": {}, "outputs": {}, "secrets": {},
-		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {},
+		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {}, "state": {},
 	}, map[string]string{
 		"run":   "Put the command in steps as a run step. A job does not have a second command form.",
 		"cache": "Cache restore is not available in this build.",
@@ -530,7 +530,16 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 	if err := applyDeployment(job, fields, path); err != nil {
 		return nil, err
 	}
-	if job.secretScope == nil && hasShellSecrets(job.steps) {
+	if item, ok := fields["state"]; ok {
+		job.managedState, err = decodeManagedState(item.node, path+".state")
+		if err != nil {
+			return nil, err
+		}
+		if job.runnerProtection == "ordinary" {
+			return nil, fail(path+".runner.protection", item.line, "invalid", "Managed state requires a protected runner.")
+		}
+	}
+	if job.secretScope == nil && (hasShellSecrets(job.steps) || job.managedState != "") {
 		names := []string{}
 		job.secretScope = &names
 	}

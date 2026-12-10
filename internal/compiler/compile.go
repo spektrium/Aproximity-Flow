@@ -97,6 +97,7 @@ type Retry struct {
 type Job struct {
 	RunnerProtection      string            `json:"runner_protection,omitempty"`
 	UsesJobOutputs        bool              `json:"uses_job_outputs,omitempty"`
+	ManagedState          string            `json:"managed_state,omitempty"`
 	SecretScope           *[]string         `json:"secret_scope,omitempty"`
 	Name                  string            `json:"name"`
 	Stage                 string            `json:"stage"`

@@ -63,6 +63,7 @@ type needRef struct {
 type draft struct {
 	runnerProtection string
 	usesJobOutputs   bool
+	managedState     string
 	secretScope      *[]string
 	name             string
 	display          string
@@ -1724,6 +1725,7 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 			if job.language == "3" {
 				orderedJob.Language = "3"
 				orderedJob.SecretScope = job.secretScope
+				orderedJob.ManagedState = job.managedState
 				orderedJob.UsesJobOutputs = job.usesJobOutputs
 				orderedJob.RunnerProtection = job.runnerProtection
 				orderedJob.Env = cloneEnv(job.env)
