@@ -1326,10 +1326,27 @@ paths:
     get:
       operationId: getArtifactStorage
       tags: [artifacts]
-      summary: Active artifact backend
+      summary: Active storage backend and usage by class
       responses:
         "200":
-          description: local or s3. Credentials are not returned.
+          description: Logical usage and queued object cleanup
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [backend, pending_cleanup]
+                properties:
+                  backend: {type: string, enum: [local, s3]}
+                  pending_cleanup: {type: integer, format: int64, minimum: 0}
+                  classes:
+                    type: array
+                    items:
+                      type: object
+                      required: [class, objects, bytes]
+                      properties:
+                        class: {type: string, enum: [artifacts, private_data, plans, state, project, cache]}
+                        objects: {type: integer, format: int64, minimum: 0}
+                        bytes: {type: integer, format: int64, minimum: 0}
   /instance/storage/migrate:
     post:
       operationId: migrateArtifactStorage
@@ -1339,8 +1356,430 @@ paths:
       responses:
         "200":
           description: Migration report.
+  /api/v1/jobs/{id}/private-data:
+    get:
+      operationId: listPrivateJobDataMetadata
+      security: [{sessionAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Metadata visible to project administrators
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, attempt_id, bytes, sha256, published_at, expires_at]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        attempt_id: {type: string, format: uuid}
+                        bytes: {type: integer, format: int64}
+                        sha256: {type: string}
+                        published_at: {type: string, format: date-time}
+                        expires_at: {type: string, format: date-time}
+  /api/v1/projects/{project}/storage:
+    parameters: [&storageProject {name: project, in: path, required: true, schema: {type: string, format: uuid}}]
+    get:
+      operationId: listProjectStorage
+      security: [{sessionAuth: []}]
+      responses:
+        '200':
+          description: Objects visible to the current project member
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ProjectStorageObject'}}
+    post:
+      operationId: createProjectStorageObject
+      security: [{sessionAuth: []}]
+      parameters: [&storageCSRF {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string}
+                protected: {type: boolean}
+      responses:
+        '201': &storageObjectResponse
+          description: Object metadata and current revision
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectStorageObject'}
+  /api/v1/projects/{project}/storage/{id}:
+    parameters: [*storageProject, &storageObject {name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+    delete:
+      operationId: deleteProjectStorageObject
+      security: [{sessionAuth: []}]
+      parameters: [*storageCSRF, &storageRevision {name: If-Match, in: header, required: true, schema: {type: string}}]
+      responses:
+        '200': *storageObjectResponse
+        '409': &storageConflict {description: Object revision changed}
+  /api/v1/projects/{project}/storage/{id}/data:
+    parameters: [*storageProject, *storageObject]
+    get:
+      operationId: downloadProjectStorageVersion
+      security: [{sessionAuth: []}]
+      parameters:
+        - {name: version, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Authorized download of the requested or current version
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+    put:
+      operationId: publishProjectStorageVersion
+      security: [{sessionAuth: []}]
+      parameters: [*storageCSRF, *storageRevision]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '201': *storageObjectResponse
+        '409': *storageConflict
+  /api/v1/projects/{project}/storage/{id}/versions:
+    parameters: [*storageProject, *storageObject]
+    get:
+      operationId: listProjectStorageVersions
+      security: [{sessionAuth: []}]
+      responses:
+        '200':
+          description: Immutable versions still retained for the object
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ProjectStorageVersion'}}
+  /api/v1/projects/{project}/storage/{id}/restore:
+    parameters: [*storageProject, *storageObject]
+    post:
+      operationId: restoreProjectStorageVersion
+      security: [{sessionAuth: []}]
+      parameters: [*storageCSRF, *storageRevision]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version_id]
+              properties:
+                version_id: {type: string, format: uuid}
+      responses:
+        '200': *storageObjectResponse
+        '409': *storageConflict
+  /api/v1/projects/{project}/terraform/state:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listInfrastructureStates
+      security:
+        - sessionAuth: []
+      responses:
+        '200':
+          description: State metadata
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/InfrastructureState' }
+        default:
+          description: Authorization, validation, storage or lock error
+    post:
+      operationId: createInfrastructureState
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+              required: [name]
+      responses:
+        '201':
+          description: Created state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureState'
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getHTTPState
+      security:
+        - stateBasic: []
+      responses:
+        '200':
+          description: Current Terraform state
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Authorization, validation, storage or lock error
+    post:
+      operationId: updateHTTPState
+      security:
+        - stateBasic: []
+      parameters:
+        - {name: ID, in: query, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Published state
+        default:
+          description: Authorization, validation, storage or lock error
+    delete:
+      operationId: deleteHTTPState
+      security:
+        - stateBasic: []
+      parameters:
+        - {name: ID, in: query, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Removed current state pointer
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/lock:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: lockHTTPState
+      security:
+        - stateBasic: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Reserved state lock
+        default:
+          description: Authorization, validation, storage or lock error
+    delete:
+      operationId: unlockHTTPState
+      security:
+        - stateBasic: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Released state lock
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/versions:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: listStateVersions
+      security:
+        - sessionAuth: []
+      responses:
+        '200':
+          description: The latest 100 published versions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/InfrastructureStateVersion' }
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/restore:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: restoreStateVersion
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                version_id: {type: string, format: uuid}
+              required: [version_id]
+      responses:
+        '204':
+          description: Restored as a new version
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/archive:
+    post:
+      operationId: archiveInfrastructureState
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [archived]
+              properties:
+                archived: {type: boolean}
+      responses:
+        '204':
+          description: State availability changed
+        '423':
+          description: An active lock prevents archiving
+  /api/v1/projects/{project}/terraform/state/{name}/force-unlock:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: forceUnlockState
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                lock_id: {type: string, format: uuid}
+              required: [lock_id]
+      responses:
+        '204':
+          description: Removed the specified lock
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/credentials:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: issueStateCredential
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                writable: {type: boolean}
+                minutes: {type: integer}
+              required: [writable, minutes]
+      responses:
+        '201':
+          description: One-time credential response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfrastructureStateCredential'
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/projects/{project}/terraform/state/{name}/credentials/{credential}:
+    parameters:
+      - {name: project, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: credential, in: path, required: true, schema: {type: string, format: uuid}}
+    delete:
+      operationId: revokeStateCredential
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        '204':
+          description: Revoked the credential
+        default:
+          description: Authorization, validation, storage or lock error
+  /api/v1/jobs/{id}/private-data:
+    get:
+      operationId: listPrivateJobData
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Metadata for private files from successful attempts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, attempt_id, bytes, sha256, published_at, expires_at]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        attempt_id: {type: string, format: uuid}
+                        bytes: {type: integer}
+                        sha256: {type: string}
+                        published_at: {type: string, format: date-time}
+                        expires_at: {type: string, format: date-time}
+        '403':
+          description: Project administrator rights required
+        '404':
+          description: Job or capability unavailable
+
 components:
   securitySchemes:
+    sessionAuth: {type: apiKey, in: cookie, name: aflow_session}
+    stateBasic: {type: http, scheme: basic}
     RunnerCredential:
       type: http
       scheme: bearer
@@ -1375,6 +1814,59 @@ components:
         minLength: 1
         maxLength: 128
   schemas:
+    ProjectStorageObject:
+      type: object
+      required: [id, name, protected, revision]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        protected: {type: boolean}
+        revision: {type: integer, format: int64, minimum: 0}
+        current_version: {type: string, format: uuid}
+        deleted_at: {type: string, format: date-time}
+    ProjectStorageVersion:
+      type: object
+      required: [id, bytes, sha256, published_at]
+      properties:
+        id: {type: string, format: uuid}
+        bytes: {type: integer, format: int64, minimum: 1}
+        sha256: {type: string}
+        published_at: {type: string, format: date-time}
+    InfrastructureState:
+      type: object
+      required: [id, name, created_at, locked]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+        locked: {type: boolean}
+        archived_at: {type: string, format: date-time}
+        lock_id: {type: string, format: uuid}
+        current_version: {type: string, format: uuid}
+        serial: {type: integer}
+    InfrastructureStateVersion:
+      type: object
+      required: [id, actor_id, serial, lineage, bytes, sha256, published_at]
+      properties:
+        id: {type: string, format: uuid}
+        actor_id: {type: string, format: uuid}
+        attempt_id: {type: string, format: uuid}
+        pipeline_id: {type: string, format: uuid}
+        lock_id: {type: string, format: uuid}
+        serial: {type: integer}
+        lineage: {type: string}
+        bytes: {type: integer}
+        sha256: {type: string}
+        published_at: {type: string, format: date-time}
+    InfrastructureStateCredential:
+      type: object
+      required: [id, username, password, writable, expires_at]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        password: {type: string}
+        writable: {type: boolean}
+        expires_at: {type: string, format: date-time}
     RunnerAttemptReference:
       type: object
       required: [attempt_id, fencing_epoch]

@@ -55,6 +55,8 @@ A trusted Docker socket is a separate grant. `--cap-drop ALL` does not isolate a
 
 `AFLOW_STORAGE_BACKEND=s3` needs `AFLOW_S3_ENDPOINT` (`https://`), bucket, region, access key, and secret key. `AFLOW_S3_PATH_STYLE` defaults to true. `AFLOW_S3_ALLOW_HTTP` is off. The server streams objects and checks the checksum by reading the object back. `POST /api/v1/instance/storage/migrate` with `{"dry_run": true}` reports local rows. A real migration copies, verifies, and then updates `backend` and `object_key`. It does not delete the local file.
 
+Local хранит все классы в постоянном серверном томе. У S3 credentials и CA остаются на сервере. Настройка retention, шифрования и совместного снимка описана в [Unified Storage](unified-storage.md). Задачи с `data`, `approval.plan` и `storage` требуют Module ABI 3.
+
 ## Queue
 
 Assignment uses `FOR UPDATE ... SKIP LOCKED` to take a run that no other claim holds. If every matching run is locked, the claim waits, so a second job in that run is not skipped. A lost `pg_notify('aflow_queue')` does not drop work: the sweeper still runs every five seconds. An expired lease marks the attempt unknown and does not retry a side effect. The environment lock stays unknown with it.

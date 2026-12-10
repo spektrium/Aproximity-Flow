@@ -23,6 +23,10 @@ jobs:
 
 `on` and `inputs` match version 2. A step has either `run` or `uses`. `uses` is `namespace.name@1`, `namespace.name@1.0`, or `namespace.name@1.0.0`. `latest` is rejected.
 
+## Managed infrastructure state
+
+`jobs.<id>.state.name` selects an existing state in the same project. A job that declares managed state requires a protected ref, a protected runner with Module ABI 2 and typed secret delivery, and a launch identity with `state.write`. The server supplies the HTTP backend variables at assignment time. Use `backend "http" {}` and leave the backend password in the environment. Jobs without the field can keep their existing backend. [Configuration and operations](../../infrastructure-state.md)
+
 ## Hooks
 
 `before`, the main steps, `after`, and `finally` run in that order. `after` runs only after the main sequence succeeds. `finally` is attempted afterwards when the execution context is still available. Its default timeout is 5 minutes and its maximum is 30 minutes. A finally failure does not hide an earlier failure. If the main sequence succeeded and finally failed, the job fails.
@@ -67,4 +71,22 @@ The runner keeps the confirmed plan result and resumes any unfinished artifact u
 
 In the supported workflow, a protected environment approval permits a job to run plan and apply together. Pass the checksum from the plan step to `tofu.apply@1` in the same workspace. The runner verifies the saved plan before applying it. A binary plan and state may contain credentials or sensitive outputs. Keep them out of general artifacts.
 
-Approval of an already generated binary plan between jobs remains an open release requirement. The existing environment approval occurs before the job starts. Any future split must apply that exact reviewed plan.
+For approval after generating the plan, use the split workflow under [Approved infrastructure plans](#approved-infrastructure-plans).
+
+## Private job data
+
+Use `jobs.<id>.data.publish` to name files relative to the workspace root. Downstream jobs use `data.consume` with `from`, `name`, and the destination `path`. Inputs are required unless `required: false` is set. The consumer must list the producer in `needs`. Each declaration is scoped to the current pipeline run and its execution snapshot. The server pins object IDs to the consumer attempt and reuses them during assignment replay. A protected consumer cannot read a publication from an untrusted producer.
+
+Files are always encrypted with an authenticated, domain-separated key. Published objects are available to authorized runner attempts through the Flow server. Only project administrators can view metadata in the job screen. Up to eight inputs and eight publications per job are supported, with 16 MiB per object and 256 MiB per project. These jobs require Module ABI 3 and the server credential key. V1 and v2 retain their existing contract.
+
+The producer and consumer workspace is the trust boundary. Job code can disclose any bytes it can read, so access policy must control which code and runners execute the job. Flow refuses symlink and hardlink sources, refuses to overwrite a consumer destination, and checks the published digest after transfer. Private uploads use the regular job workspace volume, which remains isolated per attempt. [Example](../../../examples/v3/private-job-data.yaml)
+
+## Approved infrastructure plans
+
+`approval.plan.from` and `approval.plan.name` select a native Terraform/OpenTofu plan published as private job data. The producer uses the same managed state, image and working directory as the apply job. The apply job names an environment with an approval policy and uses `plan_checksum: approved` to receive the digest from Flow. The compiler adds the required private input when the apply job omits it. Both jobs use protected refs and protected runners. The apply job reuses the saved plan and checks the CLI version, provider lock file and digest. The state backend checks the captured version when the apply process obtains its lock. Native stale-plan checks remain active.
+
+Flow shows structured counts from `show -json`. Only actions, CLI version and hashes leave the runner as review metadata. [Approved plan example](../../../examples/v3/approved-infrastructure-plan.yaml)
+
+## Project storage
+
+Create an object in **Project storage** before referring to it by name in a pipeline. Use `storage.publish` to write a new immutable version and `storage.consume` to read `latest` or pin a version UUID. Paths are workspace-relative. Flow resolves `latest` into an immutable ID when it claims the job. Lease replay and a retry of the same job use that version. A separate pipeline run resolves its own version. Publication compares against the revision observed when the job was assigned. Concurrent modifications return a conflict. Protected objects also require a protected run and runner with a project administrator as the launch identity. [Project storage example](../../../examples/v3/project-storage.yaml)

@@ -1,0 +1,37 @@
+version: 3
+name: Destroy the managed Proxmox acceptance stack
+on: {manual: true}
+
+defaults:
+  image: ghcr.io/opentofu/opentofu:1.10.8
+  workdir: infra
+
+jobs:
+  plan-destroy:
+    runner: {tags: [proxmox-plan]}
+    state: {name: proxmox-acceptance}
+    secrets: [PROXMOX_VE_ENDPOINT, PROXMOX_VE_API_TOKEN]
+    data:
+      publish:
+        - {name: destroy-plan, path: infra/destroy.tfplan}
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.destroy_plan@1
+        with:
+          out: destroy.tfplan
+
+  apply-destroy:
+    runner: {tags: [proxmox-apply]}
+    needs: [plan-destroy]
+    environment: infrastructure-acceptance
+    concurrency: infrastructure-acceptance
+    state: {name: proxmox-acceptance}
+    secrets: [PROXMOX_VE_ENDPOINT, PROXMOX_VE_API_TOKEN]
+    approval:
+      plan: {from: plan-destroy, name: destroy-plan}
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.apply@1
+        with:
+          plan: destroy.tfplan
+          plan_checksum: approved

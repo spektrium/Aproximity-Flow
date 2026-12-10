@@ -12,6 +12,14 @@ const (
 	PermEnvironmentManage    = "environment.manage"
 	PermSecretManage         = "secret.manage"
 	PermRunnerManage         = "runner.manage"
+	PermProjectStorageRead   = "storage.project.read"
+	PermProjectStorageWrite  = "storage.project.write"
+	PermProjectStorageManage = "storage.project.manage"
+	PermPrivateDataInspect   = "storage.private_data.inspect"
+	PermStateRead            = "state.read"
+	PermStateWrite           = "state.write"
+	PermStateManage          = "state.manage"
+	PermStateForceUnlock     = "state.force_unlock"
 )
 
 // RoleAllows reports whether one organization or project role includes a permission.
@@ -20,9 +28,12 @@ const (
 // Instance administrators are not a role here.
 func RoleAllows(role, permission string) bool {
 	switch permission {
-	case PermPipelineRun, PermPipelineRetry:
+	case PermProjectStorageRead:
+		return CanReadProject("", role) || role == "owner"
+	case PermPipelineRun, PermPipelineRetry, PermProjectStorageWrite:
 		return role == "owner" || role == "admin" || role == "write"
-	case PermPipelineRunProtected, PermEnvironmentManage, PermSecretManage, PermRunnerManage:
+	case PermPipelineRunProtected, PermEnvironmentManage, PermSecretManage, PermRunnerManage,
+		PermStateRead, PermStateWrite, PermStateManage, PermStateForceUnlock, PermPrivateDataInspect, PermProjectStorageManage:
 		return role == "owner" || role == "admin"
 	case PermEnvironmentDeploy, PermEnvironmentApprove:
 		return role == "owner" || role == "admin"

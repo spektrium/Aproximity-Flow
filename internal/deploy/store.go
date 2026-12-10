@@ -181,6 +181,24 @@ func (s *Service) Place(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, propose
 	var steps []byte
 	_ = tx.QueryRow(ctx, `SELECT steps FROM job_runs WHERE id = $1`, jobID).Scan(&steps)
 	digest = PayloadDigest(envID, jobName, image, sha, steps)
+	wantsPlan, err := hasApprovedPlan(ctx, tx, jobID)
+	if err != nil {
+		return "", err
+	}
+	var infrastructure *InfrastructurePlan
+	if wantsPlan && proposed != "pending" && proposed != "skipped" && proposed != "failed" && proposed != "canceled" {
+		if !approvalRequired || !runProtected {
+			return s.finishGate(ctx, tx, jobID, envID, "failed", "plan_approval_required", policyRev, facts.NetworkRequested)
+		}
+		infrastructure, err = loadInfrastructurePlan(ctx, tx, jobID, s.now())
+		if errors.Is(err, errPlanUnavailable) {
+			return s.finishGate(ctx, tx, jobID, envID, "failed", "infrastructure_plan_stale", policyRev, facts.NetworkRequested)
+		}
+		if err != nil {
+			return "", err
+		}
+		digest = planDigest(digest, infrastructure)
+	}
 	if approvalRequired {
 		state, matches, err := approvalState(ctx, tx, jobID, digest, policyRev, s.now())
 		if err != nil {
@@ -209,7 +227,7 @@ func (s *Service) Place(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, propose
 		}
 	}
 	if decision.Status == "awaiting_approval" && envID != uuid.Nil {
-		if err := s.ensureApproval(ctx, tx, jobID, pipelineID, envID, snapshotID, sha, digest, policyRev); err != nil {
+		if err := s.ensureApproval(ctx, tx, jobID, pipelineID, envID, snapshotID, sha, digest, policyRev, infrastructure); err != nil {
 			return "", err
 		}
 	}
@@ -245,6 +263,35 @@ func (s *Service) Credentials(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (
 		return Credential{}, err
 	}
 	out := Credential{NetworkEnforced: row.NetworkEnforced}
+	wantsPlan, err := hasApprovedPlan(ctx, tx, jobID)
+	if err != nil {
+		return Credential{}, err
+	}
+	if wantsPlan {
+		if !row.ApprovalRequired {
+			return Credential{}, ErrRevoked
+		}
+		plan, err := loadInfrastructurePlan(ctx, tx, jobID, s.now())
+		if errors.Is(err, errPlanUnavailable) {
+			return Credential{}, ErrRevoked
+		}
+		if err != nil {
+			return Credential{}, err
+		}
+		var expected []byte
+		if err := tx.QueryRow(ctx, `SELECT plan_binding FROM approvals WHERE job_id=$1 AND status='approved'
+			AND payload_digest=$2 AND policy_revision=$3 ORDER BY created_at DESC LIMIT 1`, jobID, row.PayloadDigest, row.PolicyRevision).Scan(&expected); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return Credential{}, ErrRevoked
+			}
+			return Credential{}, err
+		}
+		var stored InfrastructurePlan
+		if json.Unmarshal(expected, &stored) != nil || plan == nil || planDigest("", plan) != planDigest("", &stored) {
+			return Credential{}, ErrRevoked
+		}
+		out.InfrastructurePlan = plan
+	}
 	var trust Trust
 	var updated *time.Time
 	err = tx.QueryRow(ctx, `
@@ -442,7 +489,7 @@ func (s *Service) promote(ctx context.Context, tx pgx.Tx, projectID uuid.UUID) e
 	return nil
 }
 
-func (s *Service) ensureApproval(ctx context.Context, tx pgx.Tx, jobID, pipelineID, envID, snapshotID uuid.UUID, sha, digest, revision string) error {
+func (s *Service) ensureApproval(ctx context.Context, tx pgx.Tx, jobID, pipelineID, envID, snapshotID uuid.UUID, sha, digest, revision string, plan *InfrastructurePlan) error {
 	var policy approvalPolicy
 	var raw []byte
 	if err := tx.QueryRow(ctx, `SELECT approval_policy FROM environments WHERE id = $1`, envID).Scan(&raw); err != nil {
@@ -457,12 +504,19 @@ func (s *Service) ensureApproval(ctx context.Context, tx pgx.Tx, jobID, pipeline
 		moment := s.now().Add(time.Duration(policy.TTLSeconds) * time.Second)
 		expires = &moment
 	}
+	if plan != nil && (expires == nil || plan.Expires.Before(*expires)) {
+		expires = &plan.Expires
+	}
+	var encoded []byte
+	if plan != nil {
+		encoded, _ = json.Marshal(plan)
+	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO approvals (id, job_id, pipeline_id, environment_id, snapshot_id, commit_sha, payload_digest, policy_revision, required_count, prevent_self, separation, expires_at, status, created_at)
-		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending', $13
+		INSERT INTO approvals (id, job_id, pipeline_id, environment_id, snapshot_id, commit_sha, payload_digest, policy_revision, required_count, prevent_self, separation, expires_at, status, created_at, plan_binding)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending', $13, $14
 		WHERE NOT EXISTS (
 			SELECT 1 FROM approvals WHERE job_id = $2 AND payload_digest = $7 AND policy_revision = $8 AND status = 'pending'
-		)`, uuid.New(), jobID, pipelineID, envID, snapshotID, sha, digest, revision, policy.RequiredCount, policy.PreventSelf, policy.Separation, expires, s.now())
+		)`, uuid.New(), jobID, pipelineID, envID, snapshotID, sha, digest, revision, policy.RequiredCount, policy.PreventSelf, policy.Separation, expires, s.now(), encoded)
 	return err
 }
 

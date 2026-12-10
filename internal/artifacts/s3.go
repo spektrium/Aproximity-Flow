@@ -42,7 +42,13 @@ func OpenS3(endpoint, bucket, region, prefix, access, secret, caFile string, pat
 	return &S3{
 		Endpoint: endpoint, Bucket: bucket, Region: region, Prefix: prefix,
 		AccessKey: access, SecretKey: secret, PathStyle: pathStyle,
-		Client: &http.Client{Transport: transport},
+		Client: &http.Client{
+			Transport: transport,
+			Timeout:   2 * time.Minute,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}, nil
 }
 

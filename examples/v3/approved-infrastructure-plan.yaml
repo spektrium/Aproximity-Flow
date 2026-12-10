@@ -1,0 +1,32 @@
+version: 3
+name: approved-infrastructure-plan
+on:
+  manual: true
+defaults:
+  image: ghcr.io/opentofu/opentofu:1.10.8
+  workdir: examples/managed-state
+jobs:
+  plan:
+    state: {name: lab}
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.validate@1
+      - uses: tofu.plan@1
+        with:
+          out: approved.tfplan
+    data:
+      publish:
+        - name: infrastructure-plan
+          path: examples/managed-state/approved.tfplan
+  apply:
+    needs: [plan]
+    environment: lab
+    state: {name: lab}
+    approval:
+      plan: {from: plan, name: infrastructure-plan}
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.apply@1
+        with:
+          plan: approved.tfplan
+          plan_checksum: approved

@@ -1,0 +1,25 @@
+version: 3
+name: private-job-data
+on:
+  manual: true
+defaults:
+  image: alpine:3.22
+jobs:
+  generate:
+    data:
+      publish:
+        - name: generated-inventory
+          path: output/inventory.ini
+    steps:
+      - run: |
+          mkdir -p output
+          printf '[lab]\nlocalhost ansible_connection=local\n' > output/inventory.ini
+  verify:
+    needs: [generate]
+    data:
+      consume:
+        - from: generate
+          name: generated-inventory
+          path: input/inventory.ini
+    steps:
+      - run: test -s input/inventory.ini

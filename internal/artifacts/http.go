@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"aproximity.dev/flow/internal/identity"
+	"aproximity.dev/flow/internal/planreport"
 	"aproximity.dev/flow/internal/platform/features"
 	"aproximity.dev/flow/internal/platform/httpx"
 )
@@ -34,7 +35,9 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Use(h.requireSession)
 		protected.Get("/projects/{id}/artifacts", h.list)
 		protected.Get("/instance/storage", h.storage)
+		h.mountProjectStorage(protected)
 		protected.Get("/artifacts/{id}", h.download)
+		protected.Get("/jobs/{id}/private-data", h.privateMetadata)
 		protected.Get("/projects/{id}/caches/{name}", h.cache)
 		protected.Group(func(write chi.Router) {
 			write.Use(h.requireCSRF)
@@ -48,13 +51,30 @@ func (h *Handler) Mount(r chi.Router) {
 // MountProtocol registers the runner upload on the server root.
 func (h *Handler) MountProtocol(r chi.Router) {
 	r.Post("/runner/v1/artifacts", h.upload)
-	r.Get("/runner/v1/artifacts/{id}", h.runnerDownload)
+	r.Get("/runner/v1/artifacts/{id}", h.runnerDownload(false))
+	r.Post("/runner/v1/private-data", h.privateUpload)
+	r.Get("/runner/v1/private-data/{id}", h.runnerDownload(true))
+	r.Post("/runner/v1/project-storage", h.runnerProjectStorage(true))
+	r.Get("/runner/v1/project-storage/{id}", h.runnerProjectStorage(false))
 }
 
 func (h *Handler) storage(w http.ResponseWriter, r *http.Request) {
 	backend := "local"
 	if h.Store != nil {
 		backend = h.Store.backend()
+	}
+	user, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	if user.PlatformRole == "admin" && h.Store != nil {
+		out, err := h.Store.StorageStatus(r.Context())
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, out)
+		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"backend": backend})
 }
@@ -99,35 +119,108 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request) (identity.User, b
 	return user, true
 }
 
-func (h *Handler) runnerDownload(w http.ResponseWriter, r *http.Request) {
-	if !h.gate(w, r) {
+func (h *Handler) runnerDownload(private bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !h.gate(w, r) {
+			return
+		}
+		token, ok := bearer(w, r)
+		if !ok {
+			return
+		}
+		attemptID, err := uuid.Parse(r.URL.Query().Get("attempt_id"))
+		epoch, epochErr := strconv.ParseInt(r.URL.Query().Get("fencing_epoch"), 10, 64)
+		id, idErr := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil || epochErr != nil || idErr != nil || epoch < 1 {
+			httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+			return
+		}
+		open := h.Store.OpenForRunner
+		if private {
+			if !h.PrivateEnabled() {
+				httpx.NotFound(w, r)
+				return
+			}
+			open = h.Store.OpenPrivate
+			h.extendStream(w)
+		}
+		item, file, err := open(r.Context(), token, attemptID, epoch, id)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		defer file.Close()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Length", strconv.FormatInt(item.Bytes, 10))
+		w.Header().Set("X-Checksum-SHA256", item.SHA256)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		h.extendStream(w)
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.Copy(w, file)
+	}
+
+}
+
+func (h *Handler) PrivateEnabled() bool {
+	return h != nil && h.Store != nil && len(h.Store.PrivateKey) == 32 && features.Enabled("storage.private_job_data")
+}
+
+func (h *Handler) privateMetadata(w http.ResponseWriter, r *http.Request) {
+	if !h.PrivateEnabled() {
+		httpx.NotFound(w, r)
+		return
+	}
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	items, err := h.Store.ListPrivate(r.Context(), actor, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) privateUpload(w http.ResponseWriter, r *http.Request) {
+	if !h.PrivateEnabled() {
+		httpx.NotFound(w, r)
 		return
 	}
 	token, ok := bearer(w, r)
 	if !ok {
 		return
 	}
-	attemptID, err := uuid.Parse(r.URL.Query().Get("attempt_id"))
-	epoch, epochErr := strconv.ParseInt(r.URL.Query().Get("fencing_epoch"), 10, 64)
-	id, idErr := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil || epochErr != nil || idErr != nil || epoch < 1 {
-		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
+	attempt, err := uuid.Parse(r.Header.Get("X-Attempt-Id"))
+	epoch, epochErr := strconv.ParseInt(r.Header.Get("X-Fencing-Epoch"), 10, 64)
+	name, path, sum := r.Header.Get("X-Private-Name"), r.Header.Get("X-Artifact-Path"), r.Header.Get("X-Checksum-SHA256")
+	if err != nil || epochErr != nil || epoch < 1 || name == "" || path == "" || r.Header.Get("Content-Type") != "application/octet-stream" {
+		h.fail(w, r, ErrInvalid)
 		return
 	}
-	item, file, err := h.Store.OpenForRunner(r.Context(), token, attemptID, epoch, id)
+	h.extendStream(w)
+	var report *planreport.Report
+	if encoded := r.Header.Get("X-Flow-Plan-Report"); encoded != "" {
+		if len(encoded) > 1024 || json.Unmarshal([]byte(encoded), &report) != nil || report == nil {
+			h.fail(w, r, ErrInvalid)
+			return
+		}
+	}
+	item, err := h.Store.PutPrivate(r.Context(), token, attempt, epoch, path, name, sum, http.MaxBytesReader(w, r.Body, MaxPrivateBytes+1), report)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		err = ErrTooLarge
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	defer file.Close()
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", strconv.FormatInt(item.Bytes, 10))
-	w.Header().Set("X-Checksum-SHA256", item.SHA256)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	h.extendStream(w)
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, file)
+	httpx.WriteJSON(w, http.StatusCreated, item)
 }
 
 func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {

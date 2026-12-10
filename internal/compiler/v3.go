@@ -153,6 +153,15 @@ func compileV3(doc *yaml.Node, source []byte, opts CompileOptions) (Snapshot, er
 		return Snapshot{}, err
 	}
 	for _, job := range jobs {
+		if err := validateApprovedPlan(job, jobs); err != nil {
+			return Snapshot{}, err
+		}
+		if err := validatePrivateData(job, jobs); err != nil {
+			return Snapshot{}, err
+		}
+		if err := validateProjectStorage(job); err != nil {
+			return Snapshot{}, err
+		}
 		if err := validateJobBindings(job, job.steps, jobs); err != nil {
 			return Snapshot{}, err
 		}
@@ -335,7 +344,7 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 		"name": {}, "description": {}, "stage": {}, "image": {}, "runner": {}, "timeout": {}, "needs": {},
 		"manual": {}, "allow_failure": {}, "env": {}, "steps": {}, "before": {}, "after": {}, "finally": {},
 		"artifacts": {}, "dotenv": {}, "matrix": {}, "if": {}, "shell": {}, "workdir": {}, "outputs": {}, "secrets": {},
-		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {},
+		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {}, "state": {}, "data": {}, "approval": {}, "storage": {},
 	}, map[string]string{
 		"run":   "Put the command in steps as a run step. A job does not have a second command form.",
 		"cache": "Cache restore is not available in this build.",
@@ -530,7 +539,32 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 	if err := applyDeployment(job, fields, path); err != nil {
 		return nil, err
 	}
-	if job.secretScope == nil && hasShellSecrets(job.steps) {
+	if item, ok := fields["storage"]; ok {
+		if err := decodeProjectStorage(job, item.node, path+".storage"); err != nil {
+			return nil, err
+		}
+	}
+	if item, ok := fields["approval"]; ok {
+		job.approvedPlan, err = decodeApprovedPlan(item.node, path+".approval")
+		if err != nil {
+			return nil, err
+		}
+	}
+	if item, ok := fields["data"]; ok {
+		if err := decodePrivateData(job, item.node, path+".data"); err != nil {
+			return nil, err
+		}
+	}
+	if item, ok := fields["state"]; ok {
+		job.managedState, err = decodeManagedState(item.node, path+".state")
+		if err != nil {
+			return nil, err
+		}
+		if job.runnerProtection == "ordinary" {
+			return nil, fail(path+".runner.protection", item.line, "invalid", "Managed state requires a protected runner.")
+		}
+	}
+	if job.secretScope == nil && (hasShellSecrets(job.steps) || job.managedState != "") {
 		names := []string{}
 		job.secretScope = &names
 	}

@@ -6,6 +6,7 @@ import AuthGate from '../components/AuthGate.vue'
 import LogPanel from '../components/LogPanel.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
+import { listPrivateJobData, type PrivateJobData } from '../api/artifacts'
 import { getJob, type JobDetail } from '../api/logs'
 import { apiCode } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
@@ -25,6 +26,9 @@ const session = useSessionStore()
 const job = ref<JobDetail>()
 const attempt = computed(() => job.value?.attempts.find(item => item.id === attemptID.value) ?? job.value?.attempts.at(-1))
 const error = ref('')
+const privateData = ref<PrivateJobData[]>([])
+const privateError = ref('')
+const selectedPrivateData = computed(() => privateData.value.filter(item => item.attempt_id === attempt.value?.id))
 let revision = 0
 let timer: number | undefined
 
@@ -33,6 +37,8 @@ watch([() => route.params.id, () => session.user?.id], ([id, userID]) => {
   window.clearTimeout(timer)
   job.value = undefined
   error.value = ''
+  privateData.value = []
+  privateError.value = ''
   if (typeof id === 'string' && userID) void load(id, revision)
 }, { immediate: true })
 onUnmounted(() => { revision++; window.clearTimeout(timer) })
@@ -45,6 +51,7 @@ async function load(id: string, current: number) {
     if (result.status === 200 && result.body?.id) {
       job.value = result.body
       error.value = ''
+      await loadPrivate(id, current)
     } else {
       if (result.status === 404 || result.status === 403 || result.status === 401) job.value = undefined
       error.value = result.status === 404 ? t('logs.missing') : errorText(apiCode(result.body) || 'unknown')
@@ -55,6 +62,21 @@ async function load(id: string, current: number) {
     if (revision === current && ['queued', 'leased', 'running', 'pending', 'manual'].includes(job.value?.status ?? '')) {
       timer = window.setTimeout(() => { void load(id, current) }, 2000)
     }
+  }
+}
+async function loadPrivate(id: string, current: number) {
+  try {
+    const result = await listPrivateJobData(id)
+    if (revision !== current) return
+    if (result.status === 200) {
+      privateData.value = result.body.items
+      privateError.value = ''
+    } else {
+      privateData.value = []
+      privateError.value = [403, 404].includes(result.status) ? '' : errorText(apiCode(result.body) || 'unknown')
+    }
+  } catch {
+    if (revision === current) privateError.value = errorText('network')
   }
 }
 </script>
@@ -86,6 +108,42 @@ async function load(id: string, current: number) {
             :attempts="job.attempts"
           />
         </div>
+        <section
+          v-if="selectedPrivateData.length || privateError"
+          class="pipeline-panel"
+        >
+          <h2>{{ t('privateData.title') }}</h2>
+          <p
+            v-if="privateError"
+            role="alert"
+          >
+            {{ privateError }}
+          </p>
+          <div
+            v-else
+            class="table-wrap"
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th>{{ t('privateData.name') }}</th>
+                  <th>{{ t('privateData.bytes') }}</th>
+                  <th>SHA-256</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="item in selectedPrivateData"
+                  :key="item.id"
+                >
+                  <td>{{ item.name }}</td>
+                  <td>{{ item.bytes }}</td>
+                  <td><code :title="item.sha256">{{ item.sha256.slice(0, 12) }}</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </template>
     </section>
   </AuthGate>

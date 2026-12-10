@@ -5,6 +5,7 @@ const known: Record<string, string> = {
   '/runners': 'runners',
   '/runners/new': 'runners',
   '/artifacts': 'artifacts',
+  '/infrastructure/states': 'infrastructure.states',
   '/environments': 'deployments',
   '/schedules': 'schedules',
   '/configuration': 'configuration',

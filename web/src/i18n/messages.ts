@@ -1,5 +1,30 @@
 export const messages = {
   en: {
+    storageClass: { artifacts: 'Artifacts', private_data: 'Private job data', plans: 'Infrastructure plans', state: 'Infrastructure state', project: 'Project storage', cache: 'Cache', size: '{bytes} bytes', cleanup: 'Pending cleanup' },
+    projectStorage: {
+      title: 'Project storage', noProject: 'Create a project to store files.', unavailable: 'Project storage is unavailable.',
+      name: 'Object name', protected: 'Protected', shared: 'Project members', deleted: 'Deleted', access: 'Access', revision: 'Revision',
+      create: 'Create object', empty: 'This project has no stored objects.', file: 'File', upload: 'Upload version',
+      delete: 'Delete object', download: 'Download', noVersions: 'No versions have been uploaded.',
+      conflict: 'The object changed. Check its current revision and retry.',
+      deleteBody: 'Remove the current pointer? Existing versions are retained according to the storage policy.',
+      restoreBody: 'Make this immutable version the current version?',
+    },
+    planReview: { counts: '{create} to create, {update} to update, {delete} to delete, {replace} to replace', destructive: 'This plan deletes or replaces infrastructure.', published: 'Published' },
+    privateData: { title: "Private job data", name: "Name", bytes: "Bytes" },
+    states: {
+      archived: 'Archived', archive: 'Archive', unarchive: 'Unarchive', archiveBody: 'Archive this state and revoke its credentials?', unarchiveBody: 'Make this state active again?',
+      title: 'Infrastructure states', unavailable: 'State storage is unavailable. Ask your server administrator to check the encryption key and storage backend.',
+      noAccess: 'You need project administrator access to manage state.', empty: 'This project has no states.',
+      newName: 'State name', create: 'Create state', state: 'State', serial: 'Serial', lock: 'Lock',
+      locked: 'Locked', unlocked: 'Unlocked', history: 'Version history', noVersions: 'No state has been published.',
+      published: 'Published', checksum: 'SHA-256', bytes: 'Bytes', restore: 'Restore', forceUnlock: 'Force unlock',
+      restoreBody: 'Restore this version as a new state at the next serial?', unlockBody: 'Confirm that the operation holding this lock has stopped before releasing it.',
+      issue: 'Issue CLI credential', readOnly: 'Read only', writable: 'Read and write', access: 'CLI access', duration: 'Lifetime in minutes',
+      password: 'Password', username: 'Username', address: 'Backend address', expires: 'Expires', revoke: 'Revoke credential',
+      once: 'Copy this password now. Flow only displays it once.', conflict: 'The state or lock changed. Refresh and retry.',
+      invalid: 'Check the state name and credential lifetime.', quota: 'This project reached its state storage limit.', saved: 'State changes saved.',
+    },
     polish: {
       pipelineYaml: 'Pipeline YAML', integrations: 'Integrations', access: 'Users & access', settings: 'Settings',
     modules: {
@@ -690,6 +715,31 @@ export const messages = {
     },
   },
   ru: {
+    storageClass: { artifacts: 'Артефакты', private_data: 'Приватные данные задач', plans: 'Планы инфраструктуры', state: 'Состояния инфраструктуры', project: 'Хранилище проектов', cache: 'Кэш', size: '{bytes} байт', cleanup: 'Ожидают очистки' },
+    projectStorage: {
+      title: 'Хранилище проекта', noProject: 'Создайте проект для хранения файлов.', unavailable: 'Хранилище проекта недоступно.',
+      name: 'Имя объекта', protected: 'Защищённый', shared: 'Участники проекта', deleted: 'Удалён', access: 'Доступ', revision: 'Ревизия',
+      create: 'Создать объект', empty: 'В проекте пока нет объектов.', file: 'Файл', upload: 'Загрузить версию',
+      delete: 'Удалить объект', download: 'Скачать', noVersions: 'Версии ещё не загружены.',
+      conflict: 'Объект изменился. Проверьте текущую ревизию и повторите операцию.',
+      deleteBody: 'Удалить указатель на текущую версию? Версии сохранятся согласно политике хранения.',
+      restoreBody: 'Сделать эту неизменяемую версию текущей?',
+    },
+    planReview: { counts: 'Создать: {create}, изменить: {update}, удалить: {delete}, заменить: {replace}', destructive: 'План удаляет или заменяет ресурсы инфраструктуры.', published: 'Опубликован' },
+    privateData: { title: "Приватные данные задачи", name: "Имя", bytes: "Байты" },
+    states: {
+      archived: 'В архиве', archive: 'Архивировать', unarchive: 'Вернуть из архива', archiveBody: 'Архивировать состояние и отозвать его учётные данные?', unarchiveBody: 'Сделать состояние активным снова?',
+      title: 'Состояния инфраструктуры', unavailable: 'Хранилище state недоступно. Администратор сервера может проверить ключ шифрования и настройку хранилища.',
+      noAccess: 'Для управления state нужны права администратора проекта.', empty: 'В проекте пока нет состояний.',
+      newName: 'Имя состояния', create: 'Создать состояние', state: 'Состояние', serial: 'Номер версии', lock: 'Блокировка',
+      locked: 'Заблокировано', unlocked: 'Свободно', history: 'История версий', noVersions: 'Состояние ещё не опубликовано.',
+      published: 'Опубликовано', checksum: 'SHA-256', bytes: 'Байты', restore: 'Восстановить', forceUnlock: 'Снять блокировку принудительно',
+      restoreBody: 'Восстановить эту версию с новым порядковым номером?', unlockBody: 'Перед снятием блокировки убедитесь, что удерживающая её операция завершилась.',
+      issue: 'Выдать учётные данные CLI', readOnly: 'Только чтение', writable: 'Чтение и запись', access: 'Доступ из CLI', duration: 'Срок действия в минутах',
+      password: 'Пароль', username: 'Имя пользователя', address: 'Адрес backend', expires: 'Действует до', revoke: 'Отозвать доступ',
+      once: 'Скопируйте пароль. Flow показывает его один раз.', conflict: 'Состояние или блокировка изменились. Обновите список и повторите операцию.',
+      invalid: 'Проверьте имя состояния и срок действия доступа.', quota: 'Проект исчерпал лимит хранилища state.', saved: 'Изменения сохранены.',
+    },
     polish: {
       pipelineYaml: 'YAML пайплайна', integrations: 'Интеграции', access: 'Пользователи и доступ', settings: 'Настройки',
     modules: {

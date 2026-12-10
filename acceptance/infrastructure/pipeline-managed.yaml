@@ -1,0 +1,86 @@
+version: 3
+name: Managed infrastructure acceptance
+on: {manual: true}
+
+jobs:
+  plan:
+    runner: {tags: [proxmox-plan]}
+    image: ghcr.io/opentofu/opentofu:1.10.8
+    workdir: infra
+    state: {name: proxmox-acceptance}
+    secrets: [PROXMOX_VE_ENDPOINT, PROXMOX_VE_API_TOKEN]
+    data:
+      publish:
+        - {name: proxmox-plan, path: infra/acceptance.tfplan}
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.validate@1
+      - uses: tofu.plan@1
+        with:
+          out: acceptance.tfplan
+
+  apply:
+    runner: {tags: [proxmox-apply]}
+    image: ghcr.io/opentofu/opentofu:1.10.8
+    workdir: infra
+    needs: [plan]
+    environment: infrastructure-acceptance
+    concurrency: infrastructure-acceptance
+    state: {name: proxmox-acceptance}
+    secrets: [PROXMOX_VE_ENDPOINT, PROXMOX_VE_API_TOKEN]
+    approval:
+      plan: {from: plan, name: proxmox-plan}
+    outputs:
+      address: ${{ steps.address.outputs.value }}
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.apply@1
+        with:
+          plan: acceptance.tfplan
+          plan_checksum: approved
+      - id: address
+        uses: tofu.output@1
+        with:
+          name: vm_address
+
+  inventory:
+    image: alpine:3.22
+    needs: [apply]
+    data:
+      publish:
+        - {name: inventory, path: inventory.ini}
+    storage:
+      publish:
+        - {name: infrastructure/proxmox-inventory, path: inventory-persistent.ini}
+    steps:
+      - env:
+          VM_ADDRESS: ${{ needs.apply.outputs.address }}
+        run: |
+          set -eu
+          case "$VM_ADDRESS" in ""|*[!0-9.]*) exit 1 ;; esac
+          printf '[acceptance]\nvm ansible_host=%s\n' "$VM_ADDRESS" > inventory.ini
+          cp inventory.ini inventory-persistent.ini
+
+  configure:
+    image: aflow-infrastructure-acceptance:local
+    needs: [inventory]
+    secrets: [ANSIBLE_PRIVATE_KEY, ANSIBLE_KNOWN_HOSTS]
+    data:
+      consume:
+        - {from: inventory, name: inventory, path: inventory.ini}
+    steps:
+      - run: |
+          ansible-playbook -i inventory.ini -u "$ANSIBLE_USER" --private-key "$ANSIBLE_PRIVATE_KEY" \
+            --ssh-common-args "-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ANSIBLE_KNOWN_HOSTS" site.yaml
+
+  verify:
+    image: aflow-infrastructure-acceptance:local
+    needs: [inventory, configure]
+    data:
+      consume:
+        - {from: inventory, name: inventory, path: inventory.ini}
+    secrets: [ANSIBLE_PRIVATE_KEY, ANSIBLE_KNOWN_HOSTS]
+    steps:
+      - run: |
+          ansible-playbook --check -i inventory.ini -u "$ANSIBLE_USER" --private-key "$ANSIBLE_PRIVATE_KEY" \
+            --ssh-common-args "-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ANSIBLE_KNOWN_HOSTS" verify-managed.yaml

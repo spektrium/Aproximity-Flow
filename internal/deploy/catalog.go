@@ -377,26 +377,54 @@ func (s *Service) ListDeployments(ctx context.Context, actor, id uuid.UUID) ([]D
 }
 
 func (s *Service) ListApprovals(ctx context.Context, actor, projectID uuid.UUID) ([]Approval, error) {
-	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT a.id, a.job_id, a.pipeline_id, a.environment_id, a.commit_sha, a.payload_digest, a.required_count, a.status, a.expires_at, a.created_at
-		FROM approvals a JOIN environments e ON e.id = a.environment_id
-		WHERE e.project_id = $1 ORDER BY a.created_at DESC LIMIT 100`, projectID)
+		SELECT a.id,a.job_id,a.pipeline_id,a.environment_id,a.commit_sha,a.payload_digest,a.required_count,
+		       a.status,a.expires_at,a.created_at,a.plan_binding,(a.prevent_self OR a.separation) AND p.created_by=$2
+		FROM approvals a JOIN environments e ON e.id=a.environment_id JOIN pipeline_runs p ON p.id=a.pipeline_id
+		WHERE e.project_id=$1 ORDER BY a.created_at DESC LIMIT 100`, projectID, actor)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []Approval{}
+	denySelf := []bool{}
 	for rows.Next() {
 		var item Approval
-		if err := rows.Scan(&item.ID, &item.JobID, &item.PipelineID, &item.EnvironmentID, &item.CommitSHA, &item.PayloadDigest, &item.RequiredCount, &item.Status, &item.ExpiresAt, &item.CreatedAt); err != nil {
+		var deny bool
+		if err := rows.Scan(&item.ID, &item.JobID, &item.PipelineID, &item.EnvironmentID, &item.CommitSHA, &item.PayloadDigest,
+			&item.RequiredCount, &item.Status, &item.ExpiresAt, &item.CreatedAt, &item.InfrastructurePlan, &deny); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
+		denySelf = append(denySelf, deny)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	byEnvironment := map[uuid.UUID]bool{}
+	for i := range items {
+		item := &items[i]
+		if item.Status != "pending" {
+			continue
+		}
+		if item.ExpiresAt != nil && !item.ExpiresAt.After(s.now()) {
+			item.Status = "expired"
+			continue
+		}
+		can, checked := byEnvironment[item.EnvironmentID]
+		if !checked {
+			can = s.can(ctx, s.Pool, item.EnvironmentID, actor, project.Role, "approve")
+			byEnvironment[item.EnvironmentID] = can
+		}
+		item.CanReject = can
+		item.CanApprove = can && !denySelf[i]
+	}
+	return items, nil
 }
 
 // DecideApproval records one human decision. It does not move another pipeline run.
@@ -451,6 +479,11 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 		if expires != nil && !expires.After(s.now()) && decision == "approve" {
 			_, _ = tx.Exec(ctx, `UPDATE approvals SET status = 'expired' WHERE id = $1 AND status = 'pending'`, id)
 			return ErrConflict
+		}
+		if decision == "approve" {
+			if err := validatePlanDecision(ctx, tx, id, jobID, s.now()); err != nil {
+				return err
+			}
 		}
 		if decision == "revoke" && (jobStatus == "leased" || jobStatus == "running" || jobStatus == "succeeded") {
 			return ErrConflict
@@ -610,8 +643,8 @@ func (s *Service) JobContext(ctx context.Context, actor, jobID uuid.UUID) (JobCo
 	}
 	var approval Approval
 	err = s.Pool.QueryRow(ctx, `
-		SELECT id, job_id, pipeline_id, environment_id, commit_sha, payload_digest, required_count, status, expires_at, created_at
-		FROM approvals WHERE job_id = $1 ORDER BY created_at DESC LIMIT 1`, jobID).Scan(&approval.ID, &approval.JobID, &approval.PipelineID, &approval.EnvironmentID, &approval.CommitSHA, &approval.PayloadDigest, &approval.RequiredCount, &approval.Status, &approval.ExpiresAt, &approval.CreatedAt)
+		SELECT id, job_id, pipeline_id, environment_id, commit_sha, payload_digest, required_count, status, expires_at, created_at, plan_binding
+		FROM approvals WHERE job_id = $1 ORDER BY created_at DESC LIMIT 1`, jobID).Scan(&approval.ID, &approval.JobID, &approval.PipelineID, &approval.EnvironmentID, &approval.CommitSHA, &approval.PayloadDigest, &approval.RequiredCount, &approval.Status, &approval.ExpiresAt, &approval.CreatedAt, &approval.InfrastructurePlan)
 	if err == nil {
 		out.Approval = &approval
 	} else if !errors.Is(err, pgx.ErrNoRows) {

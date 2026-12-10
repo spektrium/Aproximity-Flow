@@ -22,62 +22,65 @@ const (
 
 // Config is the server process configuration.
 type Config struct {
-	HTTPAddr                  string
-	DatabaseURL               string
-	MigrationsDir             string
-	AutoMigrate               bool
-	ShutdownTimeout           time.Duration
-	RequestTimeout            time.Duration
-	ReadHeaderTimeout         time.Duration
-	ReadTimeout               time.Duration
-	WriteTimeout              time.Duration
-	StreamTimeout             time.Duration
-	IdleTimeout               time.Duration
-	ReadyTimeout              time.Duration
-	WebDir                    string
-	Environment               string
-	LogLevel                  string
-	BootstrapToken            string
-	SessionTTL                time.Duration
-	RememberTTL               time.Duration
-	CredentialKey             []byte
-	GitAllow                  []string
-	PublicURL                 string
-	ArtifactDir               string
-	ArtifactMaxBytes          int64
-	ArtifactQuota             int64
-	StorageBackend            string
-	S3Endpoint                string
-	S3Bucket                  string
-	S3Region                  string
-	S3Prefix                  string
-	S3AccessKey               string
-	S3SecretKey               string
-	S3CAFile                  string
-	S3PathStyle               bool
-	S3AllowHTTP               bool
-	RunnerAllowHTTP           bool
-	RunnerMaintenance         bool
-	TrustedProxies            []netip.Prefix
-	RunnerHeartbeatInterval   time.Duration
-	RunnerHeartbeatTTL        time.Duration
-	RunnerLeaseTTL            time.Duration
-	RunnerDistributionURL     string
-	RunnerManifestURL         string
-	RunnerReleaseChannel      string
-	RunnerImage               string
-	RunnerRegistry            string
-	RunnerAPTURL              string
-	RunnerAPTDistribution     string
-	RunnerAPTComponent        string
-	RunnerAPTKeyURL           string
-	RunnerAPTFingerprint      string
-	RunnerAPTPackage          string
-	RunnerDistributionCA      string
-	RunnerDistributionToken   string
-	RunnerDistributionHTTP    bool
-	RunnerDistributionHTTPSet bool
-	RunnerSigningKey          []byte
+	HTTPAddr                                                     string
+	DatabaseURL                                                  string
+	MigrationsDir                                                string
+	AutoMigrate                                                  bool
+	ShutdownTimeout                                              time.Duration
+	RequestTimeout                                               time.Duration
+	ReadHeaderTimeout                                            time.Duration
+	ReadTimeout                                                  time.Duration
+	WriteTimeout                                                 time.Duration
+	StreamTimeout                                                time.Duration
+	IdleTimeout                                                  time.Duration
+	ReadyTimeout                                                 time.Duration
+	WebDir                                                       string
+	Environment                                                  string
+	LogLevel                                                     string
+	BootstrapToken                                               string
+	SessionTTL                                                   time.Duration
+	RememberTTL                                                  time.Duration
+	CredentialKey                                                []byte
+	StateEncryptionKey                                           []byte
+	PreviousStateKeys                                            [][]byte
+	GitAllow                                                     []string
+	PublicURL                                                    string
+	ArtifactDir                                                  string
+	ArtifactMaxBytes                                             int64
+	ArtifactQuota                                                int64
+	CacheKeep, PrivateKeep, ProjectHistoryKeep, StateHistoryKeep time.Duration
+	StorageBackend                                               string
+	S3Endpoint                                                   string
+	S3Bucket                                                     string
+	S3Region                                                     string
+	S3Prefix                                                     string
+	S3AccessKey                                                  string
+	S3SecretKey                                                  string
+	S3CAFile                                                     string
+	S3PathStyle                                                  bool
+	S3AllowHTTP                                                  bool
+	RunnerAllowHTTP                                              bool
+	RunnerMaintenance                                            bool
+	TrustedProxies                                               []netip.Prefix
+	RunnerHeartbeatInterval                                      time.Duration
+	RunnerHeartbeatTTL                                           time.Duration
+	RunnerLeaseTTL                                               time.Duration
+	RunnerDistributionURL                                        string
+	RunnerManifestURL                                            string
+	RunnerReleaseChannel                                         string
+	RunnerImage                                                  string
+	RunnerRegistry                                               string
+	RunnerAPTURL                                                 string
+	RunnerAPTDistribution                                        string
+	RunnerAPTComponent                                           string
+	RunnerAPTKeyURL                                              string
+	RunnerAPTFingerprint                                         string
+	RunnerAPTPackage                                             string
+	RunnerDistributionCA                                         string
+	RunnerDistributionToken                                      string
+	RunnerDistributionHTTP                                       bool
+	RunnerDistributionHTTPSet                                    bool
+	RunnerSigningKey                                             []byte
 }
 
 // Load reads configuration from environ entries in KEY=VALUE form.
@@ -121,6 +124,25 @@ func Load(environ []string) (Config, error) {
 		cfg.CredentialKey = key
 	}
 
+	if raw := lookup(env, "AFLOW_STATE_ENCRYPTION_KEY", ""); raw != "" {
+		key, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil || len(key) != 32 {
+			return Config{}, fmt.Errorf("AFLOW_STATE_ENCRYPTION_KEY must be 32 bytes")
+		}
+		cfg.StateEncryptionKey = key
+	}
+	previous := splitList(env["AFLOW_STATE_PREVIOUS_KEYS"])
+	if len(previous) > 16 {
+		return Config{}, fmt.Errorf("AFLOW_STATE_PREVIOUS_KEYS accepts at most 16 keys")
+	}
+	for _, raw := range previous {
+		key, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil || len(key) != 32 {
+			return Config{}, fmt.Errorf("AFLOW_STATE_PREVIOUS_KEYS entries must be 32 bytes")
+		}
+		cfg.PreviousStateKeys = append(cfg.PreviousStateKeys, key)
+	}
+
 	var err error
 	if cfg.AutoMigrate, err = lookupBool(env, "AFLOW_AUTO_MIGRATE", false); err != nil {
 		return Config{}, err
@@ -140,11 +162,15 @@ func Load(environ []string) (Config, error) {
 	if cfg.StorageBackend != "local" && cfg.StorageBackend != "s3" {
 		return Config{}, fmt.Errorf("AFLOW_STORAGE_BACKEND must be local or s3")
 	}
-	if cfg.StorageBackend == "s3" && (cfg.S3Endpoint == "" || cfg.S3Bucket == "" || cfg.S3AccessKey == "" || cfg.S3SecretKey == "") {
-		return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT, AFLOW_S3_BUCKET, AFLOW_S3_ACCESS_KEY, and AFLOW_S3_SECRET_KEY are required")
-	}
-	if cfg.StorageBackend == "s3" && !cfg.S3AllowHTTP && !strings.HasPrefix(cfg.S3Endpoint, "https://") {
-		return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT must use https")
+	if cfg.StorageBackend == "s3" || cfg.S3Endpoint != "" {
+		if cfg.S3Endpoint == "" || cfg.S3Bucket == "" || cfg.S3AccessKey == "" || cfg.S3SecretKey == "" {
+			return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT, AFLOW_S3_BUCKET, AFLOW_S3_ACCESS_KEY, and AFLOW_S3_SECRET_KEY are required")
+		}
+		endpoint, err := url.Parse(cfg.S3Endpoint)
+		if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" ||
+			endpoint.ForceQuery || endpoint.Fragment != "" || (endpoint.Scheme != "https" && !(cfg.S3AllowHTTP && endpoint.Scheme == "http")) {
+			return Config{}, fmt.Errorf("AFLOW_S3_ENDPOINT must be a storage origin using HTTPS")
+		}
 	}
 	for _, raw := range splitList(env["AFLOW_TRUSTED_PROXIES"]) {
 		prefix, err := netip.ParsePrefix(raw)
@@ -219,6 +245,21 @@ func Load(environ []string) (Config, error) {
 	if cfg.RunnerReleaseChannel != "" && !distribution.ValidChannel(cfg.RunnerReleaseChannel) {
 		return Config{}, fmt.Errorf("AFLOW_RUNNER_RELEASE_CHANNEL must be stable, beta, or testing")
 	}
+	for _, policy := range []struct {
+		key    string
+		period time.Duration
+		target *time.Duration
+	}{
+		{"AFLOW_CACHE_RETENTION", 7 * 24 * time.Hour, &cfg.CacheKeep},
+		{"AFLOW_PRIVATE_DATA_RETENTION", 14 * 24 * time.Hour, &cfg.PrivateKeep},
+		{"AFLOW_PROJECT_STORAGE_RETENTION", 90 * 24 * time.Hour, &cfg.ProjectHistoryKeep},
+		{"AFLOW_STATE_HISTORY_RETENTION", 90 * 24 * time.Hour, &cfg.StateHistoryKeep},
+	} {
+		if *policy.target, err = lookupDuration(env, policy.key, policy.period); err != nil {
+			return Config{}, err
+		}
+	}
+
 	if cfg.ArtifactMaxBytes, err = lookupBytes(env, "AFLOW_ARTIFACT_MAX_BYTES"); err != nil {
 		return Config{}, err
 	}

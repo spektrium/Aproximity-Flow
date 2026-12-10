@@ -433,6 +433,71 @@
             "object"
           ]
         },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "publish": {
+              "type": "array", "minItems": 1, "maxItems": 8,
+              "items": {"type": "object", "required": ["name", "path"], "additionalProperties": false,
+                "properties": {"name": {"type": "string"}, "path": {"type": "string"}}}
+            },
+            "consume": {
+              "type": "array", "minItems": 1, "maxItems": 8,
+              "items": {"type": "object", "required": ["name", "path"], "additionalProperties": false,
+                "properties": {"name": {"type": "string"}, "path": {"type": "string"}, "version": {"type": "string"}}}
+            }
+          }
+        },
+        "approval": {
+          "type": "object",
+          "required": ["plan"],
+          "additionalProperties": false,
+          "properties": {
+            "required": {"const": true},
+            "plan": {
+              "type": "object",
+              "required": ["from", "name"],
+              "additionalProperties": false,
+              "properties": {"from": {"type": "string"}, "name": {"type": "string"}}
+            }
+          }
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "publish": {
+              "type": "array", "minItems": 1, "maxItems": 8,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["name", "path"],
+                "properties": {
+                  "name": {"type": "string"}, "path": {"type": "string"}, "sensitive": {"const": true}
+                }
+              }
+            },
+            "consume": {
+              "type": "array", "minItems": 1, "maxItems": 8,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["from", "name", "path"],
+                "properties": {
+                  "from": {"type": "string"}, "name": {"type": "string"}, "path": {"type": "string"},
+                  "required": {"type": "boolean", "default": true}
+                }
+              }
+            }
+          }
+        },
+        "state": {
+          "type": "object",
+          "required": ["name"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$" }
+          }
+        },
         "concurrency": {
           "type": [
             "string",

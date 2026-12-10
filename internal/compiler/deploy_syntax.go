@@ -13,6 +13,7 @@ var (
 	cpuPattern         = regexp.MustCompile(`^[0-9](\.[0-9]{1,3})?$`)
 	memoryPattern      = regexp.MustCompile(`^[1-9][0-9]{0,5}[kmgKMG]?$`)
 	secretNamePattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+	stateNamePattern   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
 	aliasPattern       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 )
 
@@ -271,4 +272,29 @@ func healthCommand(node *yaml.Node, path string) ([]string, error) {
 		return nil, fail(path+".command", node.Line, "required", "Set the health command.")
 	}
 	return commandList(item.node, path+".command")
+}
+
+// ValidManagedStateName defines both the job and HTTP resource name.
+func ValidManagedStateName(name string) bool { return stateNamePattern.MatchString(name) }
+
+func decodeManagedState(node *yaml.Node, path string) (string, error) {
+	pairs, err := mapping(node, path)
+	if err != nil {
+		return "", err
+	}
+	if err := rejectKeys(pairs, path, map[string]struct{}{"name": {}}, nil); err != nil {
+		return "", err
+	}
+	item, ok := index(pairs)["name"]
+	if !ok {
+		return "", fail(path+".name", node.Line, "required", "Name a project state.")
+	}
+	name, err := boundedString(item.node, path+".name", 63)
+	if err != nil {
+		return "", err
+	}
+	if !ValidManagedStateName(name) {
+		return "", fail(path+".name", item.line, "invalid", "Use a state name containing letters, digits, dot, underscore or hyphen.")
+	}
+	return name, nil
 }

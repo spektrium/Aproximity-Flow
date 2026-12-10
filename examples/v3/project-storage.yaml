@@ -1,0 +1,23 @@
+version: 3
+name: project-storage
+on:
+  manual: true
+defaults:
+  image: alpine:3.22
+jobs:
+  publish:
+    storage:
+      publish:
+        - name: infrastructure/inventory
+          path: generated.ini
+    steps:
+      - run: printf '[lab]\nlocalhost ansible_connection=local\n' > generated.ini
+  verify:
+    needs: [publish]
+    storage:
+      consume:
+        - name: infrastructure/inventory
+          version: latest
+          path: inventory.ini
+    steps:
+      - run: test -s inventory.ini

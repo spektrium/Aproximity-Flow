@@ -542,7 +542,7 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 	if body.Protocol == CurrentProtocolVersion {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"protocol_min": ProtocolVersion, "protocol_max": CurrentProtocolVersion, "compatible": true,
-			"module_abi_max":    2,
+			"module_abi_max":    3,
 			"heartbeat_seconds": int(h.Store.heartbeatEvery() / time.Second), "lease_ttl_seconds": int(h.Store.leaseFor() / time.Second),
 			"maintenance": h.Draining != nil && h.Draining.Load(), "server_version": buildinfo.Version,
 		})

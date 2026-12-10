@@ -1,6 +1,6 @@
 # Обязательные правила для coding agents
 
-Окружения, согласования и выполнение описаны в [docs/adr/0021-deployments-and-execution.md](docs/adr/0021-deployments-and-execution.md) и [docs/deployment.md](docs/deployment.md). Сервер требует схему 23.
+Окружения, согласования и выполнение описаны в [docs/adr/0021-deployments-and-execution.md](docs/adr/0021-deployments-and-execution.md) и [docs/deployment.md](docs/deployment.md). Сервер требует схему 29.
 Читайте README, STATUS, архитектуру, execution, security, UI contract и задание текущей фазы. При конфликте требований зафиксируйте ADR и не меняйте публичный контракт молча. Имена Git и дистрибуции раннеров зафиксированы в [docs/adr/0016-git-providers-and-runner-distribution.md](docs/adr/0016-git-providers-and-runner-distribution.md). Упаковка, пакет и обновление — в [docs/adr/0020-release-packaging.md](docs/adr/0020-release-packaging.md). Доверие запуска и роль снимка — в [docs/adr/0015-runtime-acceptance-trust.md](docs/adr/0015-runtime-acceptance-trust.md).
 - Новый код, без зависимости от Woodpecker и его YAML. Изучать чужие решения допустимо; не переносить код без проверки лицензии.
 - Не подменять реализацию моками. Preview fixtures только в отдельной сборке. Feature gates на сервере и клиенте, RBAC независимо от них.
