@@ -310,6 +310,7 @@ test('file secret policy is editable and values stay hidden', async ({ page }) =
   const fixture = 'fixture credential\r\nsecond fixture line\n'
   await upload.setInputFiles({ name: 'fixture.txt', mimeType: 'text/plain', buffer: Buffer.from(fixture) })
   await expect(drawer.getByRole('button', { name: 'Save' })).toBeEnabled()
+  await expect(drawer.getByText('fixture.txt')).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('file-secret-upload-light-en.png'), animations: 'disabled' })
   const saving = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith(endpoint))
   await drawer.getByRole('button', { name: 'Save' }).click()
@@ -339,7 +340,7 @@ test('file secret policy is editable and values stay hidden', async ({ page }) =
   await page.getByRole('button', { name: 'Добавить секрет' }).click()
   await drawer.locator('#variable-editor-delivery').selectOption('file')
   await drawer.locator('#variable-editor-file-source').selectOption('file')
-  const localFile = drawer.getByLabel('Текстовый файл UTF-8')
+  const localFile = drawer.getByRole('button', { name: 'Выбрать файл' })
   await localFile.scrollIntoViewIfNeeded()
   await expect(localFile).toBeVisible()
   expect(await drawer.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(390)
@@ -354,18 +355,18 @@ stages: [build, test]
 defaults:
   image: alpine:3.22
 jobs:
-  compile_a:
+  compile-a:
     stage: build
     steps: [{run: echo A}]
-  compile_b:
+  compile-b:
     stage: build
     steps: [{run: echo B}]
   smoke:
     stage: test
     steps: [{run: echo smoke}]
-  follow_a:
+  follow-a:
     stage: test
-    needs: [compile_a]
+    needs: [compile-a]
     when: manual
     steps: [{run: echo manual}]
   independent:
@@ -379,7 +380,7 @@ jobs:
   const run = await response.json()
   await page.goto(`/pipelines/${run.id}`)
   await expect(page.locator('.graph-edges > path')).toHaveCount(3)
-  for (const [job, count] of [['compile_a', 2], ['compile_b', 1], ['smoke', 2], ['follow_a', 1], ['independent', 0]] as const) {
+  for (const [job, count] of [['compile-a', 2], ['compile-b', 1], ['smoke', 2], ['follow-a', 1], ['independent', 0]] as const) {
     await page.locator('.graph-select').filter({ hasText: job }).click()
     await expect(page.locator('.graph-edges > path[data-selected="true"]')).toHaveCount(count)
   }

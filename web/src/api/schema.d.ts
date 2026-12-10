@@ -641,6 +641,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{id}/play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a manual job after its prerequisite gates */
+        post: operations["playManualJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{id}/retry": {
         parameters: {
             query?: never;
@@ -1062,7 +1079,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Active artifact backend */
+        /** Active storage backend and usage by class */
         get: operations["getArtifactStorage"];
         put?: never;
         post?: never;
@@ -1361,6 +1378,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List private job data metadata */
         get: operations["listPrivateJobData"];
         put?: never;
         post?: never;
@@ -3149,6 +3167,54 @@ export interface operations {
             };
         };
     };
+    playManualJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The manual job transitioned to its next eligible state. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in is required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Project write, applicable deployment or protected-run permission, and CSRF are required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The job is outside the caller's scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The job is no longer waiting for manual action or its dependencies are incomplete. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     retryJob: {
         parameters: {
             query?: never;
@@ -3171,7 +3237,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Project write permission and CSRF are required. */
+            /** @description Project write, applicable deployment and protected-run permissions, and CSRF are required. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3952,12 +4018,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description local or s3. Credentials are not returned. */
+            /** @description Logical usage and queued object cleanup */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        backend: "local" | "s3";
+                        /** Format: int64 */
+                        pending_cleanup: number;
+                        classes?: {
+                            /** @enum {string} */
+                            class: "artifacts" | "private_data" | "plans" | "state" | "project" | "cache";
+                            /** Format: int64 */
+                            objects: number;
+                            /** Format: int64 */
+                            bytes: number;
+                        }[];
+                    };
+                };
             };
         };
     };

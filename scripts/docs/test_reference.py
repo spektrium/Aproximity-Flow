@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import reference
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -34,6 +35,10 @@ class EnvironmentReferenceTest(unittest.TestCase):
         with patch.object(Path, "read_text", add_reader):
             with self.assertRaisesRegex(ValueError, "Unknown Go config readers.*AFLOW_TEST_UNKNOWN2"):
                 reference.environment(ROOT)
+
+    def test_openapi_does_not_allow_duplicate_paths(self):
+        with self.assertRaisesRegex(ValueError, "Duplicate YAML key"):
+            yaml.load("paths:\n  /jobs: {}\n  /jobs: {}\n", Loader=reference.UniqueKeyLoader)
 
 
 if __name__ == "__main__":

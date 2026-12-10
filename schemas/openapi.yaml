@@ -896,6 +896,24 @@ paths:
         "409":
           description: The original run is active or its unknown outcome requires confirmation.
 
+  /api/v1/jobs/{id}/play:
+    post:
+      operationId: playManualJob
+      summary: Start a manual job after its prerequisite gates
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "204":
+          description: The manual job transitioned to its next eligible state.
+        "401":
+          description: Sign in is required.
+        "403":
+          description: Project write, applicable deployment or protected-run permission, and CSRF are required.
+        "404":
+          description: The job is outside the caller's scope.
+        "409":
+          description: The job is no longer waiting for manual action or its dependencies are incomplete.
+
   /api/v1/jobs/{id}/retry:
     post:
       operationId: retryJob
@@ -911,7 +929,7 @@ paths:
         "204":
           description: The job was returned to the queue.
         "403":
-          description: Project write permission and CSRF are required.
+          description: Project write, applicable deployment and protected-run permissions, and CSRF are required.
         "404":
           description: The job is outside the caller's scope.
         "409":
@@ -1356,34 +1374,6 @@ paths:
       responses:
         "200":
           description: Migration report.
-  /api/v1/jobs/{id}/private-data:
-    get:
-      operationId: listPrivateJobDataMetadata
-      security: [{sessionAuth: []}]
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
-      responses:
-        '200':
-          description: Metadata visible to project administrators
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items:
-                      type: object
-                      required: [id, name, attempt_id, bytes, sha256, published_at, expires_at]
-                      properties:
-                        id: {type: string, format: uuid}
-                        name: {type: string}
-                        attempt_id: {type: string, format: uuid}
-                        bytes: {type: integer, format: int64}
-                        sha256: {type: string}
-                        published_at: {type: string, format: date-time}
-                        expires_at: {type: string, format: date-time}
   /api/v1/projects/{project}/storage:
     parameters: [&storageProject {name: project, in: path, required: true, schema: {type: string, format: uuid}}]
     get:
@@ -1745,6 +1735,7 @@ paths:
   /api/v1/jobs/{id}/private-data:
     get:
       operationId: listPrivateJobData
+      summary: List private job data metadata
       security:
         - sessionAuth: []
       parameters:

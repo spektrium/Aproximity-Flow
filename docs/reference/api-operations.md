@@ -15,7 +15,8 @@
 | `GET /api/v1/auth/sessions` | `listSessions` | List the caller's sessions | 200 |
 | `POST /api/v1/auth/sessions/{id}/revoke` | `revokeSession` | — | 204 |
 | `GET /api/v1/features` | `listFeatures` | List capabilities in this build | 200, 500 |
-| `GET /api/v1/jobs/{id}/private-data` | `listPrivateJobData` | — | 200, 403, 404 |
+| `POST /api/v1/jobs/{id}/play` | `playManualJob` | Start a manual job after its prerequisite gates | 204, 401, 403, 404, 409 |
+| `GET /api/v1/jobs/{id}/private-data` | `listPrivateJobData` | List private job data metadata | 200, 403, 404 |
 | `POST /api/v1/jobs/{id}/retry` | `retryJob` | Queue a new attempt of an existing finished job | 204, 403, 404, 409 |
 | `GET /api/v1/openapi.yaml` | `getOpenAPI` | OpenAPI document | 200 |
 | `GET /api/v1/organizations` | `listOrganizations` | Organizations visible to the caller | 200 |

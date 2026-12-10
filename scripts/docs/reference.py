@@ -234,8 +234,16 @@ def environment(repo):
     lines.extend(["", "[Файл конфигурации раннера](../runners/configuration.md)", ""])
     return "\n".join(lines)
 
+class UniqueKeyLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep=deep)
+        if len(mapping) != len(node.value):
+            raise ValueError(f"Duplicate YAML key at {node.start_mark}")
+        return mapping
+
+
 def api(repo):
-    contract = yaml.safe_load((repo / "schemas/openapi.yaml").read_text())
+    contract = yaml.load((repo / "schemas/openapi.yaml").read_text(), Loader=UniqueKeyLoader)
     lines = [
         "# Операции HTTP API", "",
         "Таблица сформирована из [OpenAPI](../../schemas/openapi.yaml). "

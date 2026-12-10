@@ -30,6 +30,8 @@ const value = ref('')
 const delivery = ref<SecretDelivery>('env')
 const valueSource = ref<'paste' | 'file'>('paste')
 const readingFile = ref(false)
+const fileInput = ref<HTMLInputElement>()
+const fileName = ref('')
 let fileRead = 0
 const refsOnly = ref(true)
 const runnersOnly = ref(true)
@@ -123,6 +125,7 @@ watch(valueSource, () => {
 function resetFileRead() {
   fileRead++
   readingFile.value = false
+  fileName.value = ''
 }
 
 async function readFile(event: Event) {
@@ -145,6 +148,7 @@ async function readFile(event: Event) {
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body)
     if (text.includes('\0')) throw new Error('Invalid text file')
     value.value = text
+    fileName.value = file.name
   } catch {
     if (read !== fileRead) return
     input.value = ''
@@ -245,7 +249,11 @@ async function save() {
     }
     if (projectId !== props.projectId || !props.open) return
     if (result && (result.status === 200 || result.status === 201)) {
-      if (props.secret) value.value = ''
+      if (props.secret) {
+        value.value = ''
+        resetFileRead()
+        if (fileInput.value) fileInput.value.value = ''
+      }
       emit('saved', result.body)
       return
     }
@@ -434,13 +442,29 @@ async function save() {
                 :label="t('variables.fileInput')"
                 name="variable-editor-file"
               >
-                <input
-                  id="variable-editor-file"
-                  type="file"
-                  required
-                  aria-describedby="variable-editor-value-hint"
-                  @change="readFile"
-                >
+                <div class="variable-file-picker">
+                  <input
+                    id="variable-editor-file"
+                    ref="fileInput"
+                    class="sr-only"
+                    type="file"
+                    tabindex="-1"
+                    aria-describedby="variable-editor-value-hint"
+                    @change="readFile"
+                  >
+                  <AppButton
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    @click="fileInput?.click()"
+                  >
+                    {{ t('variables.fileChoose') }}
+                  </AppButton>
+                  <span
+                    role="status"
+                    :title="fileName"
+                  >{{ fileName || t('variables.fileUnselected') }}</span>
+                </div>
               </FormField>
               <FormField
                 v-else
@@ -526,7 +550,7 @@ async function save() {
           <AppButton
             v-if="!viewOnly"
             type="submit"
-            :disabled="!dirty || readingFile"
+            :disabled="!dirty || readingFile || (valueSource === 'file' && !fileName)"
             :pending="pending"
           >
             {{ t('variables.save') }}
@@ -597,6 +621,9 @@ async function save() {
 }
 
 .variable-editor textarea { resize: vertical; }
+.variable-file-picker { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.variable-file-picker button { flex-shrink: 0; }
+.variable-file-picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .variable-value-hint { margin: -4px 0 0; }
 
 .variable-metadata {
