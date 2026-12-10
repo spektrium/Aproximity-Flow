@@ -2,7 +2,23 @@ name: ci
 
 on:
   push:
+    paths-ignore:
+      - 'docs/**'
+      - 'documentation/**'
+      - 'mkdocs.yml'
+      - 'scripts/docs/**'
+      - 'examples/docs/**'
+      - '.github/workflows/docs.yml'
+      - '.woodpecker/docs-publish.yaml'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'documentation/**'
+      - 'mkdocs.yml'
+      - 'scripts/docs/**'
+      - 'examples/docs/**'
+      - '.github/workflows/docs.yml'
+      - '.woodpecker/docs-publish.yaml'
 
 jobs:
   go:
