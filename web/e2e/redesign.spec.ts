@@ -302,7 +302,7 @@ test('file secret policy is editable and values stay hidden', async ({ page }) =
   await drawer.getByLabel('Only protected runners').uncheck()
   await expect(drawer.getByText('Use only with trusted code and runner operators.', { exact: false })).toBeVisible()
   await drawer.getByRole('combobox', { name: 'Input method' }).selectOption('file')
-  const upload = drawer.getByLabel('UTF-8 text file')
+  const upload = drawer.locator('#variable-editor-file')
   await upload.setInputFiles({ name: 'too-large.txt', mimeType: 'text/plain', buffer: Buffer.alloc(65537, 'x') })
   await expect(drawer.getByRole('alert')).toContainText('65')
   await upload.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.alloc(8, 0xff) })

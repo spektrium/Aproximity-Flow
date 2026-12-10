@@ -437,26 +437,24 @@ async function save() {
               >
                 {{ t('variables.filePathHint') }}
               </p>
-              <FormField
+              <div
                 v-if="fileSecret && valueSource === 'file'"
-                :label="t('variables.fileInput')"
-                name="variable-editor-file"
+                class="field"
               >
+                <span id="variable-editor-file-label">{{ t('variables.fileInput') }}</span>
                 <div class="variable-file-picker">
                   <input
                     id="variable-editor-file"
                     ref="fileInput"
-                    class="sr-only"
                     type="file"
-                    tabindex="-1"
-                    aria-hidden="true"
+                    hidden
                     @change="readFile"
                   >
                   <AppButton
                     type="button"
                     variant="secondary"
                     size="sm"
-                    aria-describedby="variable-editor-value-hint"
+                    aria-describedby="variable-editor-file-label variable-editor-value-hint"
                     @click="fileInput?.click()"
                   >
                     {{ t('variables.fileChoose') }}
@@ -466,7 +464,7 @@ async function save() {
                     :title="fileName"
                   >{{ fileName || t('variables.fileUnselected') }}</span>
                 </div>
-              </FormField>
+              </div>
               <FormField
                 v-else
                 :label="t('variables.value')"
@@ -610,6 +608,7 @@ async function save() {
 .variable-editor fieldset {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 0;
   border: 0;
@@ -624,7 +623,7 @@ async function save() {
 .variable-editor textarea { resize: vertical; }
 .variable-file-picker { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .variable-file-picker button { flex-shrink: 0; }
-.variable-file-picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.variable-file-picker > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .variable-value-hint { margin: -4px 0 0; }
 
 .variable-metadata {
