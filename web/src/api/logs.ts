@@ -4,7 +4,10 @@ export interface LogChunk {
   sequence: number
   offset: number
   text: string
+  received_at?: string
 }
+
+export type LogLine = { number: number; text: string; gap: boolean; receivedAt?: string }
 
 export interface LogGap {
   after: number

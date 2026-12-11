@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -59,9 +59,14 @@ const searchPages = computed(() => [
 const themes = ['light', 'dark', 'system'] as const
 const locales = ['en', 'ru'] as const
 
-watch(() => route.fullPath, () => {
+watch(() => route.fullPath, async () => {
+  const fromMobile = mobileOpen.value
   mobileOpen.value = false
   accountOpen.value = false
+  if (fromMobile) {
+    await nextTick()
+    document.getElementById('content')?.focus()
+  }
 })
 
 function active(to: string) {
@@ -72,6 +77,23 @@ function focusContent(event: MouseEvent) {
   event.preventDefault()
   document.getElementById('content')?.focus()
 }
+
+async function toggleMobile() {
+  if (mobileOpen.value) {
+    closeMobile()
+    return
+  }
+  mobileOpen.value = true
+  await nextTick()
+  document.querySelector<HTMLElement>('#product-navigation :is(select, a[href], button)')?.focus()
+}
+
+const desktop = window.matchMedia?.('(min-width: 769px)')
+function resetMobile(event: MediaQueryListEvent) {
+  if (event.matches) mobileOpen.value = false
+}
+onMounted(() => desktop?.addEventListener('change', resetMobile))
+onUnmounted(() => desktop?.removeEventListener('change', resetMobile))
 
 function closeMobile() {
   mobileOpen.value = false
@@ -116,7 +138,7 @@ async function logout() {
           :aria-label="t('shell.workspace')"
           aria-controls="product-navigation"
           :aria-expanded="mobileOpen"
-          @click="mobileOpen = !mobileOpen"
+          @click="toggleMobile"
         >
           <AppIcon name="menu" />
         </button>
@@ -160,6 +182,7 @@ async function logout() {
             <PopoverPortal>
               <PopoverContent
                 class="account-panel"
+                :inert="!accountOpen"
                 align="end"
                 :side-offset="10"
                 :aria-label="t('nav.account')"
@@ -376,6 +399,7 @@ async function logout() {
     <main
       id="content"
       class="shell-main"
+      :inert="mobileOpen"
       tabindex="-1"
     >
       <slot name="banner" />

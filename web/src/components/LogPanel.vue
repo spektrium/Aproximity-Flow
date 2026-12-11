@@ -2,7 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LogViewer from './LogViewer.vue'
-import { logDownloadURL, readLogs, type JobAttempt, type LogChunk } from '../api/logs'
+import { logDownloadURL, readLogs, type JobAttempt, type LogChunk, type LogLine } from '../api/logs'
 import { collectLog, LogTooLarge } from '../logs/export'
 import { useToasts } from '../stores/toasts'
 
@@ -56,12 +56,15 @@ async function copyLogs() {
 }
 const attemptID = defineModel<string>('attemptId', { default: '' })
 const follow = ref(true)
-const lines = ref<{ number: number; text: string; gap: boolean }[]>([])
+const lines = ref<LogLine[]>([])
 const error = ref('')
 const loading = ref(false)
+const connectionState = ref<'connecting' | 'live' | 'reconnect'>('connecting')
 const current = computed(() => props.attempts.find(attempt => attempt.id === attemptID.value))
 const active = computed(() => ['leased', 'running'].includes(current.value?.status ?? ''))
 let stream: EventSource | null = null
+let historyRequest: AbortController | undefined
+let reconnectTimer: number | undefined
 let revision = 0
 let cursor = 0
 let number = 0
@@ -73,7 +76,7 @@ watch(() => props.attempts, items => {
 }, { immediate: true })
 watch(attemptID, reload, { immediate: true })
 watch(active, () => {
-  if (!loading.value && current.value) {
+  if (current.value) {
     closeStream()
     void sync(attemptID.value, revision)
   }
@@ -82,11 +85,13 @@ onUnmounted(() => {
   cancelCopy()
   revision++
   closeStream()
+  historyRequest?.abort()
 })
 
 function closeStream() {
   stream?.close()
   stream = null
+  window.clearTimeout(reconnectTimer)
 }
 
 function reload() {
@@ -101,6 +106,8 @@ function reload() {
   partial = false
   gapBefore = 0
   error.value = ''
+  historyRequest?.abort()
+  connectionState.value = 'connecting'
   if (current.value) void sync(current.value.id, revision)
 }
 
@@ -113,17 +120,20 @@ function append(chunk: LogChunk) {
   const pieces = chunk.text.split('\n')
   if (partial) {
     const last = lines.value.at(-1)
-    if (last) last.text += pieces.shift() ?? ''
+    if (last) last.text = (last.text + (pieces.shift() ?? '')).replace(/\r$/, '')
   }
   const complete = chunk.text.endsWith('\n')
   if (complete) pieces.pop()
-  for (const piece of pieces) lines.value.push({ number: ++number, text: piece.replace(/\r$/, ''), gap: false })
+  for (const piece of pieces) lines.value.push({ number: ++number, text: piece.replace(/\r$/, ''), gap: false, receivedAt: chunk.received_at })
   partial = !complete
   cursor = chunk.sequence
   gapBefore = 0
 }
 
 async function sync(id: string, generation: number) {
+  historyRequest?.abort()
+  const request = new AbortController()
+  historyRequest = request
   loading.value = true
   error.value = ''
   try {
@@ -131,8 +141,8 @@ async function sync(id: string, generation: number) {
     let previous: number
     do {
       previous = next
-      const result = await readLogs(id, next)
-      if (generation !== revision) return
+      const result = await readLogs(id, next, request.signal)
+      if (generation !== revision || request.signal.aborted) return
       if (result.status !== 200 || !result.body) throw new Error('logs')
       const gaps = new Set(result.body.gaps.map(gap => gap.before))
       for (const chunk of result.body.chunks) {
@@ -141,19 +151,38 @@ async function sync(id: string, generation: number) {
       }
       next = result.body.next
     } while (next > previous)
-    if (active.value) connect(id)
+    if (active.value) {
+      connectionState.value = 'connecting'
+      connect(id)
+    }
   } catch {
-    if (generation === revision) error.value = 'logs.failed'
+    if (generation === revision && !request.signal.aborted) error.value = 'logs.failed'
   } finally {
-    if (generation === revision) loading.value = false
+    if (historyRequest === request) {
+      historyRequest = undefined
+      loading.value = false
+    }
   }
 }
 
-function connect(id: string) {
+function connect(id: string, retryDelay = 500) {
   const connection = new EventSource(`/api/v1/attempts/${id}/logs/stream?after=${cursor}`)
   stream = connection
-  connection.onopen = () => { if (stream === connection) error.value = '' }
-  connection.onerror = () => { if (stream === connection) error.value = 'logs.reconnect' }
+  connection.onopen = () => {
+    if (stream !== connection) return
+    connectionState.value = 'live'
+    retryDelay = 500
+  }
+  connection.onerror = () => {
+    if (stream !== connection) return
+    connectionState.value = 'reconnect'
+    // Native EventSource reconnects after an interrupted stream. Retry from
+    // the same cursor when it closes permanently, for example on a proxy 503.
+    if (connection.readyState === EventSource.CLOSED) {
+      closeStream()
+      reconnectTimer = window.setTimeout(() => connect(id, Math.min(8000, retryDelay * 2)), retryDelay)
+    }
+  }
   connection.addEventListener('gap', event => {
     if (stream === connection) gapBefore = (JSON.parse((event as MessageEvent).data) as { before: number }).before
   })
@@ -192,6 +221,14 @@ function connect(id: string) {
         >
           {{ t('status.refresh') }}
         </button>
+      </p>
+      <p
+        v-if="active && !error"
+        class="log-connection caption"
+        :data-state="connectionState"
+        role="status"
+      >
+        {{ t(`logs.${connectionState}`) }}
       </p>
       <LogViewer
         :key="attemptID"

@@ -110,11 +110,14 @@ jobs:
       - run: make web-install web-build build
       - working-directory: web
         run: npx playwright install --with-deps chromium
+      - run: docker build -t aflow-e2e-ansible:local tests/integration/testdata/ansible
       - name: Run Playwright against the production build and PostgreSQL
         env:
           AFLOW_DATABASE_URL: postgres://flow:flow@127.0.0.1:5432/flow?sslmode=disable
           AFLOW_HTTP_ADDR: 127.0.0.1:3000
           AFLOW_E2E_BASE_URL: http://127.0.0.1:3000
+          AFLOW_E2E_RUNNER: ../bin/aproximity-runner
+          AFLOW_E2E_ANSIBLE_IMAGE: aflow-e2e-ansible:local
           AFLOW_AUTO_MIGRATE: "true"
           AFLOW_RUNNER_ALLOW_HTTP: "true"
           AFLOW_WEB_DIR: web/dist

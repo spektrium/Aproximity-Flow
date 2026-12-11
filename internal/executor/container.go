@@ -66,11 +66,10 @@ func (c *JobContainer) Execute(ctx context.Context, req runctx.Exec) (runctx.Res
 	cmd := exec.CommandContext(ctx, c.Docker.bin(), args...)
 	cmd.Stdin = req.Stdin
 	cmd.WaitDelay = 2 * time.Second
-	var stdout, stderr runctx.OutputBuffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	var output runctx.ProcessOutput
+	cmd.Stdout, cmd.Stderr = output.Writers(req)
 	err := cmd.Run()
-	result := runctx.Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
+	result := output.Finish()
 	if err == nil {
 		return result, nil
 	}

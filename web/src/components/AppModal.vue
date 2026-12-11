@@ -8,6 +8,7 @@ import {
   DialogRoot,
   DialogTitle,
 } from 'reka-ui'
+import { watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
@@ -21,10 +22,20 @@ const props = defineProps<{
 }>()
 defineEmits<{ 'update:open': [boolean] }>()
 
+let opener: HTMLElement | undefined
+watch(() => props.open, open => {
+  if (open && document.activeElement instanceof HTMLElement) opener = document.activeElement
+}, { flush: 'sync' })
+
 function restoreFocus(event: Event) {
-  if (!props.returnFocus?.isConnected) return
+  const target = props.returnFocus ?? opener
+  if (!target?.isConnected || target === document.body) return
   event.preventDefault()
-  props.returnFocus.focus()
+  target.focus()
+}
+
+function preventDismiss(event: Event) {
+  if (props.closeDisabled) event.preventDefault()
 }
 </script>
 
@@ -43,6 +54,8 @@ function restoreFocus(event: Event) {
         :class="contentClass"
         :data-variant="variant ?? 'modal'"
         @close-auto-focus="restoreFocus"
+        @escape-key-down="preventDismiss"
+        @interact-outside="preventDismiss"
       >
         <DialogClose
           v-if="variant === 'drawer'"

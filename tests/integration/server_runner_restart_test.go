@@ -135,11 +135,16 @@ func buildRunnerAndServer(t *testing.T, ctx context.Context, dir string) {
 
 func provisionTestRunner(t *testing.T, ctx context.Context, queue *engine.Store, actor, project uuid.UUID, name, endpoint, dir string) string {
 	t.Helper()
+	return provisionRunner(t, ctx, queue, actor, project, name, endpoint, dir, false)
+}
+
+func provisionRunner(t *testing.T, ctx context.Context, queue *engine.Store, actor, project uuid.UUID, name, endpoint, dir string, protected bool) string {
+	t.Helper()
 	var org uuid.UUID
 	if err := queue.Pool.QueryRow(ctx, `SELECT organization_id FROM projects WHERE id = $1`, project).Scan(&org); err != nil {
 		t.Fatal(err)
 	}
-	runner, enrollment, _, err := queue.CreateEnrollment(ctx, actor, org, name, nil, 1, false, "test")
+	runner, enrollment, _, err := queue.CreateEnrollment(ctx, actor, org, name, nil, 1, protected, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

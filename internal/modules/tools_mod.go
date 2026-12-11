@@ -88,7 +88,9 @@ func dockerBuild(ctx context.Context, call Call) (Result, error) {
 	if err != nil {
 		return result, err
 	}
-	inspect, inspectErr := cli(ctx, call, []string{"docker", "image", "inspect", "--format", "{{index .RepoDigests 0}}", tags[0]}, nil, nil)
+	metadata := call
+	metadata.ExecuteLogged = nil
+	inspect, inspectErr := cli(ctx, metadata, []string{"docker", "image", "inspect", "--format", "{{index .RepoDigests 0}}", tags[0]}, nil, nil)
 	if inspectErr == nil {
 		result.Outputs = map[string]string{"digest": strings.TrimSpace(inspect.Logs)}
 	}
@@ -120,13 +122,20 @@ func dockerSimple(ctx context.Context, call Call) (Result, error) {
 	case "inspect":
 		argv = []string{"docker", "inspect", "--format", "{{.Id}}", text(call.Inputs, "target")}
 	}
-	result, err := cli(ctx, call, argv, nil, nil)
+	execution := call
+	if call.Module.Name == "inspect" {
+		execution.ExecuteLogged = nil
+	}
+	result, err := cliCaptured(ctx, execution, argv, nil, nil)
 	if call.Module.Name == "inspect" && err == nil {
 		result.Outputs = map[string]string{"id": strings.TrimSpace(result.Logs)}
 		result.Logs = ""
 	}
 	if call.Module.Name == "pull" && err == nil {
 		result.Outputs = map[string]string{"digest": strings.TrimSpace(result.Logs)}
+	}
+	if execution.ExecuteLogged != nil {
+		result.Logs = ""
 	}
 	return result, err
 }
@@ -317,6 +326,7 @@ func iacRun(ctx context.Context, call Call) (Result, error) {
 		return iacOutput(ctx, call, append(argv, "output", "-json"))
 	case "show":
 		argv = append(argv, "show", "-json", text(call.Inputs, "plan"))
+		call.ExecuteLogged = nil
 		result, err := cli(ctx, call, argv, nil, nil)
 		result.Logs = ""
 		if err == nil {
@@ -408,8 +418,11 @@ func iacPlan(ctx context.Context, call Call, argv []string) (Result, error) {
 	for _, file := range stringList(call.Inputs["var_files"]) {
 		argv = append(argv, "-var-file="+file)
 	}
-	ran, err := call.Context.Execute(ctx, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: commandEnv(call, iacEnv(call))})
-	logs := mask(string(ran.Stderr), call.Secrets)
+	ran, err := call.execute(ctx, call.Context, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: commandEnv(call, iacEnv(call))}, false)
+	logs := ""
+	if call.ExecuteLogged == nil {
+		logs = mask(string(ran.Stderr), call.Secrets)
+	}
 	result := Result{ExitCode: ran.ExitCode, Unknown: ran.Unknown, Logs: logs}
 	if ran.Unknown || err != nil && ran.ExitCode == 0 {
 		return result, err

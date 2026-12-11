@@ -11,11 +11,13 @@ import { apiCode } from '../api/identity'
 import { deleteVariable, listVariables, type ProjectVariable } from '../api/variables'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
+import { useToasts } from '../stores/toasts'
 
 const props = defineProps<{ projectId: string; secret: boolean; writable: boolean; pageHeading?: boolean }>()
 const { t } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
+const toasts = useToasts()
 const items = ref<ProjectVariable[]>([])
 const query = ref('')
 const loading = ref(true)
@@ -86,6 +88,7 @@ function openDrawer(mode: typeof drawerMode.value, item: ProjectVariable | null,
 }
 
 function save(item: ProjectVariable) {
+  toasts.push('success', t('redesign.actionDone'))
   if (items.value.some(current => current.id === item.id)) {
     items.value = items.value.map(current => current.id === item.id ? item : current)
   } else {
@@ -113,6 +116,7 @@ async function remove() {
       return
     }
     items.value = items.value.filter(item => item.id !== id)
+    toasts.push('success', t('redesign.actionDone'))
     removeFocus.value = searchInput.value
     removeItem.value = null
   } catch (failure) {

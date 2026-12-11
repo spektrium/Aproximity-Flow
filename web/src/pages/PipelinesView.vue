@@ -14,11 +14,13 @@ import { apiCode, canManage, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
+import { useToasts } from '../stores/toasts'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
+const toasts = useToasts()
 const workspace = useWorkspaceStore()
 const route = useRoute()
 const router = useRouter()
@@ -150,6 +152,7 @@ async function toggleDefinition(item: PipelineDefinition) {
 }
 
 async function started(id: string) {
+  toasts.push('success', t('engine.banner.created'))
   await router.push({ name: 'pipeline', params: { id } })
 }
 </script>

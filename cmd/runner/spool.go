@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -108,16 +109,48 @@ func (s *spool) next(rec *execution, final bool) ([]byte, error) {
 	if _, err := s.file.ReadAt(data, rec.LogOffset); err != nil {
 		return nil, err
 	}
-	if rec.LogPending != 0 || final {
+	if rec.LogPending != 0 || final && int64(limit) == available {
 		return data, nil
 	}
-	if newline := bytes.LastIndexByte(data, '\n'); newline != -1 {
-		return data[:newline+1], nil
+	if !final {
+		if newline := bytes.LastIndexByte(data, '\n'); newline != -1 {
+			return data[:newline+1], nil
+		}
+		if rec.Language != "3" && limit < 32<<10 {
+			return nil, nil
+		}
 	}
-	if limit == 32<<10 {
-		return data, nil
+	// Live fragments may end in the middle of a character. Leave just that
+	// suffix in the spool for the next poll; persisted chunks stay immutable.
+	end := len(data)
+	start := end - 1
+	for start > 0 && end-start < utf8.UTFMax && !utf8.RuneStart(data[start]) {
+		start--
 	}
-	return nil, nil
+	if !utf8.FullRune(data[start:]) {
+		end = start
+	}
+	return data[:end], nil
+}
+
+func startLogUploader(parent context.Context, p *protocol, file *spool, rec *execution, path string) func() error {
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan error, 1)
+	go func() {
+		for rec.LogFormat != 0 && ctx.Err() == nil {
+			err := retryProtocol(ctx, func(ctx context.Context) error { return uploadLogs(ctx, p, file, rec, path, false) })
+			if err != nil && ctx.Err() == nil {
+				done <- err
+				return
+			}
+			_ = waitContext(ctx, 150*time.Millisecond)
+		}
+		done <- nil
+	}()
+	return func() error {
+		cancel()
+		return <-done
+	}
 }
 
 func uploadLogs(ctx context.Context, p *protocol, file *spool, rec *execution, statePath string, final bool) error {

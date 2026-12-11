@@ -79,3 +79,44 @@ jobs:
   await page.setViewportSize({ width: 390, height: 844 })
   await screenshot(page, 'run-inputs-dark-mobile.png')
 })
+
+test('searches and changes multi-choice inputs by keyboard in the launch dialog', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
+  await signIn(page)
+  const { project, headers } = await createProject(page, 'release-options')
+  const source = `version: 3
+inputs:
+  checks:
+    type: multi_choice
+    options: [unit, integration, accessibility]
+    default: [unit]
+jobs:
+  verify:
+    image: alpine:3.22
+    steps: [{run: echo verified}]
+`
+  expect((await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })).status()).toBe(201)
+  await page.goto(`/pipelines?project=${project.id}`)
+  const open = page.getByRole('button', { name: 'Run', exact: true })
+  await open.click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Resolve' }).click()
+  const field = dialog.getByRole('combobox', { name: 'checks' })
+  await field.fill('integ')
+  const option = page.getByRole('option', { name: 'integration' })
+  await expect(option).toBeVisible()
+  await expect(page.getByRole('option', { name: 'accessibility' })).toHaveCount(0)
+  await screenshot(page, 'multiselect.png')
+  await field.press('ArrowDown')
+  await field.press('Enter')
+  await expect(dialog.locator('.multi-select-values')).toContainText('integration')
+  await field.press('Escape')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Run #1')
+  await expect(page.locator('.toast')).toContainText('Pipeline was created')
+  await screenshot(page, 'toast.png')
+  await page.getByText('Run inputs', { exact: true }).click()
+  await expect(page.locator('.run-inputs')).toContainText('integration')
+  await expect(page.locator('.run-inputs')).toContainText('unit')
+})

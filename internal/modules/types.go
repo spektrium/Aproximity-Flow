@@ -102,9 +102,18 @@ type Call struct {
 	Env           map[string]string
 	Workdir       string
 	Context       runctx.Context
+	ExecuteLogged func(context.Context, runctx.Context, runctx.Exec, bool) (runctx.Result, error)
 	Attempt       string
 	Plugins       string
 	Files         Artifacts
+}
+
+// A command opts in to streaming only the pipes that were already public logs.
+func (call Call) execute(ctx context.Context, execution runctx.Context, req runctx.Exec, stdout bool) (runctx.Result, error) {
+	if call.ExecuteLogged != nil {
+		return call.ExecuteLogged(ctx, execution, req, stdout)
+	}
+	return execution.Execute(ctx, req)
 }
 
 // Artifacts is the existing runner transport. Modules do not open a second store.

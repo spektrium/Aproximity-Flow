@@ -136,11 +136,19 @@ func Check(module Descriptor, inputs map[string]any) error {
 }
 
 func cli(ctx context.Context, call Call, argv []string, stdin []byte, env map[string]string) (Result, error) {
+	result, err := cliCaptured(ctx, call, argv, stdin, env)
+	if call.ExecuteLogged != nil {
+		result.Logs = ""
+	}
+	return result, err
+}
+
+func cliCaptured(ctx context.Context, call Call, argv []string, stdin []byte, env map[string]string) (Result, error) {
 	var reader io.Reader
 	if stdin != nil {
 		reader = bytes.NewReader(stdin)
 	}
-	ran, err := call.Context.Execute(ctx, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: commandEnv(call, env), Stdin: reader})
+	ran, err := call.execute(ctx, call.Context, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: commandEnv(call, env), Stdin: reader}, true)
 	return cliResult(call, ran, err)
 }
 
@@ -300,24 +308,28 @@ func runPlugin(ctx context.Context, call Call) (Result, error) {
 		return Result{}, fail("uses", "plugin_digest", "The installed plugin does not match the pinned digest.")
 	}
 	payload, _ := json.Marshal(map[string]any{"module": call.Module.ID(), "version": call.Module.Version, "inputs": call.Inputs})
-	ran, err := call.Context.Execute(ctx, runctx.Exec{
+	ran, err := call.execute(ctx, call.Context, runctx.Exec{
 		Argv: []string{path}, Stdin: bytes.NewReader(payload),
 		Env: map[string]string{"AFLOW_PLUGIN": "1", "PATH": os.Getenv("PATH")},
-	})
+	}, false)
+	logs := string(ran.Stderr)
+	if call.ExecuteLogged != nil {
+		logs = ""
+	}
 	if err != nil && ran.Unknown {
-		return Result{Unknown: true, Logs: string(ran.Stderr)}, err
+		return Result{Unknown: true, Logs: logs}, err
 	}
 	var decoded struct {
 		Outputs  map[string]string `json:"outputs"`
 		ExitCode int               `json:"exit_code"`
 	}
 	if json.Unmarshal(ran.Stdout, &decoded) != nil {
-		return Result{ExitCode: ran.ExitCode, Logs: string(ran.Stderr)}, fail("uses", "plugin", "The plugin did not return a JSON result.")
+		return Result{ExitCode: ran.ExitCode, Logs: logs}, fail("uses", "plugin", "The plugin did not return a JSON result.")
 	}
 	if decoded.ExitCode != 0 {
-		return Result{ExitCode: decoded.ExitCode, Logs: string(ran.Stderr)}, fail("uses", "exit", "The plugin failed.")
+		return Result{ExitCode: decoded.ExitCode, Logs: logs}, fail("uses", "exit", "The plugin failed.")
 	}
-	return Result{Outputs: decoded.Outputs, Logs: string(ran.Stderr)}, nil
+	return Result{Outputs: decoded.Outputs, Logs: logs}, nil
 }
 
 // Doer is implemented by a context that can perform HTTP itself.
