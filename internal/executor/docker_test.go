@@ -57,8 +57,9 @@ func TestCheckoutRequiresAnExactRevision(t *testing.T) {
 	if err := Validate(Spec{AttemptID: "1", Image: "alpine:3.22", Repository: "file:///tmp/repo", SHA: "0123456789abcdef0123456789abcdef01234567"}); err == nil {
 		t.Fatal("file repository accepted")
 	}
-	args := checkoutArgs("aflow-1", "https://example.test/repo.git", "0123456789abcdef0123456789abcdef01234567")
-	if !strings.Contains(strings.Join(args, " "), "checkout --detach") {
+	args := checkoutArgs("aflow-1", "https://example.test/repo.git", "0123456789abcdef0123456789abcdef01234567", "65534", "65534")
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "checkout --detach") || !strings.Contains(joined, `chown -h "$AFLOW_UID:$AFLOW_GID"`) || strings.Contains(joined, "a+rwX") {
 		t.Fatal(args)
 	}
 	secret := "token-value"
