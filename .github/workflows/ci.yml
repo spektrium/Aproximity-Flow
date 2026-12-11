@@ -81,7 +81,7 @@ jobs:
         run: npm run build:preview
 
   browser:
-    needs: [go, web]
+    needs: [web]
     runs-on: ubuntu-latest
     services:
       postgres:
