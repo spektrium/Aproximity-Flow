@@ -2,15 +2,15 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useI18n } from 'vue-i18n'
-import type { JobAttempt } from '../api/logs'
+import type { JobAttempt, LogLine } from '../api/logs'
 import StatusBadge from './StatusBadge.vue'
 import { parseAnsi } from '../logs/ansi'
 import { useFullscreen } from '../composables/fullscreen'
 import AppIcon from './AppIcon.vue'
 import IconButton from './IconButton.vue'
 
-const { t } = useI18n()
-const props = defineProps<{ lines: { number: number; text: string; gap: boolean }[]; follow: boolean; download?: string; jobName: string; attempt?: JobAttempt; copying: boolean }>()
+const { t, locale } = useI18n()
+const props = defineProps<{ lines: LogLine[]; follow: boolean; download?: string; jobName: string; attempt?: JobAttempt; copying: boolean }>()
 const emit = defineEmits<{ follow: [value: boolean]; copy: [] }>()
 const viewer = ref<HTMLElement>()
 const { expanded, fallback, toggle } = useFullscreen(viewer)
@@ -18,6 +18,9 @@ const scroller = ref<HTMLElement>()
 const query = ref('')
 const match = ref(-1)
 const numbered = ref(true)
+const timestamps = ref(false)
+const hasTimestamps = computed(() => props.lines.some(line => Boolean(line.receivedAt)))
+const stamp = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'medium' }))
 let previousTop = 0
 let normalPosition: { top: number; left: number } | undefined
 const caseSensitive = ref(false)
@@ -91,7 +94,7 @@ function followEnd() {
   previousTop = scroller.value.scrollTop
 }
 watch([() => visible.value.at(-1)?.text, () => visible.value.length, () => props.follow], followEnd, { flush: 'post', immediate: true })
-watch([wrapped, numbered, expanded], async ([, , full], [, , wasFull]) => {
+watch([wrapped, numbered, expanded, timestamps], async ([, , full], [, , wasFull]) => {
   await nextTick()
   virtualizer.value.measure()
   await nextTick()
@@ -218,6 +221,14 @@ function toggleGroups() {
           @click="numbered = !numbered"
         />
         <IconButton
+          v-if="hasTimestamps"
+          size="sm"
+          icon="clock"
+          :label="t('logs.timestamps')"
+          :pressed="timestamps"
+          @click="timestamps = !timestamps"
+        />
+        <IconButton
           size="sm"
           icon="wrap"
           :label="t('polish.wrap')"
@@ -289,6 +300,12 @@ function toggleGroups() {
             class="log-number"
             aria-hidden="true"
           >{{ row.line.gap ? '' : row.line.number }}</span>
+          <time
+            v-if="timestamps && row.line.receivedAt"
+            class="log-time"
+            :datetime="row.line.receivedAt"
+            :title="t('logs.timestamps')"
+          >{{ stamp.format(new Date(row.line.receivedAt)) }}</time>
           <span
             v-if="row.line.gap"
             class="log-gap"

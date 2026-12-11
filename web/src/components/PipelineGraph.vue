@@ -23,10 +23,11 @@ const gap = 36
 const rowHeight = 44
 const header = 37
 const width = computed(() => Math.max(168, Math.min(290, Math.floor((available.value - 40 - (groups.value.length - 1) * gap) / Math.max(1, groups.value.length)))))
-const groups = computed(() => props.stages.map(name => ({
-  name,
-  jobs: props.jobs.filter(job => job.stage === name),
-})).filter(group => group.jobs.length))
+const groups = computed(() => {
+  const stages = new Map(props.stages.map(name => [name, { name, jobs: [] as JobRun[] }]))
+  for (const job of props.jobs) stages.get(job.stage)?.jobs.push(job)
+  return [...stages.values()].filter(stage => stage.jobs.length)
+})
 const positions = computed(() => {
   const nodes = new Map<string, { x: number; y: number; stage: number; id: string }>()
   groups.value.forEach((stage, column) => stage.jobs.forEach((job, row) => {

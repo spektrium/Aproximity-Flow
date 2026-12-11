@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiCode } from '../api/identity'
 import { previewLaunch, type LaunchInput, type LaunchPreview, type PipelineDefinition } from '../api/definitions'
@@ -8,6 +8,7 @@ import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 import AppButton from './AppButton.vue'
 import AppModal from './AppModal.vue'
+const AppMultiSelect = defineAsyncComponent(() => import('./AppMultiSelect.vue'))
 
 const props = defineProps<{
   open: boolean
@@ -67,10 +68,10 @@ function setValue(input: LaunchInput, value: unknown) {
   values.value = { ...values.value, [input.name]: value }
 }
 
-function toggleMany(input: LaunchInput, option: string, checked: boolean) {
-  const current = Array.isArray(values.value[input.name]) ? values.value[input.name] as string[] : []
-  const next = checked ? [...current, option] : current.filter(item => item !== option)
-  setValue(input, next)
+const launchInputPrefix = useId()
+function selectedOptions(input: LaunchInput) {
+  const value = values.value[input.name]
+  return Array.isArray(value) ? value as string[] : []
 }
 
 async function resolve() {
@@ -141,6 +142,7 @@ async function submit() {
     :title="t('engine.launch.title')"
     :description="t('engine.launch.summary')"
     variant="panel"
+    :close-disabled="pending === 'run'"
     @update:open="close"
   >
     <p
@@ -248,19 +250,22 @@ async function submit() {
           :disabled="pending !== ''"
         >
           <legend>{{ t('engine.launch.inputs') }}</legend>
-          <label
+          <div
             v-for="input in resolved.inputs"
             :key="input.name"
+            class="launch-input"
           >
-            {{ input.label || input.name }}
+            <label :for="launchInputPrefix + input.name">{{ input.label || input.name }}</label>
             <input
               v-if="input.type === 'boolean'"
+              :id="launchInputPrefix + input.name"
               type="checkbox"
               :checked="values[input.name] === true"
               @change="setValue(input, ($event.target as HTMLInputElement).checked)"
             >
             <input
               v-else-if="input.type === 'integer' || input.type === 'number'"
+              :id="launchInputPrefix + input.name"
               class="app-control"
               type="number"
               :step="input.type === 'integer' ? 1 : 'any'"
@@ -270,6 +275,7 @@ async function submit() {
             >
             <select
               v-else-if="input.type === 'choice'"
+              :id="launchInputPrefix + input.name"
               class="app-control"
               :value="String(values[input.name] ?? '')"
               @change="setValue(input, ($event.target as HTMLSelectElement).value)"
@@ -282,29 +288,23 @@ async function submit() {
                 {{ option }}
               </option>
             </select>
-            <span
+            <AppMultiSelect
               v-else-if="input.type === 'multi_choice'"
-              class="launch-choices"
-            >
-              <label
-                v-for="option in input.options"
-                :key="option"
-              >
-                <input
-                  type="checkbox"
-                  :checked="Array.isArray(values[input.name]) && (values[input.name] as string[]).includes(option)"
-                  @change="toggleMany(input, option, ($event.target as HTMLInputElement).checked)"
-                >
-                {{ option }}
-              </label>
-            </span>
+              :id="launchInputPrefix + input.name"
+              :label="input.label || input.name"
+              :model-value="selectedOptions(input)"
+              :options="input.options ?? []"
+              :disabled="pending !== ''"
+              @update:model-value="setValue(input, $event)"
+            />
             <input
               v-else
+              :id="launchInputPrefix + input.name"
               class="app-control"
               :value="String(values[input.name] ?? '')"
               @input="setValue(input, ($event.target as HTMLInputElement).value)"
             >
-          </label>
+          </div>
         </fieldset>
         <div class="row-actions">
           <AppButton
@@ -325,7 +325,7 @@ async function submit() {
 </template>
 
 <style scoped>
-.launch-form, .launch-facts, .launch-choices { display: grid; gap: 12px; min-width: 0; }
+.launch-form, .launch-facts { display: grid; gap: 12px; min-width: 0; }
 .launch-ref { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: 12px; }
 .launch-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; padding: 12px; border: 1px solid var(--af-border); border-radius: 6px; background: var(--af-subtle); }
 .launch-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
@@ -336,5 +336,6 @@ fieldset { display: grid; min-width: 0; gap: 8px; margin: 0; padding: 12px; bord
   .launch-ref, .launch-facts { grid-template-columns: minmax(0, 1fr); }
 }
 label { display: grid; gap: 0.25rem; }
-label:has(> input[type="checkbox"]) { display: flex; align-items: center; gap: 0.5rem; }
+.launch-input { display: grid; min-width: 0; gap: 4px; }
+.launch-input:has(> input[type="checkbox"]) { grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
 </style>

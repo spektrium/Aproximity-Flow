@@ -1,14 +1,16 @@
 import { expect, test, type Page } from '@playwright/test'
 
 export async function preference(page: Page, name: string) {
-  const button = page.getByRole('button', { name, exact: true })
-  if (!await button.isVisible()) {
-    await page.locator('.account-toggle').click()
-    await button.click()
+  const settings = page.locator('.account-toggle')
+  const panel = page.locator('.account-panel')
+  if (await settings.isVisible()) {
+    await settings.click()
+    await panel.getByRole('button', { name, exact: true }).click()
     await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
     return
   }
-  await button.click()
+  await page.getByRole('button', { name, exact: true }).click()
 }
 
 export async function screenshot(page: Page, name: string) {

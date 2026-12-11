@@ -124,9 +124,8 @@ func (s *SSH) Execute(ctx context.Context, req Exec) (Result, error) {
 	if req.Dir != "" || len(req.Env) > 0 || s.Workdir != "" || len(s.Env) > 0 {
 		command = remotePrefix(s, req) + command
 	}
-	var stdout, stderr OutputBuffer
-	session.Stdout = &stdout
-	session.Stderr = &stderr
+	var output ProcessOutput
+	session.Stdout, session.Stderr = output.Writers(req)
 	if req.Stdin != nil {
 		session.Stdin = req.Stdin
 	}
@@ -135,9 +134,11 @@ func (s *SSH) Execute(ctx context.Context, req Exec) (Result, error) {
 	select {
 	case <-ctx.Done():
 		_ = session.Close()
-		return Result{Unknown: true}, ctx.Err()
+		result := output.Finish()
+		result.Unknown = true
+		return result, ctx.Err()
 	case err := <-done:
-		result := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
+		result := output.Finish()
 		if err == nil {
 			return result, nil
 		}

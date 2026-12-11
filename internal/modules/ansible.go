@@ -20,24 +20,25 @@ func missingAnsibleExecutable(bin string) error {
 }
 
 func ansibleInventory(ctx context.Context, call Call) (Result, error) {
-	ran, err := call.Context.Execute(ctx, runctx.Exec{
+	ran, err := call.execute(ctx, call.Context, runctx.Exec{
 		Argv: []string{"ansible-inventory", "-i", text(call.Inputs, "inventory"), "--list"},
 		Dir:  call.Workdir, Env: commandEnv(call, explicitInventoryEnv()),
-	})
+	}, false)
 	result, err := cliResult(call, ran, err)
+	diagnostics := ""
+	if call.ExecuteLogged == nil {
+		diagnostics = mask(string(ran.Stderr), call.Secrets)
+	}
+	result.Logs = diagnostics
 	if err != nil {
 		return result, err
 	}
 	summary, hosts, err := inventorySummary(ran.Stdout)
 	if err != nil {
-		result.Logs = mask(string(ran.Stderr), call.Secrets)
 		return result, fail("inventory", "inventory", "Ansible did not return valid inventory JSON.")
 	}
 	// Host variables and credentials stay out of the job log. Counts are enough.
-	result.Logs = summary
-	if stderr := mask(string(ran.Stderr), call.Secrets); stderr != "" {
-		result.Logs += stderr
-	}
+	result.Logs = summary + diagnostics
 	if hosts == 0 {
 		return result, fail("inventory", "no_hosts", "Ansible inventory contains no hosts. Check the inventory source and its configuration.")
 	}
@@ -101,11 +102,19 @@ func ansiblePlaybook(ctx context.Context, call Call, argv []string, env map[stri
 	if err := requirePlayHosts(ran.Stdout, text(call.Inputs, "require_hosts")); err != nil {
 		return probe, err
 	}
-	result, err := cli(ctx, call, argv, nil, env)
+	if _, configured := call.Env["PYTHONUNBUFFERED"]; !configured {
+		env["PYTHONUNBUFFERED"] = "1"
+	}
+	result, err := cliCaptured(ctx, call, argv, nil, env)
+	hint := ""
 	if err != nil {
-		if hint := ansibleSSHHint(result.Logs); hint != "" {
-			result.Logs += "\nFlow: " + hint + "\n"
-		}
+		hint = ansibleSSHHint(result.Logs)
+	}
+	if call.ExecuteLogged != nil {
+		result.Logs = ""
+	}
+	if hint != "" {
+		result.Logs += "\nFlow: " + hint + "\n"
 	}
 	return result, err
 }

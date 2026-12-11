@@ -334,11 +334,7 @@ func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.
 		shell = "sh"
 	}
 	timeout := time.Duration(step.StepTimeout) * time.Second
-	ran, err := run.ctx.Execute(ctx, runctx.Exec{Shell: shell, Script: "set -e\n" + step.Run, Dir: dir, Env: env, Timeout: timeout})
-	if run.plan.Log != nil {
-		_, _ = run.plan.Log.Write(ran.Stdout)
-		_, _ = run.plan.Log.Write(ran.Stderr)
-	}
+	ran, err := run.executeLogged(ctx, run.ctx, runctx.Exec{Shell: shell, Script: "set -e\n" + step.Run, Dir: dir, Env: env, Timeout: timeout}, true)
 	if ctx.Err() != nil {
 		status := "canceled"
 		if ran.Unknown {
@@ -375,6 +371,28 @@ func (run *planRun) shell(ctx context.Context, step compiler.Step, started time.
 	return "succeeded", ""
 }
 
+// Each pipe needs its own redactor: a write to stderr can arrive between
+// two fragments of a credential printed to stdout. The runner also masks
+// the merged stream before it reaches the spool.
+func (run *planRun) executeLogged(ctx context.Context, execution runctx.Context, req runctx.Exec, showStdout bool) (runctx.Result, error) {
+	if run.plan.Log == nil {
+		return execution.Execute(ctx, req)
+	}
+	stderr := variables.NewRedactor(run.plan.Log, run.plan.CredentialMasks)
+	req.Stderr = stderr
+	var stdout *variables.Redactor
+	if showStdout {
+		stdout = variables.NewRedactor(run.plan.Log, run.plan.CredentialMasks)
+		req.Stdout = stdout
+	}
+	result, err := execution.Execute(ctx, req)
+	if stdout != nil {
+		_ = stdout.Flush()
+	}
+	_ = stderr.Flush()
+	return result, err
+}
+
 func (run *planRun) module(ctx context.Context, step compiler.Step, started time.Time) (string, string) {
 	module, ok := modules.Find(step.Uses)
 	if !ok && strings.HasPrefix(step.Uses, "ext.") {
@@ -403,6 +421,9 @@ func (run *planRun) module(ctx context.Context, step compiler.Step, started time
 		Module: module, Inputs: inputs, Secrets: secrets, SecretPaths: run.plan.SecretPaths, Env: env,
 		Workdir: firstText(step.Workdir, run.plan.Workdir), Context: run.ctx, Plugins: run.plan.Plugins, Files: run.plan.Files,
 		SummarizePlan: run.plan.SummarizePlan, ApprovedPlan: run.plan.ApprovedPlan,
+	}
+	if run.plan.Log != nil {
+		call.ExecuteLogged = run.executeLogged
 	}
 	timeout := time.Duration(step.StepTimeout) * time.Second
 	moduleCtx := ctx

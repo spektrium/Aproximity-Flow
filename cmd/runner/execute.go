@@ -682,30 +682,17 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		if recovering {
 			plan = nil
 		}
-		if err := finishPlan(ctx, runCtx, docker, owner, plan, path, rec, file); err != nil {
+		if err := finishPlan(ctx, runCtx, p, docker, owner, plan, path, rec, file); err != nil {
 			return err
 		}
 		dockerLogs = nil
 	}
 	captureCtx, stopCapture := context.WithCancel(ctx)
 	defer stopCapture()
-	uploadCtx, stopUpload := context.WithCancel(ctx)
-	uploadDone := make(chan error, 1)
-	go func() {
-		for rec.LogFormat != 0 && uploadCtx.Err() == nil {
-			err := retryProtocol(uploadCtx, func(ctx context.Context) error { return uploadLogs(ctx, p, file, rec, path, false) })
-			if err != nil && uploadCtx.Err() == nil {
-				uploadDone <- err
-				return
-			}
-			_ = waitContext(uploadCtx, 150*time.Millisecond)
-		}
-		uploadDone <- nil
-	}()
+	stopUpload := startLogUploader(ctx, p, file, rec, path)
 	masks := grantMasks(grant)
 	container, cause, observeErr := waitContainer(captureCtx, runCtx, docker, owner, dockerLogs, rec.Deadline, stopFile(path, rec.Attempt), stderr, masks)
-	stopUpload()
-	uploadErr := <-uploadDone
+	uploadErr := stopUpload()
 	if observeErr != nil {
 		return observeErr
 	}
@@ -814,9 +801,9 @@ func stopFile(path string, attempt uuid.UUID) string {
 	return filepath.Join(filepath.Dir(path), attempt.String()+".stop")
 }
 
-func finishPlan(parent, leased context.Context, docker executor.Docker, owner executor.Ownership, grant *engine.Grant, path string, rec *execution, file *spool) error {
+func finishPlan(parent, leased context.Context, p *protocol, docker executor.Docker, owner executor.Ownership, grant *engine.Grant, path string, rec *execution, file *spool) error {
 	if rec.PlanResult == "" {
-		rec.PlanResult = "unknown"
+		result := "unknown"
 		if version3Plan(grant, rec) {
 			planCtx, stopPlan := context.WithDeadline(leased, rec.Deadline)
 			finalCtx, stopFinal := context.WithCancel(parent)
@@ -831,6 +818,7 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 			for name := range grant.SecretFiles {
 				secretPaths[name] = executor.ProjectSecretPath(name)
 			}
+			stopUpload := startLogUploader(leased, p, file, rec, path)
 			report := executor.RunPlan(planCtx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
 				Steps: grant.Steps, JobOutputDecls: grant.JobOutputDecls, NeedsOutputs: grant.NeedsOutputs, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell, Workdir: grant.Workdir,
 				SummarizePlan: grant.PlanProducer, ApprovedPlan: grant.ApprovedPlanReport,
@@ -844,23 +832,28 @@ func finishPlan(parent, leased context.Context, docker executor.Docker, owner ex
 			if report.Error != "" {
 				fmt.Fprintln(log, report.Error)
 			}
-			if err := log.Flush(); err != nil {
+			flushErr := log.Flush()
+			// Join before writing result fields to the execution journal. Its pending
+			// chunk may already have reached the server and is replayed on final upload.
+			_ = stopUpload()
+			if err := flushErr; err != nil {
 				return err
 			}
 			if sink.err != nil {
 				return sink.err
 			}
-			rec.PlanResult = report.Status
+			result = report.Status
 			rec.JobOutputs = report.JobOutputs
 			for _, step := range report.Records {
 				if evidence := step.Outputs[modules.PlanEvidenceOutput]; evidence != "" {
 					rec.PlanEvidence = evidence
 				}
 			}
-			if timedOut && rec.PlanResult == "canceled" {
-				rec.PlanResult = "failed"
+			if timedOut && result == "canceled" {
+				result = "failed"
 			}
 		}
+		rec.PlanResult = result
 		if err := rec.save(path); err != nil {
 			return err
 		}

@@ -32,9 +32,10 @@ func (s *Store) now() time.Time {
 
 // Chunk is one acknowledged piece of an attempt log.
 type Chunk struct {
-	Sequence int64  `json:"sequence"`
-	Offset   int64  `json:"offset"`
-	Text     string `json:"text"`
+	Sequence   int64     `json:"sequence"`
+	Offset     int64     `json:"offset"`
+	Text       string    `json:"text"`
+	ReceivedAt time.Time `json:"received_at"`
 }
 
 // Gap is a missing sequence range, exclusive of the stored neighbours.
@@ -159,7 +160,7 @@ func (s *Store) Read(ctx context.Context, actor, attemptID uuid.UUID, after int6
 		limit = PageSize
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT sequence, byte_offset, payload FROM log_chunks
+		SELECT sequence, byte_offset, payload, created_at FROM log_chunks
 		WHERE attempt_id = $1 AND sequence > $2
 		ORDER BY sequence LIMIT $3`, attemptID, after, limit)
 	if err != nil {
@@ -168,10 +169,11 @@ func (s *Store) Read(ctx context.Context, actor, attemptID uuid.UUID, after int6
 	type rawChunk struct {
 		sequence, offset int64
 		payload          []byte
+		receivedAt       time.Time
 	}
 	chunks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (rawChunk, error) {
 		var chunk rawChunk
-		err := row.Scan(&chunk.sequence, &chunk.offset, &chunk.payload)
+		err := row.Scan(&chunk.sequence, &chunk.offset, &chunk.payload, &chunk.receivedAt)
 		return chunk, err
 	})
 	if err != nil {
@@ -190,7 +192,7 @@ func (s *Store) Read(ctx context.Context, actor, attemptID uuid.UUID, after int6
 				return Page{}, err
 			}
 		}
-		page.Chunks = append(page.Chunks, Chunk{Sequence: chunk.sequence, Offset: chunk.offset, Text: string(sanitize(payload))})
+		page.Chunks = append(page.Chunks, Chunk{Sequence: chunk.sequence, Offset: chunk.offset, Text: string(sanitize(payload)), ReceivedAt: chunk.receivedAt.UTC()})
 		previous = chunk.sequence
 		page.Next = chunk.sequence
 	}

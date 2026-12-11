@@ -244,7 +244,7 @@ test('manages variables and protected secrets through the drawer', async ({ page
 })
 
 test('keeps production pages within the viewport in English and Russian', async ({ page }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   await page.addInitScript(() => {
     localStorage.setItem('aflow.locale', localStorage.getItem('aflow.locale') ?? 'en')
     localStorage.setItem('aflow.theme', localStorage.getItem('aflow.theme') ?? 'light')
@@ -259,7 +259,7 @@ test('keeps production pages within the viewport in English and Russian', async 
     '/artifacts', `/pipelines?project=${project.id}`, `${projectPath}/settings`,
     `${projectPath}/pipelines/variables`, `${projectPath}/pipelines/secrets`,
   ]
-  for (const [locale, theme] of [['en', 'light'], ['ru', 'dark']] as const) {
+  for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['ru', 'light'], ['ru', 'dark']] as const) {
     await page.evaluate(([language, color]) => {
       localStorage.setItem('aflow.locale', language)
       localStorage.setItem('aflow.theme', color)

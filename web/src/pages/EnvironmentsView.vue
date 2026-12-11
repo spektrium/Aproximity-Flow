@@ -11,10 +11,12 @@ import {
 import { apiCode, canManage, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
+import { useToasts } from '../stores/toasts'
 
 const { t } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
+const toasts = useToasts()
 const { csrf } = storeToRefs(session)
 const projects = ref<Project[]>([])
 const projectID = ref('')
@@ -98,6 +100,7 @@ async function create() {
     })
     if (result.status !== 201) error.value = errorText(apiCode(result.body) || 'unknown')
     else {
+      toasts.push('success', t('redesign.actionDone'))
       name.value = ''
       description.value = ''
       url.value = ''
@@ -118,6 +121,7 @@ async function archive(id: string) {
   try {
     const result = await archiveEnvironment(csrf.value, id)
     if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
+    else toasts.push('success', t('redesign.actionDone'))
     await refresh()
   } catch {
     error.value = errorText('network')
@@ -133,6 +137,7 @@ async function decide(id: string, decision: 'approve' | 'reject') {
   try {
     const result = await decideApproval(csrf.value, id, decision, comment.value)
     if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
+    else toasts.push('success', t('redesign.actionDone'))
     comment.value = ''
     await refresh()
   } catch {
@@ -149,6 +154,7 @@ async function unlock(id: string) {
   try {
     const result = await releaseLock(csrf.value, id)
     if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
+    else toasts.push('success', t('redesign.actionDone'))
     await refresh()
   } catch {
     error.value = errorText('network')
@@ -164,6 +170,7 @@ async function rollback(deploymentID: string) {
   try {
     const result = await rollbackDeployment(csrf.value, selected.value, deploymentID)
     if (result.status !== 202) error.value = errorText(apiCode(result.body) || 'unknown')
+    else toasts.push('success', t('engine.banner.created'))
     await refresh()
   } catch {
     error.value = errorText('network')

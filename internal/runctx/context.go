@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"sync"
 	"time"
 )
 
@@ -36,7 +37,47 @@ type Exec struct {
 	Env     map[string]string
 	Stdin   io.Reader
 	Timeout time.Duration
+	Stdout  io.Writer
+	Stderr  io.Writer
 }
+
+// ProcessOutput serializes diagnostics from the two process pipes and
+// retains bounded copies for callers that parse command results.
+type ProcessOutput struct {
+	mu             sync.Mutex
+	stdout, stderr OutputBuffer
+	closed         bool
+}
+
+func (p *ProcessOutput) Writers(req Exec) (io.Writer, io.Writer) {
+	return p.writer(&p.stdout, req.Stdout), p.writer(&p.stderr, req.Stderr)
+}
+
+func (p *ProcessOutput) writer(buffer *OutputBuffer, live io.Writer) io.Writer {
+	return outputWriter(func(data []byte) (int, error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.closed {
+			return len(data), nil
+		}
+		_, _ = buffer.Write(data)
+		if live != nil {
+			return live.Write(data)
+		}
+		return len(data), nil
+	})
+}
+
+func (p *ProcessOutput) Finish() Result {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.closed = true
+	return Result{Stdout: p.stdout.Bytes(), Stderr: p.stderr.Bytes()}
+}
+
+type outputWriter func([]byte) (int, error)
+
+func (w outputWriter) Write(data []byte) (int, error) { return w(data) }
 
 // Result is the process outcome. Unknown means the process may have started
 // and this context did not observe an exit code.

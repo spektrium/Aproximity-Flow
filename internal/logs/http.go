@@ -146,6 +146,10 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		if time.Now().After(deadline) || r.Context().Err() != nil {
 			return
 		}
+		// Drain persisted history immediately for a client resuming far behind.
+		if len(page.Chunks) == PageSize {
+			continue
+		}
 		timer := time.NewTimer(400 * time.Millisecond)
 		select {
 		case <-r.Context().Done():

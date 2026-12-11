@@ -1,7 +1,6 @@
 package runctx
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -53,11 +52,10 @@ func (l *Local) Execute(ctx context.Context, req Exec) (Result, error) {
 	cmd.Env = l.merged(req.Env)
 	cmd.Stdin = req.Stdin
 	cmd.WaitDelay = 2 * time.Second
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	var output ProcessOutput
+	cmd.Stdout, cmd.Stderr = output.Writers(req)
 	err := cmd.Run()
-	result := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
+	result := output.Finish()
 	if err == nil {
 		return result, nil
 	}

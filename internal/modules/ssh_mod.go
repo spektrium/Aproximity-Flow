@@ -57,8 +57,11 @@ func sshExec(ctx context.Context, call Call) (Result, error) {
 	}
 	defer client.Cleanup(context.Background())
 	client.Workdir = text(call.Inputs, "workdir")
-	ran, err := client.Execute(ctx, runctx.Exec{Shell: "sh", Script: text(call.Inputs, "command"), Env: call.Env, Dir: call.Workdir})
+	ran, err := call.execute(ctx, client, runctx.Exec{Shell: "sh", Script: text(call.Inputs, "command"), Env: call.Env, Dir: call.Workdir}, true)
 	result := Result{ExitCode: ran.ExitCode, Unknown: ran.Unknown, Logs: string(ran.Stdout) + string(ran.Stderr), Outputs: map[string]string{"exit_code": strconv.Itoa(ran.ExitCode)}}
+	if call.ExecuteLogged != nil {
+		result.Logs = ""
+	}
 	if ran.Unknown {
 		return result, fail("command", "unknown", "The remote command has no confirmed exit code. It was not retried.")
 	}
