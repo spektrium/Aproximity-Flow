@@ -2,6 +2,14 @@
 
 Сервер требует схему PostgreSQL 29. Типизированная выдача credentials требует протокол раннера 2. Для задач с Managed State нужен Module ABI 2. Приватная передача файлов, подтверждённые планы и команды Project Storage требуют Module ABI 3. [Развёртывание](docs/deployment.md) · [Обновление](docs/upgrades/server.md)
 
+## Стабилизация 0.3.2
+
+- Предпросмотр отражает схемы 0.3.2. Архив портала 0.3.1 собирается из проверенного снимка с контрактами тега. CI проверяет `/0.3.1/`, `/stable/` и `/preview/`.
+- Обязательная shell-ошибка останавливает шаг и его зависимые задачи. `finally` сохраняет первичную причину в журнале. Ручной запуск и Retry проверяют собственное право deploy у оператора. Архитектура PostgreSQL-очереди и согласование инфраструктурного плана сохраняются.
+- Проверены пустой inventory и отсутствие целей Ansible, локальные plays, SSH с правильным, неизвестным и изменившимся host key, недостающие CLI, а также запись в workspace без checkout от непривилегированного пользователя. Файловые секреты принимают UTF-8-файлы в интерфейсе. В журнале сохраняется общий поток попытки.
+- Локально прошли Go test, vet и race, frontend typecheck, lint, Vitest, production build, Playwright, MkDocs strict, Markdownlint, Gitleaks и smoke портала. Проверены PostgreSQL 18 со схемой 29, OpenTofu и Terraform с согласованным планом, локальное хранилище и S3 через TLS на тестовом endpoint Moto.
+- Для дальнейшей приёмки нужны домашний Ansible inventory и реальные execution images. Сохраняются схема 29, протокол раннера 2 и Module ABI 3. [Обновление сервера](docs/upgrades/server.md) · [Рецепт Ansible](docs/portal/recipes.md#ansible)
+
 ## Unified Storage — 0.3.2
 
 - [PR #18](https://github.com/spektrium/Aproximity-Flow/pull/18) содержит управляемый state, приватную передачу между заданиями, подтверждение неизменяемого плана Terraform/OpenTofu и версионируемые файлы проекта. Local работает по умолчанию. Настроенный S3 обрабатывает запросы через сервер.

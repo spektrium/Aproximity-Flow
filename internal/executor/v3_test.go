@@ -282,3 +282,45 @@ func TestRuntimeConditionDistinguishesFalseAndMissingOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanShellFailurePolicies(t *testing.T) {
+	tests := []struct {
+		name, shell, script string
+		allowed             bool
+		exit                int
+	}{
+		{name: "required compound step", shell: "sh", script: "(exit 23)\necho masked", exit: 23},
+		{name: "expected failure", shell: "sh", script: "false || echo handled\nif false; then exit 90; fi"},
+		{name: "unset allowed by default", shell: "sh", script: "printf '%s' \"$AFLOW_TEST_MISSING\""},
+		{name: "explicit nounset", shell: "sh", script: "set -u\nprintf '%s' \"$AFLOW_TEST_MISSING\"", exit: 2},
+		{name: "explicit pipefail", shell: "bash", script: "set -o pipefail\nfalse | true\necho masked", exit: 1},
+		{name: "explicit opt out", shell: "sh", script: "set +e\nfalse\ntrue"},
+		{name: "allowed step failure", shell: "sh", script: "(exit 17)\necho masked", allowed: true, exit: 17},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			local := &runctx.Local{Root: t.TempDir(), Secret: t.TempDir()}
+			steps := []compiler.Step{
+				{ExecutionID: "hook", Phase: "before", Run: tc.script, ContinueOnError: tc.allowed},
+				{ExecutionID: "main", Run: "touch entered"},
+				{ExecutionID: "cleanup", Phase: "finally", Run: "touch cleaned\nexit 41"},
+			}
+			report := RunPlan(t.Context(), local, Plan{Steps: steps, Shell: tc.shell})
+			if report.Status != "failed" || report.Records[0].ExitCode != tc.exit {
+				t.Fatalf("unexpected report: %+v", report)
+			}
+			_, err := os.Stat(filepath.Join(local.Root, "entered"))
+			if want := tc.exit == 0 || tc.allowed; (err == nil) != want {
+				t.Fatalf("main presence: %v, want %v", err, want)
+			}
+			if _, err := os.Stat(filepath.Join(local.Root, "cleaned")); err != nil {
+				t.Fatal(err)
+			}
+			if tc.exit != 0 && !tc.allowed {
+				if !strings.HasPrefix(report.Error, "the command failed (exit ") || !strings.Contains(report.Error, "finally also failed") {
+					t.Fatalf("cleanup masked the initial failure: %s", report.Error)
+				}
+			}
+		})
+	}
+}

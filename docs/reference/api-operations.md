@@ -15,6 +15,8 @@
 | `GET /api/v1/auth/sessions` | `listSessions` | List the caller's sessions | 200 |
 | `POST /api/v1/auth/sessions/{id}/revoke` | `revokeSession` | — | 204 |
 | `GET /api/v1/features` | `listFeatures` | List capabilities in this build | 200, 500 |
+| `POST /api/v1/jobs/{id}/play` | `playManualJob` | Start a manual job after its prerequisite gates | 204, 401, 403, 404, 409 |
+| `GET /api/v1/jobs/{id}/private-data` | `listPrivateJobData` | List private job data metadata | 200, 403, 404 |
 | `POST /api/v1/jobs/{id}/retry` | `retryJob` | Queue a new attempt of an existing finished job | 204, 403, 404, 409 |
 | `GET /api/v1/openapi.yaml` | `getOpenAPI` | OpenAPI document | 200 |
 | `GET /api/v1/organizations` | `listOrganizations` | Organizations visible to the caller | 200 |
@@ -45,6 +47,26 @@
 | `POST /api/v1/projects/{id}/pipelines` | `createPipelineRun` | Queue the latest snapshot, or a version 2 plan specialized with inputs | 200, 201, 400 |
 | `GET /api/v1/projects/{id}/protected-refs` | `getProtectedRefs` | Read the protected ref policy for the project's linked repository | 200, 404 |
 | `PUT /api/v1/projects/{id}/protected-refs` | `setProtectedRefs` | Replace the protected ref policy | 200, 400, 403, 404 |
+| `GET /api/v1/projects/{project}/storage` | `listProjectStorage` | — | 200 |
+| `POST /api/v1/projects/{project}/storage` | `createProjectStorageObject` | — | 201 |
+| `DELETE /api/v1/projects/{project}/storage/{id}` | `deleteProjectStorageObject` | — | 200, 409 |
+| `GET /api/v1/projects/{project}/storage/{id}/data` | `downloadProjectStorageVersion` | — | 200 |
+| `PUT /api/v1/projects/{project}/storage/{id}/data` | `publishProjectStorageVersion` | — | 201, 409 |
+| `POST /api/v1/projects/{project}/storage/{id}/restore` | `restoreProjectStorageVersion` | — | 200, 409 |
+| `GET /api/v1/projects/{project}/storage/{id}/versions` | `listProjectStorageVersions` | — | 200 |
+| `GET /api/v1/projects/{project}/terraform/state` | `listInfrastructureStates` | — | 200, default |
+| `POST /api/v1/projects/{project}/terraform/state` | `createInfrastructureState` | — | 201, default |
+| `GET /api/v1/projects/{project}/terraform/state/{name}` | `getHTTPState` | — | 200, default |
+| `POST /api/v1/projects/{project}/terraform/state/{name}` | `updateHTTPState` | — | 200, default |
+| `DELETE /api/v1/projects/{project}/terraform/state/{name}` | `deleteHTTPState` | — | 200, default |
+| `POST /api/v1/projects/{project}/terraform/state/{name}/archive` | `archiveInfrastructureState` | — | 204, 423 |
+| `POST /api/v1/projects/{project}/terraform/state/{name}/credentials` | `issueStateCredential` | — | 201, default |
+| `DELETE /api/v1/projects/{project}/terraform/state/{name}/credentials/{credential}` | `revokeStateCredential` | — | 204, default |
+| `POST /api/v1/projects/{project}/terraform/state/{name}/force-unlock` | `forceUnlockState` | — | 204, default |
+| `POST /api/v1/projects/{project}/terraform/state/{name}/lock` | `lockHTTPState` | — | 200, default |
+| `DELETE /api/v1/projects/{project}/terraform/state/{name}/lock` | `unlockHTTPState` | — | 200, default |
+| `POST /api/v1/projects/{project}/terraform/state/{name}/restore` | `restoreStateVersion` | — | 204, default |
+| `GET /api/v1/projects/{project}/terraform/state/{name}/versions` | `listStateVersions` | — | 200, default |
 | `GET /api/v1/runners/{id}` | `getRunner` | Read a runner in a visible organization | 200, 404 |
 | `DELETE /api/v1/runners/{id}` | `archiveRunner` | Remove a revoked runner from management and retain its attempt history | 204, 403, 409 |
 | `GET /api/v1/users` | `listUsers` | List users | 200, 403 |
@@ -57,7 +79,7 @@
 | `GET /environments/{id}/deployments` | `listDeployments` | Deployment history | 200 |
 | `POST /environments/{id}/rollback` | `rollbackDeployment` | Start a new deployment from a recorded one | 202 |
 | `GET /healthz` | `getLiveness` | Process liveness | 200, 503 |
-| `GET /instance/storage` | `getArtifactStorage` | Active artifact backend | 200 |
+| `GET /instance/storage` | `getArtifactStorage` | Active storage backend and usage by class | 200 |
 | `POST /instance/storage/migrate` | `migrateArtifactStorage` | Copy local artifacts to S3 | 200 |
 | `GET /instance/trust` | `getTrustBundle` | Instance trust bundle | 200 |
 | `GET /jobs/{id}/context` | `getJobContext` | Environment, approval, network, and service context for a job | 200 |

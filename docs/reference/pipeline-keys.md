@@ -276,6 +276,11 @@
 | `jobs.*.after[].with` | object | нет | — | — |
 | `jobs.*.after[].workdir` | string | нет | — | — |
 | `jobs.*.allow_failure` | boolean | нет | — | — |
+| `jobs.*.approval` | object | нет | — | — |
+| `jobs.*.approval.plan` | object | да | — | — |
+| `jobs.*.approval.plan.from` | string | да | — | — |
+| `jobs.*.approval.plan.name` | string | да | — | — |
+| `jobs.*.approval.required` | по контексту | нет | — | const `true` |
 | `jobs.*.artifacts` | object | нет | — | — |
 | `jobs.*.artifacts.paths` | array | да | — | minItems `1`, maxItems `20` |
 | `jobs.*.before` | array / object | нет | — | — |
@@ -321,6 +326,16 @@
 | `jobs.*.changes.include` | array | нет | — | maxItems `64` |
 | `jobs.*.changes.include` | по контексту | да | — | minItems `1` |
 | `jobs.*.concurrency` | string / object | нет | — | — |
+| `jobs.*.data` | object | нет | — | — |
+| `jobs.*.data.consume` | array | нет | — | minItems `1`, maxItems `8` |
+| `jobs.*.data.consume[].from` | string | да | — | — |
+| `jobs.*.data.consume[].name` | string | да | — | — |
+| `jobs.*.data.consume[].path` | string | да | — | — |
+| `jobs.*.data.consume[].required` | boolean | нет | `true` | — |
+| `jobs.*.data.publish` | array | нет | — | minItems `1`, maxItems `8` |
+| `jobs.*.data.publish[].name` | string | да | — | — |
+| `jobs.*.data.publish[].path` | string | да | — | — |
+| `jobs.*.data.publish[].sensitive` | по контексту | нет | — | const `true` |
 | `jobs.*.description` | string | нет | — | — |
 | `jobs.*.dotenv` | array | нет | — | — |
 | `jobs.*.env` | object | нет | — | — |
@@ -381,6 +396,8 @@
 | `jobs.*.services` | array | нет | — | minItems `1`, maxItems `8` |
 | `jobs.*.shell` | по контексту | нет | — | enum `["sh", "bash"]` |
 | `jobs.*.stage` | string | нет | — | — |
+| `jobs.*.state` | object | нет | — | — |
+| `jobs.*.state.name` | string | да | — | pattern `"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$"` |
 | `jobs.*.steps` | array | да | — | minItems `1`, maxItems `64` |
 | `jobs.*.steps[].continue_on_error` | boolean | нет | — | — |
 | `jobs.*.steps[].env` | object | нет | — | — |
@@ -402,6 +419,14 @@
 | `jobs.*.steps[].uses` | string | нет | — | — |
 | `jobs.*.steps[].with` | object | нет | — | — |
 | `jobs.*.steps[].workdir` | string | нет | — | — |
+| `jobs.*.storage` | object | нет | — | — |
+| `jobs.*.storage.consume` | array | нет | — | minItems `1`, maxItems `8` |
+| `jobs.*.storage.consume[].name` | string | да | — | — |
+| `jobs.*.storage.consume[].path` | string | да | — | — |
+| `jobs.*.storage.consume[].version` | string | нет | — | — |
+| `jobs.*.storage.publish` | array | нет | — | minItems `1`, maxItems `8` |
+| `jobs.*.storage.publish[].name` | string | да | — | — |
+| `jobs.*.storage.publish[].path` | string | да | — | — |
 | `jobs.*.timeout` | string / integer | нет | — | — |
 | `jobs.*.workdir` | string | нет | — | — |
 | `name` | string | нет | — | — |

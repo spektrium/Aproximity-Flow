@@ -17,6 +17,8 @@ import (
 
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/executor"
+	"aproximity.dev/flow/internal/modules"
+	"aproximity.dev/flow/internal/runctx"
 )
 
 func TestAnsibleFileSecretAndKnownHost(t *testing.T) {
@@ -24,7 +26,7 @@ func TestAnsibleFileSecretAndKnownHost(t *testing.T) {
 	if image == "" {
 		t.Skip("set AFLOW_TEST_ANSIBLE_IMAGE to the image from tests/integration/testdata/ansible")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	keyPath := filepath.Join(t.TempDir(), "laboratory")
 	if out, err := exec.CommandContext(ctx, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", keyPath).CombinedOutput(); err != nil {
@@ -147,11 +149,82 @@ jobs:
 		t.Fatalf("Ansible did not converge: %s", output.String())
 	}
 
+	for path, content := range map[string]string{
+		"empty.ini":   "# no hosts\n",
+		"invalid.yml": "all: [invalid\n",
+		"empty-dynamic": `#!/bin/sh
+printf '%s
+' '{"all":{"hosts":[]}}'
+`,
+		"localhost.yml": "- hosts: localhost\n  connection: local\n  gather_facts: false\n  tasks:\n    - ansible.builtin.debug: {msg: localhost-worked}\n",
+		"unmatched.yml": "- hosts: nonexisting\n  gather_facts: false\n  tasks: []\n",
+		"mixed.yml":     "- hosts: nonexisting\n  gather_facts: false\n  tasks: []\n- hosts: localhost\n  connection: local\n  gather_facts: false\n  tasks:\n    - ansible.builtin.debug: {msg: localhost-worked}\n",
+	} {
+		if err := docker.WriteFile(ctx, owner, path, []byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chmod, err := container.Execute(ctx, runctx.Exec{Argv: []string{"chmod", "+x", "empty-dynamic"}})
+	if err != nil || chmod.ExitCode != 0 {
+		t.Fatalf("make inventory executable: %v %s", err, chmod.Stderr)
+	}
+
+	for _, tc := range []struct {
+		name, tool string
+		inputs     map[string]any
+		want       string
+	}{
+		{"missing inventory", "inventory", map[string]any{"inventory": "absent.ini"}, "failed to parse inventory source"},
+		{"empty inventory", "inventory", map[string]any{"inventory": "empty.ini"}, "inventory contains no hosts"},
+		{"invalid inventory", "inventory", map[string]any{"inventory": "invalid.yml"}, "failed to parse inventory source"},
+		{"empty dynamic inventory", "inventory", map[string]any{"inventory": "empty-dynamic"}, "inventory contains no hosts"},
+		{"unmatched group", "playbook", map[string]any{"playbook": "unmatched.yml", "inventory": "inventory.ini"}, "playbook matched no hosts"},
+		{"limit excludes all targets", "playbook", map[string]any{"playbook": "site.yml", "inventory": "inventory.ini", "limit": "!all"}, "no hosts to target"},
+		{"localhost", "playbook", map[string]any{"playbook": "localhost.yml"}, ""},
+		{"localhost with another empty play", "playbook", map[string]any{"playbook": "mixed.yml"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			module, _ := modules.Find("ansible." + tc.tool)
+			tc.inputs["forks"] = 5
+			result, err := modules.Execute(ctx, modules.Call{Context: container, Module: module, Inputs: tc.inputs})
+			if tc.want == "" {
+				if err != nil || !strings.Contains(result.Logs, "localhost-worked") {
+					t.Fatalf("localhost play failed: %v\n%s", err, result.Logs)
+				}
+			} else if err == nil || !strings.Contains(err.Error()+result.Logs, tc.want) {
+				t.Fatalf("expected %q in failure, got %v\n%s", tc.want, err, result.Logs)
+			}
+		})
+	}
+
 	output.Reset()
 	env["ANSIBLE_SSH_COMMON_ARGS"] += " -o HostKeyAlias=unexpected-host"
 	plan.Steps = plan.Steps[len(plan.Steps)-1:]
 	report = executor.RunPlan(ctx, container, plan)
 	if report.Status != "failed" || !strings.Contains(output.String(), "Host key verification failed") {
 		t.Fatalf("Ansible accepted an unknown SSH host: %s\n%s", report.Status, output.String())
+	}
+	output.Reset()
+	env["ANSIBLE_SSH_COMMON_ARGS"] = "-o UserKnownHostsFile=/workspace/known_hosts -o StrictHostKeyChecking=yes"
+	mismatched := append([]byte("[laboratory]:2222 "), publicKey...)
+	if err := docker.WriteFile(ctx, owner, "known_hosts", mismatched); err != nil {
+		t.Fatal(err)
+	}
+	report = executor.RunPlan(ctx, container, plan)
+	if report.Status != "failed" || !strings.Contains(output.String(), "REMOTE HOST IDENTIFICATION HAS CHANGED") ||
+		!strings.Contains(output.String(), "Verify the new fingerprint through a trusted channel") {
+		t.Fatalf("Ansible host key mismatch was not explained: %s\n%s", report.Status, output.String())
+	}
+	if strings.Contains(output.String(), strings.TrimSpace(string(privateKey))) {
+		t.Fatal("Ansible output exposed the disposable file secret")
+	}
+	renamed, err := container.Execute(ctx, runctx.Exec{Argv: []string{"mv", "/usr/bin/ssh", "/usr/bin/ssh.fixture"}})
+	if err != nil || renamed.ExitCode != 0 {
+		t.Fatalf("remove SSH from the disposable image: %v %s", err, renamed.Stderr)
+	}
+	output.Reset()
+	report = executor.RunPlan(ctx, container, plan)
+	if report.Status != "failed" || !strings.Contains(output.String(), "Use an execution image containing OpenSSH client") {
+		t.Fatalf("missing SSH client was not explained: %s\n%s", report.Status, output.String())
 	}
 }

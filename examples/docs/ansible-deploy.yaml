@@ -1,0 +1,48 @@
+version: 3
+name: Ansible deployment
+on:
+  manual: true
+defaults:
+  image: registry.example.com/flow/ansible:2.18
+  env:
+    ANSIBLE_HOST_KEY_CHECKING: "True"
+    ANSIBLE_SSH_COMMON_ARGS: "-o UserKnownHostsFile=/aflow-secrets/data/ANSIBLE_KNOWN_HOSTS -o StrictHostKeyChecking=yes"
+jobs:
+  validate:
+    secrets: []
+    steps:
+      - uses: ansible.inventory@1
+        with:
+          inventory: inventory.ini
+      - run: ansible-playbook -i inventory.ini site.yml --syntax-check
+  check:
+    needs: [validate]
+    secrets: [ANSIBLE_SSH_PRIVATE_KEY, ANSIBLE_KNOWN_HOSTS]
+    steps:
+      - run: ansible app -i inventory.ini --private-key "$ANSIBLE_SSH_PRIVATE_KEY" -m ansible.builtin.ping
+      - uses: ansible.playbook@1
+        with:
+          inventory: inventory.ini
+          playbook: site.yml
+          limit: app
+          check: true
+          private_key: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}
+  deploy:
+    needs: [check]
+    manual: true
+    environment: ansible-lab
+    secrets: [ANSIBLE_KNOWN_HOSTS]
+    steps:
+      - uses: ansible.playbook@1
+        with:
+          inventory: inventory.ini
+          playbook: site.yml
+          limit: app
+          private_key: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}
+  verify:
+    needs: [deploy]
+    secrets: [ANSIBLE_SSH_PRIVATE_KEY, ANSIBLE_KNOWN_HOSTS]
+    steps:
+      - run: >-
+          ansible app -i inventory.ini --private-key "$ANSIBLE_SSH_PRIVATE_KEY"
+          -m ansible.builtin.command -a 'test -f /tmp/flow-deployment-ready'

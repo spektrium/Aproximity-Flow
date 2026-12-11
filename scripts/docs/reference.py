@@ -83,6 +83,10 @@ def pipeline(repo):
 
 SERVER_NOTES = {
     "HTTP_ADDR": "Адрес прослушивания HTTP",
+    "CACHE_RETENTION": "Срок жизни записей кеша",
+    "PRIVATE_DATA_RETENTION": "Срок хранения закрытых данных задания",
+    "PROJECT_STORAGE_RETENTION": "Срок хранения прежних версий объектов проекта",
+    "STATE_HISTORY_RETENTION": "Срок хранения истории управляемого состояния Terraform/OpenTofu",
     "ARTIFACT_DIR": "Постоянный локальный каталог обычных артефактов и кеша",
     "ENV": "development или production. Влияет на требования TLS и защиту сессии",
     "LOG_LEVEL": "Уровень журнала процесса",
@@ -132,6 +136,8 @@ SERVER_NOTES = {
     "S3_ACCESS_KEY": "Серверный идентификатор ключа, обязателен для s3",
     "S3_SECRET_KEY": "Серверный секрет, обязателен для s3",
     "S3_ALLOW_HTTP": "Исключение из правила HTTPS",
+    "STATE_ENCRYPTION_KEY": "Base64 для 32 байт ключа шифрования state. Если не задан, используется ключ credentials",
+    "STATE_PREVIOUS_KEYS": "До 16 прежних ключей Base64 по 32 байта, через запятую. Используются для чтения ранее зашифрованных данных",
     "STORAGE_BACKEND": "local или s3",
     "WEB_DIR": "Путь к собранному интерфейсу",
     "MIGRATIONS_DIR": "Каталог внешних миграций, иначе встроенные",
@@ -157,28 +163,55 @@ RUNNER = {
 }
 
 
+def duration(expression):
+    parts = [part.strip() for part in expression.split("*")]
+    units = {"time.Second": "s", "time.Minute": "m", "time.Hour": "h"}
+    if parts[-1] not in units or not all(part.isdecimal() for part in parts[:-1]):
+        raise ValueError(f"Unknown Go duration default: {expression}")
+    value = 1
+    for part in parts[:-1]:
+        value *= int(part)
+    return f"{value}{units[parts[-1]]}"
+
+
 def environment(repo):
     source = (repo / "internal/platform/config/config.go").read_text()
     server = {}
-    pattern = r'\b(lookup\w*)\(env, "(AFLOW_[A-Z_]+)"(?:, ("[^"]*"|[^)\n]+))?\)'
+    pattern = r'\b(lookup\w*)\(env, "(AFLOW_[A-Z0-9_]+)"(?:, ("[^"]*"|[^)\n]+))?\)'
     for method, name, default in re.findall(pattern, source):
         kind = {"lookupBool": "Boolean", "lookupDuration": "Интервал Go", "lookupBytes": "Целое"}.get(method, "Строка")
-        default = default.replace("EnvDevelopment", "development").strip('"')
-        if method == "lookupBytes":
+        if method == "lookupDuration":
+            default = duration(default)
+        elif method == "lookupBytes":
             default = "0"
-        default = default.replace("*time.Second", "s").replace("*time.Minute", "m").replace("*time.Hour", "h")
-        default = {"14*24h": "336h"}.get(default, default)
+        else:
+            default = default.replace("EnvDevelopment", "development").strip('"')
         server[name] = (kind, default or "Не задан")
-    for name in re.findall(r'env\["(AFLOW_[A-Z_]+)"\]', source):
-        server.setdefault(name, ("Список CIDR" if name.endswith("PROXIES") else "Boolean", "Не задан"))
+    retention = re.search(
+        r'for _, policy := range \[\]struct \{[^}]+\}\{(.*?)\n\s*\} \{\s*'
+        r'if \*policy.target, err = lookupDuration\(env, policy.key, policy.period\)',
+        source, re.S,
+    )
+    if retention:
+        for name, default in re.findall(r'\{"(AFLOW_[A-Z0-9_]+)", ([^,]+), &cfg\.\w+\}', retention[1]):
+            server[name] = ("Интервал Go", duration(default))
+    for name in re.findall(r'env\["(AFLOW_[A-Z0-9_]+)"\]', source):
+        kind = {
+            "AFLOW_TRUSTED_PROXIES": "Список CIDR",
+            "AFLOW_STATE_PREVIOUS_KEYS": "Список Base64",
+        }.get(name, "Boolean")
+        server.setdefault(name, (kind, "Не задан"))
 
-    print_names = {name for name in re.findall(r'"(AFLOW_[A-Z_]+)"', source)}
+    print_names = {name for name in re.findall(r'"(AFLOW_[A-Z0-9_]+)"', source)}
     if not print_names <= server.keys():
         raise ValueError(f"Unknown Go config readers: {sorted(print_names - server.keys())}")
+    undocumented = {name.removeprefix("AFLOW_") for name in server} - SERVER_NOTES.keys()
+    if undocumented:
+        raise ValueError(f"Undocumented Go config readers: {sorted(undocumented)}")
     runner_files = [*sorted((repo / "cmd/runner").glob("*.go")), repo / "internal/executor/docker.go"]
     runner_names = {
         name.removeprefix("AFLOW_") for path in runner_files if not path.name.endswith("_test.go")
-        for name in re.findall(r'os\.(?:Getenv|LookupEnv)\("(AFLOW_[A-Z_]+)"\)', path.read_text())
+        for name in re.findall(r'os\.(?:Getenv|LookupEnv)\("(AFLOW_[A-Z0-9_]+)"\)', path.read_text())
     }
     if runner_names != RUNNER.keys():
         raise ValueError(f"Runner environment reference differs: {sorted(runner_names ^ RUNNER.keys())}")
@@ -186,7 +219,9 @@ def environment(repo):
         "# Переменные окружения", "",
         "Defaults сервера прочитаны из Go. Compose может задавать другие значения. "
         "Смотрите [шаблоны сервера](../../deploy/server/) и [раннера](../../deploy/runner/). "
-        "Для интервалов используйте значения Go duration, например `30s`.", "",
+        "Интервалы используют формат Go duration, например `30s` или `168h` (семь суток). "
+        "Единица `d` не поддерживается. Для сроков хранения отсутствие значения, пустая строка, "
+        "ноль и отрицательные интервалы оставляют стандартный срок.", "",
         "## Сервер", "", "| Переменная | Тип | По умолчанию | Назначение |", "|---|---|---|---|",
     ]
     for name, (kind, default) in sorted(server.items()):
@@ -199,8 +234,16 @@ def environment(repo):
     lines.extend(["", "[Файл конфигурации раннера](../runners/configuration.md)", ""])
     return "\n".join(lines)
 
+class UniqueKeyLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep=deep)
+        if len(mapping) != len(node.value):
+            raise ValueError(f"Duplicate YAML key at {node.start_mark}")
+        return mapping
+
+
 def api(repo):
-    contract = yaml.safe_load((repo / "schemas/openapi.yaml").read_text())
+    contract = yaml.load((repo / "schemas/openapi.yaml").read_text(), Loader=UniqueKeyLoader)
     lines = [
         "# Операции HTTP API", "",
         "Таблица сформирована из [OpenAPI](../../schemas/openapi.yaml). "

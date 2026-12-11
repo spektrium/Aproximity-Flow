@@ -32,6 +32,9 @@ func Execute(ctx context.Context, call Call) (Result, error) {
 	}
 	for _, bin := range call.Module.Executables {
 		if !call.Context.Has(ctx, bin) {
+			if call.Module.Namespace == "ansible" {
+				return Result{}, missingAnsibleExecutable(bin)
+			}
 			return Result{}, fail("uses", "executable", bin+" is not available in this execution context.")
 		}
 	}
@@ -138,6 +141,10 @@ func cli(ctx context.Context, call Call, argv []string, stdin []byte, env map[st
 		reader = bytes.NewReader(stdin)
 	}
 	ran, err := call.Context.Execute(ctx, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: commandEnv(call, env), Stdin: reader})
+	return cliResult(call, ran, err)
+}
+
+func cliResult(call Call, ran runctx.Result, err error) (Result, error) {
 	result := Result{ExitCode: ran.ExitCode, Unknown: ran.Unknown, Logs: mask(string(ran.Stdout)+string(ran.Stderr), call.Secrets)}
 	if err != nil && ran.Unknown {
 		return result, err

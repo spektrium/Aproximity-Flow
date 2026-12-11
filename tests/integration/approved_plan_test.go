@@ -37,22 +37,26 @@ func TestManagedInfrastructurePlanApproval(t *testing.T) {
 	for _, scenario := range []struct {
 		command string
 		stale   bool
-	}{{"tofu", false}, {"terraform", false}, {"tofu", true}} {
+		manual  bool
+	}{{"tofu", false, false}, {"terraform", false, false}, {"tofu", true, false}, {"tofu", false, true}} {
 		label := scenario.command
 		if scenario.stale {
 			label += "-stale"
+		}
+		if scenario.manual {
+			label += "-manual"
 		}
 		t.Run(label, func(t *testing.T) {
 			bin, err := exec.LookPath(scenario.command)
 			if err != nil {
 				t.Skipf("%s CLI is unavailable", scenario.command)
 			}
-			checkManagedApproval(t, bin, scenario.command, scenario.stale)
+			checkManagedApproval(t, bin, scenario.command, scenario.stale, scenario.manual)
 		})
 	}
 }
 
-func checkManagedApproval(t *testing.T, bin, namespace string, stale bool) {
+func checkManagedApproval(t *testing.T, bin, namespace string, stale, manual bool) {
 	ctx := t.Context()
 	f := setupState(t)
 	pool := f.store.Pool
@@ -81,6 +85,9 @@ func checkManagedApproval(t *testing.T, bin, namespace string, stale bool) {
 		t.Fatal(err)
 	}
 	document := strings.ReplaceAll(string(source), "tofu.", namespace+".")
+	if manual {
+		document = strings.Replace(document, "  apply:\n", "  apply:\n    manual: true\n", 1)
+	}
 	stored := &compiler.Store{Pool: pool, Accounts: f.store.Accounts}
 	if _, err := stored.Save(ctx, f.actor, f.project, document, "test"); err != nil {
 		t.Fatal(err)
@@ -204,6 +211,11 @@ func checkManagedApproval(t *testing.T, bin, namespace string, stale bool) {
 		t.Fatalf("plan approval metadata: %+v %v", approvals, err)
 	}
 	acquire(r2, http.StatusNoContent)
+	if manual {
+		if err := queue.Play(ctx, f.actor, approvals[0].JobID, "test"); !errors.Is(err, engine.ErrConflict) {
+			t.Fatalf("manual Play bypassed plan approval: %v", err)
+		}
+	}
 	if stale {
 		c := f.issue(t, true)
 		lock := uuid.NewString()
@@ -226,6 +238,12 @@ func checkManagedApproval(t *testing.T, bin, namespace string, stale bool) {
 	}
 	if err := deployer.DecideApproval(ctx, f.actor, approvals[0].ID, "approve", "", "test"); err != nil {
 		t.Fatal(err)
+	}
+	if manual {
+		acquire(r2, http.StatusNoContent)
+		if err := queue.Play(ctx, f.actor, approvals[0].JobID, "test"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	apply := acquire(r2, http.StatusOK)
 	if apply.JobName != "apply" || len(apply.Files) != 1 || apply.Files[0].ID != item.ID ||

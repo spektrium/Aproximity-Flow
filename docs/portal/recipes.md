@@ -40,9 +40,18 @@
 
 ## Ansible { #ansible }
 
-**Нужно:** подставьте образ с Ansible и ansible-lint, добавьте `site.yml` и `hosts.ini` в checkout, настройте known_hosts и доступ. Создайте тестовое окружение. **Результат:** после успешных lint, inventory и check запускается playbook. Проверяйте идемпотентность отдельно.
+Соберите [образ Ansible](execution-images.md#ansible), отправьте его в свой registry и замените `image` в примере. Добавьте в репозиторий `inventory.ini` с группой `app` и `site.yml`, который создаёт `/tmp/flow-deployment-ready` на целевых хостах. Используйте лабораторный хост с настроенным Python и отдельным SSH-пользователем:
 
-{{ recipe: examples/v3/acceptance-ansible.yaml }}
+```ini
+[app]
+lab ansible_host=lab.example.com ansible_user=deploy
+```
+
+Создайте файловые секреты `ANSIBLE_SSH_PRIVATE_KEY` и `ANSIBLE_KNOWN_HOSTS` с [проверенным ключом хоста](troubleshooting.md#ansible-ssh). Разрешите секреты для проверенного защищённого ref, подходящего раннера и используемых задач. Создайте окружение `ansible-lab`. Если ограничиваете секреты по окружению, учтите, что в этом примере только Deploy называет окружение.
+
+Validate проверяет inventory и синтаксис. Check проверяет соединение и запускает playbook в check mode. Deploy ждёт ручного запуска после Check и отдельно проходит согласование окружения, если оно настроено. Verify проверяет файл на удалённых хостах после успешного Deploy.
+
+{{ recipe: examples/docs/ansible-deploy.yaml }}
 
 ## OpenTofu Plan → Apply { #opentofu }
 

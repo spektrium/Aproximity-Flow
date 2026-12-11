@@ -35,7 +35,7 @@ An omitted hook uses the default. An empty list disables it. `{inherit: true, st
 
 ## Shell
 
-Each `run` is one `sh` or `bash` process. The workspace and files remain. Aliases, `cd`, and `export` do not. Pass a value to a later step with `env` or by writing `KEY=VALUE` lines to `$AFLOW_OUTPUT` for a declared output. The runner does not execute that file.
+Each `run` is one `sh` or `bash` process. Flow enables `set -e` for each step and shell hook. Use `if`, `||`, or an explicit `set +e` to handle expected failures. Enable `set -u` explicitly when needed. Use `shell: bash` and `set -o pipefail` when a pipeline must fail on an upstream error. A step with `continue_on_error: true` still reports a nonzero exit, and the next step can run. Versions 1 and 2 continue to use their existing shared `sh` script with `set -eu`. The workspace and files remain. Aliases, `cd`, and `export` do not. Pass a value to a later step with `env` or by writing `KEY=VALUE` lines to `$AFLOW_OUTPUT` for a declared output. The runner does not execute that file.
 
 The runner creates `$AFLOW_OUTPUT` inside the step's working directory in the active execution context, reads up to 64 KiB, and removes the file. Shell output and module messages go to the attempt log, which retains at most 8 MiB. Output from a step is delivered after it returns. A valid runtime condition that evaluates to false skips the step. An evaluation error or a missing output required by a binding fails the step. The runner receives the inherited job workdir and honors explicit overrides.
 
@@ -58,6 +58,10 @@ Built-in modules are version 1.0.0. The compiled plan stores the resolved versio
 SSH, Docker, Compose, Ansible, Terraform, OpenTofu, files, HTTP, Git, secrets, artifacts, and notifications are descriptors in that registry. A module whose validation fails does not start. Side-effecting modules reject an automatic `retry`. Use `ansible.collection_install@1` for local or Galaxy collections and `ansible.install@1` for roles. OpenTofu exposes a saved destroy plan through `tofu.destroy_plan@1` and a single non-sensitive scalar state output through `tofu.output@1`. [Cookbook](../cookbook.md)
 
 Use `artifacts.paths` and `needs` to transfer artifacts between jobs with the standard runner. `artifact.verify` checks an existing workspace file. Direct `artifact.upload` and `artifact.download` require an artifact transport outside the standard runner.
+
+### Ansible inventory and targets
+
+Use `ansible.inventory@1` for a nonempty explicit inventory and `ansible.playbook@1` to check or apply to selected hosts. Flow runs `ansible-playbook --list-hosts` with the actual inventory, limit, tags and variables before execution. An inventory source that cannot be parsed, a playbook with no matching hosts across its plays, or an unreadable host listing fails the module. Implicit localhost is supported when the play targets it and omits the inventory. The real invocation resolves dynamic inventory again, so use a stable inventory snapshot when the target set must be fixed between validation and execution. Provision the CLI required by each module in its execution context. For OpenSSH connections, include the OpenSSH client. [Ansible recipe](../../portal/recipes.md#ansible)
 
 ## Contexts
 
