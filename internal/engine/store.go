@@ -762,7 +762,12 @@ func (s *Store) Cancel(ctx context.Context, actor, runID uuid.UUID, requestID st
 	return err
 }
 
-func (s *Store) authorizeJobAction(ctx context.Context, tx pgx.Tx, actor, jobID uuid.UUID, retry bool) error {
+// authorizeJobAction checks the operator who is playing or retrying a job.
+// A protected job always requires pipeline.run_protected. Naming an environment
+// adds environment deploy; it does not replace the protected-run permission.
+// Place and credential delivery still re-check the pipeline initiator, so
+// revoking that initiator fails the deployment even when the operator is allowed.
+func (s *Store) authorizeJobAction(ctx context.Context, tx pgx.Tx, actor, jobID uuid.UUID, _ bool) error {
 	var protected bool
 	var projectID uuid.UUID
 	var environment string
@@ -780,7 +785,7 @@ func (s *Store) authorizeJobAction(ctx context.Context, tx pgx.Tx, actor, jobID 
 	if err != nil {
 		return err
 	}
-	if protected && (retry || environment == "") && !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected) {
+	if protected && !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected) {
 		return identity.ErrForbidden
 	}
 	if environment != "" {
