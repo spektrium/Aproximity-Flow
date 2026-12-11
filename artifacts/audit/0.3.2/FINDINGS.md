@@ -7,7 +7,7 @@
 | F-01 | P0 | RBAC, очередь | Исправлено | Play защищённой задачи с `environment` не требовал `pipeline.run_protected` |
 | F-02 | P1 | Ansible | Исправлено | `--list-hosts` принимал playbook, если цели были хотя бы у одного play |
 | F-03 | P2 | Ansible, журналы | Исправлено | Успешный `ansible.inventory` записывал JSON inventory, включая host variables |
-| F-04 | P2 | Docker workspace | Исправлено в коде, Docker не запускался | `chmod a+rwx /workspace` и `chmod -R a+rwX` после checkout делали каталог world-writable. Ansible в таком каталоге игнорирует `ansible.cfg` |
+| F-04 | P2 | Docker workspace | Исправлено, CI подтвердил регрессию chown | `chmod a+rwx /workspace` и `chmod -R a+rwX` после checkout делали каталог world-writable. Ansible в таком каталоге игнорирует `ansible.cfg`. Первый вариант `chown` при `--cap-drop ALL` не менял владельца |
 | F-05 | P2 | Docker helper | Исправлено в коде, Docker не запускался | `WriteFile` и `ReadFile` проверяли symlink только у последнего компонента пути |
 | F-06 | P2 | Deploy | Зафиксировано тестом | Отзыв deploy у инициатора запуска завершает задачу с `environment_forbidden`, даже если оператор имеет право |
 | F-07 | P2 | Ansible | Отложено | Динамический inventory разрешается отдельно при проверке и при выполнении |
@@ -47,7 +47,7 @@ Volume попытки называется `aflow-<attempt>` и удаляетс
 
 Исправление: числовой или root `USER` образа становится владельцем `/workspace` с режимом `0755`. Checkout меняет владельца через `chown -h` и снимает запись группы и остальных, не следуя по symlink. Именованный пользователь читается командой `id` в образе.
 
-Проверка `TestDockerWorkspaceForImageUser` в этой среде не запускалась: Docker недоступен.
+CI `go test -tags=integration` на `fe83086` уронил `TestDockerWorkspaceForImageUser` и `TestDockerFileSecretPreservesBytesForImageUser`: helper с `--cap-drop ALL` не имеет `CAP_CHOWN`, поэтому `chown` на пользователя `65534` завершался с кодом 1. Для того же uid `0` ядро разрешает chown без capability, поэтому root-образы этот отказ не показывали. Подготовка теперь ставит `0755` до смены владельца и добавляет только `CAP_CHOWN`. Чтение и запись файла после этого выполняются от владельца volume, без дополнительных capabilities.
 
 ## F-05. Symlink в пути helper
 
