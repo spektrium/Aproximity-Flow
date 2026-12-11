@@ -110,6 +110,7 @@ func Builtin() []Descriptor {
 			{Name: "extra_vars", Type: "string_map"}, {Name: "check", Type: "boolean", Default: false}, {Name: "diff", Type: "boolean", Default: false},
 			{Name: "forks", Type: "integer", Default: 5, Min: n(1), Max: n(50)}, {Name: "verbosity", Type: "integer", Default: 0, Min: n(0), Max: n(2)},
 			secretField("vault_password", false), secretField("private_key", false), {Name: "become", Type: "boolean", Default: false},
+			{Name: "require_hosts", Type: "enum", Enum: []string{"any", "all"}, Default: "any"},
 			{Name: "timeout", Type: "duration", Default: "30m"},
 		}, nil),
 		mod("ansible", "lint", "Lint a playbook.", "read", true, false, both(), []string{"ansible-lint"}, []string{"ansible"}, "none", "workspace", []Field{f("playbook", "path", true)}, nil),
