@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"aproximity.dev/flow/internal/runctx"
@@ -27,18 +28,51 @@ func ansibleInventory(ctx context.Context, call Call) (Result, error) {
 	if err != nil {
 		return result, err
 	}
-	var groups map[string]struct {
-		Hosts []string `json:"hosts"`
-	}
-	if err := json.Unmarshal(ran.Stdout, &groups); err != nil {
+	summary, hosts, err := inventorySummary(ran.Stdout)
+	if err != nil {
+		result.Logs = mask(string(ran.Stderr), call.Secrets)
 		return result, fail("inventory", "inventory", "Ansible did not return valid inventory JSON.")
 	}
-	for name, group := range groups {
-		if name != "_meta" && len(group.Hosts) != 0 {
-			return result, nil
+	// Host variables and credentials stay out of the job log. Counts are enough.
+	result.Logs = summary
+	if stderr := mask(string(ran.Stderr), call.Secrets); stderr != "" {
+		result.Logs += stderr
+	}
+	if hosts == 0 {
+		return result, fail("inventory", "no_hosts", "Ansible inventory contains no hosts. Check the inventory source and its configuration.")
+	}
+	return result, nil
+}
+
+// inventorySummary counts hosts per group. It does not return host names or variables.
+func inventorySummary(raw []byte) (string, int, error) {
+	var groups map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &groups); err != nil {
+		return "", 0, err
+	}
+	names := make([]string, 0, len(groups))
+	for name := range groups {
+		if name != "_meta" {
+			names = append(names, name)
 		}
 	}
-	return result, fail("inventory", "no_hosts", "Ansible inventory contains no hosts. Check the inventory source and its configuration.")
+	sort.Strings(names)
+	var lines []string
+	hosts := 0
+	for _, name := range names {
+		var group struct {
+			Hosts []string `json:"hosts"`
+		}
+		if json.Unmarshal(groups[name], &group) != nil || len(group.Hosts) == 0 {
+			continue
+		}
+		hosts += len(group.Hosts)
+		lines = append(lines, fmt.Sprintf("%s: %d", name, len(group.Hosts)))
+	}
+	if len(lines) == 0 {
+		return "inventory hosts: 0\n", 0, nil
+	}
+	return "inventory hosts: " + strings.Join(lines, ", ") + "\n", hosts, nil
 }
 
 func explicitInventoryEnv() map[string]string {
@@ -64,22 +98,50 @@ func ansiblePlaybook(ctx context.Context, call Call, argv []string, env map[stri
 	if err != nil {
 		return probe, err
 	}
-	counts := ansibleHostCount.FindAllSubmatch(ran.Stdout, -1)
-	if len(counts) == 0 {
-		return probe, fail("playbook", "inventory", "Could not read the target host list from ansible-playbook --list-hosts.")
+	if err := requirePlayHosts(ran.Stdout, text(call.Inputs, "require_hosts")); err != nil {
+		return probe, err
 	}
-	for _, match := range counts {
-		if string(match[1]) != "0" {
-			result, err := cli(ctx, call, argv, nil, env)
-			if err != nil {
-				if hint := ansibleSSHHint(result.Logs); hint != "" {
-					result.Logs += "\nFlow: " + hint + "\n"
-				}
-			}
-			return result, err
+	result, err := cli(ctx, call, argv, nil, env)
+	if err != nil {
+		if hint := ansibleSSHHint(result.Logs); hint != "" {
+			result.Logs += "\nFlow: " + hint + "\n"
 		}
 	}
-	return probe, fail("playbook", "no_hosts", "Ansible playbook matched no hosts. Check the inventory, play host patterns and limit.")
+	return result, err
+}
+
+// requirePlayHosts applies the host check. "any" accepts a playbook when one play
+// has targets, which keeps an intentionally skipped play. "all" rejects a play
+// with zero targets so a deployment does not report success after applying only
+// part of the playbook. The playbook resolves dynamic inventory again.
+func requirePlayHosts(output []byte, mode string) error {
+	counts := ansibleHostCount.FindAllSubmatch(output, -1)
+	if len(counts) == 0 {
+		return fail("playbook", "inventory", "Could not read the target host list from ansible-playbook --list-hosts.")
+	}
+	if mode == "" {
+		mode = "any"
+	}
+	nonempty := 0
+	for _, match := range counts {
+		if string(match[1]) != "0" {
+			nonempty++
+		}
+	}
+	switch mode {
+	case "any":
+		if nonempty == 0 {
+			return fail("playbook", "no_hosts", "Ansible playbook matched no hosts. Check the inventory, play host patterns and limit.")
+		}
+		return nil
+	case "all":
+		if nonempty != len(counts) {
+			return fail("playbook", "empty_play", "Ansible playbook has a play with no matching hosts. Use require_hosts any when an empty play is intentional.")
+		}
+		return nil
+	default:
+		return fail("require_hosts", "enum", "require_hosts must be any or all.")
+	}
 }
 
 func ansibleSSHHint(logs string) string {

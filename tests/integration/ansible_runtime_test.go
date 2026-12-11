@@ -182,6 +182,7 @@ printf '%s
 		{"limit excludes all targets", "playbook", map[string]any{"playbook": "site.yml", "inventory": "inventory.ini", "limit": "!all"}, "no hosts to target"},
 		{"localhost", "playbook", map[string]any{"playbook": "localhost.yml"}, ""},
 		{"localhost with another empty play", "playbook", map[string]any{"playbook": "mixed.yml"}, ""},
+		{"strict empty play", "playbook", map[string]any{"playbook": "mixed.yml", "require_hosts": "all"}, "play with no matching hosts"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			module, _ := modules.Find("ansible." + tc.tool)

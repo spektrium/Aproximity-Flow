@@ -26,6 +26,7 @@ jobs:
           playbook: site.yml
           limit: app
           check: true
+          require_hosts: all
           private_key: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}
   deploy:
     needs: [check]
@@ -38,6 +39,7 @@ jobs:
           inventory: inventory.ini
           playbook: site.yml
           limit: app
+          require_hosts: all
           private_key: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}
   verify:
     needs: [deploy]

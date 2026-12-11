@@ -459,6 +459,35 @@ func TestJobOutputContractsRejectSensitiveAndUndeclaredDependencies(t *testing.T
 	}
 }
 
+func TestAnsibleRequireHostsIsValidated(t *testing.T) {
+	snapshot := compileV3Text(t, `version: 3
+jobs:
+  deploy:
+    image: alpine:3.22
+    steps:
+      - uses: ansible.playbook@1
+        with:
+          playbook: site.yml
+          require_hosts: all
+`)
+	if snapshot.Jobs[0].Steps[0].With["require_hosts"] != "all" {
+		t.Fatalf("require_hosts %+v", snapshot.Jobs[0].Steps[0].With)
+	}
+	_, err := Compile([]byte(`version: 3
+jobs:
+  deploy:
+    image: alpine:3.22
+    steps:
+      - uses: ansible.playbook@1
+        with:
+          playbook: site.yml
+          require_hosts: maybe
+`))
+	if codeOf(err) != "enum" {
+		t.Fatalf("require_hosts validation: %v", err)
+	}
+}
+
 func TestPlanArtifactWithCustomNameIsPrivate(t *testing.T) {
 	_, err := Compile([]byte(`version: 3
 jobs:

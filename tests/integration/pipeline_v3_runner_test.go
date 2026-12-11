@@ -189,12 +189,25 @@ func TestDockerWorkspaceForImageUser(t *testing.T) {
 		t.Fatalf("missing Ansible CLI: %v", err)
 	}
 	steps := []compiler.Step{
-		{ExecutionID: "write", Run: `test "$(id -u):$(id -g)" = 65534:65534; mkdir probe; printf ok > probe/result`},
+		{ExecutionID: "write", Run: `test "$(id -u):$(id -g)" = 65534:65534; test "$(stat -c %a /workspace)" = 755; mkdir probe; printf ok > probe/result; ln -s /etc escape`},
 		{ExecutionID: "read", Run: `test "$(cat probe/result)" = ok`},
 	}
 	var output bytes.Buffer
 	report := executor.RunPlan(ctx, container, executor.Plan{Steps: steps, Log: &output})
 	if report.Status != "succeeded" {
 		t.Fatalf("non-root job failed: %+v\n%s", report, output.String())
+	}
+	if _, err := docker.ReadFile(ctx, owner, "escape/passwd"); err == nil {
+		t.Fatal("helper read a file through an intermediate symlink")
+	}
+	if err := docker.WriteFile(ctx, owner, "escape/owned", []byte("no\n")); err == nil {
+		t.Fatal("helper wrote a file through an intermediate symlink")
+	}
+	if err := docker.WriteFile(ctx, owner, "probe/note", []byte("kept\n")); err != nil {
+		t.Fatal(err)
+	}
+	body, err := docker.ReadFile(ctx, owner, "probe/note")
+	if err != nil || string(body) != "kept\n" {
+		t.Fatalf("regular workspace file: %q %v", body, err)
 	}
 }

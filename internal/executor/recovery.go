@@ -88,8 +88,15 @@ func (d Docker) Launch(ctx context.Context, owner Ownership, spec Spec) (possibl
 		return false, err
 	}
 	if spec.Repository != "" {
+		if err := d.ensureImage(ctx, spec.Image); err != nil {
+			return false, err
+		}
+		uid, gid, err := d.workspaceOwner(ctx, spec.Image)
+		if err != nil {
+			return false, err
+		}
 		checkout := append([]string{"run", "--name", owner.checkout()}, owner.flags("checkout")...)
-		checkout = append(checkout, checkoutArgs(owner.volume(), spec.Repository, spec.SHA)[1:]...)
+		checkout = append(checkout, checkoutArgs(owner.volume(), spec.Repository, spec.SHA, uid, gid)[1:]...)
 		if err := d.execStdin(ctx, checkoutInput(spec), checkout...); err != nil {
 			return false, err
 		}
@@ -132,7 +139,7 @@ func (d Docker) Launch(ctx context.Context, owner Ownership, spec Spec) (possibl
 		return false, err
 	}
 	if spec.Repository == "" {
-		if err := d.prepareEmptyWorkspace(ctx, owner.volume()); err != nil {
+		if err := d.prepareEmptyWorkspace(ctx, owner.volume(), spec.Image); err != nil {
 			return false, err
 		}
 	}

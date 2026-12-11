@@ -397,3 +397,172 @@ jobs:
 		t.Fatal("verify became ready before deployment finished")
 	}
 }
+
+func TestProtectedPlayAndRetryRequireTheSamePermission(t *testing.T) {
+	const document = `version: 3
+jobs:
+  deploy:
+    image: alpine:3.22
+    environment: staging
+    manual: true
+    steps: [{run: echo deploy}]
+`
+	queue, owner, project, _ := engineFixture(t, document)
+	ctx := t.Context()
+	service := &deploy.Service{Pool: queue.Pool, Accounts: queue.Accounts}
+	queue.Deploy = service
+	if _, err := queue.Pool.Exec(ctx, `UPDATE runners SET module_abi = 1`); err != nil {
+		t.Fatal(err)
+	}
+	env, err := service.CreateEnvironment(ctx, owner, project, deploy.Environment{Name: "staging", Kind: "testing"}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, _, err := queue.Accounts.CreateUser(ctx, owner, "operator", "operator@example.com", "Operator", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := queue.Accounts.GetProject(ctx, owner, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Accounts.AddMember(ctx, owner, member.OrganizationID, "operator", "member", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Accounts.GrantProject(ctx, owner, project, "operator", "write", "test"); err != nil {
+		t.Fatal(err)
+	}
+	ordinary, _, err := queue.CreateRun(ctx, owner, project, "", "ordinary", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordinaryJob := jobID(t, runJobs(t, queue, owner, ordinary.ID), "deploy")
+	if err := queue.Play(ctx, writer.ID, ordinaryJob, "test"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("deploy permission was not required: %v", err)
+	}
+	if err := service.SetAccess(ctx, owner, env.ID, []deploy.Access{{
+		Kind: "user", Subject: writer.ID.String(), Permission: "deploy",
+	}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	protected, _, err := queue.CreateRun(ctx, owner, project, "", "protected", engine.RunMeta{Protected: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	protectedJob := jobID(t, runJobs(t, queue, owner, protected.ID), "deploy")
+	if err := queue.Play(ctx, writer.ID, protectedJob, "test"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("deploy permission started a protected job: %v", err)
+	}
+	if statusOf(runJobs(t, queue, owner, protected.ID), "deploy") != "manual" {
+		t.Fatal("forbidden Play changed the protected job")
+	}
+	if err := queue.Play(ctx, owner, protectedJob, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, enrollment, _, err := queue.CreateEnrollment(ctx, owner, member.OrganizationID, "protected-slot", nil, 1, true, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := queue.Enroll(ctx, enrollment, "test", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.Pool.Exec(ctx, `UPDATE runners SET module_abi = 1`); err != nil {
+		t.Fatal(err)
+	}
+	grant, err := queue.Acquire(ctx, token)
+	if err != nil || grant == nil || grant.JobID != protectedJob {
+		t.Fatalf("protected job was not leased: %+v %v", grant, err)
+	}
+	if err := queue.Start(ctx, token, grant.AttemptID, grant.FencingEpoch); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Finish(ctx, token, grant.AttemptID, grant.FencingEpoch, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Retry(ctx, writer.ID, protectedJob, "test"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("deploy permission retried a protected job: %v", err)
+	}
+	if err := queue.Retry(ctx, owner, protectedJob, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if got := statusOf(runJobs(t, queue, owner, protected.ID), "deploy"); got != "queued" {
+		var reason string
+		_ = queue.Pool.QueryRow(ctx, `SELECT coalesce(reason, '') FROM job_gates WHERE job_id = $1`, protectedJob).Scan(&reason)
+		t.Fatalf("owner retry left %s (%s)", got, reason)
+	}
+	if err := queue.Play(ctx, writer.ID, ordinaryJob, "test"); err != nil {
+		t.Fatalf("writer with deploy could not play an ordinary job: %v", err)
+	}
+	if got := statusOf(runJobs(t, queue, owner, ordinary.ID), "deploy"); got != "queued" && got != "waiting_lock" {
+		t.Fatalf("ordinary deployment status %s", got)
+	}
+}
+
+func TestRevokedInitiatorBlocksDeployment(t *testing.T) {
+	const document = `version: 3
+jobs:
+  deploy:
+    image: alpine:3.22
+    environment: staging
+    manual: true
+    steps: [{run: echo deploy}]
+`
+	queue, owner, project, _ := engineFixture(t, document)
+	ctx := t.Context()
+	service := &deploy.Service{Pool: queue.Pool, Accounts: queue.Accounts}
+	queue.Deploy = service
+	if _, err := service.CreateEnvironment(ctx, owner, project, deploy.Environment{Name: "staging", Kind: "testing"}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	planner, _, err := queue.Accounts.CreateUser(ctx, owner, "planner", "planner@example.com", "Planner", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := queue.Accounts.GetProject(ctx, owner, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Accounts.AddMember(ctx, owner, member.OrganizationID, "planner", "member", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Accounts.GrantProject(ctx, owner, project, "planner", "admin", "test"); err != nil {
+		t.Fatal(err)
+	}
+	run, _, err := queue.CreateRun(ctx, planner.ID, project, "", "planner", engine.RunMeta{Protected: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := jobID(t, runJobs(t, queue, owner, run.ID), "deploy")
+	if statusOf(runJobs(t, queue, owner, run.ID), "deploy") != "manual" {
+		t.Fatal("planner did not leave a manual deployment")
+	}
+	if err := queue.Accounts.GrantProject(ctx, owner, project, "planner", "write", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Play(ctx, owner, job, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if statusOf(runJobs(t, queue, owner, run.ID), "deploy") != "failed" {
+		t.Fatal("revoked initiator did not fail the deployment")
+	}
+	var reason string
+	if err := queue.Pool.QueryRow(ctx, `SELECT reason FROM job_gates WHERE job_id = $1`, job).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if reason != "environment_forbidden" {
+		t.Fatalf("reason %s", reason)
+	}
+}
+
+func jobID(t *testing.T, jobs []engine.Job, name string) uuid.UUID {
+	t.Helper()
+	for _, job := range jobs {
+		if job.Name == name {
+			return job.ID
+		}
+	}
+	t.Fatalf("missing job %s", name)
+	return uuid.Nil
+}

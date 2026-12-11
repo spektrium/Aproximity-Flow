@@ -128,7 +128,14 @@ func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, erro
 	}
 	defer d.Cleanup(context.Background(), spec.AttemptID)
 	if spec.Repository != "" {
-		if err := d.execStdin(ctx, checkoutInput(spec), checkoutArgs(volume, spec.Repository, spec.SHA)...); err != nil {
+		if err := d.ensureImage(ctx, spec.Image); err != nil {
+			return 0, err
+		}
+		uid, gid, err := d.workspaceOwner(ctx, spec.Image)
+		if err != nil {
+			return 0, err
+		}
+		if err := d.execStdin(ctx, checkoutInput(spec), checkoutArgs(volume, spec.Repository, spec.SHA, uid, gid)...); err != nil {
 			return 1, err
 		}
 	}
@@ -148,7 +155,7 @@ func (d Docker) Run(ctx context.Context, spec Spec, output io.Writer) (int, erro
 		return 1, err
 	}
 	if spec.Repository == "" {
-		if err := d.prepareEmptyWorkspace(ctx, volume); err != nil {
+		if err := d.prepareEmptyWorkspace(ctx, volume, spec.Image); err != nil {
 			return 1, err
 		}
 	}
@@ -210,11 +217,16 @@ func (d Docker) Cleanup(ctx context.Context, attemptID string) {
 	}
 }
 
+func (d Docker) ensureImage(ctx context.Context, image string) error {
+	if err := d.exec(ctx, "image", "inspect", image); err == nil {
+		return nil
+	}
+	return d.exec(ctx, "pull", image)
+}
+
 func (d Docker) createJob(ctx context.Context, image string, args []string) error {
-	if err := d.exec(ctx, "image", "inspect", image); err != nil {
-		if err := d.exec(ctx, "pull", image); err != nil {
-			return err
-		}
+	if err := d.ensureImage(ctx, image); err != nil {
+		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -362,7 +374,7 @@ func checkoutInput(spec Spec) io.Reader {
 	return strings.NewReader(spec.CheckoutUser + "\n" + spec.CheckoutSecret + "\n")
 }
 
-func checkoutArgs(volume, repository, sha string) []string {
+func checkoutArgs(volume, repository, sha, uid, gid string) []string {
 	script := `set -eu
 IFS= read -r user
 IFS= read -r secret
@@ -374,9 +386,11 @@ else
   git clone "$AFLOW_REPO" /workspace
 fi
 git -C /workspace checkout --detach "$AFLOW_SHA"
-chmod -R a+rwX /workspace`
+find /workspace -exec chown -h "$AFLOW_UID:$AFLOW_GID" {} +
+find /workspace ! -type l -exec chmod u+rwX,go+rX,go-w {} +`
 	return []string{"run", "--rm", "-i", "--network", "bridge", "--memory", "512m",
 		"-e", "AFLOW_REPO=" + repository, "-e", "AFLOW_SHA=" + sha,
+		"-e", "AFLOW_UID=" + uid, "-e", "AFLOW_GID=" + gid,
 		"-v", volume + ":/workspace", helperImage(), "sh", "-c", script}
 }
 
