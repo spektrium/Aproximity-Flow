@@ -667,7 +667,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
 </template>
 
 <style scoped>
-.play-report { padding: 10px 12px; background: var(--af-surface); border: 1px solid var(--af-border); border-radius: 8px; }
+.play-report { margin-bottom: 12px; padding: 10px 12px; background: var(--af-surface); border: 1px solid var(--af-border); border-radius: 8px; }
 .play-report summary { cursor: pointer; font-weight: 600; }
 .play-targets { margin: 8px 0; padding: 0; max-height: min(30vh, 240px); overflow: auto; }
 .play-targets li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--af-border); overflow-wrap: anywhere; }

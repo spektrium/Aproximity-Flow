@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { JobRun } from '../api/engine'
 import { runningDuration, formatDuration } from '../composables/runTime'
-import { aggregate, rowSpan, stageRows, visibleMembers, type ClusterRow } from '../features/jobGroups'
+import { aggregate, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
 import AppIcon from './AppIcon.vue'
 import AppButton from './AppButton.vue'
 import IconButton from './IconButton.vue'
@@ -148,6 +148,8 @@ function tone(jobs: JobRun[]) {
 }
 function summary(jobs: JobRun[]) {
   const { counts } = aggregate(jobs)
+  const locks = jobs.filter(job => job.status === 'waiting_lock').length
+  const approvals = jobs.filter(job => job.status === 'awaiting_approval').length
   const parts: Array<[string, number]> = [
     ['running', counts.running],
     ['failed', counts.failed],
@@ -155,7 +157,9 @@ function summary(jobs: JobRun[]) {
     ['canceled', counts.canceled],
     ['manual', jobs.filter(job => job.status === 'manual' && !job.optional).length],
     ['optional', jobs.filter(job => job.status === 'manual' && job.optional).length],
-    ['pending', counts.pending + counts.blocked],
+    ['approval', approvals],
+    ['lock', locks],
+    ['pending', counts.pending + counts.blocked - approvals - locks],
     ['skipped', counts.skipped],
     ['passed', counts.passed],
   ]
@@ -167,7 +171,9 @@ function memberName(job: JobRun, jobs: JobRun[]) {
 }
 function groupStyle(row: ClusterRow<JobRun>) {
   if (!open.value.has(row.key)) return undefined
-  return { height: `${38 + Math.min(row.jobs.length, visibleMembers) * 32}px` }
+  // Reserve three pixels between cards after accounting for both borders
+  // and the divider, keeping the final member fully visible.
+  return { height: `${rowSpan('group', row.jobs.length, true) - 3}px`, marginBottom: '3px' }
 }
 function manualIds(row: ClusterRow<JobRun>) {
   return row.jobs.filter(job => job.status === 'manual' && !job.play_blocked).map(job => job.id)

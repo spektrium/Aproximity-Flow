@@ -151,6 +151,7 @@ jobs:
   for (const [width, height] of [[1920,1080],[1440,900],[1280,720],[1024,768],[768,900],[390,844]]) {
     await page.setViewportSize({ width, height })
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await expect.poll(() => graph.locator('.graph-group-members').evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true)
   }
   await screenshot(page, 'matrix-dark-mobile.png')
   await page.setViewportSize({ width: 1440, height: 900 })
