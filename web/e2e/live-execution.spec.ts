@@ -213,3 +213,74 @@ ${fixture.steps}`
     }
   })
 }
+
+test('matrix deployment history, held lock and pending approval use the selected environment', async ({page,baseURL},info) => {
+  test.skip(!runner, 'Set AFLOW_E2E_RUNNER')
+  test.setTimeout(120_000)
+  await page.setViewportSize({width:1440,height:900})
+  await page.addInitScript(() => localStorage.setItem('aflow.locale','en'))
+  await signIn(page)
+  const {organization,project,headers} = await createProject(page,'delivery')
+  const prefix = '/api/v1/projects/' + project.id
+  const ids: Record<string,string> = {}
+  for (const name of ['stage','review']) {
+    const created = await page.request.post(prefix+'/environments',{headers,data:{
+      name, kind:'staging',network_profile:'standard',approval_policy:{required_count:name==='stage'?0:1},
+    }})
+    expect(created.status()).toBe(201)
+    ids[name] = (await created.json()).environment.id
+  }
+  const tag = 'delivery-'+project.id
+  const source = `version: 3
+name: Release
+jobs:
+  deploy:
+    image: alpine:3.22
+    runner:
+      tags: [${tag}]
+    matrix: {stand: [review, stage]}
+    environment: "\${{ matrix.stand }}"
+    concurrency: "deploy-\${{ matrix.stand }}"
+    steps: [{run: sleep 12}]
+`
+  const saved = await page.request.post(prefix+'/pipeline',{headers,data:{source}})
+  expect(saved.status(),await saved.text()).toBe(201)
+  const created = await page.request.post(prefix+'/pipelines',{headers,data:{}})
+  expect(created.status(),await created.text()).toBe(201)
+  const run = await created.json()
+  const registration = await page.request.post('/api/v1/organizations/'+organization.id+'/runners',{headers,data:{name:'Delivery',tags:[tag],concurrency:1}})
+  expect(registration.status()).toBe(201)
+  const state = await mkdtemp(join(tmpdir(),'aflow-deploy-'))
+  const config = join(state,'runner.json')
+  const log = await open(info.outputPath('runner.log'),'w',0o600)
+  const binary = resolve(runner!)
+  execFileSync(binary,['enroll','--server',baseURL!,'--allow-insecure-http','--token-stdin','--config',config],{input:(await registration.json()).enrollment_token+'\n'})
+  const worker = spawn(binary,['run','--config',config],{stdio:['ignore',log.fd,log.fd]})
+  const exited = once(worker,'exit')
+  try {
+    const rows = async (path:string) => (await (await page.request.get(path)).json()).items
+    const url = '/environments?project='+project.id+'&environment='
+    await expect.poll(async () => (await rows(prefix+'/locks')).length,{timeout:40000}).toBeGreaterThan(0)
+    await page.goto(url+'stage')
+    await expect(page.getByRole('heading',{name:'Resource locks'})).toBeVisible()
+    await screenshot(page,'deployment-lock.png')
+    await expect.poll(async () => (await rows('/api/v1/environments/'+ids.stage+'/deployments'))[0]?.result,{timeout:50000}).toBe('succeeded')
+    await expect.poll(async () => (await rows(prefix+'/approvals'))[0]?.status,{timeout:20000}).toBe('pending')
+    await page.reload()
+    await expect(page.locator('.deployment-history')).toContainText('Last successful')
+    await screenshot(page,'environment-details.png')
+    await page.getByRole('button',{name:'review',exact:true}).click()
+    await expect(page.getByRole('heading',{name:/Approvals/})).toBeVisible()
+    await expect(page.getByLabel('Comment')).toBeVisible()
+    await screenshot(page,'environment-approval.png')
+    await page.getByRole('button',{name:'stage',exact:true}).click()
+    await expect(page.getByLabel('Comment')).toHaveCount(0)
+    await page.locator('.deployment-history a').first().click()
+    await expect(page).toHaveURL(new RegExp('/pipelines/'+run.id+'\\?job='))
+  } finally {
+    worker.kill()
+    await exited
+    await log.close()
+    await rm(state,{recursive:true,force:true})
+  }
+})

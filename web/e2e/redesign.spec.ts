@@ -121,8 +121,8 @@ test('manages variables and protected secrets through the drawer', async ({ page
   const settings = `/projects/${project.id}/settings`
   await page.goto(settings + '?tab=variables')
   await expect(page).toHaveURL(`/projects/${project.id}/pipelines/variables`)
-  const navigation = page.getByRole('region', { name: 'Project', exact: true })
-  await expect(navigation.getByRole('button', { name: 'Project pipelines' })).toHaveAttribute('aria-expanded', 'true')
+  const navigation = page.locator('.sidebar-hierarchy')
+  await expect(navigation.getByRole('button', { name: 'CI/CD' })).toHaveAttribute('aria-expanded', 'true')
   await expect(navigation.getByRole('link', { name: 'Variables' })).toHaveAttribute('aria-current', 'page')
   const add = page.getByRole('button', { name: 'Add variable' })
   await expect(page.getByText('No variables in this project.')).toBeVisible()
@@ -244,7 +244,7 @@ test('manages variables and protected secrets through the drawer', async ({ page
 })
 
 test('keeps production pages within the viewport in English and Russian', async ({ page }) => {
-  test.setTimeout(180_000)
+  test.setTimeout(300_000)
   await page.addInitScript(() => {
     localStorage.setItem('aflow.locale', localStorage.getItem('aflow.locale') ?? 'en')
     localStorage.setItem('aflow.theme', localStorage.getItem('aflow.theme') ?? 'light')
@@ -256,7 +256,10 @@ test('keeps production pages within the viewport in English and Russian', async 
     '/', '/projects', '/organizations', `/organizations/${organization.id}`, '/profile',
     '/admin/users', '/admin/integrations', '/admin/integrations/new', '/projects/import',
     '/admin/distribution', '/system', '/runners', '/runners/new', '/configuration', '/modules',
-    '/artifacts', `/pipelines?project=${project.id}`, `${projectPath}/settings`,
+    '/artifacts', '/pipelines', '/environments', '/project-storage', '/infrastructure/states',
+    `/environments?project=${project.id}`, `/project-storage?project=${project.id}`,
+    `/infrastructure/states?project=${project.id}`, `/pipelines?project=${project.id}#configurations`,
+    `/pipelines?project=${project.id}`, `${projectPath}/settings`,
     `${projectPath}/pipelines/variables`, `${projectPath}/pipelines/secrets`,
   ]
   for (const [locale, theme] of [['en', 'light'], ['en', 'dark'], ['ru', 'light'], ['ru', 'dark']] as const) {
@@ -269,8 +272,8 @@ test('keeps production pages within the viewport in English and Russian', async 
       await expect(page.locator('html')).toHaveAttribute('lang', locale)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       await expect(page.locator('#content h1')).toBeVisible()
-      for (const width of [1920, 1440, 1280, 1024, 768, 390]) {
-        await page.setViewportSize({ width, height: 900 })
+      for (const [width,height] of [[1920,1080],[1440,900],[1280,720],[1024,768],[768,900],[390,844]]) {
+        await page.setViewportSize({ width, height })
         await expect.poll(async () => page.evaluate(() => {
           const content = document.querySelector('#content')!
           return Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth)
