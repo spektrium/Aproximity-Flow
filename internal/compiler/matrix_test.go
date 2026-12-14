@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 )
@@ -426,6 +427,22 @@ func TestMatrixProductBudget(t *testing.T) {
 			if !ok || inv.Failures[0].Code != "limit" || inv.Failures[0].Line != 7 {
 				t.Fatalf("v%d product bound: %#v", v, err)
 			}
+		}
+	}
+}
+
+func TestApprovedPlanHasOneTargetEnvironment(t *testing.T) {
+	raw, err := os.ReadFile("../../examples/v3/approved-infrastructure-plan.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{
+		strings.Replace(string(raw), "  plan:\n", "  plan:\n    environment: elsewhere\n", 1),
+		strings.Replace(string(raw), "    environment: lab", "    matrix: {target: [east, west]}\n    environment: \"${{ matrix.target }}\"", 1),
+	} {
+		_, err := Compile([]byte(src))
+		if inv, ok := err.(*Invalid); !ok || inv.Failures[0].Code != "infrastructure_plan" {
+			t.Fatalf("expected a plan binding error: %#v", err)
 		}
 	}
 }
