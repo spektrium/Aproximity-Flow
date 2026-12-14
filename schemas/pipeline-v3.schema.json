@@ -458,8 +458,12 @@
             "uniqueItems": true,
             "items": { "$ref": "#/$defs/matrixValue" }
           },
-          "not": {
-            "propertyNames": { "enum": ["include", "exclude"] }
+          "if": { "required": ["include", "exclude"] },
+          "then": { "minProperties": 3 },
+          "else": {
+            "if": { "anyOf": [{ "required": ["include"] }, { "required": ["exclude"] }] },
+            "then": { "minProperties": 2, "maxProperties": 5 },
+            "else": { "maxProperties": 4 }
           }
         },
         "dotenv": {

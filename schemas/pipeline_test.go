@@ -103,3 +103,32 @@ func pipelineSchema(t *testing.T) *jsonschema.Schema {
 	}
 	return schema
 }
+
+func TestStaticMatrixEditorLimits(t *testing.T) {
+	schema := pipelineSchema(t)
+	for version := 1; version <= 3; version++ {
+		for _, tc := range []struct {
+			matrix string
+			valid  bool
+		}{
+			{"{a: [v], b: [v], c: [v], d: [v]}", true},
+			{"{a: [v], b: [v], c: [v], d: [v], e: [v]}", false},
+			{"{a: [v], b: [v], c: [v], d: [v], e: [v], include: [{a: w,b: w,c: w,d: w,e: w}]}", false},
+			{"{a: [v], b: [v], c: [v], d: [v], exclude: [{a: v,b: v,c: v,d: v}], include: [{a: w,b: w,c: w,d: w}]}", true},
+			{"{a: [v, v]}", false}, {"{a: []}", false}, {"{a: [Linux]}", false},
+			{"{include: [{a: v}]}", false}, {"{from: [environments]}", false},
+			{"{axes: [v]}", false}, {"{a: [v], fail_fast: true}", false}, {"{a: [v], max_parallel: 2}", false},
+		} {
+			source := fmt.Sprintf("version: %d\nstages: [test]\njobs:\n  task:\n    stage: test\n    image: alpine:3.22\n    matrix: %s\n    steps: [{run: 'echo hello'}]\n", version, tc.matrix)
+			var doc any
+			if err := yaml.Unmarshal([]byte(source), &doc); err != nil {
+				t.Fatal(err)
+			}
+			_, compileErr := compiler.Compile([]byte(source))
+			schemaErr := schema.Validate(doc)
+			if (compileErr == nil) != tc.valid || (schemaErr == nil) != tc.valid {
+				t.Errorf("version %d matrix %s want valid=%t, compile=%v, schema=%v", version, tc.matrix, tc.valid, compileErr, schemaErr)
+			}
+		}
+	}
+}
