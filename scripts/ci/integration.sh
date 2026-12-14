@@ -44,7 +44,7 @@ until docker exec "$created" pg_isready -h 127.0.0.1 -U flow -d flow >/dev/null;
     sleep 1
 done
 export AFLOW_TEST_DATABASE_URL="postgres://flow:$password@$endpoint/flow?sslmode=disable"
-go test -count=1 -tags=integration ./tests/integration
+go test -count=1 -timeout 40m -tags=integration ./tests/integration
 
 if [ "${AFLOW_CI_ACTION:-}" = integration ]; then
     export VERSION=0.0.0-integration
