@@ -1252,8 +1252,11 @@ paths:
           description: The credential is current and the response declares the supported protocol range.
         "401":
           description: The credential is invalid or revoked.
-  /projects/{id}/environments:
+  /api/v1/projects/{id}/environments:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
     get:
+      security: [{sessionAuth: []}]
       operationId: listEnvironments
       tags: [deployments]
       summary: List project environments
@@ -1261,87 +1264,252 @@ paths:
         "200":
           description: Environments visible to the caller.
     post:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
       operationId: createEnvironment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnvironmentSettings'}
       tags: [deployments]
       summary: Create an environment
       description: The caller must be allowed to manage environments. Protected is stored only from this request, never from pipeline YAML.
       responses:
         "201":
           description: Environment created.
-  /environments/{id}:
+  /api/v1/environments/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
     get:
+      security: [{sessionAuth: []}]
       operationId: getEnvironment
       tags: [deployments]
       summary: Read one environment
       responses:
         "200":
           description: Environment.
-  /environments/{id}/deployments:
+    patch:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
+      operationId: updateEnvironment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnvironmentSettings'}
+      tags: [deployments]
+      summary: Update an environment
+      responses:
+        "200":
+          description: Update an environment.
+  /api/v1/environments/{id}/archive:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
+      operationId: archiveEnvironment
+      tags: [deployments]
+      summary: Archive an environment
+      responses:
+        "204":
+          description: Archive an environment.
+  /api/v1/environments/{id}/access:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
     get:
+      security: [{sessionAuth: []}]
+      operationId: listEnvironmentAccess
+      tags: [deployments]
+      summary: List environment permissions
+      responses:
+        "200":
+          description: List environment permissions.
+    put:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
+      operationId: setEnvironmentAccess
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [items], properties: {items: {type: array, items: {type: object, properties: {subject_kind: {type: string}, subject_id: {type: string}, permission: {type: string}}}}}}
+      tags: [deployments]
+      summary: Replace environment permissions
+      responses:
+        "204":
+          description: Replace environment permissions.
+  /api/v1/environments/{id}/variables:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    get:
+      security: [{sessionAuth: []}]
+      operationId: listEnvironmentVariables
+      tags: [deployments]
+      summary: List environment variables without secret values
+      responses:
+        "200":
+          description: List environment variables without secret values.
+    put:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
+      operationId: putEnvironmentVariable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name, value], properties: {name: {type: string}, value: {type: string, writeOnly: true}, protected: {type: boolean}}}
+      tags: [deployments]
+      summary: Store a scoped environment variable
+      responses:
+        "204":
+          description: Store a scoped environment variable.
+  /api/v1/environments/{id}/deployments:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    get:
+      security: [{sessionAuth: []}]
       operationId: listDeployments
       tags: [deployments]
       summary: Deployment history
       responses:
         "200":
           description: Durable deployment records. Job success does not set health.
-  /environments/{id}/rollback:
+  /api/v1/environments/{id}/rollback:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
     post:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
       operationId: rollbackDeployment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [deployment_id], properties: {deployment_id: {type: string, format: uuid}}}
       tags: [deployments]
-      summary: Start a new deployment from a recorded one
+      summary: Start a rollback from a successful deployment in this environment
       responses:
         "202":
           description: A new pipeline run was queued.
-  /projects/{id}/approvals:
+  /api/v1/projects/{id}/approvals:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
     get:
+      security: [{sessionAuth: []}]
       operationId: listApprovals
       tags: [deployments]
       summary: Approvals in a project
       responses:
         "200":
           description: Approval gates.
-  /approvals/{id}:
+  /api/v1/approvals/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
     post:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
       operationId: decideApproval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [decision], properties: {decision: {type: string, enum: [approve, reject, revoke]}, comment: {type: string, maxLength: 500}}}
       tags: [deployments]
       summary: Approve, reject, or revoke
       responses:
         "204":
           description: Decision recorded.
-  /projects/{id}/locks:
+  /api/v1/projects/{id}/locks:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
     get:
+      security: [{sessionAuth: []}]
       operationId: listResourceLocks
       tags: [deployments]
       summary: Environment and concurrency locks
       responses:
         "200":
           description: Locks.
-  /jobs/{id}/context:
+  /api/v1/locks/{id}/release:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
+      operationId: releaseResourceLock
+      tags: [deployments]
+      summary: Release a resource lock after reconciliation
+      responses:
+        "204":
+          description: Release a resource lock after reconciliation.
+  /api/v1/jobs/{id}/context:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
     get:
+      security: [{sessionAuth: []}]
       operationId: getJobContext
       tags: [deployments]
       summary: Environment, approval, network, and service context for a job
       responses:
         "200":
           description: Job context.
-  /organizations/{id}/network-profiles:
+  /api/v1/organizations/{id}/network-profiles:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
     get:
+      security: [{sessionAuth: []}]
       operationId: listNetworkProfiles
       tags: [deployments]
       summary: Network profiles and whether this build enforces them
       responses:
         "200":
           description: Profiles. restricted is visible and not enforced.
-  /instance/trust:
+  /api/v1/organizations/{id}/network-profiles/{name}:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    put:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
+      operationId: setNetworkProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [enabled], properties: {enabled: {type: boolean}}}
+      tags: [deployments]
+      summary: Enable or disable a network profile
+      responses:
+        "204":
+          description: Enable or disable a network profile.
+  /api/v1/instance/trust:
     get:
+      security: [{sessionAuth: []}]
       operationId: getTrustBundle
       tags: [deployments]
       summary: Instance trust bundle
       responses:
         "200":
           description: CA, proxy, and known hosts. Proxy credentials are not accepted.
-  /instance/storage:
+    put:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
+      operationId: setTrustBundle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {ca_pem: {type: string}, http_proxy: {type: string}, https_proxy: {type: string}, no_proxy: {type: string}, registry_ca_pem: {type: string}, git_ca_pem: {type: string}, job_ca_pem: {type: string}, ssh_known_hosts: {type: string}, private_dns: {type: string}}}
+      tags: [deployments]
+      summary: Update instance trust settings
+      responses:
+        "204":
+          description: Update instance trust settings.
+  /api/v1/instance/storage:
     get:
+      security: [{sessionAuth: []}]
       operationId: getArtifactStorage
       tags: [artifacts]
       summary: Active storage backend and usage by class
@@ -1365,9 +1533,19 @@ paths:
                         class: {type: string, enum: [artifacts, private_data, plans, state, project, cache]}
                         objects: {type: integer, format: int64, minimum: 0}
                         bytes: {type: integer, format: int64, minimum: 0}
-  /instance/storage/migrate:
+  /api/v1/instance/storage/migrate:
     post:
+      security: [{sessionAuth: []}]
+      parameters: [{$ref: '#/components/parameters/CSRFHeader'}]
       operationId: migrateArtifactStorage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dry_run: {type: boolean, default: false}
       tags: [artifacts]
       summary: Copy local artifacts to S3
       description: Metadata changes after the copied checksum matches. The source object is not deleted.
@@ -1775,6 +1953,7 @@ components:
       type: http
       scheme: bearer
   parameters:
+    CSRFHeader: {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
     RunnerSession:
       name: Aflow-Runner-Session
       in: header
@@ -1805,6 +1984,20 @@ components:
         minLength: 1
         maxLength: 128
   schemas:
+    EnvironmentSettings:
+      type: object
+      properties:
+        name: {type: string}
+        slug: {type: string}
+        description: {type: string}
+        url: {type: string}
+        kind: {type: string}
+        protected: {type: boolean}
+        allowed_refs: {type: array, items: {type: string}}
+        required_capabilities: {type: array, items: {type: string}}
+        network_profile: {type: string}
+        deployment_policy: {type: object, additionalProperties: true}
+        approval_policy: {type: object, additionalProperties: true}
     ProjectStorageObject:
       type: object
       required: [id, name, protected, revision]

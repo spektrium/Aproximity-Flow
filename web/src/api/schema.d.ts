@@ -898,11 +898,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{id}/environments": {
+    "/api/v1/projects/{id}/environments": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         /** List project environments */
@@ -919,11 +921,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/environments/{id}": {
+    "/api/v1/environments/{id}": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         /** Read one environment */
@@ -933,14 +937,76 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update an environment */
+        patch: operations["updateEnvironment"];
         trace?: never;
     };
-    "/environments/{id}/deployments": {
+    "/api/v1/environments/{id}/archive": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive an environment */
+        post: operations["archiveEnvironment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        /** List environment permissions */
+        get: operations["listEnvironmentAccess"];
+        /** Replace environment permissions */
+        put: operations["setEnvironmentAccess"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{id}/variables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        /** List environment variables without secret values */
+        get: operations["listEnvironmentVariables"];
+        /** Store a scoped environment variable */
+        put: operations["putEnvironmentVariable"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{id}/deployments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         /** Deployment history */
@@ -953,16 +1019,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/environments/{id}/rollback": {
+    "/api/v1/environments/{id}/rollback": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Start a new deployment from a recorded one */
+        /** Start a rollback from a successful deployment in this environment */
         post: operations["rollbackDeployment"];
         delete?: never;
         options?: never;
@@ -970,11 +1038,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{id}/approvals": {
+    "/api/v1/projects/{id}/approvals": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         /** Approvals in a project */
@@ -987,11 +1057,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/approvals/{id}": {
+    "/api/v1/approvals/{id}": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         get?: never;
@@ -1004,11 +1076,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{id}/locks": {
+    "/api/v1/projects/{id}/locks": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         /** Environment and concurrency locks */
@@ -1021,11 +1095,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs/{id}/context": {
+    "/api/v1/locks/{id}/release": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release a resource lock after reconciliation */
+        post: operations["releaseResourceLock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{id}/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         /** Environment, approval, network, and service context for a job */
@@ -1038,11 +1133,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/organizations/{id}/network-profiles": {
+    "/api/v1/organizations/{id}/network-profiles": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         /** Network profiles and whether this build enforces them */
@@ -1055,7 +1152,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/instance/trust": {
+    "/api/v1/organizations/{id}/network-profiles/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Enable or disable a network profile */
+        put: operations["setNetworkProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/instance/trust": {
         parameters: {
             query?: never;
             header?: never;
@@ -1064,7 +1181,8 @@ export interface paths {
         };
         /** Instance trust bundle */
         get: operations["getTrustBundle"];
-        put?: never;
+        /** Update instance trust settings */
+        put: operations["setTrustBundle"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1072,7 +1190,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/instance/storage": {
+    "/api/v1/instance/storage": {
         parameters: {
             query?: never;
             header?: never;
@@ -1089,7 +1207,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/instance/storage/migrate": {
+    "/api/v1/instance/storage/migrate": {
         parameters: {
             query?: never;
             header?: never;
@@ -1392,6 +1510,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        EnvironmentSettings: {
+            name?: string;
+            slug?: string;
+            description?: string;
+            url?: string;
+            kind?: string;
+            protected?: boolean;
+            allowed_refs?: string[];
+            required_capabilities?: string[];
+            network_profile?: string;
+            deployment_policy?: {
+                [key: string]: unknown;
+            };
+            approval_policy?: {
+                [key: string]: unknown;
+            };
+        };
         ProjectStorageObject: {
             /** Format: uuid */
             id: string;
@@ -1839,6 +1974,7 @@ export interface components {
     };
     responses: never;
     parameters: {
+        CSRFHeader: string;
         /** @description UUID of the process incarnation. Required for protocol 2 mutations. */
         RunnerSession: string;
         UUID: string;
@@ -3835,7 +3971,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3852,11 +3990,19 @@ export interface operations {
     createEnvironment: {
         parameters: {
             query?: never;
-            header?: never;
-            path?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvironmentSettings"];
+            };
+        };
         responses: {
             /** @description Environment created. */
             201: {
@@ -3871,7 +4017,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3885,11 +4033,163 @@ export interface operations {
             };
         };
     };
+    updateEnvironment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvironmentSettings"];
+            };
+        };
+        responses: {
+            /** @description Update an environment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    archiveEnvironment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archive an environment. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listEnvironmentAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List environment permissions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setEnvironmentAccess: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: {
+                        subject_kind?: string;
+                        subject_id?: string;
+                        permission?: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Replace environment permissions. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listEnvironmentVariables: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List environment variables without secret values. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    putEnvironmentVariable: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    value: string;
+                    protected?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Store a scoped environment variable. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listDeployments: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3906,11 +4206,22 @@ export interface operations {
     rollbackDeployment: {
         parameters: {
             query?: never;
-            header?: never;
-            path?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    deployment_id: string;
+                };
+            };
+        };
         responses: {
             /** @description A new pipeline run was queued. */
             202: {
@@ -3925,7 +4236,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3942,11 +4255,23 @@ export interface operations {
     decideApproval: {
         parameters: {
             query?: never;
-            header?: never;
-            path?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    decision: "approve" | "reject" | "revoke";
+                    comment?: string;
+                };
+            };
+        };
         responses: {
             /** @description Decision recorded. */
             204: {
@@ -3961,7 +4286,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3975,11 +4302,35 @@ export interface operations {
             };
         };
     };
+    releaseResourceLock: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Release a resource lock after reconciliation. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getJobContext: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3997,13 +4348,44 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Profiles. restricted is visible and not enforced. */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setNetworkProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path: {
+                id: components["parameters"]["UUID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Enable or disable a network profile. */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4022,6 +4404,40 @@ export interface operations {
         responses: {
             /** @description CA, proxy, and known hosts. Proxy credentials are not accepted. */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setTrustBundle: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ca_pem?: string;
+                    http_proxy?: string;
+                    https_proxy?: string;
+                    no_proxy?: string;
+                    registry_ca_pem?: string;
+                    git_ca_pem?: string;
+                    job_ca_pem?: string;
+                    ssh_known_hosts?: string;
+                    private_dns?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Update instance trust settings. */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4065,11 +4481,20 @@ export interface operations {
     migrateArtifactStorage: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["CSRFHeader"];
+            };
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @default false */
+                    dry_run?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Migration report. */
             200: {
