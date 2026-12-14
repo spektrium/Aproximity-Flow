@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"aproximity.dev/flow/internal/sysenv"
 )
 
 const (
@@ -53,31 +55,45 @@ func (v exprValue) serialize() (string, error) {
 }
 
 type exprEnv struct {
-	inputs map[string]exprValue
-	matrix map[string]exprValue
-	steps  map[string]map[string]exprValue
+	inputs   map[string]exprValue
+	matrix   map[string]exprValue
+	steps    map[string]map[string]exprValue
+	runtime  map[string]map[string]exprValue
+	validate bool
 }
 
 // RuntimeCondition evaluates a step if against outputs that already exist.
 // It is not used while a plan is compiled. Compile time still rejects steps.
 func RuntimeCondition(expr string, outputs map[string]map[string]string) (bool, error) {
-	env := exprEnv{steps: map[string]map[string]exprValue{}}
+	return RuntimeConditionWith(expr, outputs, nil, nil, nil)
+}
+
+func RuntimeConditionWith(expr string, outputs map[string]map[string]string, runtime map[string]map[string]exprValue, inputs []ResolvedInput, matrix map[string]string) (bool, error) {
+	env := exprEnv{steps: map[string]map[string]exprValue{}, runtime: runtime, inputs: map[string]exprValue{}, matrix: map[string]exprValue{}}
 	for id, values := range outputs {
 		env.steps[id] = map[string]exprValue{}
 		for name, value := range values {
 			env.steps[id][name] = exprValue{kind: "string", s: value}
 		}
 	}
+	for _, item := range inputs {
+		env.inputs[item.Name] = anyToExpr(item.Value)
+	}
+	for key, value := range matrix {
+		env.matrix[key] = exprValue{kind: "string", s: value}
+	}
 	ok, _, err := evalBool(expr, env)
 	return ok, err
 }
 
 type exprParser struct {
-	src   string
-	pos   int
-	nodes int
-	depth int
-	env   exprEnv
+	src    string
+	pos    int
+	nodes  int
+	depth  int
+	env    exprEnv
+	record bool
+	refs   []string
 }
 
 func evalBool(src string, env exprEnv) (bool, int, error) {
@@ -285,7 +301,22 @@ func (p *exprParser) parsePrimary() (exprValue, error) {
 		return exprValue{}, err
 	}
 	if name == "steps" {
+		if p.record {
+			p.refs = append(p.refs, "steps."+field)
+		}
 		if p.env.steps == nil {
+			if p.record {
+				if !p.match(".") {
+					return exprValue{}, fmt.Errorf("write steps.id.outputs.name")
+				}
+				if _, err := p.ident(); err != nil || !p.match(".") {
+					return exprValue{}, fmt.Errorf("write steps.id.outputs.name")
+				}
+				if _, err := p.ident(); err != nil {
+					return exprValue{}, fmt.Errorf("write steps.id.outputs.name")
+				}
+				return exprValue{kind: "null"}, nil
+			}
 			return exprValue{}, fmt.Errorf("steps is not available while the plan is compiled")
 		}
 		if !p.match(".") {
@@ -420,17 +451,37 @@ func formatValue(pattern string, args []exprValue) (exprValue, error) {
 }
 
 func (p *exprParser) lookup(root, field string) (exprValue, error) {
-	var table map[string]exprValue
+	if p.record {
+		p.refs = append(p.refs, root+"."+field)
+	}
 	switch root {
 	case "inputs":
-		table = p.env.inputs
+		return lookupTable(p.env.inputs, root, field)
 	case "matrix":
-		table = p.env.matrix
-	case "secrets", "env", "git", "trigger", "pipeline", "job", "needs", "steps", "runner", "vars":
+		return lookupTable(p.env.matrix, root, field)
+	case "git", "run", "project", "job", "environment", "runner", "actor":
+		if !sysenvField(root, field) {
+			return exprValue{}, fmt.Errorf("%s.%s is not defined", root, field)
+		}
+		if table := p.env.runtime[root]; table != nil {
+			value, ok := table[field]
+			if !ok {
+				return exprValue{}, fmt.Errorf("%s.%s is not defined", root, field)
+			}
+			return value, nil
+		}
+		if p.env.validate {
+			return exprValue{kind: "null"}, nil
+		}
+		return exprValue{}, fmt.Errorf("%s is known when the run is admitted, not while the graph is built", root)
+	case "secrets", "env", "trigger", "pipeline", "needs", "vars":
 		return exprValue{}, fmt.Errorf("%s is not available while the plan is compiled", root)
 	default:
 		return exprValue{}, fmt.Errorf("unknown context %q", root)
 	}
+}
+
+func lookupTable(table map[string]exprValue, root, field string) (exprValue, error) {
 	value, ok := table[field]
 	if !ok {
 		return exprValue{}, fmt.Errorf("%s.%s is not defined", root, field)
@@ -683,4 +734,121 @@ func interpolate(src string, env exprEnv) (string, error) {
 		i += start + 3 + end + 2
 	}
 	return b.String(), nil
+}
+
+func sysenvField(root, field string) bool { return sysenv.FieldKnown(root, field) }
+
+func templateBodies(src string) []string {
+	var out []string
+	for {
+		start := strings.Index(src, "${{")
+		if start < 0 {
+			return out
+		}
+		rest := src[start+3:]
+		end := strings.Index(rest, "}}")
+		if end < 0 {
+			return out
+		}
+		out = append(out, strings.TrimSpace(rest[:end]))
+		src = rest[end+2:]
+	}
+}
+
+func expressionRefs(src string, env exprEnv) ([]string, error) {
+	env.validate = true
+	p := &exprParser{src: src, env: env, record: true}
+	if _, err := p.parseOr(); err != nil {
+		return nil, err
+	}
+	p.skip()
+	if p.pos != len(p.src) {
+		return nil, fmt.Errorf("unexpected %q", p.peekText())
+	}
+	return p.refs, nil
+}
+
+func runtimeRef(ref string) (delayed bool, runtime bool) {
+	root, field, _ := strings.Cut(ref, ".")
+	switch root {
+	case "git", "run", "project", "environment", "actor", "runner", "job":
+		runtime = true
+	case "steps":
+		return true, true
+	}
+	if root == "runner" || (root == "job" && (field == "id" || field == "attempt")) {
+		delayed = true
+	}
+	return delayed, runtime
+}
+
+// bindTemplate substitutes compile-time expressions and leaves run facts in place.
+// final substitutes every remaining expression. Null becomes an empty string only then.
+func bindTemplate(src string, env exprEnv, final bool) (string, error) {
+	if !strings.Contains(src, "${{") {
+		return src, nil
+	}
+	if strings.Count(src, "${{") > 16 {
+		return "", fmt.Errorf("too many expressions")
+	}
+	var b strings.Builder
+	for i := 0; i < len(src); {
+		start := strings.Index(src[i:], "${{")
+		if start < 0 {
+			b.WriteString(src[i:])
+			break
+		}
+		b.WriteString(src[i : i+start])
+		rest := src[i+start+3:]
+		end := strings.Index(rest, "}}")
+		if end < 0 {
+			return "", fmt.Errorf("missing }}")
+		}
+		body := strings.TrimSpace(rest[:end])
+		refs, err := expressionRefs(body, env)
+		if err != nil {
+			return "", err
+		}
+		delayed, runtime := false, false
+		for _, ref := range refs {
+			nextDelayed, nextRuntime := runtimeRef(ref)
+			delayed = delayed || nextDelayed
+			runtime = runtime || nextRuntime
+		}
+		if !final && (delayed || runtime) {
+			b.WriteString(src[i+start : i+start+3+end+2])
+			i += start + 3 + end + 2
+			continue
+		}
+		value, _, err := evalExpr(body, env)
+		if err != nil {
+			return "", err
+		}
+		text, err := value.serialize()
+		if err != nil {
+			if final && value.kind == "null" {
+				text = ""
+			} else {
+				return "", fmt.Errorf("the value cannot be placed in text")
+			}
+		}
+		b.WriteString(text)
+		i += start + 3 + end + 2
+	}
+	return b.String(), nil
+}
+
+// conditionUsesRuntime reports whether a job or step condition must wait for the run.
+// delayed is true when it reads runner identity, the job id, the attempt, or a step output.
+func conditionUsesRuntime(src string, env exprEnv) (runtime, delayed bool, err error) {
+	refs, err := expressionRefs(src, env)
+	if err != nil {
+		return false, false, err
+	}
+	for _, ref := range refs {
+		nextDelayed, nextRuntime := runtimeRef(ref)
+		delayed = delayed || nextDelayed
+		runtime = runtime || nextRuntime
+	}
+	return runtime, delayed, nil
 }

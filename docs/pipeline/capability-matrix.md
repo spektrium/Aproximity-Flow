@@ -13,6 +13,7 @@
 | Inputs и выражения | Нет | Типизированные параметры, условия задач | Как v2, плюс условия и bindings шагов | [Снимки inputs](../../tests/integration/acceptance_snapshot_test.go) |
 | Matrix, группы и зависимости | Статическая матрица до 128, `group`, `include`/`exclude` | Как v1, порядок осей из файла, выражения matrix | Как v2, подстановка в параметры модулей | [ADR 0025](../adr/0025-job-groups-and-matrix.md), [тесты матрицы](../../internal/compiler/matrix_test.go) |
 | Проектные переменные и секреты | Legacy env и политики проекта | Legacy env и политики проекта | Явный scope, env/file, typed module inputs | [Политики](../variables.md), [protocol 2](../../tests/integration/scoped_secrets_test.go) |
+| Системный CI-контекст | `AFLOW_*` в shell, условия при постановке в очередь | Как v1 | Как v1, плюс условие шага на раннере | [ADR 0027](../adr/0027-system-ci-context.md), [переменные](../reference/system-variables.md) |
 | Hooks, учитывающие результат шагов | Нет | Нет | `before`, `after`, `finally` | [v3 hooks](v3/specification.md#hooks) |
 | Артефакты и dotenv | Файлы | Файлы и dotenv | Файлы, step/job outputs. Прямой artifact transport модулей отсутствует | [HTTP артефакты](../../tests/integration/artifact_http_transport_test.go), [outputs](../../examples/v3/module-outputs.yaml) |
 | Environments, concurrency, services | Нет | Поддерживаемые gates и network profiles | Как v2 | [Deployments](../deployment.md), [queue](../../tests/integration/deploy_queue_test.go), [services](../../tests/integration/deploy_services_test.go) |

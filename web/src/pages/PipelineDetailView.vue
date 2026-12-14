@@ -54,6 +54,13 @@ const tab = computed(() => tabs.find(item => item === route.query.tab) ?? 'overv
 const selectedJob = computed(() => orderedJobs.value.find(job => job.id === route.query.job) ?? orderedJobs.value[0])
 const failedJobs = computed(() => orderedJobs.value.filter(job => job.status === 'failed'))
 const deliveredRef = computed(() => run.value?.ref?.replace(/^refs\/(heads|tags)\//, ''))
+const refLabel = computed(() => {
+  const name = run.value?.system?.ref_name || deliveredRef.value
+  if (!name) return ''
+  return run.value?.system?.ref_type === 'tag' ? t('engine.refTag', { name }) : name
+})
+const triggerKey = computed(() => run.value?.system?.trigger || run.value?.trigger || '')
+const visibleSHA = computed(() => run.value?.system?.short_sha || run.value?.sha?.slice(0, 8) || '')
 const rerunnable = computed(() => Boolean(writable.value && run.value?.finished_at))
 const runDuration = computed(() => formatDuration(runningDuration(run.value?.created_at, run.value?.finished_at, run.value?.status === 'running', now.value), locale.value))
 const menu = computed(() => [
@@ -349,13 +356,13 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                   :title="run.trust_reason"
                 >{{ run.protected ? t('engine.protectedRun') : t('engine.unprotectedRun') }}</span>
                 <span
-                  v-if="deliveredRef"
+                  v-if="refLabel"
                   class="metadata-chip metadata-ref"
                   :title="run.ref"
                 ><AppIcon
                   name="branch"
                   :size="14"
-                />{{ deliveredRef }}</span>
+                />{{ refLabel }}</span>
                 <button
                   v-if="run.sha"
                   type="button"
@@ -367,7 +374,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                   <AppIcon
                     name="commit"
                     :size="14"
-                  />{{ run.sha.slice(0, 8) }}<AppIcon
+                  />{{ visibleSHA }}<AppIcon
                     name="copy"
                     :size="12"
                   />
@@ -376,10 +383,10 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                   name="person"
                   :size="14"
                 />{{ run.initiator }}</span>
-                <span v-if="run.trigger"><AppIcon
-                  :name="run.trigger === 'webhook' ? 'webhook' : 'play'"
+                <span v-if="triggerKey"><AppIcon
+                  :name="triggerKey === 'webhook' || triggerKey === 'push' || triggerKey === 'tag' ? 'webhook' : 'play'"
                   :size="14"
-                />{{ t(`polish.trigger.${run.trigger}`) }}</span>
+                />{{ t(`polish.trigger.${triggerKey}`) }}</span>
                 <span><AppIcon
                   name="clock"
                   :size="14"
@@ -447,6 +454,26 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
             >
               <dt>{{ input.label || input.name }}</dt>
               <dd>{{ JSON.stringify(input.value) }}</dd>
+            </template>
+          </dl>
+        </details>
+        <details
+          v-if="run.system"
+          class="run-inputs"
+        >
+          <summary>{{ t('engine.systemContext') }}</summary>
+          <p class="caption">
+            {{ t('engine.systemContextHint') }}
+          </p>
+          <dl>
+            <template
+              v-for="item in run.system.variables"
+              :key="item.name"
+            >
+              <dt><code>{{ item.name }}</code></dt>
+              <dd class="mono">
+                {{ item.value }}
+              </dd>
             </template>
           </dl>
         </details>

@@ -1,6 +1,15 @@
 # Состояние
 
-Сервер требует схему PostgreSQL 29. Типизированная выдача credentials требует протокол раннера 2. Для задач с Managed State нужен Module ABI 2. Приватная передача файлов, подтверждённые планы и команды Project Storage требуют Module ABI 3. [Развёртывание](docs/deployment.md) · [Обновление](docs/upgrades/server.md)
+Сервер требует схему PostgreSQL 30. Типизированная выдача credentials требует протокол раннера 2. Для задач с Managed State нужен Module ABI 2. Приватная передача файлов, подтверждённые планы и команды Project Storage требуют Module ABI 3. [Развёртывание](docs/deployment.md) · [Обновление](docs/upgrades/server.md)
+
+## Системные CI-переменные
+
+- [Issue #67](https://github.com/spektrium/Aproximity-Flow/issues/67). [ADR 0027](docs/adr/0027-system-ci-context.md). Сервер закрепляет Git metadata, источник запуска и решение о защите. Повтор запуска копирует этот контекст и не запрашивает провайдера заново. `AFLOW_SHA` остаётся ревизией checkout и совпадает с `AFLOW_GIT_SHA`. Короткий SHA — 12 символов и не является идентификатором.
+- Удаление тега запуск не создаёт. Неразрешённый annotated tag запуск не создаёт. Сдвинутый тег может стартовать, но `trust_reason` равен `tag_moved` и запуск не защищён. Поля pull request остаются пустыми: событие не доставляется.
+- Условия `git`, `run`, `project` и `environment` считаются при создании запуска. Снимок не переписывается. Повторы меняют номер попытки и раннер, Git metadata сохраняется. Проектные переменные, секреты, dotenv и выходы шагов не заменяют `AFLOW_*`.
+- Миграция `00030_system_context.sql`. Протокол раннера остаётся 2: новое поле grant `system_context` старый раннер игнорирует. Digest `examples/pipeline.yaml` остаётся `c5f34ede8e059cb7ecf5a0ccd5b229ded7ba48c274a487da17bef9fd5564e30d`.
+- Страница запуска показывает ref, тег, короткий SHA, публичный trigger и каталог системных переменных без секретов. RU/EN.
+- `go test ./...` и `go vet ./...` прошли. Frontend: `npm run typecheck`, `npm run lint`, Vitest 31 и `npm run build` прошли. Интеграция с PostgreSQL, Playwright и проверка страницы запуска в браузере не запускались: в среде нет PostgreSQL и Docker. Digest `examples/pipeline.yaml` проверен тестом компилятора.
 
 ## Навигация и ресурсы в PR #68
 

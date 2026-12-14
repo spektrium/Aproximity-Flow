@@ -28,6 +28,8 @@ type Plan struct {
 	ShellCredentials map[string]string
 	Steps            []compiler.Step
 	Env              map[string]string
+	Inputs           []compiler.ResolvedInput
+	Matrix           map[string]string
 	Locked           map[string]struct{}
 	Shell            string
 	Workdir          string
@@ -241,7 +243,7 @@ func (run *planRun) one(ctx context.Context, step compiler.Step) (string, string
 		return "skipped", ""
 	}
 	if step.IfRuntime {
-		ok, err := compiler.RuntimeCondition(step.IfExpr, run.outputs)
+		ok, err := compiler.RuntimeConditionWith(step.IfExpr, run.outputs, compiler.RuntimeFromShell(run.env), run.plan.Inputs, run.plan.Matrix)
 		if err != nil {
 			message := "runtime condition: " + err.Error()
 			run.record(step, "failed", 1, message, nil, nil)

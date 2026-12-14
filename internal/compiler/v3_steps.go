@@ -3,6 +3,7 @@ package compiler
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"maps"
 	"strconv"
 	"strings"
@@ -855,8 +856,11 @@ func specializeSteps(steps []Step, env exprEnv, path string) ([]Step, error) {
 			if strings.Contains(steps[i].Workdir, "steps.") {
 				return nil, fail(path+".workdir", steps[i].Line, "expression", "A working directory is fixed when the plan is built.")
 			}
-			text, err := interpolate(steps[i].Workdir, env)
-			if err != nil {
+			text, err := bindTemplate(steps[i].Workdir, env, false)
+			if err != nil || strings.Contains(text, "${{") {
+				if err == nil {
+					err = fmt.Errorf("this value is fixed when the plan is built")
+				}
 				return nil, fail(path+".workdir", steps[i].Line, "expression", err.Error())
 			}
 			if !validWorkdir(text) {
@@ -871,7 +875,7 @@ func specializeSteps(steps []Step, env exprEnv, path string) ([]Step, error) {
 				continue
 			}
 			if strings.Contains(value, "${{") && !strings.Contains(value, "steps.") {
-				text, err := interpolate(value, env)
+				text, err := bindTemplate(value, env, false)
 				if err != nil {
 					return nil, fail(path+".env."+key, steps[i].Line, "expression", err.Error())
 				}
@@ -879,12 +883,20 @@ func specializeSteps(steps []Step, env exprEnv, path string) ([]Step, error) {
 			}
 		}
 		if !steps[i].IfRuntime && steps[i].IfExpr != "" {
-			ok, column, err := evalBool(steps[i].IfExpr, env)
+			runtime, _, err := conditionUsesRuntime(steps[i].IfExpr, env)
 			if err != nil {
-				return nil, failSuggest(path+".if", steps[i].Line, column, "expression", err.Error(), "A step condition can read inputs and matrix, or a previous step output.")
+				return nil, failSuggest(path+".if", steps[i].Line, 0, "expression", err.Error(), "A step condition can read inputs, matrix, git, run, or a previous step output.")
 			}
-			if !ok {
-				steps[i].Skip = true
+			if runtime {
+				steps[i].IfRuntime = true
+			} else {
+				ok, column, err := evalBool(steps[i].IfExpr, env)
+				if err != nil {
+					return nil, failSuggest(path+".if", steps[i].Line, column, "expression", err.Error(), "A step condition can read inputs and matrix, or a previous step output.")
+				}
+				if !ok {
+					steps[i].Skip = true
+				}
 			}
 		}
 		if len(steps[i].Children) > 0 {
@@ -901,7 +913,7 @@ func specializeValue(value any, env exprEnv, path string) (any, error) {
 	switch typed := value.(type) {
 	case string:
 		if strings.Contains(typed, "${{") {
-			text, err := interpolate(typed, env)
+			text, err := bindTemplate(typed, env, false)
 			if err != nil {
 				return nil, fail(path, 0, "expression", err.Error())
 			}

@@ -246,8 +246,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
 	) latest WHERE is_applied`).Scan(&schemaVersion)
 	finishCheck()
-	if err != nil || schemaVersion < 29 {
-		log.Error("schema migration 00029 is required", "schema_version", schemaVersion)
+	if err != nil || schemaVersion < 30 {
+		log.Error("schema migration 00030 is required", "schema_version", schemaVersion)
 		return 1
 	}
 
@@ -256,7 +256,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		log.Error("identity setup failed", "error", err.Error())
 		return 1
 	}
-	queue := &engine.Store{Pool: pool, Accounts: accounts, LeaseFor: cfg.RunnerLeaseTTL, HeartbeatFor: cfg.RunnerHeartbeatTTL, HeartbeatEvery: cfg.RunnerHeartbeatInterval}
+	queue := &engine.Store{Pool: pool, Accounts: accounts, LeaseFor: cfg.RunnerLeaseTTL, HeartbeatFor: cfg.RunnerHeartbeatTTL, HeartbeatEvery: cfg.RunnerHeartbeatInterval, PublicURL: cfg.PublicURL}
 	deployments := &deploy.Service{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey}
 	queue.Deploy = deployments
 	deployments.Settle = queue.SettleApproval

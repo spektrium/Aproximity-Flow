@@ -34,6 +34,17 @@ func TestTrustDecisionRequiresProof(t *testing.T) {
 		{name: "schedule lookup failed", change: func(in *trustFacts) { in.Trigger = "schedule"; in.Verified = false }, reason: "ref_unresolved"},
 		{name: "webhook", change: func(in *trustFacts) { in.Trigger = "webhook"; in.ActorCanProtect = false }, want: true, reason: "webhook_protected_ref"},
 		{name: "webhook unsigned", change: func(in *trustFacts) { in.Trigger = "webhook"; in.Verified = false }, reason: "webhook_unverified"},
+		{name: "moved tag is not protected", change: func(in *trustFacts) {
+			in.Trigger = "webhook"
+			in.Ref = "refs/tags/v1"
+			in.Refs = []string{"refs/tags/v1"}
+			in.TagMoved = true
+		}, reason: "tag_moved"},
+		{name: "new tag on a protected name", change: func(in *trustFacts) {
+			in.Trigger = "webhook"
+			in.Ref = "refs/tags/v1"
+			in.Refs = []string{"refs/tags/v1"}
+		}, want: true, reason: "webhook_protected_ref"},
 		{name: "pull request", change: func(in *trustFacts) { in.Trigger = "pull_request" }, reason: "pull_request"},
 		{name: "pull ref", change: func(in *trustFacts) { in.Trigger = "manual"; in.Ref = "refs/pull/4/head" }, reason: "pull_request"},
 		{name: "rerun of pull request", change: func(in *trustFacts) { in.Trigger = "rerun"; in.Original = "pull_request" }, reason: "pull_request"},

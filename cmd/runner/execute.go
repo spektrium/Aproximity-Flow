@@ -375,6 +375,9 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 			log.Info("recovering assigned Docker execution")
 		} else {
 			log.Info("assignment accepted")
+			if grant != nil && grant.SystemContext < 1 {
+				log.Info("server did not pin the public CI context")
+			}
 		}
 		if err := observeAssignment(workCtx, p, docker, owner, grant, path, rec, stderr); err != nil {
 			return err
@@ -820,7 +823,7 @@ func finishPlan(parent, leased context.Context, p *protocol, docker executor.Doc
 			}
 			stopUpload := startLogUploader(leased, p, file, rec, path)
 			report := executor.RunPlan(planCtx, &executor.JobContainer{Docker: docker, Owner: owner}, executor.Plan{
-				Steps: grant.Steps, JobOutputDecls: grant.JobOutputDecls, NeedsOutputs: grant.NeedsOutputs, Env: grant.Env, Locked: lockedSet(grant.Locked), Shell: grant.Shell, Workdir: grant.Workdir,
+				Steps: grant.Steps, JobOutputDecls: grant.JobOutputDecls, NeedsOutputs: grant.NeedsOutputs, Env: grant.Env, Inputs: grant.Inputs, Matrix: grant.Matrix, Locked: lockedSet(grant.Locked), Shell: grant.Shell, Workdir: grant.Workdir,
 				SummarizePlan: grant.PlanProducer, ApprovedPlan: grant.ApprovedPlanReport,
 				FinallyTimeout: time.Duration(grant.FinallyTimeoutSeconds) * time.Second,
 				Secrets:        grantSecrets(grant), ShellCredentials: grant.Secrets, SecretScope: grant.SecretScope, SecretPaths: secretPaths, CredentialMasks: grantMasks(grant), SecretErrors: grant.SecretErrors, Log: log, FinalContext: finalCtx,

@@ -1,0 +1,25 @@
+# Release from a Git tag. A lightweight tag and an annotated tag both pin the commit.
+# AFLOW_GIT_SHA is that commit. AFLOW_GIT_SHORT_SHA is a fixed 12-character prefix, not an identity.
+# A tag 0.5.0 is a Debian upstream version. A tag v0.5.0 is not: strip one leading v before dpkg.
+# Production images are addressed by digest. Do not push latest.
+# REGISTRY_TOKEN is a protected project secret for the production environment. It is not stored here.
+version: 3
+name: Tag release
+on:
+  tag:
+    patterns: ["v*", "0*", "1*", "2*"]
+jobs:
+  package:
+    image: alpine:3.22
+    if: git.ref_type == "tag"
+    env:
+      VERSION: ${{ git.tag }}
+      SOURCE: ${{ git.sha }}
+    steps:
+      - name: Version
+        run: |
+          set -eu
+          VERSION="${AFLOW_GIT_TAG:?Missing release tag}"
+          deb="${VERSION#v}"
+          printf '%s %s\n' "$deb" "$AFLOW_GIT_SHA"
+          test -n "$SOURCE"

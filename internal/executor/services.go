@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"aproximity.dev/flow/internal/sysenv"
 )
 
 var serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}$`)
@@ -104,8 +106,9 @@ func (d Docker) ensureService(ctx context.Context, owner Ownership, spec *Spec, 
 			args = append(args, "--dns", address)
 		}
 		var secretEnv strings.Builder
-		for _, key := range sortedKeys(service.Env) {
-			value := service.Env[key]
+		env := serviceEnvironment(spec, service)
+		for _, key := range sortedKeys(env) {
+			value := env[key]
 			if !namePattern.MatchString(key) {
 				return fmt.Errorf("service %s has an invalid environment name", service.Name)
 			}
@@ -139,6 +142,25 @@ func (d Docker) ensureService(ctx context.Context, owner Ownership, spec *Spec, 
 		return fmt.Errorf("service %s did not start", service.Name)
 	}
 	return d.waitHealthy(ctx, name, service)
+}
+
+func serviceEnvironment(spec *Spec, service Service) map[string]string {
+	env := map[string]string{}
+	for key, value := range service.Env {
+		env[key] = value
+	}
+	if spec == nil {
+		return env
+	}
+	for _, key := range sysenv.Names() {
+		if _, exists := env[key]; exists {
+			continue
+		}
+		if value, ok := spec.Env[key]; ok {
+			env[key] = value
+		}
+	}
+	return env
 }
 
 func (d Docker) ownedService(ctx context.Context, owner Ownership, name string) error {
