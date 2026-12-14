@@ -82,8 +82,6 @@ printf '%s' "$TF_VAR_sample" >&2`}},
 }
 
 func TestInterruptedCredentialBootstrapLeavesCommandUnstarted(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
 	bin, err := exec.LookPath("docker")
 	if err != nil {
 		t.Fatal(err)
@@ -98,27 +96,33 @@ exec ` + runctx.Quote(bin) + ` "$@"` + "\n"
 	}
 	docker := executor.Docker{}
 	for _, hold := range []bool{false, true} {
-		owner := executor.Ownership{Instance: uuid.New(), Runner: uuid.New(), Attempt: uuid.New(), Lease: uuid.New()}
-		defer func() {
-			_, _ = docker.Stop(context.Background(), owner)
-			_ = docker.CleanupOwned(context.Background(), owner)
-		}()
-		interrupted := executor.Docker{Bin: wrapper}
-		started, err := interrupted.Launch(ctx, owner, executor.Spec{
-			AttemptID: owner.Attempt.String(), Image: "alpine:3.22", Hold: hold,
-			SecretFiles: map[string]string{"KEY_FILE": "synthetic-key-for-interruption"},
-			Steps:       []executor.Step{{Run: "echo UNEXPECTED_EXECUTION"}},
+		// Each independent case can spend ten seconds in docker stop alone.
+		// A cold first launch must not consume the next case's entire budget.
+		t.Run(fmt.Sprintf("hold=%t", hold), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			owner := executor.Ownership{Instance: uuid.New(), Runner: uuid.New(), Attempt: uuid.New(), Lease: uuid.New()}
+			defer func() {
+				_, _ = docker.Stop(context.Background(), owner)
+				_ = docker.CleanupOwned(context.Background(), owner)
+			}()
+			interrupted := executor.Docker{Bin: wrapper}
+			started, err := interrupted.Launch(ctx, owner, executor.Spec{
+				AttemptID: owner.Attempt.String(), Image: "alpine:3.22", Hold: hold,
+				SecretFiles: map[string]string{"KEY_FILE": "synthetic-key-for-interruption"},
+				Steps:       []executor.Step{{Run: "echo UNEXPECTED_EXECUTION"}},
+			})
+			if !started || err == nil || docker.SecretBootstrapReady(ctx, owner) {
+				t.Fatal("an incomplete secret mount was reported ready")
+			}
+			container, err := docker.Stop(ctx, owner)
+			if err != nil || container == nil || container.Running {
+				t.Fatalf("could not stop incomplete bootstrap: %v (context: %v)", err, ctx.Err())
+			}
+			var output bytes.Buffer
+			if err := docker.Stream(ctx, *container, &output); err != nil || strings.Contains(output.String(), "UNEXPECTED_EXECUTION") {
+				t.Fatal("the job ran before secret staging completed")
+			}
 		})
-		if !started || err == nil || docker.SecretBootstrapReady(ctx, owner) {
-			t.Fatal("an incomplete secret mount was reported ready")
-		}
-		container, err := docker.Stop(ctx, owner)
-		if err != nil || container == nil || container.Running {
-			t.Fatal("could not stop incomplete bootstrap")
-		}
-		var output bytes.Buffer
-		if err := docker.Stream(ctx, *container, &output); err != nil || strings.Contains(output.String(), "UNEXPECTED_EXECUTION") {
-			t.Fatal("the job ran before secret staging completed")
-		}
 	}
 }
