@@ -120,3 +120,92 @@ jobs:
   await expect(page.locator('.run-inputs')).toContainText('integration')
   await expect(page.locator('.run-inputs')).toContainText('unit')
 })
+
+test('filtered matrix play confirms only visible manual jobs', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('aflow.locale', 'en')
+    localStorage.setItem('aflow.theme', 'light')
+  })
+  await signIn(page)
+  const { project, headers } = await createProject(page, 'matrix')
+  const source = `version: 3
+jobs:
+  deploy:
+    image: alpine:3.22
+    group: stands
+    manual: {blocking: false}
+    matrix: {stand: [test-01, test-02, test-03, lab]}
+    steps: [{run: 'echo "$STAND"'}]
+`
+  expect((await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })).status()).toBe(201)
+  const launch = await page.request.post(`/api/v1/projects/${project.id}/pipelines`, { headers, data: {} })
+  expect(launch.status()).toBe(201)
+  const run = await launch.json()
+  await page.goto(`/pipelines/${run.id}`)
+  const graph = page.locator('.pipeline-graph')
+  await graph.getByRole('button', { name: 'Expand stands' }).press('Space')
+  await expect(graph.locator('.graph-member')).toHaveCount(4)
+  await screenshot(page, 'matrix-light.png')
+  await preference(page, 'Dark')
+  await preference(page, 'RU')
+  for (const [width, height] of [[1920,1080],[1440,900],[1280,720],[1024,768],[768,900],[390,844]]) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await screenshot(page, 'matrix-dark-mobile.png')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await graph.locator('input').fill('test-')
+  await expect(graph.locator('.graph-member')).toHaveCount(3)
+  await graph.locator('.graph-group-head .graph-play').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('3')
+  await expect(dialog.locator('li strong')).toHaveText(['deploy-test-01', 'deploy-test-02', 'deploy-test-03'])
+  await screenshot(page, 'matrix-confirm.png')
+  await dialog.getByRole('button', { name: 'Запуск ручных задач' }).click()
+  await expect(dialog).toBeHidden()
+  await graph.locator('input').fill('')
+  await expect(graph.locator('.graph-member[data-status="queued"]')).toHaveCount(3)
+  await expect(graph.locator('.graph-member[data-status="manual"]')).toContainText('lab')
+  await expect(page.locator('.play-report li')).toHaveCount(3)
+  await page.locator('.play-report summary').click()
+  await screenshot(page, 'matrix-result.png')
+})
+
+for (const size of [1, 10, 50, 128, 160]) {
+  test(`graph with ${size} jobs can find its last member`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
+    await signIn(page)
+    const { project, headers } = await createProject(page, `size-${size}`)
+    const stands = Array.from({ length: size }, (_, i) => `lab-${String(i).padStart(3, '0')}`)
+    const job = (name: string, values: string[]) => `
+  ${name}:
+    image: alpine:3.22
+    group: targets
+    manual: {blocking: false}
+    matrix: {stand: [${values.join(', ')}]}
+    steps: [{run: 'echo "$STAND"'}]`
+    const source = 'version: 3\njobs:' + job('publish', stands.slice(0, 128))
+      + (size > 128 ? job('additional', stands.slice(128)) : '')
+    expect((await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })).status()).toBe(201)
+    const launch = await page.request.post(`/api/v1/projects/${project.id}/pipelines`, { headers, data: {} })
+    expect(launch.status()).toBe(201)
+    const run = await launch.json()
+    const started = Date.now()
+    await page.goto(`/pipelines/${run.id}`)
+    const graph = page.locator('.pipeline-graph')
+    await expect(graph.locator('.graph-job')).toHaveCount(1)
+    const ready = Date.now()
+    if (size > 1) {
+      await graph.locator('.graph-disclose').click()
+      await expect(graph.locator('.graph-member')).toHaveCount(size)
+      await graph.locator('.graph-member .graph-select').last().click()
+    }
+    const expanded = Date.now()
+    await graph.locator('input').fill(stands[size - 1])
+    await expect(graph.locator('.graph-job')).toContainText(stands[size - 1])
+    await expect(graph.locator('.graph-member')).toHaveCount(0)
+    const filtered = Date.now()
+    const heap = await page.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize)
+    console.log(JSON.stringify({ size, navigationMs: ready - started, expandSelectMs: expanded - ready, searchMs: filtered - expanded, heap }))
+  })
+}

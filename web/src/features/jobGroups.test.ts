@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aggregate, clusterKey, stageRows, type GroupableJob } from './jobGroups'
+import { aggregate, clusterKey, playVisible, stageRows, type GroupableJob } from './jobGroups'
 
 function job(partial: Partial<GroupableJob> & Pick<GroupableJob, 'id' | 'name'>): GroupableJob {
   return { stage: 'deploy', status: 'manual', ...partial }
@@ -60,5 +60,36 @@ describe('job groups', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].kind).toBe('job')
     expect(rows[0].jobs[0].instance_key).toBe('s42')
+  })
+})
+
+describe('manual group actions', () => {
+  it('sends each permitted visible job once and reports individual outcomes in order', async () => {
+    const jobs = ['ok', 'hidden', 'blocked', 'running', 'denied', 'changed', 'offline'].map(id =>
+      job({ id, name: id, status: id === 'running' ? 'running' : 'manual', play_blocked: id === 'blocked' ? 'forbidden' : undefined }))
+    const sent: string[] = []
+    const result = await playVisible(['ok', 'blocked', 'ok', 'running', 'denied', 'changed', 'offline'], jobs, async id => {
+      sent.push(id)
+      if (id === 'offline') throw new Error('network')
+      return { status: id === 'ok' ? 204 : id === 'denied' ? 403 : 409 }
+    }, () => true)
+    expect(sent).toEqual(['ok', 'denied', 'changed', 'offline'])
+    expect(result.map(item => item.outcome)).toEqual(['accepted', 'skipped', 'skipped', 'denied', 'conflict', 'uncertain'])
+  })
+
+  it('stops issuing requests on navigation and bounds concurrency', async () => {
+    let count = 0
+    const jobs = Array.from({ length: 128 }, (_, i) => job({ id: String(i), name: String(i) }))
+    const results = await playVisible(jobs.map(item => item.id), jobs, async () => {
+      count++
+      return { status: 204 }
+    }, () => count < 4)
+    expect(count).toBe(4)
+    expect(results.filter(row => row.outcome === 'skipped')).toHaveLength(124)
+  })
+
+  it('keeps approval failures and resource waits visible', () => {
+    const jobs = ['waiting_lock', 'awaiting_approval', 'approval_rejected', 'approval_expired'].map(status => job({ id: status, name: status, status }))
+    expect(aggregate(jobs)).toMatchObject({ tone: 'failed', counts: { failed: 2, blocked: 2 } })
   })
 })

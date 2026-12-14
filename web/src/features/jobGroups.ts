@@ -3,6 +3,8 @@ export interface GroupableJob {
   name: string
   stage: string
   status: string
+  optional?: boolean
+  play_blocked?: string
   group?: string
   group_key?: string
   logical_name?: string
@@ -73,12 +75,16 @@ export function aggregate(jobs: GroupableJob[]) {
       case 'succeeded': counts.passed += 1; break
       case 'running':
       case 'leased': counts.running += 1; break
+      case 'approval_expired':
+      case 'approval_rejected':
       case 'failed': counts.failed += 1; break
       case 'manual': counts.manual += 1; break
       case 'canceled': counts.canceled += 1; break
       case 'skipped': counts.skipped += 1; break
       case 'unknown':
       case 'lost': counts.unknown += 1; break
+      case 'waiting_lock':
+      case 'awaiting_approval':
       case 'blocked': counts.blocked += 1; break
       default: counts.pending += 1; break
     }
@@ -99,4 +105,33 @@ export function aggregate(jobs: GroupableJob[]) {
 export function rowSpan(kind: 'job' | 'group', count: number, open: boolean) {
   if (kind === 'job' || !open) return jobSpan
   return jobSpan + Math.min(count, visibleMembers) * memberHeight
+}
+
+export type PlayOutcome = 'accepted' | 'skipped' | 'denied' | 'conflict' | 'uncertain'
+export type PlayReport = { id: string; name: string; outcome: PlayOutcome }[]
+
+// Snapshot the confirmed IDs. Limit concurrent writes against the same run
+// and never automatically repeat a request whose response may have been lost.
+export async function playVisible(
+  ids: string[], jobs: GroupableJob[], play: (id: string) => Promise<{ status: number }>, active: () => boolean,
+): Promise<PlayReport> {
+  const byID = new Map(jobs.map(job => [job.id, job]))
+  const results: PlayReport = [...new Set(ids)].map(id => ({ id, name: byID.get(id)?.name ?? id, outcome: 'skipped' }))
+  let cursor = 0
+  async function worker() {
+    while (cursor < results.length && active()) {
+      const row = results[cursor++]
+      const job = byID.get(row.id)
+      if (!job || job.status !== 'manual' || job.play_blocked) continue
+      try {
+        const { status } = await play(row.id)
+        row.outcome = status === 204 ? 'accepted' : status === 409 ? 'conflict'
+          : status >= 400 && status < 500 ? 'denied' : 'uncertain'
+      } catch {
+        row.outcome = 'uncertain'
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, results.length) }, worker))
+  return results
 }

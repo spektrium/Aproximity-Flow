@@ -22,6 +22,8 @@ export interface DeploymentRecord {
   result: string
   health: string
   kind?: string
+  started_at?: string
+  finished_at?: string
   created_at?: string
 }
 

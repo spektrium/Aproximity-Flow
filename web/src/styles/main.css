@@ -1101,7 +1101,12 @@ button.nav-link { width: 100%; border: 0; background: transparent; color: var(--
 .graph-empty { margin: 12px; }
 .graph-job.graph-group { height: auto; display: flex; flex-direction: column; align-items: stretch; overflow: hidden; }
 .graph-group-head, .graph-member { display: flex; align-items: center; min-width: 0; min-height: 32px; }
-.graph-group-head { min-height: 38px; }
+.graph-group-head { min-height: 38px; padding-right: 3px; }
+.graph-group[data-open="true"] { background: var(--af-surface); }
+.graph-member { padding-inline: 9px 3px; box-shadow: inset 3px 0 var(--af-border); }
+.graph-member[data-selected="true"] { box-shadow: inset 3px 0 var(--af-primary); }
+.graph-member .graph-select strong { font-weight: 550; }
+.graph-member .graph-select small { font-size: 11px; }
 .graph-group-members { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--af-border); }
 .graph-member[data-selected="true"] { background: color-mix(in srgb, var(--af-tint) 75%, var(--af-surface)); }
 .graph-disclose { display: grid; flex: 0 0 28px; place-items: center; width: 28px; height: 28px; color: var(--af-muted); border-radius: 5px; }
@@ -1320,7 +1325,8 @@ select:not(:disabled):hover { border-color: var(--af-muted); }
 
 @media (max-width: 700px) {
   .pipeline-heading { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 8px; }
-  .pipeline-heading .run-actions { grid-column: 2; justify-self: start; }
+  .pipeline-heading .run-actions { grid-column: 1 / -1; justify-self: start; max-width: 100%; gap: 5px; flex-wrap: wrap; }
+  .pipeline-heading .run-actions > button { padding-inline: 8px; overflow-wrap: normal; }
   .pipeline-tabs > .tabs-list button { gap: 4px; padding-inline: 7px; font-size: 12px; }
   .pipeline-tabs > .tabs-list button svg { width: 14px; height: 14px; }
 }

@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import AppModal from '../components/AppModal.vue'
+import { formatStamp } from '../composables/runTime'
 import AppButton from '../components/AppButton.vue'
 import AuthGate from '../components/AuthGate.vue'
 import {
@@ -13,7 +15,7 @@ import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 import { useToasts } from '../stores/toasts'
 
-const { t } = useI18n()
+const { t, te, locale } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
 const toasts = useToasts()
@@ -23,6 +25,11 @@ const projectID = ref('')
 const items = ref<Environment[]>([])
 const selected = ref('')
 const deployments = ref<DeploymentRecord[]>([])
+const latestSuccess = computed(() => deployments.value.find(item => item.result === 'succeeded'))
+const target = ref<DeploymentRecord>()
+const historyLoading = ref(false)
+const historyError = ref('')
+let revision = 0
 const approvals = ref<ApprovalRecord[]>([])
 const locks = ref<LockRecord[]>([])
 const ready = ref(false)
@@ -59,6 +66,7 @@ async function load() {
 }
 
 async function refresh() {
+  const current = ++revision
   const id = projectID.value
   items.value = []
   deployments.value = []
@@ -69,6 +77,7 @@ async function refresh() {
   error.value = ''
   try {
     const [envs, gates, held] = await Promise.all([listEnvironments(id), listApprovals(id), listLocks(id)])
+    if (current !== revision) return
     if (envs.status === 200 && Array.isArray(envs.body?.items)) items.value = envs.body.items
     else error.value = errorText(apiCode(envs.body) || 'unknown')
     if (gates.status === 200 && Array.isArray(gates.body?.items)) approvals.value = gates.body.items
@@ -81,12 +90,22 @@ async function refresh() {
 }
 
 async function history() {
-  if (!selected.value) {
-    deployments.value = []
-    return
+  const id = selected.value
+  const current = ++revision
+  historyLoading.value = Boolean(id)
+  historyError.value = ''
+  deployments.value = []
+  if (!id) return
+  try {
+    const result = await listDeployments(id)
+    if (current !== revision) return
+    if (result.status === 200 && Array.isArray(result.body?.items)) deployments.value = result.body.items
+    else historyError.value = errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    if (current === revision) historyError.value = errorText('network')
+  } finally {
+    if (current === revision) historyLoading.value = false
   }
-  const result = await listDeployments(selected.value)
-  deployments.value = result.status === 200 && Array.isArray(result.body?.items) ? result.body.items : []
 }
 
 async function create() {
@@ -165,6 +184,8 @@ async function unlock(id: string) {
 
 async function rollback(deploymentID: string) {
   if (pending.value || !manager.value || !selected.value) return
+  if (target.value?.environment_id !== selected.value || target.value.id !== deploymentID) return
+  target.value = undefined
   pending.value = deploymentID
   error.value = ''
   try {
@@ -323,43 +344,95 @@ async function rollback(deploymentID: string) {
         v-if="selected"
         class="panel"
       >
-        <h2>{{ t('deployments.history') }}</h2>
+        <h2>{{ t('deployments.history') }} · {{ items.find(env => env.id === selected)?.name }}</h2>
+        <p v-if="historyLoading">
+          {{ t('deployments.pending') }}
+        </p>
         <p
-          v-if="!deployments.length"
+          v-else-if="historyError"
+          role="alert"
+        >
+          {{ historyError }}
+          <AppButton
+            variant="secondary"
+            @click="history"
+          >
+            {{ t('status.refresh') }}
+          </AppButton>
+        </p>
+        <p
+          v-else-if="!deployments.length"
           class="summary"
         >
-          {{ t('deployments.empty') }}
+          {{ t('deployments.noHistory') }}
         </p>
-        <table v-else>
-          <thead>
-            <tr>
-              <th>{{ t('deployments.result') }}</th>
-              <th>{{ t('deployments.health') }}</th>
-              <th>SHA</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in deployments"
-              :key="item.id"
+        <div
+          v-else
+          class="deployment-history"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>{{ t('deployments.result') }}</th>
+                <th>{{ t('deployments.health') }}</th>
+                <th>{{ t('deployments.source') }}</th>
+                <th>{{ t('deployments.started') }}</th>
+                <th>SHA</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in deployments"
+                :key="item.id"
+              >
+                <td>
+                  {{ te(`engine.state.${item.result}`) ? t(`engine.state.${item.result}`) : item.result }}
+                  <strong v-if="latestSuccess?.id === item.id">{{ t('deployments.latest') }}</strong>
+                </td>
+                <td>{{ te(`deployments.check.${item.health}`) ? t(`deployments.check.${item.health}`) : item.health }}</td>
+                <td>
+                  <RouterLink :to="{ name: 'pipeline', params: { id: item.pipeline_id }, query: { job: item.job_id } }">
+                    {{ item.pipeline_id.slice(0, 8) }} / {{ item.job_id.slice(0, 8) }}
+                  </RouterLink>
+                </td>
+                <td>{{ formatStamp(item.started_at || item.created_at, locale) }}</td>
+                <td><code>{{ item.commit_sha ? item.commit_sha.slice(0, 12) : '—' }}</code></td>
+                <td>
+                  <AppButton
+                    v-if="manager && item.result === 'succeeded'"
+                    type="button"
+                    :disabled="pending !== ''"
+                    @click="target = item"
+                  >
+                    {{ pending === item.id ? t('deployments.pending') : t('deployments.rollback') }}
+                  </AppButton>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <AppModal
+          :open="Boolean(target)"
+          :title="t('deployments.rollback')"
+          :description="t('deployments.confirmRollback', { source: target?.commit_sha || target?.pipeline_id })"
+          @update:open="!$event && (target = undefined)"
+        >
+          <div class="modal-actions">
+            <AppButton
+              variant="secondary"
+              @click="target = undefined"
             >
-              <td>{{ item.result }}</td>
-              <td>{{ item.health }}</td>
-              <td><code>{{ item.commit_sha ? item.commit_sha.slice(0, 12) : '' }}</code></td>
-              <td>
-                <AppButton
-                  v-if="manager && item.result === 'succeeded'"
-                  type="button"
-                  :disabled="pending !== ''"
-                  @click="rollback(item.id)"
-                >
-                  {{ pending === item.id ? t('deployments.pending') : t('deployments.rollback') }}
-                </AppButton>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+              {{ t('identity.cancel') }}
+            </AppButton>
+            <AppButton
+              variant="danger"
+              @click="target && rollback(target.id)"
+            >
+              {{ t('deployments.rollback') }}
+            </AppButton>
+          </div>
+        </AppModal>
       </section>
       <section class="panel">
         <h2>{{ t('deployments.approvals') }}</h2>
@@ -449,5 +522,8 @@ async function rollback(deploymentID: string) {
 </template>
 
 <style scoped>
+.deployment-history { max-width: 100%; overflow-x: auto; }
+.deployment-history td { white-space: nowrap; }
+.deployment-history strong { display: block; color: var(--af-primary); font-size: 12px; }
 .plan-review { overflow-wrap: anywhere; margin-block: .5rem; }
 </style>
