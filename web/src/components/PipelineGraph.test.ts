@@ -1,0 +1,69 @@
+import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { describe, expect, it } from 'vitest'
+import type { JobRun } from '../api/engine'
+import { messages } from '../i18n/messages'
+import PipelineGraph from './PipelineGraph.vue'
+
+function job(name: string, status: JobRun['status'], manual = false): JobRun {
+  return {
+    id: name,
+    name,
+    stage: 'deploy',
+    status,
+    manual,
+    optional: manual,
+    allow_failure: false,
+    needs: [],
+    cancel_requested: false,
+    attempts: [],
+    group: 'stands',
+    logical_name: 'deploy',
+    instance_key: name.replace('deploy-', ''),
+    display_name: `deploy / ${name.replace('deploy-', '')}`,
+    matrix: { stand: name.replace('deploy-', '') },
+  }
+}
+
+const jobs = [
+  job('deploy-test-01', 'succeeded'),
+  job('deploy-test-02', 'manual', true),
+  job('deploy-test-03', 'manual', true),
+]
+
+function graph(writable = true) {
+  return mount(PipelineGraph, {
+    props: { stages: ['deploy'], jobs, selected: '', writable, pending: false, now: 0, storageKey: 'graph-test' },
+    global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages })],
+    },
+  })
+}
+
+describe('pipeline graph groups', () => {
+  it('collapses a matrix, filters one instance, and queues every manual member', async () => {
+    sessionStorage.clear()
+    const wrapper = graph()
+    expect(wrapper.get('input').attributes('aria-label')).toBe('Search the graph')
+    expect(wrapper.get('select').attributes('aria-label')).toBe('Graph status')
+    expect(wrapper.text()).toContain('stands')
+    expect(wrapper.text()).toContain('2 manual')
+    expect(wrapper.text()).not.toContain('test-02')
+
+    await wrapper.get('button[aria-label="Expand stands"]').trigger('click')
+    expect(wrapper.text()).toContain('test-02')
+
+    await wrapper.get('input').setValue('test-02')
+    expect(wrapper.text()).toContain('deploy / test-02')
+    expect(wrapper.text()).not.toContain('test-01')
+    expect(wrapper.text()).not.toContain('stands')
+
+    await wrapper.get('input').setValue('')
+    await wrapper.get('button[aria-label="Run manual jobs in stands"]').trigger('click')
+    const emitted = wrapper.emitted('playGroup') ?? []
+    expect(emitted).toHaveLength(1)
+    const payload = emitted[0]?.[0] as { name: string; ids: string[] }
+    expect(payload.name).toBe('stands')
+    expect(payload.ids).toEqual(['deploy-test-02', 'deploy-test-03'])
+  })
+})

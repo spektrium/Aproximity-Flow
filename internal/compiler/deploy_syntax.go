@@ -3,6 +3,7 @@ package compiler
 import (
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -66,19 +67,13 @@ func environmentName(node *yaml.Node, path string) (string, error) {
 	if node.Kind != yaml.ScalarNode {
 		return "", fail(path, node.Line, "invalid", "Name the environment. Protection and approval are configured on the server, not in the pipeline file.")
 	}
-	if !namePattern.MatchString(node.Value) {
-		return "", fail(path, node.Line, "invalid", "Environment names start with a letter and use letters, digits, or hyphens.")
-	}
-	return node.Value, nil
+	return flexibleName(node, path, "Environment names start with a letter and use letters, digits, or hyphens.")
 }
 
 func concurrencyName(node *yaml.Node, path string) (string, error) {
 	node = resolve(node)
 	if node.Kind == yaml.ScalarNode {
-		if !namePattern.MatchString(node.Value) {
-			return "", fail(path, node.Line, "invalid", "A concurrency group starts with a letter and uses letters, digits, or hyphens.")
-		}
-		return node.Value, nil
+		return flexibleName(node, path, "A concurrency group starts with a letter and uses letters, digits, or hyphens.")
 	}
 	pairs, err := mapping(node, path)
 	if err != nil {
@@ -93,7 +88,24 @@ func concurrencyName(node *yaml.Node, path string) (string, error) {
 	if !ok {
 		return "", fail(path+".group", node.Line, "required", "Name the concurrency group.")
 	}
-	return ident(item.node, path+".group")
+	return flexibleName(item.node, path+".group", "A concurrency group starts with a letter and uses letters, digits, or hyphens.")
+}
+
+func flexibleName(node *yaml.Node, path, invalid string) (string, error) {
+	text, err := boundedString(node, path, 200)
+	if err != nil {
+		return "", err
+	}
+	if strings.Contains(text, "${{") {
+		if strings.ContainsAny(text, "\x00\r\n") {
+			return "", fail(path, node.Line, "invalid", "An expression cannot contain a line break.")
+		}
+		return text, nil
+	}
+	if !namePattern.MatchString(text) {
+		return "", fail(path, node.Line, "invalid", invalid)
+	}
+	return text, nil
 }
 
 func decodeServices(node *yaml.Node, path string) ([]Service, error) {

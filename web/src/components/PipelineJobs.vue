@@ -21,7 +21,13 @@ const statuses = computed(() => {
 })
 const visible = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
-  return props.jobs.filter(job => (!status.value || job.status === status.value) && (!query || job.name.toLocaleLowerCase().includes(query)))
+  return props.jobs.filter(job => {
+    if (status.value && job.status !== status.value) return false
+    if (!query) return true
+    const parts = [job.name, job.logical_name, job.instance_key, job.group, job.display_name, job.environment]
+    if (job.matrix) parts.push(...Object.values(job.matrix))
+    return parts.some(part => part?.toLocaleLowerCase().includes(query))
+  })
 })
 
 function duration(job: JobRun) {
@@ -96,7 +102,13 @@ function act(action: string, id: string) {
           <span
             class="job-row-name"
             :title="job.name"
-          >{{ job.name }}</span>
+          >
+            <span>{{ job.display_name || job.name }}</span>
+            <small
+              v-if="job.instance_key"
+              class="job-row-instance"
+            >{{ job.instance_key }}</small>
+          </span>
           <small
             v-if="job.status === 'manual'"
             class="job-row-manual"

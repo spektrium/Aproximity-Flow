@@ -1546,6 +1546,21 @@ export interface components {
             path_filter_reason?: "changes" | "path_filter_unavailable";
             /** @description Configured step labels in execution order. */
             steps?: string[];
+            /** @description Visual group name. It does not add an edge or take a runner slot. */
+            group?: string;
+            /** @description Stable cluster key. The same group name in another stage is a different key. */
+            group_key?: string;
+            /** @description Matrix template name. Absent for a job that was not expanded. */
+            logical_name?: string;
+            /** @description Matrix values joined in axis order. */
+            instance_key?: string;
+            display_name?: string;
+            /** @description Environment name resolved while the plan was built. The file does not create the environment. */
+            environment?: string;
+            /** @description Axis values for this instance. Secret values are not accepted here. */
+            matrix?: {
+                [key: string]: string;
+            };
             attempts: components["schemas"]["PipelineAttempt"][];
         };
         PipelineAttempt: {

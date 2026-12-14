@@ -1,0 +1,35 @@
+# Version 1 groups are visual. They do not add dependencies or take runner slots.
+# The two backend jobs stay independent, and the same group name in another
+# stage is a different group.
+version: 1
+name: Grouped deploy
+stages: [build, deploy]
+defaults:
+  image: alpine:3.22
+jobs:
+  api:
+    stage: build
+    group: backend
+    steps:
+      - run: echo api
+  web:
+    stage: build
+    group: frontend
+    steps:
+      - run: echo web
+  ship-api:
+    stage: deploy
+    group: backend
+    needs: [api]
+    when: manual
+    optional: true
+    steps:
+      - run: echo ship-api
+  ship-web:
+    stage: deploy
+    group: frontend
+    needs: [web]
+    when: manual
+    optional: true
+    steps:
+      - run: echo ship-web

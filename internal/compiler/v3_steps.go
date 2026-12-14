@@ -850,6 +850,19 @@ func specializeSteps(steps []Step, env exprEnv, path string) ([]Step, error) {
 		if mapped, ok := resolved.(map[string]any); ok {
 			steps[i].With = mapped
 		}
+		if strings.Contains(steps[i].Workdir, "${{") {
+			if strings.Contains(steps[i].Workdir, "steps.") {
+				return nil, fail(path+".workdir", steps[i].Line, "expression", "A working directory is fixed when the plan is built.")
+			}
+			text, err := interpolate(steps[i].Workdir, env)
+			if err != nil {
+				return nil, fail(path+".workdir", steps[i].Line, "expression", err.Error())
+			}
+			if !validWorkdir(text) {
+				return nil, fail(path+".workdir", steps[i].Line, "path", "The working directory must stay inside the workspace.")
+			}
+			steps[i].Workdir = text
+		}
 		for key, value := range steps[i].Env {
 			if binding, ok := parseJobBinding(key, value); ok {
 				delete(steps[i].Env, key)

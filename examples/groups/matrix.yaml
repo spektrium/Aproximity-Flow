@@ -1,0 +1,29 @@
+# Static matrix. Each stand is an ordinary optional manual job.
+# Create the environments test-01 and test-03 before a real deployment.
+# This file does not create environments, grant secrets, or run a deploy script.
+version: 2
+name: Stand matrix
+on:
+  manual: true
+jobs:
+  build:
+    image: alpine:3.22
+    run: echo build
+  deploy:
+    name: "Stand ${{ matrix.stand }}"
+    image: alpine:3.22
+    needs: [build]
+    group: stands
+    manual:
+      blocking: false
+    environment: "${{ matrix.stand }}"
+    concurrency: "${{ matrix.stand }}"
+    matrix:
+      stand: [test-01, test-02]
+      exclude:
+        - stand: test-02
+      include:
+        - stand: test-03
+    env:
+      STAND: "${{ matrix.stand }}"
+    run: echo "$STAND"

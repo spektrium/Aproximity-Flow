@@ -15,9 +15,16 @@ import (
 type result struct {
 	File     string             `json:"file"`
 	Jobs     int                `json:"jobs"`
+	Logical  int                `json:"logical_jobs,omitempty"`
+	Plan     []planLine         `json:"plan,omitempty"`
 	Digest   string             `json:"digest,omitempty"`
 	Failures []diagnostic       `json:"failures"`
 	Warnings []compiler.Warning `json:"warnings,omitempty"`
+}
+
+type planLine struct {
+	Name string `json:"name"`
+	Jobs int    `json:"jobs"`
 }
 
 type diagnostic struct {
@@ -80,6 +87,8 @@ func run(args []string, out, stderr io.Writer) int {
 					return 0
 				}
 				item.Jobs, item.Digest, item.Warnings = len(snapshot.Jobs), snapshot.Digest, snapshot.Warnings
+				item.Plan = planLines(snapshot)
+				item.Logical = len(item.Plan)
 			} else {
 				exit = max(exit, 1)
 				item.Failures = diagnostics(file, err)
@@ -119,9 +128,48 @@ func diagnostics(file string, err error) []diagnostic {
 	return out
 }
 
+func planLines(snapshot compiler.Snapshot) []planLine {
+	expanded := false
+	counts := map[string]int{}
+	var order []string
+	for _, job := range snapshot.Jobs {
+		name := job.Name
+		if job.LogicalName != "" {
+			name = job.LogicalName
+			expanded = true
+		}
+		if job.Group != "" {
+			expanded = true
+		}
+		if _, ok := counts[name]; !ok {
+			order = append(order, name)
+		}
+		counts[name]++
+	}
+	if !expanded {
+		return nil
+	}
+	out := make([]planLine, len(order))
+	for i, name := range order {
+		out[i] = planLine{Name: name, Jobs: counts[name]}
+	}
+	return out
+}
+
+func printPlan(out io.Writer, plan []planLine, expanded int) {
+	if len(plan) == 0 {
+		return
+	}
+	fmt.Fprintf(out, "logical jobs: %d\nexpanded jobs: %d\n", len(plan), expanded)
+	for _, line := range plan {
+		fmt.Fprintf(out, "%s: %d\n", line.Name, line.Jobs)
+	}
+}
+
 func printResult(out, stderr io.Writer, item result) {
 	if len(item.Failures) == 0 {
 		fmt.Fprintf(out, "%s: valid, %d jobs, digest %s\n", item.File, item.Jobs, item.Digest)
+		printPlan(out, item.Plan, item.Jobs)
 		for _, warning := range item.Warnings {
 			fmt.Fprintf(out, "warning: %s: %s\n", warning.Code, warning.Message)
 		}

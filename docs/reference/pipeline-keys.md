@@ -19,6 +19,7 @@
 | `jobs.*.allow_failure` | boolean | нет | — | — |
 | `jobs.*.artifacts` | object | нет | — | — |
 | `jobs.*.artifacts.paths` | array | да | — | minItems `1`, maxItems `20` |
+| `jobs.*.group` | string | нет | — | minLength `1`, maxLength `32`, pattern `"^[a-z][a-z0-9-]{0,31}$"` |
 | `jobs.*.image` | string | нет | — | — |
 | `jobs.*.matrix` | object | нет | — | — |
 | `jobs.*.needs` | array | нет | — | maxItems `100` |
@@ -62,6 +63,7 @@
 | `jobs.*.dotenv` | array | нет | — | — |
 | `jobs.*.env` | object | нет | — | — |
 | `jobs.*.environment` | string / object | нет | — | — |
+| `jobs.*.group` | string | нет | — | minLength `1`, maxLength `32`, pattern `"^[a-z][a-z0-9-]{0,31}$"` |
 | `jobs.*.if` | string | нет | — | — |
 | `jobs.*.image` | string | нет | — | — |
 | `jobs.*.manual` | boolean / object | нет | — | — |
@@ -377,6 +379,7 @@
 | `jobs.*.finally[].uses` | string | нет | — | — |
 | `jobs.*.finally[].with` | object | нет | — | — |
 | `jobs.*.finally[].workdir` | string | нет | — | — |
+| `jobs.*.group` | string | нет | — | minLength `1`, maxLength `32`, pattern `"^[a-z][a-z0-9-]{0,31}$"` |
 | `jobs.*.if` | string | нет | — | — |
 | `jobs.*.image` | string | нет | — | — |
 | `jobs.*.manual` | boolean / object | нет | — | — |

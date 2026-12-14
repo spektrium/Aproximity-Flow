@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -25,12 +24,12 @@ const (
 	MaxDepth       = 16
 	MaxAliases     = 8
 	MaxStages      = 20
-	MaxJobs        = 100
+	MaxJobs        = 160
 	MaxSteps       = 50
 	MaxNeeds       = 30
 	MaxTags        = 10
 	MaxPaths       = 20
-	MaxMatrix      = 16
+	MaxMatrix      = 128
 	MaxRunBytes    = 16 * 1024
 	DefaultTimeout = time.Hour
 	MaxTimeout     = 24 * time.Hour
@@ -135,6 +134,10 @@ type Job struct {
 	Network               string               `json:"network,omitempty"`
 	Services              []Service            `json:"services,omitempty"`
 	Changes               *PathFilter          `json:"changes,omitempty"`
+	Group                 string               `json:"group,omitempty"`
+	LogicalName           string               `json:"logical_name,omitempty"`
+	InstanceKey           string               `json:"instance_key,omitempty"`
+	Matrix                map[string]string    `json:"matrix,omitempty"`
 }
 
 // Service is one container started for a single job attempt.
@@ -404,6 +407,13 @@ func decode(node *yaml.Node, templates map[string][]byte) (Snapshot, error) {
 	}
 	warnings := allowFailureWarnings(jobs)
 	ordered := orderJobs(jobs, stages)
+	for _, job := range ordered {
+		for _, artifact := range job.Artifacts {
+			if strings.Contains(artifact, "${{") {
+				return Snapshot{}, fail("jobs."+job.Name+".artifacts", 0, "expression", "Version 1 does not interpolate paths.")
+			}
+		}
+	}
 	return Snapshot{
 		CompilerVersion: Version,
 		Name:            name,
@@ -433,13 +443,18 @@ type rawJob struct {
 	allowFailure bool
 	steps        []Step
 	artifacts    []string
-	matrix       []axis
+	group        string
+	spec         matrixSpec
+	logicalName  string
+	instanceKey  string
+	matrixValues map[string]string
 	line         int
 }
 
 type axis struct {
 	key    string
 	values []string
+	line   int
 }
 
 func decodeDefaults(node *yaml.Node) (defaults, error) {
@@ -514,45 +529,45 @@ func expandMatrix(jobs map[string]*rawJob) error {
 		from  string
 		names []string
 	}
+	names := make([]string, 0, len(jobs))
+	for name := range jobs {
+		names = append(names, name)
+	}
+	sortStrings(names)
 	var expansions []expansion
-	for name, job := range jobs {
-		if len(job.matrix) == 0 {
+	for _, name := range names {
+		job := jobs[name]
+		if len(job.spec.axes) == 0 {
 			continue
 		}
-		combos := [][]string{{}}
-		for _, axis := range job.matrix {
-			next := make([][]string, 0, len(combos)*len(axis.values))
-			for _, prefix := range combos {
-				for _, value := range axis.values {
-					row := append(append([]string{}, prefix...), value)
-					next = append(next, row)
-				}
-			}
-			combos = next
+		combos, err := job.spec.combinations("jobs." + name + ".matrix")
+		if err != nil {
+			return err
 		}
-		if len(combos) == 0 || len(combos) > MaxMatrix {
-			return fail("jobs."+name+".matrix", job.line, "limit", "A matrix expands to at most 16 jobs.")
-		}
-		names := make([]string, 0, len(combos))
+		expanded := make([]string, 0, len(combos))
 		for _, combo := range combos {
-			expanded := name + "-" + strings.Join(combo, "-")
-			if !namePattern.MatchString(expanded) {
+			key := instanceKey(job.spec.axes, combo)
+			id := name + "-" + key
+			if !namePattern.MatchString(id) {
 				return fail("jobs."+name+".matrix", job.line, "invalid", "The expanded job name is too long.")
 			}
-			if _, exists := jobs[expanded]; exists {
-				return fail("jobs."+expanded, job.line, "duplicate", "The expanded job name is already used.")
+			if _, exists := jobs[id]; exists {
+				return fail("jobs."+id, job.line, "duplicate", "The expanded job name is already used.")
 			}
 			clone := *job
-			clone.matrix = nil
+			clone.spec = matrixSpec{}
+			clone.logicalName = name
+			clone.instanceKey = key
+			clone.matrixValues = combo
 			clone.needs = append([]string{}, job.needs...)
 			clone.tags = append([]string{}, job.tags...)
-			clone.steps = append([]Step{}, job.steps...)
+			clone.steps = cloneMatrixSteps(job.steps, combo)
 			clone.artifacts = append([]string{}, job.artifacts...)
-			jobs[expanded] = &clone
-			names = append(names, expanded)
+			jobs[id] = &clone
+			expanded = append(expanded, id)
 		}
 		delete(jobs, name)
-		expansions = append(expansions, expansion{from: name, names: names})
+		expansions = append(expansions, expansion{from: name, names: expanded})
 	}
 	if len(expansions) == 0 {
 		return nil
@@ -571,6 +586,9 @@ func expandMatrix(jobs map[string]*rawJob) error {
 			if !replaced {
 				needs = append(needs, need)
 			}
+		}
+		if len(needs) > MaxJobs {
+			return fail("jobs."+job.name+".needs", job.line, "limit", "This job depends on more jobs than one pipeline can contain.")
 		}
 		job.needs = needs
 	}
@@ -701,7 +719,7 @@ func decodeJob(name string, node *yaml.Node, stages map[string]struct{}, inherit
 		return nil, err
 	}
 	if err := unknown(pairs, path, map[string]struct{}{
-		"stage": {}, "image": {}, "tags": {}, "timeout": {}, "needs": {}, "when": {}, "optional": {}, "allow_failure": {}, "steps": {}, "artifacts": {}, "matrix": {},
+		"stage": {}, "image": {}, "tags": {}, "timeout": {}, "needs": {}, "when": {}, "optional": {}, "allow_failure": {}, "steps": {}, "artifacts": {}, "matrix": {}, "group": {},
 	}); err != nil {
 		return nil, err
 	}
@@ -796,9 +814,16 @@ func decodeJob(name string, node *yaml.Node, stages map[string]struct{}, inherit
 			return nil, err
 		}
 	}
-	var matrix []axis
+	var spec matrixSpec
 	if item, ok := fields["matrix"]; ok {
-		matrix, err = decodeMatrix(item.node, path+".matrix")
+		spec, err = decodeMatrixSpec(item.node, path+".matrix", true)
+		if err != nil {
+			return nil, err
+		}
+	}
+	group := ""
+	if item, ok := fields["group"]; ok {
+		group, err = ident(item.node, path+".group")
 		if err != nil {
 			return nil, err
 		}
@@ -806,46 +831,8 @@ func decodeJob(name string, node *yaml.Node, stages map[string]struct{}, inherit
 	return &rawJob{
 		name: name, stage: stage, image: image, tags: nonNil(tags), timeout: timeout,
 		needs: nonNil(needs), needsSet: needsSet, manual: manual, optional: optional, allowFailure: allow,
-		steps: steps, artifacts: nonNil(artifacts), matrix: matrix, line: node.Line,
+		steps: steps, artifacts: nonNil(artifacts), group: group, spec: spec, line: node.Line,
 	}, nil
-}
-
-var matrixValue = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,15}$`)
-
-func decodeMatrix(node *yaml.Node, path string) ([]axis, error) {
-	pairs, err := mapping(node, path)
-	if err != nil {
-		return nil, err
-	}
-	if len(pairs) == 0 || len(pairs) > 4 {
-		return nil, fail(path, node.Line, "limit", "A matrix needs one to four axes.")
-	}
-	axes := make([]axis, 0, len(pairs))
-	for _, pair := range pairs {
-		if !matrixValue.MatchString(pair.key) {
-			return nil, fail(path+"."+pair.key, pair.line, "invalid", "Matrix axes use lowercase letters, digits, or hyphens.")
-		}
-		values, err := stringList(pair.node, path+"."+pair.key, MaxMatrix)
-		if err != nil {
-			return nil, err
-		}
-		if len(values) == 0 {
-			return nil, fail(path+"."+pair.key, pair.line, "required", "List at least one matrix value.")
-		}
-		seen := map[string]struct{}{}
-		for _, value := range values {
-			if !matrixValue.MatchString(value) {
-				return nil, fail(path+"."+pair.key, pair.line, "invalid", "Matrix values use lowercase letters, digits, or hyphens.")
-			}
-			if _, ok := seen[value]; ok {
-				return nil, fail(path+"."+pair.key, pair.line, "duplicate", "Matrix values are duplicated.")
-			}
-			seen[value] = struct{}{}
-		}
-		axes = append(axes, axis{key: pair.key, values: values})
-	}
-	sort.Slice(axes, func(i, j int) bool { return axes[i].key < axes[j].key })
-	return axes, nil
 }
 
 func decodeSteps(node *yaml.Node, path string) ([]Step, error) {
@@ -1077,6 +1064,7 @@ func orderJobs(jobs map[string]*rawJob, stages []string) []Job {
 				TimeoutSeconds: int(job.timeout / time.Second), Needs: job.needs,
 				Manual: job.manual, Optional: job.optional, AllowFailure: job.allowFailure,
 				Steps: job.steps, Artifacts: job.artifacts,
+				Group: job.group, LogicalName: job.logicalName, InstanceKey: job.instanceKey, Matrix: job.matrixValues,
 			})
 		}
 	}
@@ -1164,13 +1152,29 @@ func decodeTags(node *yaml.Node, path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return finishTags(values, path, false)
+}
+
+func decodeTagValues(node *yaml.Node, path string) ([]string, error) {
+	values, err := stringList(node, path, MaxTags)
+	if err != nil {
+		return nil, err
+	}
+	return finishTags(values, path, true)
+}
+
+func finishTags(values []string, path string, expressions bool) ([]string, error) {
 	seen := map[string]struct{}{}
 	for _, value := range values {
-		if !tagPattern.MatchString(value) {
-			return nil, fail(path, node.Line, "invalid", "Runner tags use letters, digits, dots, or hyphens.")
+		if expressions && strings.Contains(value, "${{") {
+			if strings.ContainsAny(value, "\x00\r\n") || len(value) > 200 {
+				return nil, fail(path, 0, "invalid", "A runner tag expression cannot contain a line break.")
+			}
+		} else if !tagPattern.MatchString(value) {
+			return nil, fail(path, 0, "invalid", "Runner tags use letters, digits, dots, or hyphens.")
 		}
 		if _, ok := seen[value]; ok {
-			return nil, fail(path, node.Line, "duplicate", "Runner tags are duplicated.")
+			return nil, fail(path, 0, "duplicate", "Runner tags are duplicated.")
 		}
 		seen[value] = struct{}{}
 	}

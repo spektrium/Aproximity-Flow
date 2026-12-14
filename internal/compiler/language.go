@@ -87,7 +87,10 @@ type draft struct {
 	steps            []Step
 	artifacts        []string
 	dotenv           []string
-	axes             []axis
+	group            string
+	spec             matrixSpec
+	logicalName      string
+	instanceKey      string
 	ifExpr           string
 	env              map[string]string
 	line             int
@@ -1021,7 +1024,7 @@ func decodeDraft(name string, node *yaml.Node, stages map[string]struct{}, stage
 	}
 	if err := rejectKeys(pairs, path, map[string]struct{}{
 		"name": {}, "description": {}, "stage": {}, "image": {}, "runner": {}, "timeout": {}, "needs": {},
-		"if": {}, "manual": {}, "allow_failure": {}, "run": {}, "steps": {}, "env": {}, "artifacts": {}, "dotenv": {}, "matrix": {},
+		"if": {}, "manual": {}, "allow_failure": {}, "run": {}, "steps": {}, "env": {}, "artifacts": {}, "dotenv": {}, "matrix": {}, "group": {},
 		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {},
 	}, map[string]string{
 		"when":     "Use manual instead of when.",
@@ -1190,7 +1193,13 @@ func decodeDraft(name string, node *yaml.Node, stages map[string]struct{}, stage
 		return nil, err
 	}
 	if item, ok := fields["matrix"]; ok {
-		job.axes, err = decodeV2Matrix(item.node, path+".matrix")
+		job.spec, err = decodeMatrixSpec(item.node, path+".matrix", false)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if item, ok := fields["group"]; ok {
+		job.group, err = ident(item.node, path+".group")
 		if err != nil {
 			return nil, err
 		}
@@ -1386,7 +1395,7 @@ func decodeRunnerTags(node *yaml.Node, path string) ([]string, error) {
 	if !ok {
 		return []string{}, nil
 	}
-	return decodeTags(item.node, path+".tags")
+	return decodeTagValues(item.node, path+".tags")
 }
 
 func decodeEnv(node *yaml.Node, path string, _ *exprEnv) (map[string]string, error) {
@@ -1414,47 +1423,6 @@ func decodeEnv(node *yaml.Node, path string, _ *exprEnv) (map[string]string, err
 	return out, nil
 }
 
-func decodeV2Matrix(node *yaml.Node, path string) ([]axis, error) {
-	pairs, err := mapping(node, path)
-	if err != nil {
-		return nil, err
-	}
-	for _, item := range pairs {
-		switch item.key {
-		case "include", "exclude", "max_parallel", "fail_fast":
-			return nil, failSuggest(path+"."+item.key, item.line, 0, "unsupported", "That matrix control is not applied in this build.", "List the axis values and let the plan expand them.")
-		}
-	}
-	if len(pairs) == 0 || len(pairs) > 4 {
-		return nil, fail(path, node.Line, "limit", "A matrix needs one to four axes.")
-	}
-	axes := make([]axis, 0, len(pairs))
-	for _, item := range pairs {
-		if !matrixValue.MatchString(item.key) {
-			return nil, fail(path+"."+item.key, item.line, "invalid", "Matrix axes use lowercase letters, digits, or hyphens.")
-		}
-		values, err := stringList(item.node, path+"."+item.key, MaxMatrix)
-		if err != nil {
-			return nil, err
-		}
-		if len(values) == 0 {
-			return nil, fail(path+"."+item.key, item.line, "required", "List at least one matrix value.")
-		}
-		seen := map[string]struct{}{}
-		for _, value := range values {
-			if !matrixValue.MatchString(value) {
-				return nil, fail(path+"."+item.key, item.line, "invalid", "Matrix values use lowercase letters, digits, or hyphens.")
-			}
-			if _, ok := seen[value]; ok {
-				return nil, fail(path+"."+item.key, item.line, "duplicate", "Matrix values are duplicated.")
-			}
-			seen[value] = struct{}{}
-		}
-		axes = append(axes, axis{key: item.key, values: values})
-	}
-	return axes, nil
-}
-
 func expandDrafts(jobs map[string]*draft) error {
 	names := make([]string, 0, len(jobs))
 	for name := range jobs {
@@ -1468,26 +1436,17 @@ func expandDrafts(jobs map[string]*draft) error {
 	var expansions []expansion
 	for _, name := range names {
 		job := jobs[name]
-		if len(job.axes) == 0 {
+		if len(job.spec.axes) == 0 {
 			continue
 		}
-		combos := [][]string{{}}
-		for _, axis := range job.axes {
-			next := make([][]string, 0, len(combos)*len(axis.values))
-			for _, prefix := range combos {
-				for _, value := range axis.values {
-					row := append(append([]string{}, prefix...), value)
-					next = append(next, row)
-				}
-			}
-			combos = next
-		}
-		if len(combos) == 0 || len(combos) > MaxMatrix {
-			return fail("jobs."+name+".matrix", job.line, "limit", "A matrix expands to at most 16 jobs.")
+		combos, err := job.spec.combinations("jobs." + name + ".matrix")
+		if err != nil {
+			return err
 		}
 		expanded := make([]string, 0, len(combos))
 		for _, combo := range combos {
-			id := name + "-" + strings.Join(combo, "-")
+			key := instanceKey(job.spec.axes, combo)
+			id := name + "-" + key
 			if !namePattern.MatchString(id) {
 				return fail("jobs."+name+".matrix", job.line, "invalid", "The expanded job id is too long.")
 			}
@@ -1500,7 +1459,9 @@ func expandDrafts(jobs map[string]*draft) error {
 				clone.approvedPlan = &declaration
 			}
 			clone.name = id
-			clone.axes = nil
+			clone.spec = matrixSpec{}
+			clone.logicalName = name
+			clone.instanceKey = key
 			clone.fromMatrix = true
 			clone.needs = append([]needRef{}, job.needs...)
 			clone.tags = append([]string{}, job.tags...)
@@ -1509,8 +1470,15 @@ func expandDrafts(jobs map[string]*draft) error {
 			clone.dotenv = append([]string{}, job.dotenv...)
 			clone.env = cloneEnv(job.env)
 			clone.matrix = map[string]exprValue{}
-			for i, axis := range job.axes {
-				clone.matrix[axis.key] = exprValue{kind: "string", s: combo[i]}
+			for axis, value := range combo {
+				clone.matrix[axis] = exprValue{kind: "string", s: value}
+				envKey, ok := matrixEnvName(axis)
+				if !ok {
+					continue
+				}
+				if _, exists := clone.env[envKey]; !exists {
+					clone.env[envKey] = value
+				}
 			}
 			jobs[id] = &clone
 			expanded = append(expanded, id)
@@ -1538,6 +1506,9 @@ func expandDrafts(jobs map[string]*draft) error {
 				rewritten = append(rewritten, need)
 			}
 		}
+		if len(rewritten) > MaxJobs {
+			return fail("jobs."+job.name+".needs", job.line, "limit", "This job depends on more jobs than one pipeline can contain.")
+		}
 		job.needs = rewritten
 	}
 	return nil
@@ -1545,6 +1516,9 @@ func expandDrafts(jobs map[string]*draft) error {
 
 func specialize(job *draft, env exprEnv) error {
 	path := "jobs." + job.name
+	if err := specializeTemplates(job, env); err != nil {
+		return err
+	}
 	if job.ifExpr != "" {
 		ok, column, err := evalBool(job.ifExpr, env)
 		if err != nil {
@@ -1731,6 +1705,7 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 				Manual: job.manual, Optional: job.manual && !job.blocking, AllowFailure: job.allowFailure,
 				Steps: steps, Artifacts: nonNil(job.artifacts), Dotenv: nonNil(job.dotenv), Display: job.display, Description: job.description,
 				Confirmation: job.confirmation, Skip: job.skip, SkipReason: job.skipReason,
+				Group: job.group, LogicalName: job.logicalName, InstanceKey: job.instanceKey, Matrix: matrixStrings(job.matrix),
 			}
 			if job.language == "3" {
 				orderedJob.Language = "3"
