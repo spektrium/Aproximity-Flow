@@ -1,0 +1,102 @@
+export interface GroupableJob {
+  id: string
+  name: string
+  stage: string
+  status: string
+  group?: string
+  group_key?: string
+  logical_name?: string
+  instance_key?: string
+  display_name?: string
+  environment?: string
+  matrix?: Record<string, string>
+}
+
+export interface ClusterRow<T extends GroupableJob> {
+  kind: 'job' | 'group'
+  key: string
+  name: string
+  jobs: T[]
+}
+
+export const jobSpan = 44
+export const memberHeight = 32
+export const visibleMembers = 6
+
+export function clusterKey(job: GroupableJob): string | null {
+  if (job.group_key) return job.group_key
+  if (job.group) return `${job.stage}/${job.group}`
+  if (job.logical_name) return `${job.stage}/matrix/${job.logical_name}`
+  return null
+}
+
+export function jobMatches(job: GroupableJob, query: string, status: string): boolean {
+  if (status && job.status !== status) return false
+  const needle = query.trim().toLocaleLowerCase()
+  if (!needle) return true
+  const parts = [job.name, job.logical_name, job.instance_key, job.group, job.display_name, job.environment]
+  if (job.matrix) parts.push(...Object.values(job.matrix))
+  return parts.some(part => part?.toLocaleLowerCase().includes(needle))
+}
+
+export function stageRows<T extends GroupableJob>(jobs: T[], query: string, status: string): ClusterRow<T>[] {
+  const visible = jobs.filter(job => jobMatches(job, query, status))
+  const counts = new Map<string, number>()
+  for (const job of visible) {
+    const key = clusterKey(job)
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  const rows: ClusterRow<T>[] = []
+  const groups = new Map<string, ClusterRow<T>>()
+  for (const job of visible) {
+    const key = clusterKey(job)
+    if (!key || (counts.get(key) ?? 0) < 2) {
+      rows.push({ kind: 'job', key: job.id, name: job.display_name || job.name, jobs: [job] })
+      continue
+    }
+    const existing = groups.get(key)
+    if (existing) {
+      existing.jobs.push(job)
+      continue
+    }
+    const row: ClusterRow<T> = { kind: 'group', key, name: job.group || job.logical_name || job.name, jobs: [job] }
+    groups.set(key, row)
+    rows.push(row)
+  }
+  return rows
+}
+
+export function aggregate(jobs: GroupableJob[]) {
+  const counts = { passed: 0, running: 0, failed: 0, manual: 0, pending: 0, canceled: 0, skipped: 0, unknown: 0, blocked: 0 }
+  for (const job of jobs) {
+    switch (job.status) {
+      case 'succeeded': counts.passed += 1; break
+      case 'running':
+      case 'leased': counts.running += 1; break
+      case 'failed': counts.failed += 1; break
+      case 'manual': counts.manual += 1; break
+      case 'canceled': counts.canceled += 1; break
+      case 'skipped': counts.skipped += 1; break
+      case 'unknown':
+      case 'lost': counts.unknown += 1; break
+      case 'blocked': counts.blocked += 1; break
+      default: counts.pending += 1; break
+    }
+  }
+  let tone = 'queued'
+  if (counts.running) tone = 'running'
+  else if (counts.unknown) tone = 'unknown'
+  else if (counts.failed) tone = 'failed'
+  else if (counts.canceled) tone = 'canceled'
+  else if (counts.manual) tone = 'manual'
+  else if (counts.blocked) tone = 'blocked'
+  else if (counts.pending) tone = 'queued'
+  else if (counts.passed > 0 && counts.skipped === 0 && counts.passed === jobs.length) tone = 'succeeded'
+  else if (counts.skipped) tone = 'skipped'
+  return { tone, counts }
+}
+
+export function rowSpan(kind: 'job' | 'group', count: number, open: boolean) {
+  if (kind === 'job' || !open) return jobSpan
+  return jobSpan + Math.min(count, visibleMembers) * memberHeight
+}

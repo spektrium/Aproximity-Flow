@@ -1983,6 +1983,27 @@ components:
           type: array
           description: Configured step labels in execution order.
           items: { type: string }
+        group:
+          type: string
+          description: Visual group name. It does not add an edge or take a runner slot.
+        group_key:
+          type: string
+          description: Stable cluster key. The same group name in another stage is a different key.
+        logical_name:
+          type: string
+          description: Matrix template name. Absent for a job that was not expanded.
+        instance_key:
+          type: string
+          description: Matrix values joined in axis order.
+        display_name:
+          type: string
+        environment:
+          type: string
+          description: Environment name resolved while the plan was built. The file does not create the environment.
+        matrix:
+          type: object
+          additionalProperties: { type: string }
+          description: Axis values for this instance. Secret values are not accepted here.
         attempts:
           type: array
           items:

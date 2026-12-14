@@ -39,3 +39,33 @@ jobs:
 		t.Fatalf("missing source location %+v", diagnostic)
 	}
 }
+
+func TestLintPrintsExpandedMatrix(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "matrix.yaml")
+	source := []byte(`version: 2
+jobs:
+  build:
+    image: alpine:3.22
+    run: echo build
+  deploy:
+    image: alpine:3.22
+    needs: [build]
+    matrix:
+      stand: [test-01, test-02]
+    run: echo "$STAND"
+`)
+	if err := os.WriteFile(file, source, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"lint", file}, &out, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	text := out.String()
+	for _, line := range []string{"logical jobs: 2", "expanded jobs: 3", "build: 1", "deploy: 2"} {
+		if !bytes.Contains(out.Bytes(), []byte(line)) {
+			t.Fatalf("missing %q in %s", line, text)
+		}
+	}
+}

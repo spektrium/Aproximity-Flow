@@ -2,6 +2,8 @@
 
 Version 3 uses the same compiler and the same execution snapshot as versions 1 and 2. A document selects it with `version: 3`. Versions 1 and 2 remain supported. See the [capability matrix](../capability-matrix.md) for version differences.
 
+`group` labels a job inside its stage. A matrix expands into ordinary jobs before scheduling. `include` and `exclude` name every axis. `${{ matrix.* }}` can set the environment name, concurrency key, display name, runner tags, workdir, and module inputs. The server resolves the environment; the file does not create it. A matrix that discovers registered environments is rejected. The contract is [ADR 0025](../../adr/0025-job-groups-and-matrix.md).
+
 ## Document
 
 ```yaml

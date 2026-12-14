@@ -65,9 +65,19 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
   <section class="pipeline-panel job-inspector">
     <header class="inspector-heading">
       <div class="inspector-identity">
-        <h2 :title="job.name">
-          {{ job.name }}
-        </h2>
+        <div class="inspector-title">
+          <h2 :title="job.display_name || job.name">
+            {{ job.display_name || job.name }}
+          </h2>
+          <p
+            v-if="job.logical_name"
+            class="caption"
+          >
+            {{ job.logical_name }}<template v-if="job.instance_key">
+              / {{ job.instance_key }}
+            </template>
+          </p>
+        </div>
         <StatusBadge :status="attempt?.status ?? job.status" />
       </div>
       <span class="inspector-duration caption"><AppIcon
@@ -185,6 +195,22 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
         class="inspector-content"
       >
         <dl class="inspector-facts">
+          <div v-if="job.group">
+            <dt>{{ t('polish.jobGroup') }}</dt><dd>{{ job.group }}</dd>
+          </div>
+          <div v-if="job.logical_name">
+            <dt>{{ t('polish.logicalJob') }}</dt><dd>{{ job.logical_name }}</dd>
+          </div>
+          <div v-if="job.instance_key">
+            <dt>{{ t('polish.instance') }}</dt><dd>{{ job.instance_key }}</dd>
+          </div>
+          <div v-if="job.matrix && Object.keys(job.matrix).length">
+            <dt>{{ t('polish.matrixParameters') }}</dt>
+            <dd>{{ Object.entries(job.matrix).map(([key, value]) => key + '=' + value).join(', ') }}</dd>
+          </div>
+          <div v-if="job.environment">
+            <dt>{{ t('polish.planEnvironment') }}</dt><dd>{{ job.environment }}</dd>
+          </div>
           <div><dt>{{ t('engine.stage') }}</dt><dd>{{ job.stage }}</dd></div>
           <div><dt>{{ t('engine.needs') }}</dt><dd>{{ job.needs.join(', ') || '—' }}</dd></div>
           <div v-if="job.path_filter_reason">

@@ -343,7 +343,7 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 	if err := rejectKeys(pairs, path, map[string]struct{}{
 		"name": {}, "description": {}, "stage": {}, "image": {}, "runner": {}, "timeout": {}, "needs": {},
 		"manual": {}, "allow_failure": {}, "env": {}, "steps": {}, "before": {}, "after": {}, "finally": {},
-		"artifacts": {}, "dotenv": {}, "matrix": {}, "if": {}, "shell": {}, "workdir": {}, "outputs": {}, "secrets": {},
+		"artifacts": {}, "dotenv": {}, "matrix": {}, "group": {}, "if": {}, "shell": {}, "workdir": {}, "outputs": {}, "secrets": {},
 		"environment": {}, "concurrency": {}, "services": {}, "network": {}, "changes": {}, "state": {}, "data": {}, "approval": {}, "storage": {},
 	}, map[string]string{
 		"run":   "Put the command in steps as a run step. A job does not have a second command form.",
@@ -473,7 +473,13 @@ func decodeV3Job(name string, node *yaml.Node, stages []string, inherited v3defa
 		}
 	}
 	if item, ok := fields["matrix"]; ok {
-		job.axes, err = decodeV2Matrix(item.node, path+".matrix")
+		job.spec, err = decodeMatrixSpec(item.node, path+".matrix", false)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if item, ok := fields["group"]; ok {
+		job.group, err = ident(item.node, path+".group")
 		if err != nil {
 			return nil, err
 		}
@@ -582,7 +588,7 @@ func decodeV3Runner(node *yaml.Node, path string) ([]string, string, error) {
 	fields := index(pairs)
 	var tags []string
 	if item, ok := fields["tags"]; ok {
-		tags, err = decodeTags(item.node, path+".tags")
+		tags, err = decodeTagValues(item.node, path+".tags")
 		if err != nil {
 			return nil, "", err
 		}

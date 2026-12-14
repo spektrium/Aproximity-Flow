@@ -59,6 +59,12 @@ jobs:
 
 Для хранения state в Flow используйте `state.name` в задании v3. [Порядок настройки](../infrastructure-state.md) · [Пример задания](../../examples/v3/managed-state.yaml)
 
+## Группы и матрица
+
+- [Группы v1](../../examples/groups/pipeline.yaml) подписывают задачи. Одинаковое имя группы в другой стадии остаётся отдельной группой. Рёбра задаёт только `needs`.
+- [Матрица стендов v2](../../examples/groups/matrix.yaml) раскрывает ручные необязательные задачи. `exclude` убирает `test-02`, `include` добавляет `test-03`. Окружения должны уже существовать на сервере.
+- [Матрица v3](../../examples/v3/matrix-deploy.yaml) передаёт значение оси в `$STAND` и в имя окружения. Запуск одного экземпляра не запускает остальные. Динамический список окружений в этой сборке не строится.
+
 ## Данные между шагами и задачами
 
 [Outputs v3](../../examples/v3/module-outputs.yaml) показывают объявление и подстановку значения предыдущего шага. [Артефакты v3](../../examples/v3/acceptance-artifacts.yaml) передают файлы через `needs`. Для передачи незасекреченной пары `KEY=VALUE` v2 используйте `dotenv` как в [Dispatch](../../examples/dispatch/pipeline.yml). В v3 объявите job output в `outputs`, назовите задачу-производителя в `needs` и используйте `${{ needs.<job>.outputs.<name> }}` целиком в env шага. [Приёмка инфраструктуры](../../acceptance/infrastructure/README.md)

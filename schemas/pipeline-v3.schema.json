@@ -418,6 +418,12 @@
             "paths"
           ]
         },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
         "matrix": {
           "type": "object"
         },

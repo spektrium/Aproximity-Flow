@@ -38,8 +38,10 @@ const pending = ref('')
 const error = ref('')
 const loadError = ref('')
 const missing = ref(false)
-const confirmAction = ref<'cancel' | 'rerun' | 'retry'>()
+const confirmAction = ref<'cancel' | 'rerun' | 'retry' | 'playGroup'>()
 const confirmJobId = ref<string>()
+const confirmGroupName = ref('')
+const confirmGroupIds = ref<string[]>([])
 const rerunKey = ref<string>()
 const unknownBody = 'polish.unknownRetryBody'
 const artifacts = ref<ArtifactFile[]>([])
@@ -198,19 +200,27 @@ function actOnJob(kind: 'play' | 'retry', id: string) {
   }
   return act(kind, job)
 }
+function requestPlayGroup(payload: { name: string; ids: string[] }) {
+  if (!payload.ids.length || pending.value) return
+  confirmGroupName.value = payload.name
+  confirmGroupIds.value = payload.ids
+  confirmAction.value = 'playGroup'
+}
 function confirmOperation() {
   if (!confirmAction.value) return
   const job = confirmAction.value === 'retry' ? orderedJobs.value.find(item => item.id === confirmJobId.value) : undefined
   void act(confirmAction.value, job, confirmAction.value === 'retry' || run.value?.status === 'unknown')
 }
-async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', job?: JobRun, confirmUnknown = false) {
+async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' | 'playGroup', job?: JobRun, confirmUnknown = false) {
   if (pending.value || !run.value || !writable.value) return
   if (kind === 'cancel' && !cancelable.value) return
   if (kind === 'retry' && (!job || !canRetry(job))) return
   if (kind === 'play' && job?.status !== 'manual') return
+  if (kind === 'playGroup' && !confirmGroupIds.value.length) return
   if (kind === 'retryFailed' && !failedJobs.value.length) return
   if (kind === 'rerun' && !rerunnable.value) return
   const id = run.value.id
+  const groupIds = [...confirmGroupIds.value]
   const current = ++generation
   window.clearTimeout(timer)
   pending.value = job?.id ?? kind
@@ -226,6 +236,13 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
         toasts.push('success', t('redesign.actionDone'))
         await router.push({ name: 'pipeline', params: { id: result.body.id } })
       } else error.value = errorText(apiCode(result.body) || 'unknown')
+    } else if (kind === 'playGroup') {
+      const targets = orderedJobs.value.filter(item => groupIds.includes(item.id) && item.status === 'manual')
+      const results = await Promise.allSettled(targets.map(item => playJob(session.csrf, item.id)))
+      if (current !== generation) return
+      const succeeded = results.filter(result => result.status === 'fulfilled' && result.value.status === 204).length
+      if (succeeded !== results.length) error.value = t('polish.playPartial', { succeeded, total: results.length })
+      else toasts.push('success', t('redesign.actionDone'))
     } else if (kind === 'retryFailed') {
       const results = await Promise.allSettled(failedJobs.value.map(item => retryJob(session.csrf, item.id)))
       if (current !== generation) return
@@ -458,9 +475,11 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
               :writable="writable"
               :pending="pending !== ''"
               :now="now"
+              :storage-key="run.id"
               @select="selectJob"
               @play="actOnJob('play', $event)"
               @retry="actOnJob('retry', $event)"
+              @play-group="requestPlayGroup"
             />
             <p
               v-if="!run.jobs.length && tab !== 'artifacts'"
@@ -592,8 +611,8 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
       </template>
       <AppModal
         :open="Boolean(confirmAction)"
-        :title="t(confirmAction === 'retry' ? 'engine.retry' : confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancelTitle')"
-        :description="t(confirmAction === 'retry' || (confirmAction === 'rerun' && run?.status === 'unknown') ? unknownBody : confirmAction === 'rerun' ? 'polish.rerunBody' : 'engine.cancelBody')"
+        :title="t(confirmAction === 'playGroup' ? 'polish.playAllTitle' : confirmAction === 'retry' ? 'engine.retry' : confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancelTitle')"
+        :description="confirmAction === 'playGroup' ? t('polish.playAllBody', { count: confirmGroupIds.length, group: confirmGroupName }) : t(confirmAction === 'retry' || (confirmAction === 'rerun' && run?.status === 'unknown') ? unknownBody : confirmAction === 'rerun' ? 'polish.rerunBody' : 'engine.cancelBody')"
         @update:open="!$event && (confirmAction = undefined)"
       >
         <div class="modal-actions">
@@ -604,11 +623,11 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun', 
             {{ t('identity.cancel') }}
           </AppButton>
           <AppButton
-            :variant="confirmAction === 'rerun' ? 'primary' : 'danger'"
+            :variant="confirmAction === 'rerun' || confirmAction === 'playGroup' ? 'primary' : 'danger'"
             :pending="pending === confirmAction"
             @click="confirmOperation"
           >
-            {{ t(confirmAction === 'retry' ? 'engine.retry' : confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancel') }}
+            {{ t(confirmAction === 'playGroup' ? 'polish.playAllTitle' : confirmAction === 'retry' ? 'engine.retry' : confirmAction === 'rerun' ? 'polish.rerun' : 'engine.cancel') }}
           </AppButton>
         </div>
       </AppModal>

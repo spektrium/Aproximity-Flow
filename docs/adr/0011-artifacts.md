@@ -1,6 +1,6 @@
 # ADR 0011 — artifacts, caches, includes, and matrix
 
-Status: accepted. The 8 MiB file cap and 64 MiB project cap below apply to the JSON upload path. Streaming product artifacts are defined by ADR 0014.
+Status: accepted. The 8 MiB file cap and 64 MiB project cap below apply to the JSON upload path. Streaming product artifacts are defined by ADR 0014. The matrix cap of 16 and the rejection of `include` and `exclude` are superseded by ADR 0025. Expansion into ordinary jobs remains.
 
 ## Context
 Phase 09 stores job output and lets one pipeline reuse a pinned snapshot. ADR 0005 rejected every unknown YAML key. Object storage and collecting files out of the job container are not part of this step.

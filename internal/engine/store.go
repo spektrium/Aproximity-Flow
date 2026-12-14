@@ -97,19 +97,26 @@ type RunInput struct {
 
 // Job is one node in a run.
 type Job struct {
-	ID              uuid.UUID `json:"id"`
-	Name            string    `json:"name"`
-	Stage           string    `json:"stage"`
-	Status          string    `json:"status"`
-	Manual          bool      `json:"manual"`
-	Optional        bool      `json:"optional"`
-	AllowFailure    bool      `json:"allow_failure"`
-	Needs           []string  `json:"needs"`
-	CancelRequested bool      `json:"cancel_requested"`
-	Attempts        []Attempt `json:"attempts"`
-	Steps           []string  `json:"steps,omitempty"`
-	QueueReason     string    `json:"queue_reason,omitempty"`
-	PathReason      string    `json:"path_filter_reason,omitempty"`
+	ID              uuid.UUID         `json:"id"`
+	Name            string            `json:"name"`
+	Stage           string            `json:"stage"`
+	Status          string            `json:"status"`
+	Manual          bool              `json:"manual"`
+	Optional        bool              `json:"optional"`
+	AllowFailure    bool              `json:"allow_failure"`
+	Needs           []string          `json:"needs"`
+	CancelRequested bool              `json:"cancel_requested"`
+	Attempts        []Attempt         `json:"attempts"`
+	Steps           []string          `json:"steps,omitempty"`
+	QueueReason     string            `json:"queue_reason,omitempty"`
+	PathReason      string            `json:"path_filter_reason,omitempty"`
+	Group           string            `json:"group,omitempty"`
+	GroupKey        string            `json:"group_key,omitempty"`
+	LogicalName     string            `json:"logical_name,omitempty"`
+	InstanceKey     string            `json:"instance_key,omitempty"`
+	DisplayName     string            `json:"display_name,omitempty"`
+	Environment     string            `json:"environment,omitempty"`
+	Matrix          map[string]string `json:"matrix,omitempty"`
 }
 
 // Attempt is one lease cycle. A terminal attempt is not rewritten.
@@ -2252,6 +2259,10 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 			break
 		}
 	}
+	presentation, err := jobPresentation(ctx, q, runID)
+	if err != nil {
+		return Run{}, err
+	}
 	run.Jobs = make([]Job, 0, len(jobs))
 	index := make(map[uuid.UUID]int, len(jobs))
 	for _, job := range jobs {
@@ -2260,7 +2271,17 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 		if job.Status == "pending" {
 			reason = "dependencies"
 		}
-		run.Jobs = append(run.Jobs, Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps, QueueReason: reason, PathReason: job.PathReason})
+		view := Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps, QueueReason: reason, PathReason: job.PathReason}
+		if meta, ok := presentation[job.Name]; ok {
+			view.Group = meta.Group
+			view.LogicalName = meta.LogicalName
+			view.InstanceKey = meta.InstanceKey
+			view.DisplayName = meta.DisplayName
+			view.Environment = meta.Environment
+			view.Matrix = meta.Matrix
+			view.GroupKey = presentationKey(job.Stage, meta.Group, meta.LogicalName)
+		}
+		run.Jobs = append(run.Jobs, view)
 	}
 	attempts, err := q.Query(ctx, `
 		SELECT a.job_id, a.id, a.number, a.status, a.fencing_epoch, a.result, a.created_at, a.finished_at, coalesce(r.name, '')
@@ -2288,6 +2309,65 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 		return Run{}, err
 	}
 	return run, nil
+}
+
+type planMeta struct {
+	Group       string
+	LogicalName string
+	InstanceKey string
+	DisplayName string
+	Environment string
+	Matrix      map[string]string
+}
+
+func presentationKey(stage, group, logical string) string {
+	if group != "" {
+		return stage + "/" + group
+	}
+	if logical != "" {
+		return stage + "/matrix/" + logical
+	}
+	return ""
+}
+
+func jobPresentation(ctx context.Context, q queryer, runID uuid.UUID) (map[string]planMeta, error) {
+	rows, err := q.Query(ctx, `
+		SELECT coalesce(spec->>'name', ''),
+		       coalesce(spec->>'group', ''),
+		       coalesce(spec->>'logical_name', ''),
+		       coalesce(spec->>'instance_key', ''),
+		       coalesce(spec->>'display_name', ''),
+		       coalesce(spec->>'environment', ''),
+		       coalesce(spec->'matrix', '{}'::jsonb)
+		FROM pipeline_runs r
+		JOIN pipeline_snapshots s ON s.id = r.snapshot_id
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(s.compiled->'jobs') = 'array' THEN s.compiled->'jobs' ELSE '[]'::jsonb END
+		) AS spec
+		WHERE r.id = $1`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]planMeta{}
+	for rows.Next() {
+		var name string
+		var meta planMeta
+		var matrix []byte
+		if err := rows.Scan(&name, &meta.Group, &meta.LogicalName, &meta.InstanceKey, &meta.DisplayName, &meta.Environment, &matrix); err != nil {
+			return nil, err
+		}
+		if name == "" {
+			continue
+		}
+		if len(matrix) > 0 && string(matrix) != "{}" && string(matrix) != "null" {
+			if err := json.Unmarshal(matrix, &meta.Matrix); err != nil {
+				return nil, err
+			}
+		}
+		out[name] = meta
+	}
+	return out, rows.Err()
 }
 
 type queryer interface {
