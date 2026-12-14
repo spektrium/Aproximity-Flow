@@ -809,13 +809,16 @@ func bindTemplate(src string, env exprEnv, final bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		delayed, runtime := false, false
+		delayed, runtime, stepOutput := false, false, false
 		for _, ref := range refs {
 			nextDelayed, nextRuntime := runtimeRef(ref)
 			delayed = delayed || nextDelayed
 			runtime = runtime || nextRuntime
+			stepOutput = stepOutput || strings.HasPrefix(ref, "steps.")
 		}
-		if !final && (delayed || runtime) {
+		// Step outputs are filled by the executor after earlier steps run.
+		// Grant-time substitution must leave that expression intact.
+		if stepOutput || !final && (delayed || runtime) {
 			b.WriteString(src[i+start : i+start+3+end+2])
 			i += start + 3 + end + 2
 			continue

@@ -459,7 +459,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
         </details>
         <details
           v-if="run.system"
-          class="run-inputs"
+          class="system-context"
         >
           <summary>{{ t('engine.systemContext') }}</summary>
           <p class="caption">
@@ -700,7 +700,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
 .play-targets li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--af-border); overflow-wrap: anywhere; }
 .play-targets span { text-align: end; }
 
-.run-inputs { margin-block: 0.5rem; overflow-wrap: anywhere; }
-.run-inputs summary { cursor: pointer; }
-.run-inputs dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0.25rem 1rem; }
+.run-inputs, .system-context { margin-block: 0.5rem; overflow-wrap: anywhere; }
+.run-inputs summary, .system-context summary { cursor: pointer; }
+.run-inputs dl, .system-context dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0.25rem 1rem; }
 </style>

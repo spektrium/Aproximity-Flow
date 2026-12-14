@@ -263,6 +263,18 @@ func FinishTemplates(env map[string]string, steps []Step, artifacts []string, se
 	return resolved, nextSteps, nextArtifacts, nextServices, nil
 }
 
+func onlyStepOutputs(text string) bool {
+	if strings.Count(text, "${{") != strings.Count(text, "}}") {
+		return false
+	}
+	for _, body := range templateBodies(text) {
+		if !strings.HasPrefix(strings.TrimSpace(body), "steps.") {
+			return false
+		}
+	}
+	return strings.Contains(text, "${{")
+}
+
 func finishMap(values map[string]string, env exprEnv) (map[string]string, error) {
 	if len(values) == 0 {
 		return values, nil
@@ -273,7 +285,7 @@ func finishMap(values map[string]string, env exprEnv) (map[string]string, error)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", key, err)
 		}
-		if strings.Contains(text, "${{") || strings.ContainsAny(text, "\x00\r\n") {
+		if strings.Contains(text, "${{") && !onlyStepOutputs(text) || strings.ContainsAny(text, "\x00\r\n") {
 			return nil, fmt.Errorf("%s did not resolve to a single line", key)
 		}
 		out[key] = text

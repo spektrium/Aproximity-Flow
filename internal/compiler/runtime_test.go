@@ -123,6 +123,22 @@ jobs:
 	}
 }
 
+func TestFinishTemplatesKeepsStepOutputs(t *testing.T) {
+	sha := "0123456789abcdef0123456789abcdef01234567"
+	pinned := sysenv.Context{Ref: "refs/tags/0.5.0", SHA: sha, Trigger: "webhook"}.Runtime()
+	env, steps, _, _, err := FinishTemplates(
+		map[string]string{"VERSION": "${{ git.tag }}"},
+		[]Step{{Env: map[string]string{"DIGEST": "${{ steps.prepared.outputs.digest }}"}}},
+		nil, nil, pinned,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["VERSION"] != "0.5.0" || steps[0].Env["DIGEST"] != "${{ steps.prepared.outputs.digest }}" {
+		t.Fatalf("%v %v", env, steps[0].Env)
+	}
+}
+
 func TestReleaseExamplesCompile(t *testing.T) {
 	paths, err := filepath.Glob("../../examples/release/*.yaml")
 	if err != nil || len(paths) < 4 {
