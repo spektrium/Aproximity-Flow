@@ -34,6 +34,7 @@ func TestRunnerProcessRecoversDockerWithoutRepeatingCommand(t *testing.T) {
 stages: [build]
 jobs:
   deployment:
+    matrix: {stand: [east, west]}
     stage: build
     image: alpine:3.22
     timeout: 90
@@ -44,7 +45,7 @@ jobs:
           echo performed >> effects.txt
           printf 'before restart [%s]\n' "$RECOVERY_TOKEN" >&2
           echo SIDE_EFFECT_$(wc -l < effects.txt)
-          sleep 12
+          if [ "$STAND" = east ]; then sleep 12; fi
           printf 'after restart [%s]\n' "$RECOVERY_TOKEN" >&2
           echo RECOVERED_$(wc -l < effects.txt)
           echo completed > report.txt
@@ -255,8 +256,19 @@ jobs:
 	output := lookup()
 	jobs := runJobs(t, queue, actor, run.ID)
 	files, err := blobs.List(ctx, actor, project)
-	if err != nil || len(files) != 2 || files[0].Path != "effects.txt" || files[1].Path != "report.txt" {
-		t.Fatalf("expected both artifacts after restart, got %+v: %v", files, err)
+	if err != nil || len(files) != 4 || len(jobs) != 2 || len(jobs[1].Attempts) != 1 {
+		t.Fatalf("matrix results jobs=%d files=%d err=%v", len(jobs), len(files), err)
+	}
+	for _, job := range jobs {
+		var paths []string
+		for _, file := range files {
+			if file.JobID == job.ID {
+				paths = append(paths, file.Path)
+			}
+		}
+		if len(paths) != 2 || paths[0] != "effects.txt" || paths[1] != "report.txt" {
+			t.Fatalf("expected both artifacts after restart, got %+v: %v", files, err)
+		}
 	}
 	if strings.Contains(output, recoverySecret) || !strings.Contains(output, "before restart [***]") || !strings.Contains(output, "after restart [***]") {
 		t.Fatal("runner log spool did not preserve credential masking across restart")

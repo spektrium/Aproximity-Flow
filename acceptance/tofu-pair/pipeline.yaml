@@ -1,0 +1,84 @@
+version: 3
+name: Separate managed states
+on: {manual: true}
+defaults:
+  image: ghcr.io/opentofu/opentofu:1.10.8
+jobs:
+  plan-east:
+    group: plans
+    runner: {tags: [lab-plan]}
+    workdir: east
+    state: {name: lab-east}
+    data:
+      publish: [{name: plan-east, path: east/approved.tfplan}]
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.validate@1
+      - uses: tofu.plan@1
+        with: {out: approved.tfplan}
+  apply-east:
+    group: applies
+    needs: [plan-east]
+    runner: {tags: [lab-apply]}
+    workdir: east
+    environment: lab-east
+    concurrency: lab-east
+    state: {name: lab-east}
+    manual: true
+    outputs:
+      proof: ${{ steps.proof.outputs.value }}
+    approval:
+      plan: {from: plan-east, name: plan-east}
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.apply@1
+        with: {plan: approved.tfplan, plan_checksum: approved}
+      - id: proof
+        uses: tofu.output@1
+        with: {name: proof}
+  verify-east:
+    image: alpine:3.22
+    needs: [apply-east]
+    steps:
+      - env:
+          PROOF: ${{ needs.apply-east.outputs.proof }}
+        run: test "$PROOF" = east
+  plan-west:
+    group: plans
+    runner: {tags: [lab-plan]}
+    workdir: west
+    state: {name: lab-west}
+    data:
+      publish: [{name: plan-west, path: west/approved.tfplan}]
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.validate@1
+      - uses: tofu.plan@1
+        with: {out: approved.tfplan}
+  apply-west:
+    group: applies
+    needs: [plan-west]
+    runner: {tags: [lab-apply]}
+    workdir: west
+    environment: lab-west
+    concurrency: lab-west
+    state: {name: lab-west}
+    manual: true
+    outputs:
+      proof: ${{ steps.proof.outputs.value }}
+    approval:
+      plan: {from: plan-west, name: plan-west}
+    steps:
+      - uses: tofu.init@1
+      - uses: tofu.apply@1
+        with: {plan: approved.tfplan, plan_checksum: approved}
+      - id: proof
+        uses: tofu.output@1
+        with: {name: proof}
+  verify-west:
+    image: alpine:3.22
+    needs: [apply-west]
+    steps:
+      - env:
+          PROOF: ${{ needs.apply-west.outputs.proof }}
+        run: test "$PROOF" = west

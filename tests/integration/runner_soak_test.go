@@ -42,6 +42,13 @@ func TestRunnerSoak(t *testing.T) {
 			t.Fatal("AFLOW_SOAK_RUNS must be 2–10000")
 		}
 	}
+	var interval time.Duration
+	if raw := os.Getenv("AFLOW_SOAK_INTERVAL"); raw != "" {
+		interval, err = time.ParseDuration(raw)
+		if err != nil || interval < time.Second {
+			t.Fatal("AFLOW_SOAK_INTERVAL must be at least 1s")
+		}
+	}
 	queue, actor, project, _ := engineFixture(t, `version: 1
 stages: [build, test]
 defaults:
@@ -61,8 +68,9 @@ jobs:
           echo
   beta:
     stage: test
+    matrix: {target: [east, west]}
     needs: [prepare]
-    steps: [{run: 'echo tested'}]
+    steps: [{run: 'echo "tested $TARGET"'}]
   gate:
     stage: test
     needs: [prepare]
@@ -79,25 +87,29 @@ jobs:
 		Engine: &engine.Handler{Store: queue, Log: log}, Logs: &logs.Handler{Store: &spool, Log: log}}))
 	defer httpServer.Close()
 	var pids []string
+	var restart func()
 	for worker := 0; worker < workers; worker++ {
 		name := fmt.Sprintf("soak-%02d", worker+1)
 		cfg := provisionTestRunner(t, ctx, queue, actor, project, name, httpServer.URL, dir)
 		command := exec.CommandContext(ctx, filepath.Join(dir, "runner"), "run", "--config", cfg)
-		defer launchTestProcess(t, command, filepath.Join(dir, name+".log"))()
+		path := filepath.Join(dir, name+".log")
+		stop := launchTestProcess(t, command, path)
+		defer func() { stop() }()
 		pids = append(pids, strconv.Itoa(command.Process.Pid))
+		if worker == 0 {
+			restart = func() {
+				stop()
+				command = exec.CommandContext(ctx, filepath.Join(dir, "runner"), "run", "--config", cfg)
+				stop = launchTestProcess(t, command, path)
+				pids[0] = strconv.Itoa(command.Process.Pid)
+			}
+		}
 	}
 	batchStart := time.Now()
 	runs := make([]uuid.UUID, 0, count)
-	for index := 0; index < count; index++ {
-		run, _, err := queue.CreateRun(ctx, actor, project, "", "runner-soak", engine.RunMeta{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		runs = append(runs, run.ID)
-	}
 	var peakSpool int64
 	var peakGoroutines, peakDBConnections int
-	awaitRunner(t, ctx, time.Duration(count)*12*time.Second+30*time.Second, func() bool {
+	sample := func() bool {
 		peakDBConnections = max(peakDBConnections, int(queue.Pool.Stat().TotalConns()))
 		peakGoroutines = max(peakGoroutines, runtime.NumGoroutine())
 		var bytes int64
@@ -114,8 +126,32 @@ jobs:
 		if err := queue.Pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE id = ANY($1) AND status = 'succeeded'`, runs).Scan(&done); err != nil {
 			t.Fatal(err)
 		}
-		return done == count
-	})
+		return done == len(runs)
+	}
+	for index := 0; index < count; index++ {
+		if interval > 0 && index > 0 {
+			time.Sleep(time.Until(batchStart.Add(time.Duration(index) * interval)))
+			if index%10 == 0 {
+				httpServer.CloseClientConnections()
+			}
+			if index%20 == 0 {
+				restart()
+			}
+		}
+		run, _, err := queue.CreateRun(ctx, actor, project, "", "runner-soak", engine.RunMeta{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs = append(runs, run.ID)
+		if interval > 0 {
+			awaitRunner(t, ctx, interval, sample)
+			t.Logf("runs=%d elapsed=%s peak_spool=%d", len(runs), time.Since(batchStart).Round(time.Millisecond), peakSpool)
+		}
+	}
+
+	if interval == 0 {
+		awaitRunner(t, ctx, time.Duration(count)*12*time.Second+30*time.Second, sample)
+	}
 	var attempts, unexpected, gatesStarted int
 	var p95Claim float64
 	if err := queue.Pool.QueryRow(ctx, `SELECT count(a.id), count(a.id) FILTER (WHERE a.number <> 1),
@@ -124,7 +160,7 @@ jobs:
 		Scan(&attempts, &unexpected, &gatesStarted, &p95Claim); err != nil {
 		t.Fatal(err)
 	}
-	if attempts != 3*count || unexpected != 0 || gatesStarted != 0 {
+	if attempts != 4*count || unexpected != 0 || gatesStarted != 0 {
 		t.Fatalf("attempts=%d unexpected=%d manual_started=%d", attempts, unexpected, gatesStarted)
 	}
 	var logged, duplicateLines int

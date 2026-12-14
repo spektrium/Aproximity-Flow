@@ -28,13 +28,14 @@ func TestServerProcessRestartPreservesRunningDockerAttempt(t *testing.T) {
 stages: [build]
 jobs:
   deployment:
+    matrix: {stand: [east, west]}
     stage: build
     image: alpine:3.22
     timeout: 60
     steps:
       - run: |
           echo BEFORE_SERVER_RESTART
-          sleep 12
+          if [ "$STAND" = east ]; then sleep 12; fi
           echo AFTER_SERVER_RESTART
 `)
 	dir := t.TempDir()
@@ -111,7 +112,7 @@ jobs:
 		return err == nil && current.Status == "succeeded"
 	})
 	jobs := runJobs(t, queue, actor, run.ID)
-	if len(jobs[0].Attempts) != 1 || jobs[0].Attempts[0].ID != attempt {
+	if len(jobs) != 2 || len(jobs[1].Attempts) != 1 || jobs[1].Status != "succeeded" || len(jobs[0].Attempts) != 1 || jobs[0].Attempts[0].ID != attempt {
 		t.Fatalf("attempt history after restart: %+v", jobs[0].Attempts)
 	}
 	page, err := spool.Read(ctx, actor, attempt, 0, 0)
