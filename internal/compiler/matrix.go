@@ -12,6 +12,7 @@ import (
 // matrixSpec is the canonical static matrix. Axes are listed directly under
 // matrix. include and exclude name every axis. Dynamic discovery is rejected.
 type matrixSpec struct {
+	line    int
 	axes    []axis
 	exclude []matrixRow
 	include []matrixRow
@@ -29,7 +30,7 @@ func decodeMatrixSpec(node *yaml.Node, path string, sortAxes bool) (matrixSpec, 
 	if err != nil {
 		return matrixSpec{}, err
 	}
-	var spec matrixSpec
+	spec := matrixSpec{line: node.Line}
 	axes := make([]axis, 0, len(pairs))
 	for _, item := range pairs {
 		switch item.key {
@@ -165,6 +166,24 @@ func validateMatrixRows(path string, spec matrixSpec) error {
 }
 
 func (spec matrixSpec) combinations(path string) ([]map[string]string, error) {
+	// Only validated, distinct excludes can shrink the product. Bound it
+	// before multiplication or allocation, even on a 32-bit compiler.
+	excluded := make(map[string]struct{}, len(spec.exclude))
+	for _, rule := range spec.exclude {
+		key := comboKey(spec.axes, rule.values)
+		if _, ok := excluded[key]; ok {
+			return nil, fail(path+".exclude", rule.line, "duplicate", "That combination is already excluded.")
+		}
+		excluded[key] = struct{}{}
+	}
+	limit := MaxMatrix + len(excluded)
+	size := 1
+	for _, axis := range spec.axes {
+		if len(axis.values) > limit/size {
+			return nil, fail(path, spec.line, "limit", fmt.Sprintf("A matrix expands to at most %d jobs.", MaxMatrix))
+		}
+		size *= len(axis.values)
+	}
 	rows := []map[string]string{{}}
 	for _, axis := range spec.axes {
 		next := make([]map[string]string, 0, len(rows)*len(axis.values))
@@ -179,21 +198,6 @@ func (spec matrixSpec) combinations(path string) ([]map[string]string, error) {
 			}
 		}
 		rows = next
-	}
-	excluded := map[string]struct{}{}
-	for _, rule := range spec.exclude {
-		key := comboKey(spec.axes, rule.values)
-		found := false
-		for _, row := range rows {
-			if comboKey(spec.axes, row) == key {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, fail(path+".exclude", rule.line, "unknown", "This exclude does not match a generated combination.")
-		}
-		excluded[key] = struct{}{}
 	}
 	out := make([]map[string]string, 0, len(rows)+len(spec.include))
 	seen := map[string]struct{}{}
@@ -218,10 +222,10 @@ func (spec matrixSpec) combinations(path string) ([]map[string]string, error) {
 		out = append(out, copy)
 	}
 	if len(out) == 0 {
-		return nil, fail(path, 0, "invalid", "The matrix expands to zero jobs.")
+		return nil, fail(path, spec.line, "invalid", "The matrix expands to zero jobs.")
 	}
 	if len(out) > MaxMatrix {
-		return nil, fail(path, 0, "limit", fmt.Sprintf("A matrix expands to at most %d jobs.", MaxMatrix))
+		return nil, fail(path, spec.line, "limit", fmt.Sprintf("A matrix expands to at most %d jobs.", MaxMatrix))
 	}
 	return out, nil
 }

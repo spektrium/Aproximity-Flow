@@ -245,7 +245,7 @@ jobs:
 }
 
 func TestMatrixSizeLimits(t *testing.T) {
-	for _, count := range []int{10, 50, 100} {
+	for _, count := range []int{10, 50, 100, 127, 128} {
 		t.Run(fmt.Sprintf("%d", count), func(t *testing.T) {
 			snapshot, err := Compile(matrixSource(count))
 			if err != nil {
@@ -314,4 +314,118 @@ func matrixSource(count int) []byte {
 	}
 	b.WriteString("    steps: [{run: echo hi}]\n")
 	return []byte(b.String())
+}
+
+func TestMatrixModuleArguments(t *testing.T) {
+	const source = `version: 3
+jobs:
+  deploy:
+    image: alpine:3.22
+    matrix: {stand: [east, west]}
+    steps:
+      - uses: ansible.playbook@1
+        with:
+          playbook: site.yml
+          limit: "${{ matrix.stand }}"
+`
+	snap, err := Compile([]byte(source))
+	if err != nil {
+		t.Fatalf("%+v", err.(*Invalid).Failures)
+	}
+	for _, job := range snap.Jobs {
+		args := job.Steps[0].With
+		if args["limit"] != job.InstanceKey || args["playbook"] != "site.yml" {
+			t.Errorf("%s: %+v", job.Name, args)
+		}
+	}
+	if _, err := Compile([]byte(strings.Replace(source, "matrix.stand", "matrix.typo", 1))); err == nil {
+		t.Error("unresolved module argument accepted")
+	}
+}
+
+func TestPinnedMatrix(t *testing.T) {
+	compileWith := func(source []byte, count int) (Snapshot, error) {
+		snap, err := Compile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parent strings.Builder
+		fmt.Fprintf(&parent, "version: 1\nstages: [test]\ninclude: [%s]\njobs:\n", snap.Digest)
+		for i := 0; i < count; i++ {
+			fmt.Fprintf(&parent, "  plain%d: {stage: test, image: alpine, steps: [{run: echo ok}]}\n", i)
+		}
+		return CompileWith([]byte(parent.String()), map[string][]byte{snap.Digest: source})
+	}
+	child := []byte(strings.Replace(string(matrixSource(128)), "    matrix:", "    group: stands\n    matrix:", 1))
+	for _, count := range []int{31, 32, 33} {
+		snap, err := compileWith(child, count)
+		if count == 33 {
+			if err == nil {
+				t.Error("accepted 161 jobs")
+			}
+			continue
+		}
+		if err != nil || len(snap.Jobs) != 128+count {
+			t.Fatalf("jobs=%d err=%v", len(snap.Jobs), err)
+		}
+		first := snap.Jobs[0]
+		if first.Group != "stands" || first.LogicalName != "deploy" || first.InstanceKey != "s000" || first.Matrix["stand"] != "s000" {
+			t.Error("included instance lost metadata")
+		}
+	}
+	if _, err := compileWith([]byte("version: 2\njobs: {ship: {image: alpine, environment: staging, run: echo ok}}"), 1); err == nil {
+		t.Error("v1 cannot retain v2 deployment policy")
+	}
+}
+
+func TestMatrixInvalidCombinations(t *testing.T) {
+	for _, matrix := range []string{
+		"{}", "{a: []}", "{a: [x, x]}", "{a: [x], a: [y]}", "{a: [x], exclude: [{a: x}]}",
+		"{a: [x,y], exclude: [{a: x}, {a: x}]}", "{a: [x], include: [{a: x}]}",
+		"{a: [x], include: [{b: x}]}", "{a: [x], b: [y], include: [{a: z}]}",
+		"{a: [a-b, a], b: [c, b-c]}", "{a: [white space]}", "{a: [город]}", "{a: [name!]}", "{a: [12345678901234567x]}",
+		"{a: [true]}", "{a: [12]}", "{a: [null]}", "{a: [x], from: env}", "{a: [x], fail_fast: true}",
+	} {
+		_, err := Compile([]byte("version: 3\njobs:\n  demo:\n    image: alpine\n    matrix: " + matrix + "\n    steps: [{run: echo ok}]\n"))
+		if err == nil {
+			t.Errorf("accepted %s", matrix)
+		}
+	}
+}
+
+func BenchmarkMatrix128(b *testing.B) {
+	source := matrixSource(128)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := Compile(source); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestMatrixProductBudget(t *testing.T) {
+	// 129 rows minus one valid exclude still fits. Do not reject on raw size.
+	values := func(n int) string {
+		var items []string
+		for i := range n {
+			items = append(items, fmt.Sprintf("v%d", i))
+		}
+		return "[" + strings.Join(items, ",") + "]"
+	}
+	for _, v := range []int{1, 2, 3} {
+		check := func(body string) (Snapshot, error) {
+			return Compile([]byte(fmt.Sprintf("version: %d\nstages: [test]\njobs:\n  probe:\n    stage: test\n    image: alpine\n    matrix: {%s}\n    steps: [{run: echo ok}]\n", v, body)))
+		}
+		matrix := "a: " + values(43) + ", b: " + values(3)
+		if snap, err := check(matrix + ", exclude: [{a: v0, b: v2}]"); err != nil || len(snap.Jobs) != 128 {
+			t.Fatalf("v%d expected 128 jobs: %v", v, err)
+		}
+		for _, body := range []string{matrix, fmt.Sprintf("a: %[1]s, b: %[1]s, c: %[1]s, d: %[1]s", values(128))} {
+			_, err := check(body)
+			inv, ok := err.(*Invalid)
+			if !ok || inv.Failures[0].Code != "limit" || inv.Failures[0].Line != 7 {
+				t.Fatalf("v%d product bound: %#v", v, err)
+			}
+		}
+	}
 }
