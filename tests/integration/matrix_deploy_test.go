@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"aproximity.dev/flow/internal/identity"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -12,6 +11,7 @@ import (
 
 	"aproximity.dev/flow/internal/deploy"
 	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/identity"
 )
 
 func TestManualMatrixDeploymentLifecycle(t *testing.T) {
@@ -295,5 +295,74 @@ jobs:
 		if err := q.Finish(ctx, token, g.AttemptID, g.FencingEpoch, "succeeded"); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestMatrixRollbackTargetsOneSuccessfulEnvironment(t *testing.T) {
+	ctx := t.Context()
+	q, actor, project, tokens := engineFixture(t, `version: 3
+jobs:
+  deploy:
+    image: alpine:3.22
+    matrix: {stand: [east, west]}
+    manual: {blocking: false}
+    environment: "${{ matrix.stand }}"
+    steps: [{run: 'echo "$STAND"'}]
+`)
+	q.Deploy = &deploy.Service{Pool: q.Pool, Accounts: q.Accounts}
+	var east uuid.UUID
+	for _, stand := range []string{"east", "west"} {
+		e, err := q.Deploy.CreateEnvironment(ctx, actor, project, deploy.Environment{Name: stand, Kind: "testing"}, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stand == "east" {
+			east = e.ID
+		}
+	}
+	if _, err := q.Pool.Exec(ctx, "UPDATE runners SET module_abi=1"); err != nil {
+		t.Fatal(err)
+	}
+	ship := func(result string) (uuid.UUID, uuid.UUID) {
+		t.Helper()
+		r, _, err := q.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := q.Play(ctx, actor, jobID(t, runJobs(t, q, actor, r.ID), "deploy-east"), "test"); err != nil {
+			t.Fatal(err)
+		}
+		g, err := q.Acquire(ctx, tokens[0])
+		if err != nil || g == nil {
+			t.Fatalf("no deployment grant: %v", err)
+		}
+		if err := q.Start(ctx, tokens[0], g.AttemptID, g.FencingEpoch); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.Finish(ctx, tokens[0], g.AttemptID, g.FencingEpoch, result); err != nil {
+			t.Fatal(err)
+		}
+		records, err := q.Deploy.ListDeployments(ctx, actor, east)
+		if err != nil || len(records) == 0 {
+			t.Fatalf("deployment history: %v", err)
+		}
+		return r.ID, records[0].ID
+	}
+	first, release := ship("succeeded")
+	_, bad := ship("failed")
+	ship("succeeded")
+	if _, _, err := q.Rerun(ctx, actor, first, "", "test"); !errors.Is(err, engine.ErrConflict) {
+		t.Errorf("superseded rerun: %v", err)
+	}
+	if _, err := q.Rollback(ctx, actor, east, bad, "test"); !errors.Is(err, deploy.ErrConflict) {
+		t.Errorf("rollback to failed attempt: %v", err)
+	}
+	rollback, err := q.Rollback(ctx, actor, east, release, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := runJobs(t, q, actor, rollback.ID)
+	if statusOf(jobs, "deploy-east") != "manual" || statusOf(jobs, "deploy-west") != "skipped" {
+		t.Errorf("rollback statuses: east=%s west=%s", statusOf(jobs, "deploy-east"), statusOf(jobs, "deploy-west"))
 	}
 }

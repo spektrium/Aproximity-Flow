@@ -829,10 +829,11 @@ func (s *Service) RollbackSource(ctx context.Context, actor, environmentID, depl
 	}
 	var source RollbackSource
 	var envID uuid.UUID
+	var result string
 	err = s.Pool.QueryRow(ctx, `
-		SELECT d.id, d.pipeline_id, pr.sha, pr.git_ref, d.environment_id, pr.project_id, pr.repository, pr.trigger_source
+		SELECT d.id, d.pipeline_id, pr.sha, pr.git_ref, d.environment_id, pr.project_id, pr.repository, pr.trigger_source,d.result
 		FROM deployments d JOIN pipeline_runs pr ON pr.id = d.pipeline_id
-		WHERE d.id = $1`, deploymentID).Scan(&source.DeploymentID, &source.PipelineID, &source.SHA, &source.Ref, &envID, &source.ProjectID, &source.Repository, &source.Trigger)
+		WHERE d.id = $1`, deploymentID).Scan(&source.DeploymentID, &source.PipelineID, &source.SHA, &source.Ref, &envID, &source.ProjectID, &source.Repository, &source.Trigger, &result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RollbackSource{}, ErrNotFound
 	}
@@ -844,6 +845,9 @@ func (s *Service) RollbackSource(ctx context.Context, actor, environmentID, depl
 	}
 	if !s.can(ctx, s.Pool, environmentID, actor, current.role, "deploy") {
 		return RollbackSource{}, ErrForbidden
+	}
+	if result != "succeeded" {
+		return RollbackSource{}, ErrConflict
 	}
 	return source, nil
 }

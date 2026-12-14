@@ -472,6 +472,23 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		if err != nil {
 			return err
 		}
+		// A fresh run number must not turn a superseded deployment into an
+		// implicit rollback. Replaying a scoped rollback also needs the
+		// explicit environment action, otherwise siblings would reappear.
+		if originalID != uuid.Nil && meta.Trigger == "rerun" && s.Deploy != nil {
+			var stale bool
+			if err := tx.QueryRow(ctx, `SELECT origin.rollback_of IS NOT NULL OR EXISTS (
+                SELECT 1 FROM job_runs j JOIN job_gates g ON g.job_id=j.id
+                JOIN deployments d ON d.environment_id=g.environment_id AND d.result='succeeded'
+                JOIN pipeline_runs newer ON newer.id=d.pipeline_id
+                WHERE j.pipeline_id=origin.id AND newer.project_id=origin.project_id AND newer.number>origin.number
+            ) FROM pipeline_runs origin WHERE origin.id=$1`, originalID).Scan(&stale); err != nil {
+				return err
+			}
+			if stale {
+				return ErrConflict
+			}
+		}
 		var snapshot compiler.Snapshot
 		if err := json.Unmarshal(compiled, &snapshot); err != nil {
 			return err
@@ -554,7 +571,16 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator, reason, protected, nullableUUID(meta.DefinitionID)); err != nil {
 			return err
 		}
+		var rollbackTarget string
 		if meta.RollbackOf != uuid.Nil {
+			if err := tx.QueryRow(ctx, `SELECT e.name FROM deployments d JOIN environments e ON e.id=d.environment_id
+                WHERE d.id=$1 AND d.pipeline_id=$2 AND d.result='succeeded' AND e.project_id=$3 AND e.archived_at IS NULL
+                FOR SHARE OF e`, meta.RollbackOf, originalID, projectID).Scan(&rollbackTarget); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return ErrConflict
+				}
+				return err
+			}
 			if _, err := tx.Exec(ctx, `UPDATE pipeline_runs SET rollback_of = $2 WHERE id = $1`, runID, meta.RollbackOf); err != nil {
 				return err
 			}
@@ -562,10 +588,29 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		if meta.Trigger == "webhook" && admission.Warning != "" {
 			diff.Warning = admission.Warning
 		}
+		// Preserve the saved plan. A rollback is authorized for one
+		// environment only. Never dispatch sibling deployments.
+		if rollbackTarget != "" {
+			found := false
+			for i, job := range snapshot.Jobs {
+				if job.Environment == rollbackTarget && !job.Skip {
+					found = true
+				}
+				if job.Environment != "" && job.Environment != rollbackTarget {
+					snapshot.Jobs[i].Skip = true
+				}
+			}
+			if !found {
+				return ErrConflict
+			}
+		}
 		skippedByPath := make(map[string]bool)
 		if s.Deploy != nil {
 			for _, job := range snapshot.Jobs {
 				if job.Skip {
+					if rollbackTarget != "" {
+						skippedByPath[job.Name] = true
+					}
 					continue
 				}
 				decision := compiler.AdmitJobChanges(job, diff)
@@ -615,6 +660,13 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			}
 		}
 		for _, job := range snapshot.Jobs {
+			if rollbackTarget != "" && skippedByPath[job.Name] && job.Environment == rollbackTarget {
+				// Refuse to claim success if a required upstream deployment
+				// would need permission for a different environment.
+				if !job.Skip {
+					return ErrConflict
+				}
+			}
 			if len(job.OptionalNeeds) > 0 && len(skippedByPath) > 0 {
 				job.Needs = slices.DeleteFunc(slices.Clone(job.Needs), func(need string) bool {
 					return skippedByPath[need] && slices.Contains(job.OptionalNeeds, need)
