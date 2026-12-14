@@ -28,6 +28,7 @@ export interface JobAttempt {
 }
 
 export interface JobDetail {
+  project_id: string
   id: string
   name: string
   status: string

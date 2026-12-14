@@ -777,6 +777,56 @@ paths:
           description: The resolved launch.
         "409":
           description: The ref or the Git file could not be confirmed.
+  /api/v1/organizations/{id}/pipelines:
+    get:
+      operationId: listWorkspaceRuns
+      summary: List up to 25 visible project runs, newest first
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - name: days
+          in: query
+          description: Dashboard mode. Use alone to include UTC daily totals and recent runs in the period.
+          schema: {type: integer, enum: [7, 30]}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 1000000, default: 1}}
+        - {name: project, in: query, schema: {type: string, format: uuid}}
+        - {name: definition, in: query, schema: {type: string, format: uuid}}
+        - {name: status, in: query, schema: {type: string, enum: [running, failed, manual]}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: ref, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: ACL-filtered run summaries without job details.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more]
+                properties:
+                  has_more: {type: boolean}
+                  activity:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, succeeded, failed, other, seconds, finished]
+                      properties:
+                        date: {type: string, format: date}
+                        succeeded: {type: integer}
+                        failed: {type: integer}
+                        other: {type: integer}
+                        seconds: {type: number}
+                        finished: {type: integer}
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/PipelineRun"
+                        - type: object
+                          required: [project_name, job_count]
+                          properties:
+                            project_name: {type: string}
+                            job_count: {type: integer}
+        "400":
+          description: Invalid page or status.
   /api/v1/projects/{id}/pipelines:
     get:
       operationId: listPipelineRuns

@@ -26,22 +26,24 @@ type Credential struct {
 
 // Environment is one project deployment target. Kind does not set Protected.
 type Environment struct {
-	ID                   uuid.UUID       `json:"id"`
-	ProjectID            uuid.UUID       `json:"project_id"`
-	Name                 string          `json:"name"`
-	Slug                 string          `json:"slug"`
-	Description          string          `json:"description"`
-	URL                  string          `json:"url"`
-	Kind                 string          `json:"kind"`
-	Protected            bool            `json:"protected"`
-	AllowedRefs          []string        `json:"allowed_refs"`
-	RequiredCapabilities []string        `json:"required_capabilities"`
-	NetworkProfile       string          `json:"network_profile"`
-	DeploymentPolicy     json.RawMessage `json:"deployment_policy"`
-	ApprovalPolicy       json.RawMessage `json:"approval_policy"`
-	Archived             bool            `json:"archived"`
-	CreatedAt            time.Time       `json:"created_at"`
-	UpdatedAt            time.Time       `json:"updated_at"`
+	Latest               *DeploymentSummary `json:"latest,omitempty"`
+	LastSuccess          *DeploymentSummary `json:"last_success,omitempty"`
+	ID                   uuid.UUID          `json:"id"`
+	ProjectID            uuid.UUID          `json:"project_id"`
+	Name                 string             `json:"name"`
+	Slug                 string             `json:"slug"`
+	Description          string             `json:"description"`
+	URL                  string             `json:"url"`
+	Kind                 string             `json:"kind"`
+	Protected            bool               `json:"protected"`
+	AllowedRefs          []string           `json:"allowed_refs"`
+	RequiredCapabilities []string           `json:"required_capabilities"`
+	NetworkProfile       string             `json:"network_profile"`
+	DeploymentPolicy     json.RawMessage    `json:"deployment_policy"`
+	ApprovalPolicy       json.RawMessage    `json:"approval_policy"`
+	Archived             bool               `json:"archived"`
+	CreatedAt            time.Time          `json:"created_at"`
+	UpdatedAt            time.Time          `json:"updated_at"`
 }
 
 type approvalPolicy struct {
@@ -89,6 +91,14 @@ type Deployment struct {
 	StartedAt     *time.Time `json:"started_at,omitempty"`
 	FinishedAt    *time.Time `json:"finished_at,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
+}
+
+type DeploymentSummary struct {
+	PipelineID uuid.UUID `json:"pipeline_id"`
+	JobID      uuid.UUID `json:"job_id"`
+	CommitSHA  string    `json:"commit_sha"`
+	Result     string    `json:"result"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // Lock is an environment or concurrency-group hold.

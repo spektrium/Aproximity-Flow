@@ -53,6 +53,7 @@ type Page struct {
 
 // Job is the attempt list a log viewer needs.
 type Job struct {
+	ProjectID  uuid.UUID `json:"project_id"`
 	ID         uuid.UUID `json:"id"`
 	Name       string    `json:"name"`
 	Status     string    `json:"status"`
@@ -202,18 +203,18 @@ func (s *Store) Read(ctx context.Context, actor, attemptID uuid.UUID, after int6
 // Job returns one job and its attempts inside the caller's scope.
 func (s *Store) Job(ctx context.Context, actor, jobID uuid.UUID) (Job, error) {
 	var job Job
-	var projectID uuid.UUID
+
 	err := s.Pool.QueryRow(ctx, `
 		SELECT j.id, j.name, j.status, j.pipeline_id, pr.project_id
 		FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id
-		WHERE j.id = $1`, jobID).Scan(&job.ID, &job.Name, &job.Status, &job.PipelineID, &projectID)
+		WHERE j.id = $1`, jobID).Scan(&job.ID, &job.Name, &job.Status, &job.PipelineID, &job.ProjectID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
 	}
 	if err != nil {
 		return Job{}, err
 	}
-	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+	if _, err := s.Accounts.GetProject(ctx, actor, job.ProjectID); err != nil {
 		return Job{}, err
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT id, number, status, result FROM job_attempts WHERE job_id = $1 ORDER BY number`, jobID)

@@ -373,3 +373,52 @@ func statusOf(jobs []engine.Job, name string) string {
 	}
 	return ""
 }
+
+func TestWorkspaceHistory(t *testing.T) {
+	queue, actor, project, _ := engineFixture(t, "version: 1\nname: Release\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	ctx := context.Background()
+	var org uuid.UUID
+	if err := queue.Pool.QueryRow(ctx, "select organization_id from projects where id=$1", project).Scan(&org); err != nil {
+		t.Fatal(err)
+	}
+	check := func(user, workspace uuid.UUID, filter engine.HistoryFilter, count int, more bool) {
+		t.Helper()
+		rows, hasMore, err := queue.History(ctx, user, workspace, filter)
+		if err != nil || len(rows) != count || more != hasMore {
+			t.Fatalf("history length=%d more=%v error=%v", len(rows), hasMore, err)
+		}
+		for _, row := range rows {
+			if row.ProjectID != project || row.JobCount != 1 || row.ProjectName == "" {
+				t.Fatal(row)
+			}
+		}
+	}
+	check(actor, org, engine.HistoryFilter{}, 0, false)
+	for range 26 {
+		if _, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := queue.Pool.Exec(ctx, `INSERT INTO projects(id,organization_id,name,slug,created_at) SELECT gen_random_uuid(),$1,'Service '||i,'service-'||i,now() FROM generate_series(1,499) i`, org); err != nil {
+		t.Fatal(err)
+	}
+	days, err := queue.Activity(ctx, actor, org, time.Unix(0, 0))
+	if err != nil || len(days) == 0 {
+		t.Fatal(days, err)
+	}
+	var total int
+	for _, day := range days {
+		total += day.Succeeded + day.Failed + day.Other
+	}
+	if total != 26 {
+		t.Fatal(total)
+	}
+	if hidden, err := queue.Activity(ctx, uuid.New(), org, time.Unix(0, 0)); err != nil || len(hidden) > 0 {
+		t.Fatal(hidden, err)
+	}
+	check(actor, org, engine.HistoryFilter{Search: "release"}, 25, true)
+	check(actor, org, engine.HistoryFilter{Page: 2, Project: project.String()}, 1, false)
+	check(actor, org, engine.HistoryFilter{Status: "failed"}, 0, false)
+	check(actor, uuid.New(), engine.HistoryFilter{}, 0, false)
+	check(uuid.New(), org, engine.HistoryFilter{Project: project.String()}, 0, false)
+}

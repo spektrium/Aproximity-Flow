@@ -580,6 +580,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{id}/pipelines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List up to 25 visible project runs, newest first */
+        get: operations["listWorkspaceRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/pipelines": {
         parameters: {
             query?: never;
@@ -3132,6 +3149,59 @@ export interface operations {
             };
             /** @description The ref or the Git file could not be confirmed. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listWorkspaceRuns: {
+        parameters: {
+            query?: {
+                /** @description Dashboard mode. Use alone to include UTC daily totals and recent runs in the period. */
+                days?: 7 | 30;
+                page?: number;
+                project?: string;
+                definition?: string;
+                status?: "running" | "failed" | "manual";
+                q?: string;
+                ref?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ACL-filtered run summaries without job details. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        has_more: boolean;
+                        activity?: {
+                            /** Format: date */
+                            date: string;
+                            succeeded: number;
+                            failed: number;
+                            other: number;
+                            seconds: number;
+                            finished: number;
+                        }[];
+                        items: (components["schemas"]["PipelineRun"] & {
+                            project_name: string;
+                            job_count: number;
+                        })[];
+                    };
+                };
+            };
+            /** @description Invalid page or status. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

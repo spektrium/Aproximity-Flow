@@ -26,15 +26,23 @@ func (s *Service) environmentByID(ctx context.Context, tx rowQuery, id uuid.UUID
 	return s.scanEnvironment(tx.QueryRow(ctx, environmentSelect+` WHERE id = $1`, id))
 }
 
-const environmentSelect = `
+const environmentFields = `
 	SELECT id, project_id, name, slug, description, url, kind, protected, allowed_refs, required_capabilities,
-	       network_profile, deployment_policy, approval_policy, archived_at IS NOT NULL, created_at, updated_at
-	FROM environments`
+	       network_profile, deployment_policy, approval_policy, archived_at IS NOT NULL, created_at, updated_at`
+const environmentSelect = environmentFields + " FROM environments"
 
-func (s *Service) scanEnvironment(row pgx.Row) (Environment, error) {
+const deploymentSummary = `SELECT jsonb_build_object('pipeline_id',pipeline_id,'job_id',job_id,'commit_sha',commit_sha,'result',result,'created_at',created_at)
+ FROM deployments WHERE environment_id=environments.id`
+const latestOrder = " ORDER BY created_at DESC,id DESC LIMIT 1)"
+
+func (s *Service) scanEnvironment(row pgx.Row, summaries ...**DeploymentSummary) (Environment, error) {
 	var env Environment
 	var refs, caps, deploy, approval []byte
-	err := row.Scan(&env.ID, &env.ProjectID, &env.Name, &env.Slug, &env.Description, &env.URL, &env.Kind, &env.Protected, &refs, &caps, &env.NetworkProfile, &deploy, &approval, &env.Archived, &env.CreatedAt, &env.UpdatedAt)
+	fields := []any{&env.ID, &env.ProjectID, &env.Name, &env.Slug, &env.Description, &env.URL, &env.Kind, &env.Protected, &refs, &caps, &env.NetworkProfile, &deploy, &approval, &env.Archived, &env.CreatedAt, &env.UpdatedAt}
+	for _, summary := range summaries {
+		fields = append(fields, summary)
+	}
+	err := row.Scan(fields...)
 	if err != nil {
 		return Environment{}, err
 	}
@@ -111,14 +119,16 @@ func (s *Service) ListEnvironments(ctx context.Context, actor, projectID uuid.UU
 	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, environmentSelect+` WHERE project_id = $1 ORDER BY name`, projectID)
+	rows, err := s.Pool.Query(ctx, environmentFields+", ("+deploymentSummary+latestOrder+", ("+deploymentSummary+" AND result='succeeded'"+latestOrder+` FROM environments WHERE project_id = $1 ORDER BY name`, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []Environment{}
 	for rows.Next() {
-		env, err := s.scanEnvironment(rows)
+		var latest, success *DeploymentSummary
+		env, err := s.scanEnvironment(rows, &latest, &success)
+		env.Latest, env.LastSuccess = latest, success
 		if err != nil {
 			return nil, err
 		}

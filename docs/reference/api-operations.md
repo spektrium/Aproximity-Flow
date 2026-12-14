@@ -43,6 +43,7 @@
 | `DELETE /api/v1/organizations/{id}/members/{userID}` | `removeMember` | — | 204, 409 |
 | `GET /api/v1/organizations/{id}/network-profiles` | `listNetworkProfiles` | Network profiles and whether this build enforces them | 200 |
 | `PUT /api/v1/organizations/{id}/network-profiles/{name}` | `setNetworkProfile` | Enable or disable a network profile | 204 |
+| `GET /api/v1/organizations/{id}/pipelines` | `listWorkspaceRuns` | List up to 25 visible project runs, newest first | 200, 400 |
 | `POST /api/v1/organizations/{id}/projects` | `createProject` | — | 201 |
 | `GET /api/v1/organizations/{id}/runner-connection` | `runnerConnection` | Read the deployment's suggested endpoint and cleartext policy | 200, 404 |
 | `GET /api/v1/organizations/{id}/runner-metrics` | `runnerMetrics` | Read organization-scoped queue and runner gauges | 200, 404 |

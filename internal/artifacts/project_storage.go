@@ -22,12 +22,15 @@ const projectClass = "project-storage-v1"
 const projectStorageQuota = 512 << 20
 
 type ProjectObject struct {
-	ID        uuid.UUID  `json:"id"`
-	Name      string     `json:"name"`
-	Protected bool       `json:"protected"`
-	Revision  int64      `json:"revision"`
-	Current   *uuid.UUID `json:"current_version,omitempty"`
-	Deleted   *time.Time `json:"deleted_at,omitempty"`
+	VersionCount *int64     `json:"version_count,omitempty"`
+	CurrentBytes *int64     `json:"current_bytes,omitempty"`
+	Published    *time.Time `json:"published_at,omitempty"`
+	ID           uuid.UUID  `json:"id"`
+	Name         string     `json:"name"`
+	Protected    bool       `json:"protected"`
+	Revision     int64      `json:"revision"`
+	Current      *uuid.UUID `json:"current_version,omitempty"`
+	Deleted      *time.Time `json:"deleted_at,omitempty"`
 }
 
 type ProjectVersion struct {
@@ -121,15 +124,22 @@ func (s *Store) ListProjectObjects(ctx context.Context, actor, project uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT `+projectObjectColumns+` FROM project_storage_objects WHERE project_id=$1
-		AND (NOT protected OR $2) ORDER BY name LIMIT 500`, project, projectStorageRole(p.Role, true, false))
+	rows, err := s.Pool.Query(ctx, `SELECT `+projectObjectColumns+`,v.total,v.current_bytes,v.published
+ FROM project_storage_objects o
+ CROSS JOIN LATERAL (
+ SELECT count(*) AS total, max(bytes) FILTER (WHERE id=o.current_id) AS current_bytes,
+ max(published_at) FILTER (WHERE id=o.current_id) AS published
+ FROM project_storage_versions WHERE object_id=o.id AND published_at IS NOT NULL AND cleanup_claim_until IS NULL
+ ) v WHERE project_id=$1
+ AND (NOT protected OR $2) ORDER BY name LIMIT 500`, project, projectStorageRole(p.Role, true, false))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []ProjectObject{}
 	for rows.Next() {
-		item, err := scanProjectObject(rows)
+		var item ProjectObject
+		err := rows.Scan(&item.ID, &item.Name, &item.Protected, &item.Revision, &item.Current, &item.Deleted, &item.VersionCount, &item.CurrentBytes, &item.Published)
 		if err != nil {
 			return nil, err
 		}
