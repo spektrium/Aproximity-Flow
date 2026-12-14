@@ -44,6 +44,8 @@ describe('pipeline graph groups', () => {
   it('collapses a matrix, filters one instance, and queues every manual member', async () => {
     sessionStorage.clear()
     const wrapper = graph()
+    expect(wrapper.get('input').attributes('aria-label')).toBe('Search the graph')
+    expect(wrapper.get('select').attributes('aria-label')).toBe('Graph status')
     expect(wrapper.text()).toContain('stands')
     expect(wrapper.text()).toContain('2 manual')
     expect(wrapper.text()).not.toContain('test-02')

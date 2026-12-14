@@ -205,14 +205,14 @@ function onKey(event: KeyboardEvent) {
             v-model="query"
             type="search"
             class="app-control"
-            :placeholder="t('polish.searchJobs')"
-            :aria-label="t('polish.searchJobs')"
+            :placeholder="t('polish.searchGraph')"
+            :aria-label="t('polish.searchGraph')"
           >
         </label>
         <select
           v-model="statusFilter"
           class="app-control graph-status"
-          :aria-label="t('polish.jobStatus')"
+          :aria-label="t('polish.graphStatus')"
         >
           <option value="">
             {{ t('redesign.allStatuses') }}
