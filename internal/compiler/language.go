@@ -93,6 +93,7 @@ type draft struct {
 	logicalName      string
 	instanceKey      string
 	ifExpr           string
+	ifRuntime        bool
 	env              map[string]string
 	line             int
 	skip             bool
@@ -1369,7 +1370,11 @@ func decodeDotenv(node *yaml.Node, path string) ([]string, error) {
 	}
 	seen := map[string]struct{}{}
 	for _, value := range values {
-		if !validArtifact(value) {
+		if strings.Contains(value, "${{") {
+			if !templatePath(value) {
+				return nil, failSuggest(path, node.Line, node.Column, "invalid", "Dotenv paths stay inside the workspace.", "Use a relative path such as build.env.")
+			}
+		} else if !validArtifact(value) {
 			return nil, failSuggest(path, node.Line, node.Column, "invalid", "Dotenv paths stay inside the workspace.", "Use a relative path such as build.env.")
 		}
 		if _, ok := seen[value]; ok {
@@ -1524,13 +1529,24 @@ func specialize(job *draft, env exprEnv) error {
 		return err
 	}
 	if job.ifExpr != "" {
-		ok, column, err := evalBool(job.ifExpr, env)
+		runtime, delayed, err := conditionUsesRuntime(job.ifExpr, env)
 		if err != nil {
-			return failSuggest(path+".if", job.line, column, "expression", err.Error(), "Conditions used to build the graph can read inputs and matrix only.")
+			return failSuggest(path+".if", job.line, 0, "expression", err.Error(), "A job condition can read inputs, matrix, git, run, project, and environment.")
 		}
-		if !ok {
-			job.skip = true
-			job.skipReason = "condition"
+		if delayed {
+			return failSuggest(path+".if", job.line, 0, "expression", "The runner, attempt, and step outputs are not known when the job is admitted.", "Use git, run, project, environment, job.name, or job.stage.")
+		}
+		if runtime {
+			job.ifRuntime = true
+		} else {
+			ok, column, err := evalBool(job.ifExpr, env)
+			if err != nil {
+				return failSuggest(path+".if", job.line, column, "expression", err.Error(), "Conditions used to build the graph can read inputs and matrix only.")
+			}
+			if !ok {
+				job.skip = true
+				job.skipReason = "condition"
+			}
 		}
 	}
 	if strings.Contains(job.image, "${{") {
@@ -1546,9 +1562,9 @@ func specialize(job *draft, env exprEnv) error {
 	resolved := map[string]string{}
 	for key, value := range job.env {
 		if strings.Contains(value, "${{") {
-			text, err := interpolate(value, env)
+			text, err := bindTemplate(value, env, false)
 			if err != nil {
-				return failSuggest(path+".env."+key, job.line, 0, "expression", err.Error(), "Use an input or a matrix value. Secrets are not readable here.")
+				return failSuggest(path+".env."+key, job.line, 0, "expression", err.Error(), "Use an input, a matrix value, or a system context such as git.tag. Secrets are not readable here.")
 			}
 			value = text
 		}
@@ -1709,6 +1725,7 @@ func orderDrafts(jobs map[string]*draft, stages []string) []Job {
 				Manual: job.manual, Optional: job.manual && !job.blocking, AllowFailure: job.allowFailure,
 				Steps: steps, Artifacts: nonNil(job.artifacts), Dotenv: nonNil(job.dotenv), Display: job.display, Description: job.description,
 				Confirmation: job.confirmation, Skip: job.skip, SkipReason: job.skipReason,
+				IfExpr: job.ifExpr, IfRuntime: job.ifRuntime,
 				Group: job.group, LogicalName: job.logicalName, InstanceKey: job.instanceKey, Matrix: matrixStrings(job.matrix),
 			}
 			if job.language == "3" {

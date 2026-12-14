@@ -2192,6 +2192,34 @@ components:
         initiator:
           type: string
           description: Display name for a local user or login from the signed webhook.
+        system:
+          type: object
+          description: Public CI context pinned for this run. Values are not secrets and cannot authorize a request.
+          required: [protected]
+          properties:
+            trigger:
+              type: string
+              description: Public trigger. A webhook on a branch is push and a webhook on a tag is tag. The stored source stays on trigger.
+            ref_type:
+              type: string
+              enum: [branch, tag, commit, unknown]
+            ref_name: { type: string }
+            tag: { type: string }
+            branch: { type: string }
+            short_sha:
+              type: string
+              description: Fixed 12-character prefix. It is not a unique commit id.
+            protected:
+              type: boolean
+              description: Server trust decision. Unknown protection is false.
+            variables:
+              type: array
+              items:
+                type: object
+                required: [name, value]
+                properties:
+                  name: { type: string }
+                  value: { type: string }
         status: { type: string }
         cancel_requested: { type: boolean }
         created_at: { type: string, format: date-time }

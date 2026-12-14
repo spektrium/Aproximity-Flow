@@ -281,45 +281,70 @@ func specializeTemplates(job *draft, env exprEnv) error {
 	var err error
 	if job.display, err = resolveTemplate(job.display, path+".name", env, func(text string) bool {
 		return len(text) <= 80 && !strings.ContainsAny(text, "\x00\r\n")
-	}, "The resolved name is too long."); err != nil {
+	}, "The resolved name is too long.", false); err != nil {
 		return err
 	}
-	if job.environment, err = resolveTemplate(job.environment, path+".environment", env, namePattern.MatchString, "Environment names start with a letter and use letters, digits, or hyphens."); err != nil {
+	if job.environment, err = resolveTemplate(job.environment, path+".environment", env, namePattern.MatchString, "Environment names start with a letter and use letters, digits, or hyphens.", false); err != nil {
 		return err
 	}
-	if job.concurrency, err = resolveTemplate(job.concurrency, path+".concurrency", env, namePattern.MatchString, "A concurrency group starts with a letter and uses letters, digits, or hyphens."); err != nil {
+	if job.concurrency, err = resolveTemplate(job.concurrency, path+".concurrency", env, namePattern.MatchString, "A concurrency group starts with a letter and uses letters, digits, or hyphens.", false); err != nil {
 		return err
 	}
-	if job.workdir, err = resolveTemplate(job.workdir, path+".workdir", env, validWorkdir, "The working directory must stay inside the workspace."); err != nil {
+	if job.workdir, err = resolveTemplate(job.workdir, path+".workdir", env, validWorkdir, "The working directory must stay inside the workspace.", false); err != nil {
 		return err
 	}
 	if job.tags, err = resolveTags(job.tags, path+".runner.tags", env); err != nil {
 		return err
 	}
-	if job.artifacts, err = resolvePaths(job.artifacts, path+".artifacts.paths", env); err != nil {
+	if job.artifacts, err = resolvePaths(job.artifacts, path+".artifacts.paths", env, true); err != nil {
 		return err
 	}
-	if job.dotenv, err = resolvePaths(job.dotenv, path+".dotenv", env); err != nil {
+	if job.dotenv, err = resolvePaths(job.dotenv, path+".dotenv", env, true); err != nil {
 		return err
 	}
 	return nil
 }
 
-func resolveTemplate(value, path string, env exprEnv, accept func(string) bool, invalid string) (string, error) {
+func resolveTemplate(value, path string, env exprEnv, accept func(string) bool, invalid string, allowRuntime bool) (string, error) {
 	if value == "" || !strings.Contains(value, "${{") {
 		return value, nil
 	}
 	if strings.Contains(value, "steps.") {
 		return "", failSuggest(path, 0, 0, "expression", "This value is fixed when the plan is built.", "Use an input or a matrix value.")
 	}
-	text, err := interpolate(value, env)
+	text, err := bindTemplate(value, env, false)
 	if err != nil {
-		return "", failSuggest(path, 0, 0, "expression", err.Error(), "Use an input or a matrix value.")
+		return "", failSuggest(path, 0, 0, "expression", err.Error(), "Use an input, a matrix value, or git, run, project, or environment.")
+	}
+	if strings.Contains(text, "${{") {
+		if !allowRuntime {
+			return "", failSuggest(path, 0, 0, "expression", "This value is fixed when the plan is built.", "Read the system variable from the environment.")
+		}
+		if err := rejectAssignmentTemplate(text, env); err != nil {
+			return "", failSuggest(path, 0, 0, "expression", err.Error(), "Artifact paths can read git, run, project, and environment. The runner is known only at assignment.")
+		}
+		return text, nil
 	}
 	if !accept(text) {
 		return "", fail(path, 0, "invalid", invalid)
 	}
 	return text, nil
+}
+
+func rejectAssignmentTemplate(src string, env exprEnv) error {
+	for _, piece := range templateBodies(src) {
+		refs, err := expressionRefs(piece, env)
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			delayed, _ := runtimeRef(ref)
+			if delayed {
+				return fmt.Errorf("runner, job id, and attempt are known when the job is assigned")
+			}
+		}
+	}
+	return nil
 }
 
 func validWorkdir(text string) bool {
@@ -336,7 +361,7 @@ func resolveTags(tags []string, path string, env exprEnv) ([]string, error) {
 	out := make([]string, len(tags))
 	seen := map[string]struct{}{}
 	for i, value := range tags {
-		text, err := resolveTemplate(value, path, env, tagPattern.MatchString, "Runner tags use letters, digits, dots, or hyphens.")
+		text, err := resolveTemplate(value, path, env, tagPattern.MatchString, "Runner tags use letters, digits, dots, or hyphens.", false)
 		if err != nil {
 			return nil, err
 		}
@@ -349,14 +374,14 @@ func resolveTags(tags []string, path string, env exprEnv) ([]string, error) {
 	return out, nil
 }
 
-func resolvePaths(paths []string, path string, env exprEnv) ([]string, error) {
+func resolvePaths(paths []string, path string, env exprEnv, allowRuntime bool) ([]string, error) {
 	if len(paths) == 0 {
 		return paths, nil
 	}
 	out := make([]string, len(paths))
 	seen := map[string]struct{}{}
 	for i, value := range paths {
-		text, err := resolveTemplate(value, path, env, validArtifact, "Artifact paths stay inside the workspace.")
+		text, err := resolveTemplate(value, path, env, validArtifact, "Artifact paths stay inside the workspace.", allowRuntime)
 		if err != nil {
 			return nil, err
 		}

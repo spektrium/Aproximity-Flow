@@ -122,6 +122,8 @@ type Job struct {
 	Confirmation          string               `json:"confirmation,omitempty"`
 	Skip                  bool                 `json:"skip,omitempty"`
 	SkipReason            string               `json:"skip_reason,omitempty"`
+	IfExpr                string               `json:"if,omitempty"`
+	IfRuntime             bool                 `json:"if_runtime,omitempty"`
 	Language              string               `json:"language,omitempty"`
 	Env                   map[string]string    `json:"env,omitempty"`
 	Shell                 string               `json:"shell,omitempty"`
@@ -919,7 +921,11 @@ func decodeArtifacts(node *yaml.Node, path string) ([]string, error) {
 		if PrivateArtifactPath(Job{}, value) {
 			return nil, fail(path+".paths", item.node.Line, "private_artifact", "State and saved plans must remain in the job workspace.")
 		}
-		if !validArtifact(value) {
+		if strings.Contains(value, "${{") {
+			if !templatePath(value) {
+				return nil, fail(path+".paths", item.node.Line, "invalid", "Artifact paths stay inside the workspace.")
+			}
+		} else if !validArtifact(value) {
 			return nil, fail(path+".paths", item.node.Line, "invalid", "Artifact paths stay inside the workspace.")
 		}
 		if _, ok := seen[value]; ok {
@@ -928,6 +934,13 @@ func decodeArtifacts(node *yaml.Node, path string) ([]string, error) {
 		seen[value] = struct{}{}
 	}
 	return values, nil
+}
+
+func templatePath(path string) bool {
+	if path == "" || strings.Contains(path, "\\") || strings.Contains(path, "\x00") || strings.HasPrefix(path, "/") || len(path) > 256 {
+		return false
+	}
+	return utf8.ValidString(path)
 }
 
 func validArtifact(path string) bool {

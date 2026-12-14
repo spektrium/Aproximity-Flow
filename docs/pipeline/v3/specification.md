@@ -35,6 +35,12 @@ jobs:
 
 An omitted hook uses the default. An empty list disables it. `{inherit: true, steps: [...]}` appends to the default.
 
+## System context
+
+The server pins Git metadata, the run, the project, and the actor when the run is created. Job attempt and runner identity are added when the attempt is leased. Every public `AFLOW_*` name is present in the shell of versions 1, 2, and 3, including hooks. An unknown fact is an empty string. The same fact is `null` in a typed expression, except `git.ref_type` (`unknown`) and `run.protected` (`false`). A project variable, secret, input, matrix value, dotenv line, or step output cannot replace these names.
+
+`AFLOW_SHA` remains the checkout revision and is the same commit as `AFLOW_GIT_SHA`. `AFLOW_GIT_SHORT_SHA` is 12 hex characters and is not a unique id. SSH and service containers receive the public names only. Checkout helpers such as `AFLOW_OUTPUT` stay with the job. The catalog is [system variables](../../reference/system-variables.md). The decision is [ADR 0027](../../adr/0027-system-ci-context.md).
+
 ## Shell
 
 Each `run` is one `sh` or `bash` process. Flow enables `set -e` for each step and shell hook. Use `if`, `||`, or an explicit `set +e` to handle expected failures. Enable `set -u` explicitly when needed. Use `shell: bash` and `set -o pipefail` when a pipeline must fail on an upstream error. A step with `continue_on_error: true` still reports a nonzero exit, and the next step can run. Versions 1 and 2 continue to use their existing shared `sh` script with `set -eu`. The workspace and files remain. Aliases, `cd`, and `export` do not. Pass a value to a later step with `env` or by writing `KEY=VALUE` lines to `$AFLOW_OUTPUT` for a declared output. The runner does not execute that file.

@@ -17,6 +17,7 @@ import (
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/planreport"
 	"aproximity.dev/flow/internal/runnerauth"
+	"aproximity.dev/flow/internal/sysenv"
 	"aproximity.dev/flow/internal/variables"
 )
 
@@ -28,6 +29,8 @@ type Store struct {
 	LeaseFor       time.Duration
 	HeartbeatFor   time.Duration
 	HeartbeatEvery time.Duration
+	// PublicURL is the browser origin used for AFLOW_SERVER_URL. Empty stays empty.
+	PublicURL string
 	// Changed runs after a committed pipeline change. It must not fail that change.
 	Changed func(ctx context.Context, pipelineID uuid.UUID)
 	// Environment supplies job variables after the lease is committed. A failure hides the grant.
@@ -68,24 +71,25 @@ func (s *Store) leaseFor() time.Duration {
 
 // Run is one immutable snapshot placed on the queue.
 type Run struct {
-	ID              uuid.UUID  `json:"id"`
-	ProjectID       uuid.UUID  `json:"project_id"`
-	Number          int        `json:"number"`
-	Status          string     `json:"status"`
-	CancelRequested bool       `json:"cancel_requested"`
-	CreatedAt       time.Time  `json:"created_at"`
-	FinishedAt      *time.Time `json:"finished_at,omitempty"`
-	Jobs            []Job      `json:"jobs"`
-	SHA             string     `json:"sha,omitempty"`
-	Stages          []string   `json:"stages,omitempty"`
-	Name            string     `json:"name,omitempty"`
-	Ref             string     `json:"ref,omitempty"`
-	Trigger         string     `json:"trigger,omitempty"`
-	Initiator       string     `json:"initiator,omitempty"`
-	Protected       bool       `json:"protected,omitempty"`
-	TrustReason     string     `json:"trust_reason,omitempty"`
-	PathWarning     string     `json:"path_filter_warning,omitempty"`
-	Inputs          []RunInput `json:"inputs,omitempty"`
+	ID              uuid.UUID    `json:"id"`
+	ProjectID       uuid.UUID    `json:"project_id"`
+	Number          int          `json:"number"`
+	Status          string       `json:"status"`
+	CancelRequested bool         `json:"cancel_requested"`
+	CreatedAt       time.Time    `json:"created_at"`
+	FinishedAt      *time.Time   `json:"finished_at,omitempty"`
+	Jobs            []Job        `json:"jobs"`
+	SHA             string       `json:"sha,omitempty"`
+	Stages          []string     `json:"stages,omitempty"`
+	Name            string       `json:"name,omitempty"`
+	Ref             string       `json:"ref,omitempty"`
+	Trigger         string       `json:"trigger,omitempty"`
+	Initiator       string       `json:"initiator,omitempty"`
+	Protected       bool         `json:"protected,omitempty"`
+	TrustReason     string       `json:"trust_reason,omitempty"`
+	PathWarning     string       `json:"path_filter_warning,omitempty"`
+	Inputs          []RunInput   `json:"inputs,omitempty"`
+	System          *sysenv.View `json:"system,omitempty"`
 }
 
 // RunInput is a public launch parameter from the immutable execution snapshot.
@@ -168,25 +172,29 @@ type Grant struct {
 	ApprovedPlanReport    *planreport.Report `json:"approved_plan_report,omitempty"`
 	requiresPlan          bool
 	approvedPlan          *deploy.InfrastructurePlan
-	Artifacts             []string           `json:"artifacts,omitempty"`
-	Files                 []GrantFile        `json:"files,omitempty"`
-	UseDocker             bool               `json:"use_docker,omitempty"`
-	CheckoutUser          string             `json:"checkout_user,omitempty"`
-	CheckoutSecret        string             `json:"checkout_secret,omitempty"`
-	Language              string             `json:"language,omitempty"`
-	JobEnv                map[string]string  `json:"job_env,omitempty"`
-	Shell                 string             `json:"shell,omitempty"`
-	Workdir               string             `json:"workdir,omitempty"`
-	FinallyTimeoutSeconds int                `json:"finally_timeout_seconds,omitempty"`
-	Locked                []string           `json:"locked,omitempty"`
-	Services              []compiler.Service `json:"services,omitempty"`
-	NetworkEnforced       string             `json:"network_enforced,omitempty"`
-	JobCA                 string             `json:"job_ca,omitempty"`
-	HTTPProxy             string             `json:"http_proxy,omitempty"`
-	HTTPSProxy            string             `json:"https_proxy,omitempty"`
-	NoProxy               string             `json:"no_proxy,omitempty"`
-	DNS                   []string           `json:"dns,omitempty"`
-	KnownHosts            string             `json:"known_hosts,omitempty"`
+	Artifacts             []string                 `json:"artifacts,omitempty"`
+	Files                 []GrantFile              `json:"files,omitempty"`
+	UseDocker             bool                     `json:"use_docker,omitempty"`
+	CheckoutUser          string                   `json:"checkout_user,omitempty"`
+	CheckoutSecret        string                   `json:"checkout_secret,omitempty"`
+	Language              string                   `json:"language,omitempty"`
+	JobEnv                map[string]string        `json:"job_env,omitempty"`
+	Shell                 string                   `json:"shell,omitempty"`
+	Workdir               string                   `json:"workdir,omitempty"`
+	FinallyTimeoutSeconds int                      `json:"finally_timeout_seconds,omitempty"`
+	Locked                []string                 `json:"locked,omitempty"`
+	Services              []compiler.Service       `json:"services,omitempty"`
+	NetworkEnforced       string                   `json:"network_enforced,omitempty"`
+	JobCA                 string                   `json:"job_ca,omitempty"`
+	HTTPProxy             string                   `json:"http_proxy,omitempty"`
+	HTTPSProxy            string                   `json:"https_proxy,omitempty"`
+	NoProxy               string                   `json:"no_proxy,omitempty"`
+	DNS                   []string                 `json:"dns,omitempty"`
+	KnownHosts            string                   `json:"known_hosts,omitempty"`
+	Environment           string                   `json:"environment,omitempty"`
+	Inputs                []compiler.ResolvedInput `json:"inputs,omitempty"`
+	Matrix                map[string]string        `json:"matrix,omitempty"`
+	SystemContext         int                      `json:"system_context,omitempty"`
 }
 
 // GrantFile is one artifact from a needed job. Dotenv marks a KEY=VALUE file.
@@ -234,6 +242,14 @@ type RunMeta struct {
 	Diff json.RawMessage
 	// RollbackOf links a new run to the deployment it is asked to replace.
 	RollbackOf uuid.UUID
+	// Git facts pinned from the provider. The client cannot set them.
+	BeforeSHA      string
+	DefaultBranch  string
+	Provider       string
+	RepositoryName string
+	TagMoved       bool
+	// System is a previous run's pinned context. A rerun copies it and does not re-read the provider.
+	System json.RawMessage
 }
 
 // Runner is a queue consumer for one organization. It does not execute containers.
@@ -302,9 +318,10 @@ func (s *Store) Rerun(ctx context.Context, actor, originalID uuid.UUID, idempote
 func (s *Store) RerunConfirmed(ctx context.Context, actor, originalID uuid.UUID, idempotencyKey, requestID string, confirmUnknown bool) (Run, bool, error) {
 	var projectID uuid.UUID
 	var sha, repository, ref, trigger string
+	var system []byte
 	err := s.Pool.QueryRow(ctx, `
-		SELECT project_id, sha, repository, git_ref, trigger_source
-		FROM pipeline_runs WHERE id = $1`, originalID).Scan(&projectID, &sha, &repository, &ref, &trigger)
+		SELECT project_id, sha, repository, git_ref, trigger_source, coalesce(system_context, '{}'::jsonb)
+		FROM pipeline_runs WHERE id = $1`, originalID).Scan(&projectID, &sha, &repository, &ref, &trigger, &system)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, false, ErrNotFound
 	}
@@ -326,9 +343,13 @@ func (s *Store) RerunConfirmed(ctx context.Context, actor, originalID uuid.UUID,
 	if idempotencyKey != "" {
 		idempotencyKey = "rerun:" + originalID.String() + ":" + idempotencyKey
 	}
+	var pinned sysenv.Record
+	_ = json.Unmarshal(system, &pinned)
 	return s.createRun(ctx, actor, projectID, originalID, idempotencyKey, requestID, RunMeta{
 		Trigger: "rerun", OriginalTrigger: trigger, SHA: sha, Repository: repository, Ref: ref,
 		Verified: verified, confirmUnknown: confirmUnknown,
+		BeforeSHA: pinned.BeforeSHA, DefaultBranch: pinned.DefaultBranch, Provider: pinned.Provider,
+		RepositoryName: pinned.Repository, TagMoved: pinned.TagMoved, System: system,
 	}, nil)
 }
 
@@ -565,10 +586,17 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		if err != nil {
 			return err
 		}
+		record, systemJSON, err := s.systemRecord(ctx, tx, projectID, actor, snapshot.Name, meta)
+		if err != nil {
+			return err
+		}
+		if err := s.admitRuntime(&snapshot, record, meta, projectID, runID, number, now, protected); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at, git_ref, trigger_source, trigger_actor, trust_reason, protected, definition_id)
-			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator, reason, protected, nullableUUID(meta.DefinitionID)); err != nil {
+			INSERT INTO pipeline_runs (id, project_id, snapshot_id, number, status, cancel_requested, idempotency_key, sha, repository, created_by, created_at, git_ref, trigger_source, trigger_actor, trust_reason, protected, definition_id, system_context)
+			VALUES ($1, $2, $3, $4, 'created', false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			runID, projectID, snapshotID, number, idempotencyKey, meta.SHA, meta.Repository, actor, now, meta.Ref, meta.Trigger, meta.Initiator, reason, protected, nullableUUID(meta.DefinitionID), systemJSON); err != nil {
 			return err
 		}
 		var rollbackTarget string
@@ -1675,6 +1703,10 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 }
 
 func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
+	shell, err := s.finishSystem(ctx, grant)
+	if err != nil {
+		return err
+	}
 	typed, _ := ctx.Value(secretCapabilityKey{}).(bool)
 	if grant.SecretScope != nil && (!typed || s.AttemptEnvironment == nil) {
 		return ErrUnsupported
@@ -1766,6 +1798,15 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 			grant.SecretErrors = map[string]string{}
 		}
 		s.attachManagedState(ctx, grant, env)
+	}
+	for _, name := range sysenv.Names() {
+		if shell == nil {
+			break
+		}
+		env[name] = shell[name]
+		if !slices.Contains(grant.Locked, name) {
+			grant.Locked = append(grant.Locked, name)
+		}
 	}
 	grant.Env = env
 	return nil
@@ -1951,6 +1992,9 @@ func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner R
 	grant.JobOutputDecls = spec.JobOutputDecls
 	grant.SecretScope = spec.SecretScope
 	grant.JobEnv = spec.JobEnv
+	grant.Environment = spec.Environment
+	grant.Inputs = spec.Inputs
+	grant.Matrix = spec.Matrix
 	grant.Shell = spec.Shell
 	grant.Workdir = spec.Workdir
 	grant.FinallyTimeoutSeconds = spec.FinallyTimeoutSeconds
@@ -1987,6 +2031,7 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 	_ = json.Unmarshal(needs, &dependencies)
 	var snapshot compiler.Snapshot
 	if json.Unmarshal(compiled, &snapshot) == nil {
+		spec.Inputs = snapshot.Inputs
 		for _, job := range snapshot.Jobs {
 			if job.Name != name {
 				continue
@@ -2008,6 +2053,8 @@ func (s *Store) jobSpec(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, runner 
 				}
 			}
 			spec.Language = job.Language
+			spec.Environment = job.Environment
+			spec.Matrix = job.Matrix
 			spec.JobOutputDecls = job.Outputs
 			if job.UsesJobOutputs && loadOutputs {
 				needsOutputs, err := dependencyOutputs(ctx, tx, pipelineID, dependencies)
@@ -2062,15 +2109,24 @@ func (s *Store) requireArtifacts(ctx context.Context, tx pgx.Tx, attempt attempt
 	}
 	var paths []string
 	var private []string
+	var environment string
 	var storageCount int
 	for _, job := range snapshot.Jobs {
 		if job.Name == name {
 			paths = append(paths, job.Artifacts...)
+			environment = job.Environment
 			storageCount = len(job.StoragePublish)
 			for _, item := range job.DataPublish {
 				private = append(private, item.Name)
 			}
 		}
+	}
+	if strings.Contains(strings.Join(paths, "\n"), "${{") {
+		resolved, err := s.materializeArtifacts(ctx, tx, attempt.JobID, name, environment, paths)
+		if err != nil {
+			return ErrInvalid
+		}
+		paths = resolved
 	}
 	if storageCount > 0 {
 		var count int
@@ -2371,21 +2427,25 @@ func (s *Store) withJob(ctx context.Context, actor, jobID uuid.UUID, write bool,
 
 func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, error) {
 	var run Run
+	var definitionID string
+	var systemRaw []byte
 	err := q.QueryRow(ctx, `
 		SELECT r.id, r.project_id, r.number, r.status, r.cancel_requested, r.created_at, r.finished_at, r.sha,
 		       coalesce(s.compiled->'stages', '[]'::jsonb), coalesce(s.compiled->>'name', ''), r.git_ref, r.trigger_source,
 		       CASE WHEN r.trigger_source = 'webhook' THEN r.trigger_actor ELSE u.display_name END,
-		       r.protected, r.trust_reason, coalesce(r.diff_resolution->>'warning', ''), coalesce(s.compiled->'inputs', '[]'::jsonb)
+		       r.protected, r.trust_reason, coalesce(r.diff_resolution->>'warning', ''), coalesce(s.compiled->'inputs', '[]'::jsonb),
+		       coalesce(r.definition_id::text, ''), coalesce(r.system_context, '{}'::jsonb)
 		FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
 		JOIN users u ON u.id = r.created_by
 		WHERE r.id = $1`, runID).
-		Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA, &run.Stages, &run.Name, &run.Ref, &run.Trigger, &run.Initiator, &run.Protected, &run.TrustReason, &run.PathWarning, &run.Inputs)
+		Scan(&run.ID, &run.ProjectID, &run.Number, &run.Status, &run.CancelRequested, &run.CreatedAt, &run.FinishedAt, &run.SHA, &run.Stages, &run.Name, &run.Ref, &run.Trigger, &run.Initiator, &run.Protected, &run.TrustReason, &run.PathWarning, &run.Inputs, &definitionID, &systemRaw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, ErrNotFound
 	}
 	if err != nil {
 		return Run{}, err
 	}
+	run.System = runSystem(run, definitionID, systemRaw, s.PublicURL)
 	rows, err := q.Query(ctx, `
 		SELECT j.id, j.pipeline_id, j.name, j.stage, j.status, j.manual, j.optional, j.allow_failure, j.needs, j.tags, j.version, j.cancel_requested,
 		       ARRAY(SELECT coalesce(value->>'name', '') FROM jsonb_array_elements(j.steps) WITH ORDINALITY AS step(value, position) ORDER BY position),

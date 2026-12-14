@@ -1,0 +1,19 @@
+# Promote one immutable digest into production. The pipeline does not rebuild and does not push latest.
+# REGISTRY_TOKEN is a protected secret scoped to the production environment.
+version: 3
+name: Promote digest
+on:
+  manual: true
+jobs:
+  promote:
+    image: alpine:3.22
+    environment: production
+    env:
+      DIGEST: ${{ git.sha }}
+    steps:
+      - name: Promote
+        run: |
+          set -eu
+          test -n "$DIGEST"
+          test -n "$AFLOW_ENVIRONMENT"
+          printf '%s@%s\n' "${AFLOW_GIT_REPOSITORY}" "$DIGEST"

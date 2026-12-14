@@ -31,6 +31,7 @@ type trustFacts struct {
 	Verified           bool
 	ScheduleAuthorized bool
 	ActorCanProtect    bool
+	TagMoved           bool
 }
 
 // protection decides whether jobs in this run may receive protected variables
@@ -57,6 +58,7 @@ func (s *Store) protection(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, 
 		Verified:           meta.Verified,
 		ScheduleAuthorized: meta.ScheduleAuthorized,
 		ActorCanProtect:    canProtect(meta.ActorRole),
+		TagMoved:           meta.TagMoved,
 	}
 	if err := s.loadTrustPolicy(ctx, tx, projectID, &facts); err != nil {
 		return false, "", err
@@ -138,6 +140,10 @@ func trustDecision(in trustFacts) (bool, string) {
 	}
 	if in.Clone == "" || in.Clone != in.Repository || !exactSHA(in.SHA) {
 		return false, "repository_mismatch"
+	}
+	// A moved or force-updated tag is not a production proof, even when the name is listed.
+	if strings.HasPrefix(in.Ref, "refs/tags/") && in.TagMoved {
+		return false, "tag_moved"
 	}
 	for _, item := range in.Refs {
 		if item == in.Ref {

@@ -50,7 +50,7 @@ export const messages = {
       rerun: 'Re-run pipeline', rerunBody: 'Queue a new run from this pipeline’s original snapshot and commit.',
       retryFailed: 'Retry failed jobs', retryPartial: 'Queued {succeeded} of {total} retries.',
       unknownRetryBody: 'The previous command might still be running or might already have changed external systems. Check its outcome before starting another attempt.',
-      trigger: { schedule: 'Schedule', rollback: 'Rollback', manual: 'Manual launch', webhook: 'Git push', rerun: 'Re-run' },
+      trigger: { schedule: 'Schedule', rollback: 'Rollback', manual: 'Manual launch', webhook: 'Git event', push: 'Push', tag: 'Tag', pull_request: 'Pull request', rerun: 'Re-run' },
       jobInspector: 'Job inspector', steps: 'Steps', details: 'Details',
       noSteps: 'No configured steps are available.', stepNumber: 'Step {number}',
       stepTimingUnavailable: 'This run has no recorded step timings.',
@@ -634,6 +634,9 @@ export const messages = {
     },
     engine: {
       runInputs: 'Run inputs',
+      systemContext: 'System variables',
+      systemContextHint: 'Pinned by the server for this run. Empty means unknown. These values are not secrets.',
+      refTag: 'tag {name}',
       pathFilters: {
         label: 'Path filter',
         changes: 'No changed path matched this job’s filter.',
@@ -791,7 +794,7 @@ export const messages = {
       rerun: 'Перезапустить пайплайн', rerunBody: 'Создать запуск с тем же снимком конфигурации и коммитом.',
       retryFailed: 'Повторить упавшие задачи', retryPartial: 'Поставлено в очередь повторов: {succeeded} из {total}.',
       unknownRetryBody: 'Предыдущая команда может ещё выполняться или уже могла изменить внешние системы. Проверьте её исход перед повторным запуском.',
-      trigger: { schedule: 'Расписание', rollback: 'Откат', manual: 'Ручной запуск', webhook: 'Git push', rerun: 'Повторный запуск' },
+      trigger: { schedule: 'Расписание', rollback: 'Откат', manual: 'Ручной запуск', webhook: 'Событие Git', push: 'Push', tag: 'Тег', pull_request: 'Запрос на слияние', rerun: 'Повторный запуск' },
       jobInspector: 'Инспектор задачи', steps: 'Шаги', details: 'Детали',
       noSteps: 'Список шагов недоступен.', stepNumber: 'Шаг {number}',
       stepTimingUnavailable: 'Время выполнения отдельных шагов недоступно.',
@@ -1375,6 +1378,9 @@ export const messages = {
     },
     engine: {
       runInputs: 'Параметры запуска',
+      systemContext: 'Системные переменные',
+      systemContextHint: 'Сервер зафиксировал их для этого запуска. Пустое значение значит, что факт неизвестен. Это не секреты.',
+      refTag: 'тег {name}',
       pathFilters: {
         label: 'Фильтр по путям',
         changes: 'Ни один изменённый путь не подошёл под фильтр задачи.',

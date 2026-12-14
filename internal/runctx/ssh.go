@@ -12,6 +12,8 @@ import (
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
+
+	"aproximity.dev/flow/internal/sysenv"
 )
 
 // SSH is one remote host. It does not forward an agent, request a TTY, or
@@ -344,7 +346,7 @@ func sftpPath(path string) (string, error) {
 }
 
 func envName(key string) bool {
-	if key == "" || strings.HasPrefix(key, "AFLOW_") && key != "AFLOW_SSH_CONFIG" && key != "AFLOW_OUTPUT" {
+	if key == "" || strings.HasPrefix(key, "AFLOW_") && key != "AFLOW_SSH_CONFIG" && key != "AFLOW_OUTPUT" && !sysenv.IsPublic(key) {
 		return false
 	}
 	for i, r := range key {

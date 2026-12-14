@@ -614,20 +614,25 @@ func (s *Store) Publish(ctx context.Context, pipelineID uuid.UUID) {
 
 func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string, *uuid.UUID, engine.RunMeta, error) {
 	var payload struct {
-		After  string `json:"after"`
-		Before string `json:"before"`
-		Ref    string `json:"ref"`
+		After      string `json:"after"`
+		Before     string `json:"before"`
+		Ref        string `json:"ref"`
+		HeadCommit *struct {
+			ID string `json:"id"`
+		} `json:"head_commit"`
 		Sender struct {
 			Login string `json:"login"`
 		} `json:"sender"`
 		Repository struct {
-			ID int64 `json:"id"`
+			ID            int64  `json:"id"`
+			DefaultBranch string `json:"default_branch"`
 		} `json:"repository"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil || payload.Repository.ID == 0 {
 		return "", nil, engine.RunMeta{}, ErrInvalid
 	}
-	if strings.Trim(payload.After, "0") == "" && len(payload.After) == 40 {
+	// A deleted ref has a zero after SHA. It is recorded and does not start a release.
+	if zeroSHA(payload.After) {
 		return "deleted", nil, engine.RunMeta{}, nil
 	}
 	if !exactSHA(payload.After) {
@@ -654,9 +659,37 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 	if err != nil {
 		return "", nil, engine.RunMeta{}, err
 	}
-	meta := engine.RunMeta{SHA: payload.After, Repository: cloneURL, Trigger: "webhook", Verified: true}
+	meta := engine.RunMeta{
+		SHA: payload.After, Repository: cloneURL, Trigger: "webhook", Verified: true,
+		Provider: conn.Provider, RepositoryName: owner + "/" + name, DefaultBranch: payload.Repository.DefaultBranch,
+	}
+	if exactSHA(payload.Before) {
+		meta.BeforeSHA = strings.ToLower(payload.Before)
+	}
 	if (strings.HasPrefix(payload.Ref, "refs/heads/") || strings.HasPrefix(payload.Ref, "refs/tags/")) && len(payload.Ref) <= 1024 {
 		meta.Ref = payload.Ref
+	}
+	if strings.HasPrefix(meta.Ref, "refs/tags/") {
+		// A non-zero before means the tag already pointed somewhere else. Production stays closed.
+		if meta.BeforeSHA != "" {
+			meta.TagMoved = true
+		}
+		resolved := ""
+		if sha, err := s.commitForTag(ctx, conn, owner, name, meta.Ref); err == nil {
+			resolved = sha
+		}
+		head, headPresent := "", false
+		if payload.HeadCommit != nil {
+			head, headPresent = payload.HeadCommit.ID, true
+		}
+		pin := pinTagCommit(payload.After, head, resolved, headPresent)
+		if pin.Unresolved {
+			return "tag_unresolved", nil, engine.RunMeta{}, nil
+		}
+		meta.SHA = pin.SHA
+		if pin.Raced {
+			meta.TagMoved = true
+		}
 	}
 	if len(payload.Sender.Login) <= 128 {
 		meta.Initiator = payload.Sender.Login

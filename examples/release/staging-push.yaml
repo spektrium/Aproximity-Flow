@@ -1,0 +1,21 @@
+# Staging build for a branch push. The image tag is the short SHA.
+# The short SHA is not unique. The digest published later uses AFLOW_GIT_SHA.
+# Do not tag this image latest.
+version: 3
+name: Staging push
+on:
+  push:
+    branches: [main]
+jobs:
+  stage:
+    image: alpine:3.22
+    if: git.ref_type == "branch"
+    env:
+      IMAGE: registry.example.com/app-staging:${{ git.short_sha }}
+    steps:
+      - name: Stage
+        run: |
+          set -eu
+          test "$AFLOW_GIT_REF_TYPE" = branch
+          test -n "$AFLOW_GIT_SHORT_SHA"
+          test -n "$IMAGE"
