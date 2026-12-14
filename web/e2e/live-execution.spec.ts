@@ -19,6 +19,16 @@ const shell = `    steps:
           sleep 14
           echo FLOW_LIVE_LAST
 `
+const matrix = `    matrix: {stand: [east, west]}
+    steps:
+      - run: |
+          echo "ONLY_$STAND"
+          echo FLOW_LIVE_FIRST
+          sleep 9
+          echo FLOW_LIVE_MISSED
+          sleep 14
+          echo FLOW_LIVE_LAST
+`
 const ansible = `    steps:
       - run: |
           cat > site.yml <<'PLAYBOOK'
@@ -81,6 +91,7 @@ async function interruptibleProxy(baseURL: string) {
 
 for (const fixture of [
   { name: 'shell', image: 'alpine:3.22', steps: shell },
+  { name: 'matrix', image: 'alpine:3.22', steps: matrix },
   { name: 'ansible', image: ansibleImage, steps: ansible },
 ]) {
   test(`streams real ${fixture.name} output and catches up after an SSE disconnect`, async ({ page, baseURL }, info) => {
@@ -94,24 +105,26 @@ for (const fixture of [
     await signIn(page)
     const { organization, project, headers } = await createProject(page, `live-${fixture.name}`)
     const tag = `live-${project.id}`
-    const registration = await page.request.post(`/api/v1/organizations/${organization.id}/runners`, {
-      headers, data: { name: `Live ${fixture.name}`, tags: [tag], concurrency: 1 },
-    })
-    expect(registration.status()).toBe(201)
-    const enrollment = await registration.json()
     const state = await mkdtemp(join(tmpdir(), 'aflow-live-'))
-    const config = join(state, 'runner.json')
     const runnerLog = await open(info.outputPath('live-runner.log'), 'w', 0o600)
     const binary = resolve(runner!)
     const proxy = await interruptibleProxy(baseURL!)
-    let child: ReturnType<typeof spawn> | undefined
-    let exited: Promise<unknown> | undefined
+    const workers: { child: ReturnType<typeof spawn>, exited: Promise<unknown> }[] = []
+    const parallel = fixture.name === 'matrix'
     try {
-      execFileSync(binary, ['enroll', '--server', baseURL!, '--allow-insecure-http', '--token-stdin', '--config', config], {
-        input: enrollment.enrollment_token + '\n',
-      })
-      child = spawn(binary, ['run', '--config', config], { stdio: ['ignore', runnerLog.fd, runnerLog.fd] })
-      exited = once(child, 'exit')
+      for (let index = 0; index < (parallel ? 2 : 1); index++) {
+        const config = join(state, 'runner-' + index + '.json')
+        const registration = await page.request.post(`/api/v1/organizations/${organization.id}/runners`, {
+          headers, data: { name: `Live ${fixture.name} ${index}`, tags: [tag], concurrency: 1 },
+        })
+        expect(registration.status()).toBe(201)
+        const enrollment = await registration.json()
+        execFileSync(binary, ['enroll', '--server', baseURL!, '--allow-insecure-http', '--token-stdin', '--config', config], {
+          input: enrollment.enrollment_token + '\n',
+        })
+        const child = spawn(binary, ['run', '--config', config], { stdio: ['ignore', runnerLog.fd, runnerLog.fd] })
+        workers.push({ child, exited: once(child, 'exit') })
+      }
       const prefix = `/api/v1/projects/${project.id}`
       const source = `version: 3
 name: Live ${fixture.name} output
@@ -128,6 +141,9 @@ ${fixture.steps}`
       expect(created.status()).toBe(201)
       const run = await created.json()
       const job = run.jobs[0]
+      if (parallel) {
+        expect(run.jobs.map((item: { name: string }) => item.name)).toEqual(['execute-east', 'execute-west'])
+      }
       await page.goto(`${proxy.url}/pipelines/${run.id}?job=${job.id}`)
       const screen = page.locator('.log-screen')
       const browserLine = (line: string) => screen.locator('.log-line').filter({ hasText: line })
@@ -158,6 +174,13 @@ ${fixture.steps}`
       await expect(browserLine('FLOW_LIVE_MISSED')).toHaveCount(0)
       expect((await jobState()).status).toBe('running')
 
+      if (parallel) {
+        const sibling = '/api/v1/jobs/' + run.jobs[1].id
+        await expect.poll(async () => (await (await page.request.get(sibling)).json()).status).toBe('running')
+        expect((await jobState()).status).toBe('running')
+        await expect(browserLine('ONLY_east')).toHaveCount(1)
+        await expect(browserLine('ONLY_west')).toHaveCount(0)
+      }
       const reconnect = page.waitForRequest(request => request.url().includes(`${logPath}/stream`))
       proxy.reconnect()
       await reconnect
@@ -172,11 +195,19 @@ ${fixture.steps}`
       for (const token of ['FLOW_LIVE_FIRST', 'FLOW_LIVE_MISSED', 'FLOW_LIVE_LAST']) {
         expect(complete.split(token)).toHaveLength(2)
       }
+      if (parallel) {
+        await expect(browserLine('ONLY_west')).toHaveCount(0)
+        await page.goto(`${proxy.url}/pipelines/${run.id}?job=${run.jobs[1].id}`)
+        await expect(browserLine('ONLY_west')).toHaveCount(1)
+        await expect(browserLine('ONLY_east')).toHaveCount(0)
+        await expect(browserLine('FLOW_LIVE_LAST')).toHaveCount(1, { timeout: 25_000 })
+        await expect(page.locator('.inspector-heading')).toContainText('Succeeded')
+      }
       await screenshot(page, `${fixture.name}-completed-job-logs.png`)
     } finally {
       proxy.close()
-      child?.kill()
-      await exited
+      for (const { child } of workers) child.kill()
+      await Promise.all(workers.map(worker => worker.exited))
       await runnerLog.close()
       await rm(state, { recursive: true, force: true })
     }
