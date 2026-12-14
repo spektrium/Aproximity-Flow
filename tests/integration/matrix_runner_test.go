@@ -106,4 +106,43 @@ func TestMatrixDemoRunner(t *testing.T) {
 	if err != nil || len(files) != 5 || len(targets) != 0 {
 		t.Fatalf("artifacts=%d missing=%v err=%v", len(files), targets, err)
 	}
+	awaitMatrixCleanup(t, ctx, queue)
+}
+
+// A terminal DB status precedes Docker cleanup. Do not SIGKILL the fixture
+// runners at that boundary, or the last workspace can survive the test.
+func awaitMatrixCleanup(t *testing.T, ctx context.Context, queue *engine.Store) {
+	t.Helper()
+	var ids []string
+	// engineFixture provisions a private database for each test.
+	if err := queue.Pool.QueryRow(ctx, "SELECT array_agg(id::text) FROM job_attempts").Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) == 0 {
+		t.Fatal("expected at least one matrix attempt")
+	}
+	attempts := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		attempts[id] = true
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for _, kind := range []string{"container", "network", "volume"} {
+		args := []string{kind, "ls", "--filter", "label=aflow.attempt", "--format", `{{.Label "aflow.attempt"}}`}
+		if kind == "container" {
+			args = append(args, "--all")
+		}
+		awaitRunner(t, checkCtx, 30*time.Second, func() bool {
+			out, err := exec.CommandContext(checkCtx, "docker", args...).Output()
+			if err != nil {
+				t.Fatalf("inspect %s ownership: %v", kind, err)
+			}
+			for _, id := range strings.Fields(string(out)) {
+				if attempts[id] {
+					return false
+				}
+			}
+			return true
+		})
+	}
 }
