@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"aproximity.dev/flow/internal/compiler"
@@ -23,6 +22,8 @@ type Service struct {
 	Accounts *identity.Service
 	Key      []byte
 	Now      func() time.Time
+	// Settle updates the DAG and pipeline summary in the same transaction as a gate decision.
+	Settle func(context.Context, pgx.Tx, uuid.UUID, time.Time) error
 }
 
 func (s *Service) now() time.Time {
@@ -109,8 +110,33 @@ func (s *Service) RequireJobDeploy(ctx context.Context, tx pgx.Tx, projectID, ac
 	return nil
 }
 
+// Superseded compares project-local run numbers, not timestamps or Git
+// ancestry. An explicit rollback creates a new run under current policy.
+func Superseded(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (bool, error) {
+	var stale bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM job_runs j
+			JOIN pipeline_runs origin ON origin.id=j.pipeline_id
+			JOIN job_gates g ON g.job_id=j.id
+			JOIN deployments d ON d.environment_id=g.environment_id AND d.result='succeeded'
+			JOIN pipeline_runs newer ON newer.id=d.pipeline_id
+			WHERE j.id=$1 AND newer.project_id=origin.project_id AND newer.number>origin.number
+		)`, jobID).Scan(&stale)
+	return stale, err
+}
+
 // Place applies the current environment policy and returns the job status to store.
 func (s *Service) Place(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, proposed string) (string, error) {
+	return s.place(ctx, tx, jobID, proposed, false)
+}
+
+// Retry requests a new decision after rejection or expiry without altering decision history.
+func (s *Service) Retry(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (string, error) {
+	return s.place(ctx, tx, jobID, "queued", true)
+}
+
+func (s *Service) place(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, proposed string, retry bool) (string, error) {
 	row, err := loadGate(ctx, tx, jobID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return proposed, nil
@@ -220,6 +246,9 @@ func (s *Service) Place(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, propose
 			return "", err
 		}
 		facts.ApprovalRequired = true
+		if retry && (state == "rejected" || state == "expired") {
+			state = ""
+		}
 		facts.ApprovalState = state
 		facts.ApprovalMatches = matches
 	}
@@ -449,12 +478,7 @@ func (s *Service) Finish(ctx context.Context, tx pgx.Tx, jobID, attemptID uuid.U
 		return err
 	}
 	if TerminalResult(result) {
-		if _, err := tx.Exec(ctx, `
-			UPDATE resource_locks SET state = 'released', released_at = $3
-			WHERE holder_job_id = $1 AND project_id = $2 AND state = 'held'`, jobID, projectID, s.now()); err != nil {
-			return err
-		}
-		return s.promote(ctx, tx, projectID)
+		return s.ReleaseQueued(ctx, tx, projectID, jobID)
 	}
 	if result == "unknown" {
 		_, err := tx.Exec(ctx, `
@@ -465,11 +489,23 @@ func (s *Service) Finish(ctx context.Context, tx pgx.Tx, jobID, attemptID uuid.U
 	return nil
 }
 
+// ReleaseQueued releases only confirmed, held locks. An unleased job
+// can terminate without ever creating a deployment or an attempt.
+func (s *Service) ReleaseQueued(ctx context.Context, tx pgx.Tx, projectID, jobID uuid.UUID) error {
+	tag, err := tx.Exec(ctx, `
+		UPDATE resource_locks SET state='released',released_at=$3
+		WHERE holder_job_id=$1 AND project_id=$2 AND state='held'`, jobID, projectID, s.now())
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return s.promote(ctx, tx, projectID)
+}
+
 func (s *Service) promote(ctx context.Context, tx pgx.Tx, projectID uuid.UUID) error {
 	rows, err := tx.Query(ctx, `
 		SELECT j.id FROM job_runs j
 		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
-		WHERE pr.project_id = $1 AND j.status = 'waiting_lock'
+		WHERE pr.project_id = $1 AND j.status = 'waiting_lock' AND NOT pr.cancel_requested
 		ORDER BY j.created_at, j.id
 		FOR UPDATE OF j`, projectID)
 	if err != nil {
@@ -588,33 +624,84 @@ func (s *Service) lockState(ctx context.Context, tx pgx.Tx, projectID, jobID uui
 }
 
 func (s *Service) holdLocks(ctx context.Context, tx pgx.Tx, projectID, envID, jobID uuid.UUID, keys []string) error {
-	for _, key := range keys {
-		var holder uuid.UUID
-		err := tx.QueryRow(ctx, `
-			SELECT holder_job_id FROM resource_locks
-			WHERE project_id = $1 AND lock_key = $2 AND state IN ('held', 'unknown')`, projectID, key).Scan(&holder)
-		if err == nil {
-			if holder == jobID {
+	if len(keys) == 0 {
+		return nil
+	}
+	// A concurrent claim can win between lockState and INSERT. Roll back
+	// the entire set to a savepoint, keeping the outer transaction usable.
+	return pgx.BeginFunc(ctx, tx, func(inner pgx.Tx) error {
+		for _, key := range keys {
+			tag, err := inner.Exec(ctx, `
+				INSERT INTO resource_locks (id, project_id, lock_key, environment_id, holder_job_id, state, acquired_at)
+				VALUES ($1,$2,$3,$4,$5,'held',$6)
+				ON CONFLICT (project_id,lock_key) WHERE state IN ('held','unknown') DO NOTHING`,
+				uuid.New(), projectID, key, nullableUUID(envID), jobID, s.now())
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 0 {
 				continue
 			}
-			return ErrConflict
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		_, err = tx.Exec(ctx, `
-			INSERT INTO resource_locks (id, project_id, lock_key, environment_id, holder_job_id, state, acquired_at)
-			VALUES ($1, $2, $3, $4, $5, 'held', $6)`,
-			uuid.New(), projectID, key, nullableUUID(envID), jobID, s.now())
-		if err != nil {
-			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			var own bool
+			if err := inner.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM resource_locks WHERE project_id=$1 AND lock_key=$2 AND state IN ('held','unknown') AND holder_job_id=$3)`, projectID, key, jobID).Scan(&own); err != nil {
+				return err
+			}
+			if !own {
 				return ErrConflict
 			}
-			return err
 		}
+		return nil
+	})
+}
+
+func accessGroups(role string) []string {
+	var groups []string
+	switch role {
+	case "owner", "admin", "member":
+		groups = []string{role}
+	case "write", "read":
+		groups = []string{"project:" + role}
 	}
-	return nil
+	return groups
+}
+
+// ManualBlocks returns presentation hints for the run detail view in one
+// query. Authorization and freshness are always checked again on Play.
+func (s *Service) ManualBlocks(ctx context.Context, runID, actor uuid.UUID, role string) (map[uuid.UUID]string, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT j.id, CASE
+			WHEN j.protected AND NOT $3 THEN 'forbidden'
+			WHEN g.environment_name IS NULL OR g.environment_name='' THEN ''
+			WHEN e.id IS NULL OR e.archived_at IS NOT NULL THEN 'unavailable'
+			WHEN NOT $4 AND NOT EXISTS (
+				SELECT 1 FROM environment_access a WHERE a.environment_id=e.id AND a.permission='deploy'
+				AND ((a.subject_kind IN ('user','service_account') AND a.subject_id=$2)
+				OR (a.subject_kind='group' AND a.subject_id=ANY($5::text[])))
+			) THEN 'forbidden'
+			WHEN EXISTS (
+				SELECT 1 FROM deployments d JOIN pipeline_runs newer ON newer.id=d.pipeline_id
+				WHERE d.environment_id=e.id AND d.result='succeeded' AND newer.project_id=pr.project_id AND newer.number>pr.number
+			) THEN 'superseded'
+			ELSE '' END
+		FROM job_runs j JOIN pipeline_runs pr ON pr.id=j.pipeline_id
+		LEFT JOIN job_gates g ON g.job_id=j.id
+		LEFT JOIN environments e ON e.id=g.environment_id AND e.project_id=pr.project_id
+		WHERE j.pipeline_id=$1 AND j.status='manual'`, runID, actor.String(),
+		identity.RoleAllows(role, identity.PermPipelineRunProtected), identity.RoleAllows(role, identity.PermEnvironmentDeploy), accessGroups(role))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var reason string
+		if err := rows.Scan(&id, &reason); err != nil {
+			return nil, err
+		}
+		out[id] = reason
+	}
+	return out, rows.Err()
 }
 
 func (s *Service) can(ctx context.Context, tx rowQuery, envID, actor uuid.UUID, role, permission string) bool {
@@ -632,13 +719,7 @@ func (s *Service) can(ctx context.Context, tx rowQuery, envID, actor uuid.UUID, 
 			return true
 		}
 	}
-	var groups []string
-	switch role {
-	case "owner", "admin", "member":
-		groups = []string{role}
-	case "write", "read":
-		groups = []string{"project:" + role}
-	}
+	groups := accessGroups(role)
 	var ok bool
 	err := tx.QueryRow(ctx, `
 		SELECT EXISTS (

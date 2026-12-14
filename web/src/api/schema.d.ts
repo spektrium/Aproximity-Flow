@@ -1541,6 +1541,11 @@ export interface components {
             allow_failure: boolean;
             needs: string[];
             cancel_requested: boolean;
+            /**
+             * @description Actor-specific hint on GET pipeline detail. Absence does not authorize Play.
+             * @enum {string}
+             */
+            play_blocked?: "forbidden" | "unavailable" | "superseded";
             queue_reason?: string;
             /** @enum {string} */
             path_filter_reason?: "changes" | "path_filter_unavailable";

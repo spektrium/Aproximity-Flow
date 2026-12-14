@@ -108,6 +108,7 @@ type Job struct {
 	CancelRequested bool              `json:"cancel_requested"`
 	Attempts        []Attempt         `json:"attempts"`
 	Steps           []string          `json:"steps,omitempty"`
+	PlayBlocked     string            `json:"play_blocked,omitempty"`
 	QueueReason     string            `json:"queue_reason,omitempty"`
 	PathReason      string            `json:"path_filter_reason,omitempty"`
 	Group           string            `json:"group,omitempty"`
@@ -698,10 +699,39 @@ func (s *Store) GetRun(ctx context.Context, actor, runID uuid.UUID) (Run, error)
 	if err != nil {
 		return Run{}, err
 	}
-	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
 		return Run{}, err
 	}
-	return s.loadRun(ctx, s.Pool, runID)
+	run, err := s.loadRun(ctx, s.Pool, runID)
+	if err != nil {
+		return Run{}, err
+	}
+	var blocks map[uuid.UUID]string
+	for i := range run.Jobs {
+		job := &run.Jobs[i]
+		if job.Status != "manual" {
+			continue
+		}
+		if !canMaintain(project.Role) || (run.Protected && !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected)) {
+			job.PlayBlocked = "forbidden"
+			continue
+		}
+		if s.Deploy != nil {
+			if blocks == nil {
+				blocks, err = s.Deploy.ManualBlocks(ctx, runID, actor, project.Role)
+				if err != nil {
+					return Run{}, err
+				}
+			}
+			reason, ok := blocks[job.ID]
+			if !ok {
+				reason = "unavailable"
+			}
+			job.PlayBlocked = reason
+		}
+	}
+	return run, nil
 }
 
 // ListRuns returns runs for a visible project, newest first.
@@ -751,11 +781,20 @@ func (s *Store) Cancel(ctx context.Context, actor, runID uuid.UUID, requestID st
 				if _, err := tx.Exec(ctx, `UPDATE job_runs SET cancel_requested = true, version = version + 1 WHERE id = $1 AND version = $2`, job.ID, job.Version); err != nil {
 					return err
 				}
-			case "succeeded", "failed", "skipped", "canceled", "unknown":
+			case "succeeded", "failed", "skipped", "canceled", "unknown", "approval_rejected", "approval_expired":
 			default:
 				if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'canceled', cancel_requested = true, finished_at = $3, version = version + 1 WHERE id = $1 AND version = $2`, job.ID, job.Version, now); err != nil {
 					return err
 				}
+			}
+		}
+		if s.Deploy != nil {
+			// Mark all jobs canceled first so promotion cannot requeue siblings.
+			if _, err := tx.Exec(ctx, `UPDATE approvals SET status='revoked' WHERE pipeline_id=$1 AND status='pending'`, runID); err != nil {
+				return err
+			}
+			if err := s.releaseUnleased(ctx, tx, runID); err != nil {
+				return err
 			}
 		}
 		if err := s.refresh(ctx, tx, runID, now); err != nil {
@@ -767,6 +806,31 @@ func (s *Store) Cancel(ctx context.Context, actor, runID uuid.UUID, requestID st
 		s.notify(ctx, runID)
 	}
 	return err
+}
+
+// releaseUnleased runs after a pre-lease failure or cancellation. Never
+// release running jobs or unknown outcomes on a pipeline cancel request.
+func (s *Store) releaseUnleased(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
+	if s.Deploy == nil {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT l.project_id,j.id FROM job_runs j
+		JOIN resource_locks l ON l.holder_job_id=j.id AND l.state='held'
+		WHERE j.pipeline_id=$1 AND j.status IN ('failed','canceled')`, runID)
+	if err != nil {
+		return err
+	}
+	type held struct{ Project, Job uuid.UUID }
+	locks, err := pgx.CollectRows(rows, pgx.RowToStructByPos[held])
+	if err != nil {
+		return err
+	}
+	for _, lock := range locks {
+		if err := s.Deploy.ReleaseQueued(ctx, tx, lock.Project, lock.Job); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // authorizeJobAction checks the operator who is playing or retrying a job.
@@ -799,7 +863,16 @@ func (s *Store) authorizeJobAction(ctx context.Context, tx pgx.Tx, actor, jobID 
 		if s.Deploy == nil {
 			return identity.ErrForbidden
 		}
-		return s.Deploy.RequireJobDeploy(ctx, tx, projectID, actor, project.Role, environment)
+		if err := s.Deploy.RequireJobDeploy(ctx, tx, projectID, actor, project.Role, environment); err != nil {
+			return err
+		}
+		stale, err := deploy.Superseded(ctx, tx, jobID)
+		if err != nil {
+			return err
+		}
+		if stale {
+			return ErrConflict
+		}
 	}
 	return nil
 }
@@ -825,14 +898,18 @@ func (s *Store) Play(ctx context.Context, actor, jobID uuid.UUID, requestID stri
 			next = decided
 		}
 		now := s.now()
-		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = $3, version = version + 1 WHERE id = $1 AND version = $2 AND status = 'manual'`, job.ID, job.Version, next)
+		var finished *time.Time
+		if deploy.TerminalStatus(next) {
+			finished = &now
+		}
+		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = $3, finished_at = $4, version = version + 1 WHERE id = $1 AND version = $2 AND status = 'manual'`, job.ID, job.Version, next, finished)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() != 1 {
 			return ErrConflict
 		}
-		if err := s.refresh(ctx, tx, job.PipelineID, now); err != nil {
+		if err := s.settle(ctx, tx, job.PipelineID, now); err != nil {
 			return err
 		}
 		return s.audit(ctx, tx, actor, "engine.job.play", job.ID.String(), requestID, now)
@@ -860,7 +937,7 @@ func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID 
 		}
 		next := "queued"
 		if s.Deploy != nil {
-			decided, err := s.Deploy.Place(ctx, tx, job.ID, "queued")
+			decided, err := s.Deploy.Retry(ctx, tx, job.ID)
 			if err != nil {
 				return err
 			}
@@ -881,7 +958,7 @@ func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID 
 		if _, err := tx.Exec(ctx, `UPDATE pipeline_runs SET cancel_requested = false, finished_at = NULL WHERE id = $1`, job.PipelineID); err != nil {
 			return err
 		}
-		if err := s.refresh(ctx, tx, job.PipelineID, now); err != nil {
+		if err := s.settle(ctx, tx, job.PipelineID, now); err != nil {
 			return err
 		}
 		return s.audit(ctx, tx, actor, "engine.job.retry", job.ID.String(), requestID, now)
@@ -1034,10 +1111,17 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		if err != nil {
 			return err
 		}
-		spec, err := s.jobSpec(ctx, tx, jobID, runner, true)
-		if errors.Is(err, ErrArtifactCollision) || errors.Is(err, ErrPrivateInput) {
+		failBeforeLease := func(reason string) error {
 			now = s.now()
-			if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', finished_at = $2, version = version + 1 WHERE id = $1 AND version = $3 AND status = 'queued'`, jobID, now, version); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE job_runs SET status='failed',finished_at=$2,version=version+1 WHERE id=$1 AND version=$3 AND status='queued'`, jobID, now, version); err != nil {
+				return err
+			}
+			if reason != "" {
+				if _, err := tx.Exec(ctx, `UPDATE job_gates SET reason=$2,updated_at=$3 WHERE job_id=$1`, jobID, reason, now); err != nil {
+					return err
+				}
+			}
+			if err := s.releaseUnleased(ctx, tx, pipelineID); err != nil {
 				return err
 			}
 			if err := s.settle(ctx, tx, pipelineID, now); err != nil {
@@ -1048,6 +1132,20 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			}
 			return commitResult{err: errCollisionConsumed}
 		}
+		// The environment may have advanced while this job waited for its lock.
+		if s.Deploy != nil {
+			stale, err := deploy.Superseded(ctx, tx, jobID)
+			if err != nil {
+				return err
+			}
+			if stale {
+				return failBeforeLease("stale_deployment")
+			}
+		}
+		spec, err := s.jobSpec(ctx, tx, jobID, runner, true)
+		if errors.Is(err, ErrArtifactCollision) || errors.Is(err, ErrPrivateInput) {
+			return failBeforeLease("")
+		}
 		if err != nil {
 			return err
 		}
@@ -1055,14 +1153,7 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		spec.PipelineID = pipelineID
 		if err := s.applyDeployment(ctx, tx, &spec); err != nil {
 			if errors.Is(err, deploy.ErrRevoked) || errors.Is(err, deploy.ErrForbidden) {
-				now = s.now()
-				if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', finished_at = $2, version = version + 1 WHERE id = $1 AND version = $3 AND status = 'queued'`, jobID, now, version); err != nil {
-					return err
-				}
-				if err := s.settle(ctx, tx, pipelineID, now); err != nil {
-					return err
-				}
-				return commitResult{err: errCollisionConsumed}
+				return failBeforeLease("deployment_revoked")
 			}
 			return err
 		}
@@ -2029,6 +2120,14 @@ func containsValue(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// SettleApproval propagates gate decisions to dependents and the event outbox.
+func (s *Store) SettleApproval(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, now time.Time) error {
+	if err := s.settle(ctx, tx, pipelineID, now); err != nil {
+		return err
+	}
+	return s.outbox(ctx, tx, pipelineID, "job.updated", now)
 }
 
 func (s *Store) settle(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, now time.Time) error {

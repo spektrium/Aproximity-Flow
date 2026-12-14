@@ -1975,6 +1975,10 @@ components:
           type: array
           items: { type: string }
         cancel_requested: { type: boolean }
+        play_blocked:
+          type: string
+          enum: [forbidden, unavailable, superseded]
+          description: Actor-specific hint on GET pipeline detail. Absence does not authorize Play.
         queue_reason: { type: string }
         path_filter_reason:
           type: string

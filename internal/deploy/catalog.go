@@ -437,7 +437,7 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
 		var jobID, pipelineID, envID, initiator uuid.UUID
-		var status, digest, revision string
+		var status, digest, revision, jobStatus string
 		var required int
 		var prevent, separation bool
 		var expires *time.Time
@@ -448,15 +448,11 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 			FROM approvals a
 			JOIN pipeline_runs pr ON pr.id = a.pipeline_id
 			JOIN job_runs j ON j.id = a.job_id
-			WHERE a.id = $1 FOR UPDATE OF a, j`, id).Scan(&jobID, &pipelineID, &envID, &status, &digest, &revision, &required, &prevent, &separation, &expires, &initiator, &projectID, new(string))
+			WHERE a.id = $1 FOR UPDATE OF a, j`, id).Scan(&jobID, &pipelineID, &envID, &status, &digest, &revision, &required, &prevent, &separation, &expires, &initiator, &projectID, &jobStatus)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
-			return err
-		}
-		var jobStatus string
-		if err := tx.QueryRow(ctx, `SELECT status FROM job_runs WHERE id = $1`, jobID).Scan(&jobStatus); err != nil {
 			return err
 		}
 		project, err := s.Accounts.GetProject(ctx, actor, projectID)
@@ -473,7 +469,7 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 		if (prevent || separation) && actor == initiator && decision == "approve" {
 			return ErrForbidden
 		}
-		if status != "pending" && decision != "revoke" {
+		if status != "pending" && !(decision == "revoke" && status == "approved") {
 			return ErrConflict
 		}
 		if expires != nil && !expires.After(s.now()) && decision == "approve" {
@@ -485,7 +481,7 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 				return err
 			}
 		}
-		if decision == "revoke" && (jobStatus == "leased" || jobStatus == "running" || jobStatus == "succeeded") {
+		if jobStatus != "awaiting_approval" && !(decision == "revoke" && (jobStatus == "queued" || jobStatus == "manual" || jobStatus == "waiting_lock")) {
 			return ErrConflict
 		}
 		now := s.now()
@@ -520,7 +516,9 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 			proposed := "queued"
 			if jobStatus == "manual" || jobStatus == "awaiting_approval" {
 				var manual bool
-				_ = tx.QueryRow(ctx, `SELECT manual FROM job_runs WHERE id = $1`, jobID).Scan(&manual)
+				if err := tx.QueryRow(ctx, `SELECT manual FROM job_runs WHERE id = $1`, jobID).Scan(&manual); err != nil {
+					return err
+				}
 				if manual && next == "approved" {
 					proposed = "manual"
 				}
@@ -546,7 +544,16 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 				return err
 			}
 		}
-		_ = pipelineID
+		if next == "revoked" && jobStatus == "queued" {
+			if err := s.ReleaseQueued(ctx, tx, projectID, jobID); err != nil {
+				return err
+			}
+		}
+		if s.Settle != nil && next != status {
+			if err := s.Settle(ctx, tx, pipelineID, now); err != nil {
+				return err
+			}
+		}
 		return audit(ctx, tx, actor, "deploy.approval."+decision, id.String(), requestID, now)
 	})
 }
