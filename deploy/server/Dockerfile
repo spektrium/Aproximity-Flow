@@ -1,7 +1,7 @@
 # Production server image. It does not include a database client or a build toolchain.
 # Credentials are process environment, not image layers.
 
-FROM golang:1.27.4-bookworm AS build
+FROM golang:1.27.5-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=secret,id=build-ca \
