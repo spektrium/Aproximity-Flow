@@ -42,19 +42,32 @@ func main() {
 }
 
 func run(args []string, out, stderr io.Writer) int {
+	const usage = "usage: flow lint [--json] [--inputs inputs.json] <file>...\n       flow compile [--inputs inputs.json] <file>"
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprintln(out, usage)
+		return 0
+	}
 	if len(args) == 0 || (args[0] != "lint" && args[0] != "compile") {
-		fmt.Fprintln(stderr, "usage: flow lint [--json] [--inputs inputs.json] <file>...\n       flow compile [--inputs inputs.json] <file>")
+		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 	lint := args[0] == "lint"
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), usage)
+		flags.PrintDefaults()
+	}
 	inputsFile := flags.String("inputs", "", "JSON file containing pipeline inputs")
 	machine := false
 	if lint {
 		flags.BoolVar(&machine, "json", false, "write diagnostics as JSON")
 	}
-	if err := flags.Parse(args[1:]); err != nil || flags.NArg() == 0 || (!lint && flags.NArg() != 1) {
+	err := flags.Parse(args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil || flags.NArg() == 0 || (!lint && flags.NArg() != 1) {
 		fmt.Fprintln(stderr, "supply a pipeline file")
 		return 2
 	}
