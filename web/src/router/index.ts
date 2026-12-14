@@ -56,7 +56,7 @@ export const routes: RouteRecordRaw[] = [
 ]
 
 export function createAppRouter(history = createWebHistory()) {
-  const router = createRouter({ history, routes })
+  const router = createRouter({ history, routes, scrollBehavior: (_to, _from, saved) => saved || false })
   router.beforeEach(to => {
     if (to.name !== 'project-settings') return
     const section = to.query.tab ?? to.hash.slice(1)

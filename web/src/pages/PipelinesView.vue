@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import AppIcon from '../components/AppIcon.vue'
@@ -8,7 +9,8 @@ import AuthGate from '../components/AuthGate.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { discoverDefinitions, listDefinitions, setDefinitionEnabled, type PipelineDefinition } from '../api/definitions'
-import { listRuns, type PipelineRun } from '../api/engine'
+import { getJSON } from '../api/client'
+import { type PipelineRun } from '../api/engine'
 import LaunchDialog from '../components/LaunchDialog.vue'
 import { apiCode, canManage, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
@@ -25,7 +27,7 @@ const workspace = useWorkspaceStore()
 const route = useRoute()
 const router = useRouter()
 const allProjects = ref<Project[]>([])
-const runs = ref<PipelineRun[]>([])
+const runs = ref<(PipelineRun & { project_name: string; job_count: number })[]>([])
 const pending = ref(false)
 const launchOpen = ref(false)
 const definitions = ref<PipelineDefinition[]>([])
@@ -37,35 +39,32 @@ const loading = ref(false)
 const projectError = ref('')
 const error = ref('')
 const options = ['running', 'failed', 'manual'] as const
-const explicit = computed(() => allProjects.value.find(project => project.id === route.query.project))
-const projects = computed(() => allProjects.value.filter(project => project.organization_id === (explicit.value?.organization_id ?? workspace.selected)))
-const project = computed(() => explicit.value ?? projects.value[0])
+const project = computed(() => allProjects.value.find(project => project.id === route.query.project))
+const projects = computed(() => allProjects.value.filter(item => item.organization_id === (project.value?.organization_id ?? workspace.selected)))
 const writable = computed(() => Boolean(project.value && (canManage(project.value.role) || project.value.role === 'write')))
-const showConfigurations = computed(() => route.hash !== '#runs')
+const showConfigurations = computed(() => route.hash === '#configurations')
 const showRuns = computed(() => route.hash !== '#configurations')
 const status = computed(() => options.find(item => item === route.query.status) ?? '')
 const search = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
-const visible = computed(() => {
-  const keyword = search.value.trim().toLowerCase().replace(/^#/, '')
-  return runs.value.filter(run => {
-    const matchesStatus = !status.value
-      || (status.value === 'running' && ['created', 'queued', 'running'].includes(run.status))
-      || (status.value === 'failed' && run.status === 'failed')
-      || (status.value === 'manual' && (run.status === 'blocked' || run.jobs.some(job => job.status === 'manual')))
-    return matchesStatus && (!keyword || [String(run.number), run.sha, run.name, run.ref].some(value => value?.toLowerCase().includes(keyword)))
-  })
-})
+const page = computed(() => Number(route.query.page) || 1)
+const more = ref(false)
 let revision = 0
-
-onMounted(() => { void loadProjects() })
-onUnmounted(() => { revision++ })
+let timer: ReturnType<typeof setTimeout>
+onMounted(loadProjects)
+onUnmounted(() => { revision++; clearTimeout(timer) })
 watch(() => project.value?.id, () => {
   launchOpen.value = false
   discoveryFailures.value = []
-  void refresh()
+  definitions.value = []
 })
-watch(() => workspace.selected, (id, previous) => {
-  if (previous && explicit.value && explicit.value.organization_id !== id && route.name === 'pipelines') changeFilter('project', '')
+watch([ready, () => workspace.selected, () => route.fullPath], () => {
+  clearTimeout(timer)
+  revision++
+  runs.value = []
+  more.value = false
+  if (!ready.value || (!project.value && !workspace.selected)) return
+  loading.value = true
+  timer = setTimeout(refresh, search.value || route.query.ref ? 180 : 0)
 })
 
 async function loadProjects() {
@@ -85,26 +84,41 @@ async function loadProjects() {
 async function refresh() {
   const current = ++revision
   const id = project.value?.id
-  runs.value = []
-  definitions.value = []
-  error.value = ''
-  definitionError.value = ''
-  loading.value = Boolean(id)
-  if (!id) return
+  loading.value = true
+  error.value = definitionError.value = ''
+  const params = new URLSearchParams()
+  for (const key of ['project','definition','ref','status','q','page']) {
+    const value = route.query[key]
+    if (typeof value === 'string' && value) params.set(key, value)
+  }
   try {
-    const [result, documents] = await Promise.allSettled([listRuns(id), listDefinitions(id)])
+    if (route.query.project && !id) {
+      error.value = errorText('forbidden')
+      return
+    }
+    const org = project.value?.organization_id ?? workspace.selected
+    const [result, documents] = await Promise.allSettled([
+      showRuns.value ? getJSON<{ items: typeof runs.value; has_more: boolean }>(`/api/v1/organizations/${org}/pipelines?${params}`) : null,
+      id ? listDefinitions(id) : null,
+    ])
     if (current !== revision) return
-    if (result.status === 'fulfilled' && result.value.status === 200) runs.value = result.value.body.items
-    else error.value = errorText(result.status === 'fulfilled' ? apiCode(result.value.body) || 'unknown' : 'network')
-    if (documents.status === 'fulfilled' && documents.value.status === 200) definitions.value = documents.value.body.items
-    else definitionError.value = errorText(documents.status === 'fulfilled' ? apiCode(documents.value.body) || 'unknown' : 'network')
+    if (result.status === 'fulfilled' && result.value?.status === 200) {
+      runs.value = result.value.body.items
+      more.value = result.value.body.has_more
+    } else if (showRuns.value) error.value = errorText(result.status === 'fulfilled' ? apiCode(result.value?.body) || 'unknown' : 'network')
+    if (documents.status === 'fulfilled' && documents.value?.status === 200) definitions.value = documents.value.body.items
+    else if (id) definitionError.value = errorText(documents.status === 'fulfilled' ? apiCode(documents.value?.body) || 'unknown' : 'network')
   } finally {
     if (current === revision) loading.value = false
   }
 }
 
-function changeFilter(key: 'project' | 'status' | 'q', value: string) {
-  void router.replace({ query: { ...route.query, [key]: value || undefined } })
+function changeFilter(key: string, value: string) {
+  const query: LocationQueryRaw = { ...route.query, page: undefined, [key]: value || undefined }
+  if (key === 'project') {
+    delete query.definition
+    void router.push({ query, hash: value ? route.hash : '' })
+  } else void router.replace({ query, hash: route.hash })
 }
 
 function startRun() {
@@ -153,7 +167,7 @@ async function toggleDefinition(item: PipelineDefinition) {
 
 async function started(id: string) {
   toasts.push('success', t('engine.banner.created'))
-  await router.push({ name: 'pipeline', params: { id } })
+  await router.push({ name: 'pipeline', params: { id }, query: { from: route.fullPath } })
 }
 </script>
 
@@ -163,14 +177,18 @@ async function started(id: string) {
       class="pipeline-list-page"
       :aria-busy="loading || pending"
     >
+      <Breadcrumbs
+        v-if="project"
+        :items="[{label: t('nav.projects'), to: '/projects'}, {label: project.name, to: '/projects/' + project.id + '/settings'}, {label: t(showRuns ? 'polish.projectSections.runs' : 'polish.projectSections.configurations')}]"
+      />
       <header class="page-head">
         <div>
-          <h1>{{ t(showRuns && showConfigurations ? 'engine.title' : showRuns ? 'polish.projectSections.runs' : 'polish.projectSections.configurations') }}</h1><p class="summary">
-            {{ t('engine.summary') }}
+          <h1>{{ t(!project && showRuns ? 'engine.title' : showRuns ? 'polish.projectSections.runs' : 'polish.projectSections.configurations') }}</h1><p class="summary">
+            {{ showConfigurations ? t('engine.launch.definitionsSummary') : project ? t('engine.summary') : locale === 'ru' ? 'История запусков доступных проектов. Выберите проект, чтобы запустить пайплайн.' : 'Run history across accessible projects. Select a project to start a pipeline.' }}
           </p>
         </div>
         <div
-          v-if="writable"
+          v-if="writable && showRuns"
           class="row-actions"
         >
           <AppButton
@@ -203,7 +221,10 @@ async function started(id: string) {
       </p>
       <template v-else-if="projects.length">
         <div class="list-filters">
-          <label class="log-filter">
+          <label
+            v-if="showRuns"
+            class="log-filter"
+          >
             <AppIcon name="search" />
             <input
               :value="search"
@@ -218,9 +239,15 @@ async function started(id: string) {
             id="run-project"
             class="app-control"
             :aria-label="t('engine.project')"
-            :value="project?.id"
+            :value="project?.id || ''"
             @change="changeFilter('project', ($event.target as HTMLSelectElement).value)"
           >
+            <option
+              v-if="showRuns || !project"
+              value=""
+            >
+              {{ locale === 'ru' ? 'Все проекты' : 'All projects' }}
+            </option>
             <option
               v-for="item in projects"
               :key="item.id"
@@ -229,7 +256,35 @@ async function started(id: string) {
               {{ item.organization_name }} / {{ item.name }}
             </option>
           </select>
+          <input
+            v-if="showRuns"
+            type="search"
+            class="app-control"
+            :placeholder="t('engine.launch.branch')"
+            :aria-label="t('engine.launch.branch')"
+            :value="route.query.ref"
+            @input="changeFilter('ref', ($event.target as HTMLInputElement).value)"
+          >
           <select
+            v-if="showRuns && project && definitions.length"
+            class="app-control"
+            :aria-label="t('engine.launch.definition')"
+            :value="route.query.definition || ''"
+            @change="changeFilter('definition', ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">
+              {{ locale === 'ru' ? 'Все документы' : 'All documents' }}
+            </option>
+            <option
+              v-for="doc in definitions"
+              :key="doc.id"
+              :value="doc.id"
+            >
+              {{ doc.name }}
+            </option>
+          </select>
+          <select
+            v-if="showRuns"
             class="app-control"
             :aria-label="t('engine.status')"
             :value="status"
@@ -248,15 +303,12 @@ async function started(id: string) {
           </select>
         </div>
         <section
-          v-if="showConfigurations"
+          v-if="showConfigurations && project"
           class="card definition-card"
         >
           <header class="definition-head">
             <div>
               <h2>{{ t('engine.launch.definitions') }}</h2>
-              <p class="summary">
-                {{ t('engine.launch.definitionsSummary') }}
-              </p>
             </div>
             <form
               v-if="writable"
@@ -356,19 +408,26 @@ async function started(id: string) {
             </table>
           </div>
         </section>
+        <p
+          v-if="showRuns && definitionError"
+          role="alert"
+          class="alert"
+        >
+          {{ definitionError }}
+        </p>
         <SkeletonBlock v-if="loading" />
         <div
           v-else-if="showRuns"
           class="pipeline-panel table-wrap pipeline-history"
         >
           <table
-            v-if="visible.length"
+            v-if="runs.length"
             class="runner-table"
           >
             <thead>
               <tr>
                 <th scope="col">
-                  #
+                  {{ t('engine.project') }} / #
                 </th><th scope="col">
                   {{ t('engine.status') }}
                 </th><th scope="col">
@@ -384,20 +443,28 @@ async function started(id: string) {
             </thead>
             <tbody>
               <tr
-                v-for="run in visible"
+                v-for="run in runs"
                 :key="run.id"
               >
                 <td>
+                  <strong
+                    class="pipeline-project-name"
+                    :title="run.project_name"
+                  >{{ run.project_name }}</strong>
                   <RouterLink
                     class="link-button"
-                    :to="{ name: 'pipeline', params: { id: run.id } }"
+                    :to="{ name: 'pipeline', params: { id: run.id }, query: { from: route.fullPath } }"
                   >#{{ run.number }}</RouterLink><strong
                     v-if="run.name"
                     class="pipeline-list-name"
                     :title="run.name"
                   >{{ run.name }}</strong>
                 </td>
-                <td><StatusBadge :status="run.status" /></td>
+                <td>
+                  <StatusBadge :status="run.status" /><div class="caption">
+                    {{ run.trigger }}
+                  </div>
+                </td>
                 <td
                   class="mono"
                   :title="run.sha"
@@ -409,7 +476,7 @@ async function started(id: string) {
                     :title="run.ref"
                   >{{ run.ref.replace(/^refs\/(heads|tags)\//, '') }}</span>
                 </td>
-                <td>{{ run.jobs.length }}</td>
+                <td>{{ run.job_count }}</td>
                 <td>{{ formatDuration(elapsedSeconds(run.created_at, run.finished_at), locale) }}</td>
                 <td>{{ formatStamp(run.created_at, locale) }}</td>
               </tr>
@@ -419,8 +486,28 @@ async function started(id: string) {
             v-else-if="!error"
             class="dashboard-empty"
           >
-            {{ t(runs.length ? 'redesign.noFiltered' : 'engine.empty') }}
+            {{ t(search || status || route.query.ref || route.query.definition || page > 1 ? 'redesign.noFiltered' : 'engine.empty') }}
           </p>
+        </div>
+        <div
+          v-if="showRuns && (more || page > 1)"
+          class="row-actions"
+        >
+          <AppButton
+            variant="secondary"
+            :disabled="page <= 1"
+            @click="changeFilter('page',String(page-1))"
+          >
+            {{ locale === 'ru' ? 'Назад' : 'Previous' }}
+          </AppButton>
+          <span>{{ page }}</span>
+          <AppButton
+            variant="secondary"
+            :disabled="!more"
+            @click="changeFilter('page',String(page+1))"
+          >
+            {{ locale === 'ru' ? 'Далее' : 'Next' }}
+          </AppButton>
         </div>
         <LaunchDialog
           v-if="project"

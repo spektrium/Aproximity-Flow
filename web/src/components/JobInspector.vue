@@ -229,7 +229,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
             <dt>{{ t('engine.finished') }}</dt><dd>{{ formatStamp(attempt.finished_at, locale) }}</dd>
           </div>
           <div v-if="context?.environment">
-            <dt>{{ t('deployments.title') }}</dt><dd>{{ context.environment }}</dd>
+            <dt>{{ t('deployments.title') }}</dt><dd><RouterLink :to="{name: 'environments', query: { project: projectId, environment: context.environment }}">{{ context.environment }}</RouterLink></dd>
           </div>
           <div v-if="context?.network">
             <dt>{{ t('deployments.network') }}</dt><dd>{{ context.network }} · {{ context.network_enforced || 'runner' }}</dd>

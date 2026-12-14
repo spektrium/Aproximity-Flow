@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ResourceProject from '../components/ResourceProject.vue'
+import { useRoute, useRouter } from 'vue-router'
+
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
@@ -25,6 +28,8 @@ const historyLoading = ref(false)
 const pending = ref(false)
 const error = ref('')
 const saved = ref(false)
+const route = useRoute()
+const router = useRouter()
 const projects = ref<Project[]>([])
 const project = ref('')
 const stateName = ref('')
@@ -79,7 +84,7 @@ async function setup() {
       return
     }
     projects.value = response.body.items.filter(item => canManage(item.role))
-    project.value = projects.value[0]?.id ?? ''
+    project.value = projects.value.find(item => item.id === route.query.project)?.id ?? ''
     if (project.value) await refresh()
   } catch {
     error.value = errorText('network')
@@ -131,16 +136,7 @@ function choose(name: string) {
   void history()
 }
 
-function changeProject() {
-  selected.value = ''
-  credential.value = undefined
-  states.value = []
-  versions.value = []
-  historyLoading.value = false
-  error.value = ''
-  saved.value = false
-  void refresh()
-}
+
 
 async function perform(action: 'create' | 'issue' | 'revoke' | 'restore' | 'unlock' | 'archive') {
   if (pending.value) return
@@ -232,6 +228,17 @@ onMounted(() => { void setup() })
       >
         {{ t('states.unavailable') }}
       </p>
+      <ResourceProject
+        v-else-if="!route.query.project && projects.length"
+        :items="projects"
+      />
+      <p
+        v-else-if="route.query.project && !project"
+        class="alert"
+        role="alert"
+      >
+        {{ errorText('forbidden') }}
+      </p>
       <p
         v-else-if="!project"
         class="summary"
@@ -245,7 +252,7 @@ onMounted(() => { void setup() })
             <select
               v-model="project"
               :disabled="loading || pending"
-              @change="changeProject"
+              @change="router.push({ query: { project } })"
             >
               <option
                 v-for="item in projects"

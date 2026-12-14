@@ -37,6 +37,17 @@ const loggingOut = ref(false)
 const accountOpen = ref(false)
 const mobileOpen = ref(false)
 const mobileToggle = ref<HTMLButtonElement>()
+async function switchWorkspace(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const id = select.value
+  const destination = route.name === 'pipelines' ? '/pipelines'
+    : projectContext.value || route.query.project || route.path.startsWith('/projects/') ? '/' : ''
+  if (destination && destination !== route.fullPath && await router.push(destination)) {
+    select.value = workspace.selected
+    return
+  }
+  workspace.select(id)
+}
 const projectContext = ref<Project>()
 provide(shellProject, projectContext)
 
@@ -336,7 +347,7 @@ async function logout() {
               :aria-label="t('shell.workspace')"
               :title="workspace.organization?.name"
               :value="workspace.selected"
-              @change="workspace.select(($event.target as HTMLSelectElement).value)"
+              @change="switchWorkspace"
             >
               <option
                 v-for="item in workspace.organizations"

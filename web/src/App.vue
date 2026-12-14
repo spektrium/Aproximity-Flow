@@ -14,6 +14,6 @@ onMounted(() => {
 
 <template>
   <AppShell>
-    <RouterView />
+    <RouterView :key="String($route.query.project || $route.params.id || '')" />
   </AppShell>
 </template>

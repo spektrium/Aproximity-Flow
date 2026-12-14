@@ -6,7 +6,8 @@ import AppIcon from '../components/AppIcon.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import StatusIcon from '../components/StatusIcon.vue'
-import { listRuns, type PipelineRun } from '../api/engine'
+import { getJSON } from '../api/client'
+import { type PipelineRun } from '../api/engine'
 import { canManage, listProjects, type Project } from '../api/identity'
 import { listRunners, type RunnerRecord } from '../api/runners'
 import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
@@ -22,6 +23,8 @@ const loading = ref(false)
 const failed = ref(false)
 const runnersFailed = ref(false)
 const projects = ref<Project[]>([])
+type DailyRuns = { date: string; succeeded: number; failed: number; other: number; seconds: number; finished: number }
+const totals = ref<DailyRuns[]>([])
 const runs = ref<PipelineRun[]>([])
 const runners = ref<RunnerRecord[]>([])
 const day = 86_400_000
@@ -33,15 +36,12 @@ const slots = computed(() => online.value.filter(runner => !runner.draining).red
 const database = computed(() => system.errorCode ? undefined : system.readiness?.checks.database.status)
 const schema = computed(() => system.errorCode ? undefined : system.readiness?.checks.schema.status)
 const metrics = computed(() => {
-  const done = runs.value.filter(run => ['succeeded', 'failed'].includes(run.status))
-  const durations = runs.value.flatMap(run => {
-    const duration = elapsedSeconds(run.created_at, run.finished_at)
-    return duration === null ? [] : [duration]
-  })
-  const average = durations.length ? Math.round(durations.reduce((total, duration) => total + duration, 0) / durations.length) : null
+  const sum = (key: Exclude<keyof DailyRuns,'date'>) => totals.value.reduce((count,item) => count + item[key],0)
+  const done = sum('succeeded') + sum('failed')
+  const average = sum('finished') ? Math.round(sum('seconds') / sum('finished')) : null
   return [
-    { label: t('nav.pipelines'), icon: 'pipeline', tone: 'accent', value: failed.value ? '—' : number(runs.value.length) },
-    { label: t('dashboard.success'), icon: 'check', tone: 'success', value: done.length ? new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }).format(done.filter(run => run.status === 'succeeded').length / done.length) : '—' },
+    { label: t('nav.pipelines'), icon: 'pipeline', tone: 'accent', value: failed.value ? '—' : number(done + sum('other')) },
+    { label: t('dashboard.success'), icon: 'check', tone: 'success', value: done ? new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }).format(sum('succeeded') / done) : '—' },
     { label: t('dashboard.average'), icon: 'clock', tone: 'accent', value: formatDuration(average, locale.value) },
     { label: t('dashboard.activeRunners'), icon: 'runners', tone: 'success', value: runnersFailed.value ? '—' : `${number(online.value.length)} / ${number(runners.value.length)}` },
   ]
@@ -52,9 +52,9 @@ const activity = computed(() => {
     const date = new Date(first + index * day)
     return [date.toISOString().slice(0, 10), { date, succeeded: 0, failed: 0, other: 0 }]
   }))
-  for (const run of runs.value) {
-    const bucket = daysByKey.get(new Date(run.created_at).toISOString().slice(0, 10))
-    if (bucket) bucket[run.status === 'succeeded' || run.status === 'failed' ? run.status : 'other']++
+  for (const {date,succeeded,failed,other} of totals.value) {
+    const bucket = daysByKey.get(date)
+    if (bucket) Object.assign(bucket,{succeeded,failed,other})
   }
   return [...daysByKey.values()]
 })
@@ -66,6 +66,7 @@ watch([selected, days], async ([id]) => {
   const current = ++generation
   projects.value = []
   runs.value = []
+  totals.value = []
   runners.value = []
   failed.value = false
   runnersFailed.value = false
@@ -77,7 +78,6 @@ watch([selected, days], async ([id]) => {
   const now = new Date()
   const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
   periodEnd.value = date
-  const since = new Date(date.getTime() - (days.value - 1) * day)
   try {
     const [listed, runnerList] = await Promise.allSettled([listProjects(), listRunners(id)])
     if (current !== generation) return
@@ -85,10 +85,11 @@ watch([selected, days], async ([id]) => {
     else runnersFailed.value = true
     if (listed.status !== 'fulfilled' || listed.value.status !== 200) throw new Error('projects')
     projects.value = listed.value.body.items.filter(project => project.organization_id === id)
-    const result = await Promise.all(projects.value.map(project => listRuns(project.id, since)))
+    const result = await getJSON<{ items: PipelineRun[]; activity?: DailyRuns[] }>(`/api/v1/organizations/${id}/pipelines?days=${days.value}`)
     if (current !== generation) return
-    if (result.some(response => response.status !== 200)) throw new Error('runs')
-    runs.value = result.flatMap(response => response.body.items)
+    if (result.status !== 200) throw new Error('runs')
+    runs.value = result.body.items
+    totals.value = result.body.activity ?? []
   } catch {
     if (current === generation) failed.value = true
   } finally {
