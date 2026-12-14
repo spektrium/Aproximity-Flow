@@ -48,6 +48,20 @@
     "stages"
   ],
   "$defs": {
+    "matrixValue": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,15}$" },
+    "matrixRules": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 4,
+        "propertyNames": { "$ref": "#/$defs/matrixValue" },
+        "additionalProperties": { "$ref": "#/$defs/matrixValue" }
+      }
+    },
     "step": {
       "type": "object",
       "properties": {
@@ -119,7 +133,32 @@
           "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "matrix": {
-          "type": "object"
+          "type": "object",
+          "description": "1–4 static axes, up to 128 jobs after exclusions and additions. Each rule must specify all axes.",
+          "minProperties": 1,
+          "maxProperties": 6,
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,15}$",
+            "not": { "enum": ["from", "axes"] }
+          },
+          "properties": {
+            "include": { "$ref": "#/$defs/matrixRules" },
+            "exclude": { "$ref": "#/$defs/matrixRules" }
+          },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": { "$ref": "#/$defs/matrixValue" }
+          },
+          "if": { "required": ["include", "exclude"] },
+          "then": { "minProperties": 3 },
+          "else": {
+            "if": { "anyOf": [{ "required": ["include"] }, { "required": ["exclude"] }] },
+            "then": { "minProperties": 2, "maxProperties": 5 },
+            "else": { "maxProperties": 4 }
+          }
         }
       },
       "additionalProperties": false,

@@ -1,0 +1,6 @@
+---
+- name: Write a private marker in the lab user's home
+  ansible.builtin.copy:
+    content: "flow lab {{ inventory_hostname }}\n"
+    dest: "{{ ansible_facts['user_dir'] }}/.flow-matrix-lab"
+    mode: '0600'

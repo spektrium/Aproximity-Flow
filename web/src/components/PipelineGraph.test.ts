@@ -47,7 +47,7 @@ describe('pipeline graph groups', () => {
     expect(wrapper.get('input').attributes('aria-label')).toBe('Search the graph')
     expect(wrapper.get('select').attributes('aria-label')).toBe('Graph status')
     expect(wrapper.text()).toContain('stands')
-    expect(wrapper.text()).toContain('2 manual')
+    expect(wrapper.text()).toContain('2 optional')
     expect(wrapper.text()).not.toContain('test-02')
 
     await wrapper.get('button[aria-label="Expand stands"]').trigger('click')
@@ -66,4 +66,16 @@ describe('pipeline graph groups', () => {
     expect(payload.name).toBe('stands')
     expect(payload.ids).toEqual(['deploy-test-02', 'deploy-test-03'])
   })
+})
+
+it('excludes restricted members and keeps disclosure across status refreshes', async () => {
+  sessionStorage.clear()
+  const wrapper = graph()
+  await wrapper.get('button[aria-label="Expand stands"]').trigger('click')
+  await wrapper.setProps({ jobs: jobs.map(item => item.id === 'deploy-test-02' ? { ...item, play_blocked: 'forbidden' as const } : item) })
+  expect(wrapper.get('button[aria-label="No permission to run this job"]').attributes('disabled')).toBeDefined()
+  await wrapper.get('button[aria-label="Run manual jobs in stands"]').trigger('click')
+  expect(wrapper.emitted('playGroup')).toEqual([[{ name: 'stands', ids: ['deploy-test-03'] }]])
+  await wrapper.setProps({ writable: false })
+  expect(wrapper.findAll('.graph-play')).toHaveLength(0)
 })

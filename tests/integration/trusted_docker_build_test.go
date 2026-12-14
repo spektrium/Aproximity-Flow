@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -203,7 +204,19 @@ jobs:
 	if err != nil {
 		t.Fatalf("pull: %v %s", err, pulled)
 	}
-	ran, err := exec.CommandContext(ctx, "docker", "run", "--rm", image).CombinedOutput()
+	repo := strings.TrimSuffix(image, ":probe")
+	refs, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", image).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := regexp.MustCompile("(?m)^" + regexp.QuoteMeta(repo) + "@sha256:[a-f0-9]{64}$").FindString(string(refs))
+	if digest == "" {
+		t.Fatal("pushed repository digest is missing")
+	}
+	if out, err := exec.CommandContext(ctx, "docker", "pull", digest).CombinedOutput(); err != nil {
+		t.Fatalf("pull by digest: %v %s", err, out)
+	}
+	ran, err := exec.CommandContext(ctx, "docker", "run", "--rm", digest).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(ran)) != "aflow-accept-ok" {
 		t.Fatalf("run: %v %q", err, ran)
 	}

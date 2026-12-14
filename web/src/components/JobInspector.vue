@@ -14,7 +14,7 @@ import StatusBadge from './StatusBadge.vue'
 
 const props = defineProps<{ job: JobRun; projectId: string; writable: boolean; pending: boolean; now: number }>()
 const emit = defineEmits<{ play: [id: string]; retry: [id: string] }>()
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const tab = ref('logs')
 const attemptID = ref('')
 const attempt = computed(() => props.job.attempts.find(item => item.id === attemptID.value) ?? props.job.attempts.at(-1))
@@ -24,7 +24,7 @@ const loading = ref(false)
 const failed = ref(false)
 const context = ref<JobContext | null>(null)
 
-watch(() => props.job.id, async (id, _, onCleanup) => {
+watch([() => props.job.id, () => props.job.status, () => props.job.attempts.length], async ([id], _, onCleanup) => {
   context.value = null
   let current = true
   onCleanup(() => { current = false })
@@ -113,12 +113,12 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           v-if="writable && job.status === 'manual'"
           size="sm"
           icon="play"
-          :disabled="pending"
-          :label="t('engine.play')"
+          :disabled="pending || Boolean(job.play_blocked)"
+          :label="job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play')"
           @click="emit('play', job.id)"
         />
         <IconButton
-          v-if="writable && ['failed', 'unknown', 'canceled'].includes(job.status)"
+          v-if="writable && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status)"
           size="sm"
           icon="refresh"
           :disabled="pending"
@@ -229,7 +229,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
             <dt>{{ t('engine.finished') }}</dt><dd>{{ formatStamp(attempt.finished_at, locale) }}</dd>
           </div>
           <div v-if="context?.environment">
-            <dt>{{ t('deployments.title') }}</dt><dd>{{ context.environment }}</dd>
+            <dt>{{ t('deployments.title') }}</dt><dd><RouterLink :to="{name: 'environments', query: { project: projectId, environment: context.environment }}">{{ context.environment }}</RouterLink></dd>
           </div>
           <div v-if="context?.network">
             <dt>{{ t('deployments.network') }}</dt><dd>{{ context.network }} · {{ context.network_enforced || 'runner' }}</dd>
@@ -244,7 +244,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
             <dt>{{ t('polish.steps') }}</dt><dd>{{ context.services.length }}</dd>
           </div>
           <div v-if="context?.reason">
-            <dt>{{ t('deployments.health') }}</dt><dd>{{ context.reason }}</dd>
+            <dt>{{ t('polish.gateReason') }}</dt><dd>{{ te(`polish.gates.${context.reason}`) ? t(`polish.gates.${context.reason}`) : context.reason }}</dd>
           </div>
         </dl>
       </TabsContent>

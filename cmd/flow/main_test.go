@@ -69,3 +69,18 @@ jobs:
 		}
 	}
 }
+
+func TestHelpDoesNotRequireAPipeline(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"lint", "--help"}, {"compile", "-h"}} {
+		var output bytes.Buffer
+		if code := run(args, &output, &output); code != 0 || !bytes.Contains(output.Bytes(), []byte("flow compile")) || bytes.Contains(output.Bytes(), []byte("supply a pipeline")) {
+			t.Fatalf("%v: exit %d: %s", args, code, output.String())
+		}
+	}
+	for _, args := range [][]string{nil, {"lint"}, {"compile", "--invalid"}} {
+		var output bytes.Buffer
+		if code := run(args, &output, &output); code != 2 {
+			t.Fatalf("%v: exit %d: %s", args, code, output.String())
+		}
+	}
+}

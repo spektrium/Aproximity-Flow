@@ -437,6 +437,9 @@ jobs:
 		t.Fatal(err)
 	}
 	ordinaryJob := jobID(t, runJobs(t, queue, owner, ordinary.ID), "deploy")
+	if got := runJobs(t, queue, writer.ID, ordinary.ID)[0].PlayBlocked; got != "forbidden" {
+		t.Fatalf("play hint before grant: %q", got)
+	}
 	if err := queue.Play(ctx, writer.ID, ordinaryJob, "test"); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatalf("deploy permission was not required: %v", err)
 	}
@@ -451,6 +454,12 @@ jobs:
 		t.Fatal(err)
 	}
 	protectedJob := jobID(t, runJobs(t, queue, owner, protected.ID), "deploy")
+	if got := runJobs(t, queue, writer.ID, ordinary.ID)[0].PlayBlocked; got != "" {
+		t.Fatalf("play hint after grant: %q", got)
+	}
+	if got := runJobs(t, queue, writer.ID, protected.ID)[0].PlayBlocked; got != "forbidden" {
+		t.Fatalf("protected play hint: %q", got)
+	}
 	if err := queue.Play(ctx, writer.ID, protectedJob, "test"); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatalf("deploy permission started a protected job: %v", err)
 	}

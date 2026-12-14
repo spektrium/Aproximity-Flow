@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ResourceProject from '../components/ResourceProject.vue'
+import { useRoute, useRouter } from 'vue-router'
+
 import { onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -15,6 +18,8 @@ const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
 const { csrf } = storeToRefs(session)
+const route = useRoute()
+const router = useRouter()
 const projects = ref<Project[]>([])
 const projectID = ref('')
 const items = ref<ArtifactFile[]>([])
@@ -41,7 +46,7 @@ async function load() {
       return
     }
     projects.value = listed.body.items
-    projectID.value ||= projects.value[0]?.id ?? ''
+    projectID.value ||= projects.value.find(item => item.id === route.query.project)?.id ?? ''
     await refresh()
   } catch {
     error.value = errorText('network')
@@ -108,8 +113,19 @@ async function remove() {
       >
         {{ error }}
       </p>
+      <ResourceProject
+        v-if="!route.query.project && projects.length"
+        :items="projects"
+      />
+      <p
+        v-else-if="route.query.project && ready && !projectID"
+        class="alert"
+        role="alert"
+      >
+        {{ errorText('forbidden') }}
+      </p>
       <label
-        v-if="projects.length"
+        v-if="projectID"
         class="field admin-filter"
         for="artifact-project"
       >
@@ -118,7 +134,7 @@ async function remove() {
           id="artifact-project"
           v-model="projectID"
           :disabled="pending !== ''"
-          @change="error = ''; refresh()"
+          @change="router.push({ query: { project: projectID } })"
         >
           <option
             v-for="project in projects"
@@ -136,7 +152,7 @@ async function remove() {
         {{ t('git.loading') }}
       </p>
       <p
-        v-else-if="items.length === 0 && !error"
+        v-else-if="projectID && items.length === 0 && !error"
         class="summary"
       >
         {{ t('artifacts.empty') }}

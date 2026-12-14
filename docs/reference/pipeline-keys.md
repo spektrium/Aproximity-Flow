@@ -21,7 +21,9 @@
 | `jobs.*.artifacts.paths` | array | да | — | minItems `1`, maxItems `20` |
 | `jobs.*.group` | string | нет | — | minLength `1`, maxLength `32`, pattern `"^[a-z][a-z0-9-]{0,31}$"` |
 | `jobs.*.image` | string | нет | — | — |
-| `jobs.*.matrix` | object | нет | — | — |
+| `jobs.*.matrix` | object | нет | — | 1–4 static axes, up to 128 jobs after exclusions and additions. Each rule must specify all axes. |
+| `jobs.*.matrix.exclude` | array | нет | — | minItems `1`, maxItems `128` |
+| `jobs.*.matrix.include` | array | нет | — | minItems `1`, maxItems `128` |
 | `jobs.*.needs` | array | нет | — | maxItems `100` |
 | `jobs.*.optional` | boolean | нет | — | — |
 | `jobs.*.stage` | string | да | — | — |
@@ -69,7 +71,9 @@
 | `jobs.*.manual` | boolean / object | нет | — | — |
 | `jobs.*.manual.blocking` | boolean | нет | — | — |
 | `jobs.*.manual.confirmation` | string | нет | — | — |
-| `jobs.*.matrix` | object | нет | — | — |
+| `jobs.*.matrix` | object | нет | — | 1–4 static axes, up to 128 jobs after exclusions and additions. Each rule must specify all axes. |
+| `jobs.*.matrix.exclude` | array | нет | — | minItems `1`, maxItems `128` |
+| `jobs.*.matrix.include` | array | нет | — | minItems `1`, maxItems `128` |
 | `jobs.*.name` | string | нет | — | — |
 | `jobs.*.needs` | array | нет | — | maxItems `30` |
 | `jobs.*.needs[].job` | string | да | — | — |
@@ -385,7 +389,9 @@
 | `jobs.*.manual` | boolean / object | нет | — | — |
 | `jobs.*.manual.blocking` | boolean | нет | — | — |
 | `jobs.*.manual.confirmation` | string | нет | — | — |
-| `jobs.*.matrix` | object | нет | — | — |
+| `jobs.*.matrix` | object | нет | — | 1–4 static axes, up to 128 jobs after exclusions and additions. Each rule must specify all axes. |
+| `jobs.*.matrix.exclude` | array | нет | — | minItems `1`, maxItems `128` |
+| `jobs.*.matrix.include` | array | нет | — | minItems `1`, maxItems `128` |
 | `jobs.*.name` | string | нет | — | — |
 | `jobs.*.needs` | array | нет | — | maxItems `30` |
 | `jobs.*.needs[].job` | string | да | — | — |

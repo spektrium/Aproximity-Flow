@@ -3,6 +3,7 @@ package compiler
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -899,7 +900,7 @@ func specializeSteps(steps []Step, env exprEnv, path string) ([]Step, error) {
 func specializeValue(value any, env exprEnv, path string) (any, error) {
 	switch typed := value.(type) {
 	case string:
-		if strings.Contains(typed, "${{") && !strings.Contains(typed, "steps.") && !strings.Contains(typed, "secrets.") {
+		if strings.Contains(typed, "${{") {
 			text, err := interpolate(typed, env)
 			if err != nil {
 				return nil, fail(path, 0, "expression", err.Error())
@@ -1004,8 +1005,9 @@ func cloneSteps(steps []Step) []Step {
 		out[i] = step
 		out[i].Env = cloneEnv(step.Env)
 		if step.With != nil {
-			cloned, _ := specializeValue(step.With, exprEnv{}, "")
-			out[i].With, _ = cloned.(map[string]any)
+			// Specialization builds new nested maps and slices. Never evaluate
+			// expressions here, before the instance context exists.
+			out[i].With = maps.Clone(step.With)
 		}
 		out[i].Children = cloneSteps(step.Children)
 		out[i].SecretRefs = append([]SecretRef{}, step.SecretRefs...)

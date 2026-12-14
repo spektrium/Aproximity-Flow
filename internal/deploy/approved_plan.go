@@ -50,13 +50,20 @@ func loadInfrastructurePlan(ctx context.Context, tx pgx.Tx, job uuid.UUID, now t
 	var source []byte
 	var project, pipeline, snapshot uuid.UUID
 	var sha, stateName string
-	var protected bool
+	var protected, targetMismatch bool
 	err := tx.QueryRow(ctx, `SELECT pr.project_id,pr.id,pr.snapshot_id,pr.sha,pr.protected,
-		coalesce(spec->>'managed_state',''),spec->'approved_plan'
+		coalesce(spec->>'managed_state',''),spec->'approved_plan',
+		EXISTS (
+			SELECT 1 FROM jsonb_array_elements(ps.compiled->'jobs') other
+			WHERE other->>'environment' IS DISTINCT FROM spec->>'environment'
+			AND ((other->>'name'=spec->'approved_plan'->>'from' AND coalesce(other->>'environment','')<>'')
+				OR (other->'approved_plan'->>'from'=spec->'approved_plan'->>'from'
+					AND other->'approved_plan'->>'name'=spec->'approved_plan'->>'name'))
+		)
 		FROM job_runs j JOIN pipeline_runs pr ON pr.id=j.pipeline_id
 		JOIN pipeline_snapshots ps ON ps.id=pr.snapshot_id
 		LEFT JOIN LATERAL (SELECT spec FROM jsonb_array_elements(ps.compiled->'jobs') spec WHERE spec->>'name'=j.name) def ON true
-		WHERE j.id=$1`, job).Scan(&project, &pipeline, &snapshot, &sha, &protected, &stateName, &source)
+		WHERE j.id=$1`, job).Scan(&project, &pipeline, &snapshot, &sha, &protected, &stateName, &source, &targetMismatch)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +74,8 @@ func loadInfrastructurePlan(ctx context.Context, tx pgx.Tx, job uuid.UUID, now t
 	if err := json.Unmarshal(source, &request); err != nil {
 		return nil, err
 	}
-	if !protected || !exactPlanCommit(sha) {
+	// Recheck persisted plans compiled before environment binding was enforced.
+	if targetMismatch || !protected || !exactPlanCommit(sha) {
 		return nil, errPlanUnavailable
 	}
 	plan := InfrastructurePlan{ProducerJob: request.From, Pipeline: pipeline, Snapshot: snapshot, Commit: sha, StateName: stateName,

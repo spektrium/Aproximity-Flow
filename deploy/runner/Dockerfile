@@ -5,7 +5,7 @@
 # Job containers are created separately and do not receive the socket unless
 # the trusted Compose file and the server grant both allow it.
 
-FROM golang:1.27.4-bookworm AS build
+FROM golang:1.27.5-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=secret,id=build-ca \

@@ -21,6 +21,7 @@ import { useIdentityText } from '../composables/identityText'
 import { elapsedSeconds, formatDuration, formatStamp, runningDuration } from '../composables/runTime'
 import { shellProject } from '../composables/shell'
 import { useSessionStore } from '../stores/session'
+import { playVisible, type PlayReport } from '../features/jobGroups'
 import { useToasts } from '../stores/toasts'
 
 const { t, locale } = useI18n()
@@ -40,6 +41,7 @@ const loadError = ref('')
 const missing = ref(false)
 const confirmAction = ref<'cancel' | 'rerun' | 'retry' | 'playGroup'>()
 const confirmJobId = ref<string>()
+const playReport = ref<PlayReport>([])
 const confirmGroupName = ref('')
 const confirmGroupIds = ref<string[]>([])
 const rerunKey = ref<string>()
@@ -101,6 +103,7 @@ watch([() => route.params.id, () => session.user?.id], ([id, userID]) => {
   loadError.value = ''
   pending.value = ''
   missing.value = false
+  playReport.value = []
   confirmAction.value = undefined
   confirmJobId.value = undefined
   rerunKey.value = undefined
@@ -175,7 +178,7 @@ function selectJob(id: string, showLog = false) {
   void router.replace({ query: { ...route.query, job: id, tab: showLog ? 'logs' : route.query.tab } })
 }
 function canRetry(job: JobRun) {
-  return ['failed', 'unknown', 'canceled'].includes(job.status)
+  return ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status)
 }
 async function handleMenu(action: string) {
   if (action === 'rerun' && rerunnable.value && !pending.value) {
@@ -215,12 +218,13 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
   if (pending.value || !run.value || !writable.value) return
   if (kind === 'cancel' && !cancelable.value) return
   if (kind === 'retry' && (!job || !canRetry(job))) return
-  if (kind === 'play' && job?.status !== 'manual') return
+  if (kind === 'play' && (job?.status !== 'manual' || job.play_blocked)) return
   if (kind === 'playGroup' && !confirmGroupIds.value.length) return
   if (kind === 'retryFailed' && !failedJobs.value.length) return
   if (kind === 'rerun' && !rerunnable.value) return
   const id = run.value.id
   const groupIds = [...confirmGroupIds.value]
+  playReport.value = []
   const current = ++generation
   window.clearTimeout(timer)
   pending.value = job?.id ?? kind
@@ -237,12 +241,9 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
         await router.push({ name: 'pipeline', params: { id: result.body.id } })
       } else error.value = errorText(apiCode(result.body) || 'unknown')
     } else if (kind === 'playGroup') {
-      const targets = orderedJobs.value.filter(item => groupIds.includes(item.id) && item.status === 'manual')
-      const results = await Promise.allSettled(targets.map(item => playJob(session.csrf, item.id)))
+      const report = await playVisible(groupIds, orderedJobs.value, id => playJob(session.csrf, id), () => current === generation)
       if (current !== generation) return
-      const succeeded = results.filter(result => result.status === 'fulfilled' && result.value.status === 204).length
-      if (succeeded !== results.length) error.value = t('polish.playPartial', { succeeded, total: results.length })
-      else toasts.push('success', t('redesign.actionDone'))
+      playReport.value = report
     } else if (kind === 'retryFailed') {
       const results = await Promise.allSettled(failedJobs.value.map(item => retryJob(session.csrf, item.id)))
       if (current !== generation) return
@@ -294,6 +295,24 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
           {{ t('status.refresh') }}
         </AppButton>
       </div>
+      <details
+        v-if="playReport.length"
+        class="play-report"
+        :open="playReport.some(row => row.outcome !== 'accepted')"
+      >
+        <summary role="status">
+          {{ t('polish.playPartial', { succeeded: playReport.filter(row => row.outcome === 'accepted').length, total: playReport.length }) }}
+        </summary>
+        <ul class="play-targets">
+          <li
+            v-for="row in playReport"
+            :key="row.id"
+          >
+            <strong>{{ row.name }}</strong>
+            <span>{{ t(`polish.playResult.${row.outcome}`) }}</span>
+          </li>
+        </ul>
+      </details>
       <SkeletonBlock v-if="!run && !missing && !loadError" />
       <template v-if="run">
         <p
@@ -309,7 +328,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
               <li v-if="project">
                 <RouterLink :to="{ name: 'project-settings', params: { id: project.id } }">{{ project.name }}</RouterLink>
               </li>
-              <li><RouterLink :to="{ name: 'pipelines', query: { project: run.project_id } }">{{ t('nav.pipelines') }}</RouterLink></li>
+              <li><RouterLink :to="typeof route.query.from === 'string' && /^\/pipelines(?:[?#]|$)/.test(route.query.from) ? route.query.from : { name: 'pipelines', query: { project: run.project_id } }">{{ t('nav.pipelines') }}</RouterLink></li>
               <li aria-current="page">
                 #{{ run.number }}
               </li>
@@ -615,6 +634,18 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
         :description="confirmAction === 'playGroup' ? t('polish.playAllBody', { count: confirmGroupIds.length, group: confirmGroupName }) : t(confirmAction === 'retry' || (confirmAction === 'rerun' && run?.status === 'unknown') ? unknownBody : confirmAction === 'rerun' ? 'polish.rerunBody' : 'engine.cancelBody')"
         @update:open="!$event && (confirmAction = undefined)"
       >
+        <ul
+          v-if="confirmAction === 'playGroup'"
+          class="play-targets"
+        >
+          <li
+            v-for="item in orderedJobs.filter(job => confirmGroupIds.includes(job.id))"
+            :key="item.id"
+          >
+            <strong>{{ item.name }}</strong>
+            <span>{{ item.environment }}</span>
+          </li>
+        </ul>
         <div class="modal-actions">
           <AppButton
             variant="secondary"
@@ -636,6 +667,12 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
 </template>
 
 <style scoped>
+.play-report { margin-bottom: 12px; padding: 10px 12px; background: var(--af-surface); border: 1px solid var(--af-border); border-radius: 8px; }
+.play-report summary { cursor: pointer; font-weight: 600; }
+.play-targets { margin: 8px 0; padding: 0; max-height: min(30vh, 240px); overflow: auto; }
+.play-targets li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--af-border); overflow-wrap: anywhere; }
+.play-targets span { text-align: end; }
+
 .run-inputs { margin-block: 0.5rem; overflow-wrap: anywhere; }
 .run-inputs summary { cursor: pointer; }
 .run-inputs dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0.25rem 1rem; }

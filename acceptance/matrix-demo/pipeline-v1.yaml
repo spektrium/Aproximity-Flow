@@ -1,0 +1,16 @@
+version: 1
+name: Basic
+stages: [build, test]
+defaults:
+  image: alpine:3.22
+jobs:
+  build:
+    stage: build
+    group: checks
+    steps: [{run: 'echo build'}]
+  test:
+    stage: test
+    needs: [build]
+    group: checks
+    matrix: {mode: [unit, smoke]}
+    steps: [{run: 'echo "$MODE"'}]

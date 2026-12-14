@@ -70,6 +70,14 @@ func validateApprovedPlan(job *draft, jobs map[string]*draft) error {
 		producer.managedState != job.managedState || producer.image != job.image || producer.workdir != job.workdir {
 		return invalid("Plan and apply must use the same image, managed state and workspace directory. Apply also needs an environment.")
 	}
+	if producer.environment != "" && producer.environment != job.environment {
+		return invalid("Plan and apply cannot target different environments.")
+	}
+	for _, other := range jobs {
+		if a := other.approvedPlan; a != nil && a.From == approval.From && a.Name == approval.Name && other.environment != job.environment {
+			return invalid("A private plan can only target one environment. Create a separate plan for each environment.")
+		}
+	}
 	if !job.needsSet || !slices.ContainsFunc(job.needs, func(need needRef) bool { return need.job == producer.name && !need.optional }) {
 		return invalid("Add the plan producer to the apply job's required needs.")
 	}

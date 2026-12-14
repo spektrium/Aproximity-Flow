@@ -1,6 +1,9 @@
 import { getJSON, sendJSON } from './client'
 
 export interface Environment {
+  latest?: DeploymentRecord
+  last_success?: DeploymentRecord
+  approval_policy?: { required_count: number; prevent_self: boolean }
   id: string
   project_id: string
   name: string
@@ -22,6 +25,8 @@ export interface DeploymentRecord {
   result: string
   health: string
   kind?: string
+  started_at?: string
+  finished_at?: string
   created_at?: string
 }
 
@@ -50,6 +55,7 @@ export interface ApprovalRecord {
 }
 
 export interface LockRecord {
+  environment_id?: string
   id: string
   lock_key: string
   state: string

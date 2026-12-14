@@ -36,6 +36,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Group(func(protected chi.Router) {
 		protected.Use(h.requireSession)
 		protected.Get("/projects/{id}/pipelines", h.list)
+		protected.Get("/organizations/{id}/pipelines", h.history)
 		protected.Get("/pipelines/{id}", h.get)
 		protected.Get("/organizations/{id}/runners", h.listRunners)
 		protected.Get("/organizations/{id}/runner-connection", h.runnerConnection)

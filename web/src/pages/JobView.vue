@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AuthGate from '../components/AuthGate.vue'
@@ -8,12 +8,14 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { listPrivateJobData, type PrivateJobData } from '../api/artifacts'
 import { getJob, type JobDetail } from '../api/logs'
-import { apiCode } from '../api/identity'
+import { shellProject } from '../composables/shell'
+import { apiCode, getProject } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
 const { t } = useI18n()
 const { errorText } = useIdentityText()
+const contextProject = inject(shellProject)
 const route = useRoute()
 const router = useRouter()
 const attemptID = computed({
@@ -41,7 +43,7 @@ watch([() => route.params.id, () => session.user?.id], ([id, userID]) => {
   privateError.value = ''
   if (typeof id === 'string' && userID) void load(id, revision)
 }, { immediate: true })
-onUnmounted(() => { revision++; window.clearTimeout(timer) })
+onUnmounted(() => { if (contextProject) contextProject.value = undefined; revision++; window.clearTimeout(timer) })
 
 async function load(id: string, current: number) {
   window.clearTimeout(timer)
@@ -50,6 +52,11 @@ async function load(id: string, current: number) {
     if (revision !== current) return
     if (result.status === 200 && result.body?.id) {
       job.value = result.body
+      if (contextProject && !contextProject.value && result.body.project_id) {
+        const details = await getProject(result.body.project_id)
+        if (revision !== current) return
+        if (details.status === 200) contextProject.value = details.body.project
+      }
       error.value = ''
       await loadPrivate(id, current)
     } else {
@@ -95,7 +102,7 @@ async function loadPrivate(id: string, current: number) {
       <template v-if="job">
         <RouterLink
           class="back"
-          :to="{ name: 'pipeline', params: { id: job.pipeline_id }, query: { job: job.id } }"
+          :to="{ name: 'pipeline', params: { id: job.pipeline_id }, query: { job: job.id, from: route.query.from } }"
         >{{ t('engine.overview') }}</RouterLink>
         <header class="page-head">
           <div><h1>{{ job.name }}</h1><StatusBadge :status="attempt?.status ?? job.status" /></div>

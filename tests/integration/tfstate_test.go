@@ -264,7 +264,7 @@ output "proof" {
   value = terraform_data.proof.output
 }
 `
-			run := func(dir string, args ...string) string {
+			run := func(t *testing.T, dir, addr string, c tfstate.Credential, args ...string) string {
 				t.Helper()
 				ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 				defer cancel()
@@ -276,7 +276,7 @@ output "proof" {
 					"TF_HTTP_USERNAME="+c.Username, "TF_HTTP_PASSWORD="+c.Password)
 				out, err := cmd.CombinedOutput()
 				if err != nil {
-					t.Fatalf("%s %s: %v\n%s", binary, strings.Join(args, " "), err, out)
+					t.Fatalf("%s %s: %v\n%s", binary, strings.Join(args, " "), err, strings.ReplaceAll(string(out), c.Password, "***"))
 				}
 				return string(out)
 			}
@@ -285,13 +285,18 @@ output "proof" {
 				if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(hcl), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				run(dir, "init", "-input=false", "-no-color")
+				run(t, dir, addr, c, "init", "-input=false", "-no-color")
 				if index == 0 {
-					run(dir, "plan", "-input=false", "-no-color", "-out=approved.tfplan")
-					run(dir, "apply", "-input=false", "-no-color", "approved.tfplan")
-				} else if out := run(dir, "output", "-raw", "proof"); out != "Flow managed state" {
+					run(t, dir, addr, c, "plan", "-input=false", "-no-color", "-out=approved.tfplan")
+					run(t, dir, addr, c, "apply", "-input=false", "-no-color", "approved.tfplan")
+				} else if out := run(t, dir, addr, c, "output", "-raw", "proof"); out != "Flow managed state" {
 					t.Fatalf("second workspace read %q", out)
 				}
+			}
+			if binary == "tofu" {
+				t.Run("independent-states", func(t *testing.T) {
+					testIndependentPlans(t, f, run)
+				})
 			}
 		})
 	}
@@ -538,5 +543,55 @@ func TestManagedStateRevalidatesAfterSlowReadsAndWrites(t *testing.T) {
 	history, err := f.store.History(ctx, f.actor, f.project, "lab")
 	if err != nil || len(history) != 1 || history[0].Serial != 1 {
 		t.Fatalf("unexpected history: %+v %v", history, err)
+	}
+}
+
+// Applying the first target must not invalidate the other saved plan.
+// The HTTP state server, credentials and HCL are the ones used by the CLI.
+func testIndependentPlans(t *testing.T, f stateFixture, run func(*testing.T, string, string, tfstate.Credential, ...string) string) {
+	type target struct {
+		name, dir, addr string
+		credential      tfstate.Credential
+	}
+	var targets []target
+	for _, name := range []string{"east", "west"} {
+		stateName := "lab-" + name
+		if _, err := f.store.Create(t.Context(), f.actor, f.project, stateName, "pair"); err != nil {
+			t.Fatal(err)
+		}
+		c, err := f.store.Issue(t.Context(), f.actor, f.project, stateName, true, time.Hour, "pair")
+		if err != nil {
+			t.Fatal(err)
+		}
+		hcl, err := os.ReadFile(filepath.Join("../../acceptance/tofu-pair", name, "main.tf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "main.tf"), hcl, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		addr := f.address(f.project) + "-" + name
+		run(t, dir, addr, c, "init", "-input=false", "-no-color")
+		run(t, dir, addr, c, "validate", "-no-color")
+		run(t, dir, addr, c, "plan", "-input=false", "-no-color", "-out=approved.tfplan")
+		targets = append(targets, target{name, dir, addr, c})
+	}
+	east, west := targets[0], targets[1]
+	if status, _, err := requestState("GET", west.addr, "", east.credential); err != nil || status != http.StatusUnauthorized {
+		t.Fatalf("cross-environment read: HTTP %d, %v", status, err)
+	}
+	for i, item := range targets {
+		run(t, item.dir, item.addr, item.credential, "apply", "-input=false", "-no-color", "approved.tfplan")
+		if i == 0 {
+			if status, _, err := requestState("GET", west.addr, "", west.credential); err != nil || status != http.StatusNotFound {
+				t.Fatalf("unexpected west state after east apply: HTTP %d, %v", status, err)
+			}
+		}
+	}
+	for _, item := range targets {
+		if got := run(t, item.dir, item.addr, item.credential, "output", "-raw", "proof"); got != item.name {
+			t.Fatalf("wrong state output for %s", item.name)
+		}
 	}
 }

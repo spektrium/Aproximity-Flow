@@ -1,0 +1,159 @@
+component,method,route,boundary,in_openapi
+artifacts,DELETE,/api/v1/artifacts/{id},session + CSRF,no
+artifacts,DELETE,/api/v1/projects/{project}/storage/{id},session + CSRF,yes
+artifacts,GET,/api/v1/artifacts/{id},session,no
+artifacts,GET,/api/v1/instance/storage,session,yes
+artifacts,GET,/api/v1/jobs/{id}/private-data,session,yes
+artifacts,GET,/api/v1/projects/{id}/artifacts,session,no
+artifacts,GET,/api/v1/projects/{id}/caches/{name},session,no
+artifacts,GET,/api/v1/projects/{project}/storage,session,yes
+artifacts,GET,/api/v1/projects/{project}/storage/{id}/data,session,yes
+artifacts,GET,/api/v1/projects/{project}/storage/{id}/versions,session,yes
+artifacts,GET,/runner/v1/artifacts/{id},runner protocol,no
+artifacts,GET,/runner/v1/private-data/{id},runner protocol,no
+artifacts,GET,/runner/v1/project-storage/{id},runner protocol,no
+artifacts,POST,/api/v1/instance/storage/migrate,session + CSRF,yes
+artifacts,POST,/api/v1/projects/{project}/storage,session + CSRF,yes
+artifacts,POST,/api/v1/projects/{project}/storage/{id}/restore,session + CSRF,yes
+artifacts,POST,/runner/v1/artifacts,runner protocol,no
+artifacts,POST,/runner/v1/private-data,runner protocol,no
+artifacts,POST,/runner/v1/project-storage,runner protocol,no
+artifacts,PUT,/api/v1/projects/{id}/caches/{name},session + CSRF,no
+artifacts,PUT,/api/v1/projects/{project}/storage/{id}/data,session + CSRF,yes
+compiler,GET,/api/v1/modules,session,no
+compiler,GET,/api/v1/projects/{id}/definitions,session,yes
+compiler,GET,/api/v1/projects/{id}/pipeline,session,yes
+compiler,POST,/api/v1/projects/{id}/definitions/discover,session + CSRF,yes
+compiler,POST,/api/v1/projects/{id}/definitions/{definitionID},session + CSRF,yes
+compiler,POST,/api/v1/projects/{id}/pipeline,session + CSRF,yes
+compiler,POST,/api/v1/projects/{id}/pipeline/lint,session + CSRF,yes
+deploy,GET,/api/v1/environments/{id},session,yes
+deploy,GET,/api/v1/environments/{id}/access,session,yes
+deploy,GET,/api/v1/environments/{id}/deployments,session,yes
+deploy,GET,/api/v1/environments/{id}/variables,session,yes
+deploy,GET,/api/v1/instance/trust,session,yes
+deploy,GET,/api/v1/jobs/{id}/context,session,yes
+deploy,GET,/api/v1/organizations/{id}/network-profiles,session,yes
+deploy,GET,/api/v1/projects/{id}/approvals,session,yes
+deploy,GET,/api/v1/projects/{id}/environments,session,yes
+deploy,GET,/api/v1/projects/{id}/locks,session,yes
+deploy,PATCH,/api/v1/environments/{id},session + CSRF,yes
+deploy,POST,/api/v1/approvals/{id},session + CSRF,yes
+deploy,POST,/api/v1/environments/{id}/archive,session + CSRF,yes
+deploy,POST,/api/v1/environments/{id}/rollback,session + CSRF,yes
+deploy,POST,/api/v1/locks/{id}/release,session + CSRF,yes
+deploy,POST,/api/v1/projects/{id}/environments,session + CSRF,yes
+deploy,PUT,/api/v1/environments/{id}/access,session + CSRF,yes
+deploy,PUT,/api/v1/environments/{id}/variables,session + CSRF,yes
+deploy,PUT,/api/v1/instance/trust,session + CSRF,yes
+deploy,PUT,/api/v1/organizations/{id}/network-profiles/{name},session + CSRF,yes
+distribution,GET,/api/v1/distribution,session,no
+distribution,GET,/api/v1/distribution/artifacts/{os}/{arch},download grant,no
+distribution,GET,/api/v1/distribution/instructions,session,no
+distribution,GET,/api/v1/distribution/public-key,session,no
+distribution,GET,/runner/v1/distribution/artifact,runner protocol,no
+distribution,POST,/api/v1/distribution/grants,session + CSRF,no
+distribution,POST,/runner/v1/distribution,runner protocol,no
+distribution,PUT,/api/v1/distribution,session + CSRF,no
+engine,DELETE,/api/v1/runners/{id},session + CSRF,yes
+engine,GET,/api/v1/organizations/{id}/runner-connection,session,yes
+engine,GET,/api/v1/organizations/{id}/runner-metrics,session,yes
+engine,GET,/api/v1/organizations/{id}/runners,session,yes
+engine,GET,/api/v1/pipelines/{id},session,yes
+engine,GET,/api/v1/projects/{id}/pipelines,session,yes
+engine,GET,/api/v1/runners/{id},session,yes
+engine,POST,/api/v1/jobs/{id}/play,session + CSRF,yes
+engine,POST,/api/v1/jobs/{id}/retry,session + CSRF,yes
+engine,POST,/api/v1/organizations/{id}/runners,session + CSRF,yes
+engine,POST,/api/v1/pipelines/{id}/cancel,session + CSRF,no
+engine,POST,/api/v1/pipelines/{id}/rerun,session + CSRF,yes
+engine,POST,/api/v1/projects/{id}/launch-preview,session + CSRF,yes
+engine,POST,/api/v1/projects/{id}/pipelines,session + CSRF,yes
+engine,POST,/api/v1/runners/{id}/drain,session + CSRF,no
+engine,POST,/api/v1/runners/{id}/enrollments,session + CSRF,no
+engine,POST,/api/v1/runners/{id}/pause,session + CSRF,no
+engine,POST,/api/v1/runners/{id}/resume,session + CSRF,no
+engine,POST,/api/v1/runners/{id}/revoke,session + CSRF,no
+engine,POST,/runner/v1/acquire,runner protocol,yes
+engine,POST,/runner/v1/diagnose,runner protocol,yes
+engine,POST,/runner/v1/enroll,runner protocol,yes
+engine,POST,/runner/v1/finish,runner protocol,yes
+engine,POST,/runner/v1/heartbeat,runner protocol,yes
+engine,POST,/runner/v1/release,runner protocol,yes
+engine,POST,/runner/v1/renew,runner protocol,yes
+engine,POST,/runner/v1/start,runner protocol,yes
+engine,POST,/runner/v1/unregister,runner protocol,no
+git,GET,/api/v1/integrations/{id},session,no
+git,GET,/api/v1/integrations/{id}/bindings,session,no
+git,GET,/api/v1/integrations/{id}/deliveries,session,no
+git,GET,/api/v1/integrations/{id}/orgs,session,no
+git,GET,/api/v1/integrations/{id}/repos,session,no
+git,GET,/api/v1/organizations/{id}/integrations,session,no
+git,GET,/api/v1/projects/{id}/protected-refs,session,yes
+git,POST,/api/v1/integrations/{id}/delete,session + CSRF,no
+git,POST,/api/v1/integrations/{id}/disable,session + CSRF,no
+git,POST,/api/v1/integrations/{id}/import,session + CSRF,no
+git,POST,/api/v1/integrations/{id}/rotate,session + CSRF,no
+git,POST,/api/v1/integrations/{id}/sync,session + CSRF,no
+git,POST,/api/v1/integrations/{id}/test,session + CSRF,no
+git,POST,/api/v1/integrations/{id}/webhook/repair,session + CSRF,no
+git,POST,/api/v1/integrations/{id}/webhook/rotate,session + CSRF,no
+git,POST,/api/v1/organizations/{id}/integrations,session + CSRF,no
+git,POST,/api/v1/organizations/{id}/integrations/probe,session + CSRF,no
+git,POST,/api/v1/organizations/{id}/repositories,session + CSRF,no
+git,POST,/hooks/{id},webhook signature,no
+git,PUT,/api/v1/projects/{id}/protected-refs,session + CSRF,yes
+identity,DELETE,/api/v1/organizations/{id}/members/{userID},session + CSRF,yes
+identity,DELETE,/api/v1/projects/{id}/members/{userID},session + CSRF,yes
+identity,GET,/api/v1/auth/bootstrap,bootstrap metadata / CSRF cookie,yes
+identity,GET,/api/v1/auth/csrf,bootstrap metadata / CSRF cookie,yes
+identity,GET,/api/v1/auth/me,session,yes
+identity,GET,/api/v1/auth/sessions,session,yes
+identity,GET,/api/v1/organizations,session,yes
+identity,GET,/api/v1/organizations/{id},session,yes
+identity,GET,/api/v1/projects,session,yes
+identity,GET,/api/v1/projects/{id},session,yes
+identity,GET,/api/v1/users,session,yes
+identity,PATCH,/api/v1/auth/me,session + CSRF,yes
+identity,PATCH,/api/v1/organizations/{id}/members/{userID},session + CSRF,yes
+identity,POST,/api/v1/auth/bootstrap,CSRF + initial authentication,yes
+identity,POST,/api/v1/auth/login,CSRF + initial authentication,yes
+identity,POST,/api/v1/auth/logout,session + CSRF,yes
+identity,POST,/api/v1/auth/password,session + CSRF,yes
+identity,POST,/api/v1/auth/sessions/{id}/revoke,session + CSRF,yes
+identity,POST,/api/v1/organizations,session + CSRF,yes
+identity,POST,/api/v1/organizations/{id}/members,session + CSRF,yes
+identity,POST,/api/v1/organizations/{id}/projects,session + CSRF,yes
+identity,POST,/api/v1/projects/{id}/members,session + CSRF,yes
+identity,POST,/api/v1/users,session + CSRF,yes
+identity,POST,/api/v1/users/{id}/disable,session + CSRF,yes
+identity,POST,/api/v1/users/{id}/enable,session + CSRF,yes
+identity,POST,/api/v1/users/{id}/sessions/revoke,session + CSRF,yes
+logs,GET,/api/v1/attempts/{id}/logs,session,no
+logs,GET,/api/v1/attempts/{id}/logs/stream,session,no
+logs,GET,/api/v1/jobs/{id},session,no
+logs,POST,/runner/v1/logs,runner protocol,yes
+server,GET,/api/v1/features,public metadata,yes
+server,GET,/api/v1/openapi.yaml,public metadata,yes
+server,GET,/healthz,public metadata,yes
+server,GET,/readyz,public metadata,yes
+tfstate,DELETE,/api/v1/projects/{project}/terraform/state/{name},state credential,yes
+tfstate,DELETE,/api/v1/projects/{project}/terraform/state/{name}/credentials/{credential},session + CSRF,yes
+tfstate,DELETE,/api/v1/projects/{project}/terraform/state/{name}/lock,state credential,yes
+tfstate,GET,/api/v1/projects/{project}/terraform/state,session,yes
+tfstate,GET,/api/v1/projects/{project}/terraform/state/{name},state credential,yes
+tfstate,GET,/api/v1/projects/{project}/terraform/state/{name}/versions,session,yes
+tfstate,LOCK,/api/v1/projects/{project}/terraform/state/{name}/lock,state credential,no
+tfstate,POST,/api/v1/projects/{project}/terraform/state,session + CSRF,yes
+tfstate,POST,/api/v1/projects/{project}/terraform/state/{name},state credential,yes
+tfstate,POST,/api/v1/projects/{project}/terraform/state/{name}/archive,session + CSRF,yes
+tfstate,POST,/api/v1/projects/{project}/terraform/state/{name}/credentials,session + CSRF,yes
+tfstate,POST,/api/v1/projects/{project}/terraform/state/{name}/force-unlock,session + CSRF,yes
+tfstate,POST,/api/v1/projects/{project}/terraform/state/{name}/lock,state credential,yes
+tfstate,POST,/api/v1/projects/{project}/terraform/state/{name}/restore,session + CSRF,yes
+tfstate,UNLOCK,/api/v1/projects/{project}/terraform/state/{name}/lock,state credential,no
+variables,DELETE,/api/v1/projects/{id}/variables/{variableID},session + CSRF,no
+variables,GET,/api/v1/projects/{id}/variables,session,no
+variables,PATCH,/api/v1/projects/{id}/variables/{variableID},session + CSRF,no
+variables,POST,/api/v1/projects/{id}/variables,session + CSRF,no
+variables,PUT,/api/v1/projects/{id}/variables/{variableID}/value,session + CSRF,no

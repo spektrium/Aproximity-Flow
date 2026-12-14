@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+
 import { computed, onMounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
@@ -22,6 +23,8 @@ const { t } = useI18n()
 const { errorText, fieldText } = useIdentityText()
 const session = useSessionStore()
 const { csrf } = storeToRefs(session)
+const route = useRoute()
+const router = useRouter()
 const projects = ref<Project[]>([])
 const projectID = ref('')
 const source = ref('')
@@ -29,15 +32,15 @@ const savedSource = ref('')
 const validatedSource = ref('')
 const loading = ref(false)
 const dirty = computed(() => source.value !== savedSource.value)
-onBeforeRouteLeave(() => !dirty.value || window.confirm(t('compiler.unsaved')))
+const allowChange = () => !dirty.value || window.confirm(t('compiler.unsaved'))
+onBeforeRouteLeave(allowChange)
+onBeforeRouteUpdate((to, from) => to.query.project === from.query.project || allowChange())
 
 function selectProject(event: Event) {
   const select = event.target as HTMLSelectElement
-  if (dirty.value && !window.confirm(t('compiler.unsaved'))) {
-    select.value = projectID.value
-    return
-  }
-  projectID.value = select.value
+  const project = select.value
+  select.value = projectID.value
+  void router.push({ query: { project } })
 }
 const snapshot = ref<PipelineSnapshot | null>(null)
 const pending = ref('')
@@ -60,7 +63,7 @@ async function loadProjects() {
     const result = await listProjects()
     if (result.status === 200 && Array.isArray(result.body?.items)) {
       projects.value = result.body.items
-      if (!projectID.value && projects.value[0]) projectID.value = projects.value[0].id
+      projectID.value = projects.value.find(item => item.id === route.query.project)?.id ?? ''
       return
     }
     error.value = errorText(apiCode(result.body) || 'unknown')
@@ -194,6 +197,10 @@ function jobsFor(stage: string) {
               :disabled="pending !== ''"
               @change="selectProject"
             >
+              <option
+                value=""
+                disabled
+              >{{ t('compiler.project') }}</option>
               <option
                 v-for="project in projects"
                 :key="project.id"

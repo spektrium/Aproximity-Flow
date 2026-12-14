@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"gopkg.in/yaml.v3"
 	"regexp"
 	"strconv"
@@ -1442,6 +1443,9 @@ func expandDrafts(jobs map[string]*draft) error {
 		combos, err := job.spec.combinations("jobs." + name + ".matrix")
 		if err != nil {
 			return err
+		}
+		if len(jobs)-1+len(combos) > MaxJobs {
+			return fail("jobs."+name+".matrix", job.spec.line, "limit", fmt.Sprintf("A pipeline can have at most %d jobs after expansion.", MaxJobs))
 		}
 		expanded := make([]string, 0, len(combos))
 		for _, combo := range combos {

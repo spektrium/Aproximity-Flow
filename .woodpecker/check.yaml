@@ -11,7 +11,7 @@ when:
 
 steps:
   - name: release-inputs
-    image: golang:1.27.4-bookworm
+    image: golang:1.27.5-bookworm
     when:
       - event: manual
         branch: main
@@ -23,7 +23,7 @@ steps:
       - sh scripts/ci/prepare-release.sh
 
   - name: backend
-    image: golang:1.27.4-bookworm
+    image: golang:1.27.5-bookworm
     commands:
       - go mod verify
       - make test

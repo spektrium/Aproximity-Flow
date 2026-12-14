@@ -390,6 +390,9 @@ func decode(node *yaml.Node, templates map[string][]byte) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	if len(jobs)+len(included) > MaxJobs {
+		return Snapshot{}, fail("jobs", jobNode.line, "limit", fmt.Sprintf("A pipeline can have at most %d jobs including pinned snapshots.", MaxJobs))
+	}
 	for name, job := range included {
 		if _, exists := jobs[name]; exists {
 			return Snapshot{}, fail("jobs."+name, job.line, "duplicate", "An included job uses the same name.")
@@ -544,6 +547,9 @@ func expandMatrix(jobs map[string]*rawJob) error {
 		if err != nil {
 			return err
 		}
+		if len(jobs)-1+len(combos) > MaxJobs {
+			return fail("jobs."+name+".matrix", job.spec.line, "limit", fmt.Sprintf("A pipeline can have at most %d jobs after expansion.", MaxJobs))
+		}
 		expanded := make([]string, 0, len(combos))
 		for _, combo := range combos {
 			key := instanceKey(job.spec.axes, combo)
@@ -626,6 +632,13 @@ func includedJobs(item pair, stages []string, templates map[string][]byte) (map[
 		if err != nil || snapshot.Digest != digest {
 			return nil, nil, fail("include", item.line, "invalid", "The included snapshot does not match its digest.")
 		}
+		// A v1 job cannot represent newer deployment gates or module policies.
+		if snapshot.CompilerVersion != Version {
+			return nil, nil, fail("include", item.line, "version", "Version 1 can only include version 1 snapshots.")
+		}
+		if len(jobs)+len(snapshot.Jobs) > MaxJobs {
+			return nil, nil, fail("include", item.line, "limit", "Too many included jobs.")
+		}
 		for _, stage := range snapshot.Stages {
 			if _, ok := seenStage[stage]; ok {
 				continue
@@ -692,6 +705,7 @@ func IncludeDigests(source []byte) ([]string, error) {
 
 func adopt(job Job) *rawJob {
 	return &rawJob{
+		group: job.Group, logicalName: job.LogicalName, instanceKey: job.InstanceKey, matrixValues: job.Matrix,
 		name: job.Name, stage: job.Stage, image: job.Image, tags: append([]string{}, job.Tags...),
 		timeout: time.Duration(job.TimeoutSeconds) * time.Second, needs: append([]string{}, job.Needs...), needsSet: true,
 		manual: job.Manual, optional: job.Optional, allowFailure: job.AllowFailure,

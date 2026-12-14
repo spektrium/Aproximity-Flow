@@ -120,3 +120,208 @@ jobs:
   await expect(page.locator('.run-inputs')).toContainText('integration')
   await expect(page.locator('.run-inputs')).toContainText('unit')
 })
+
+test('filtered matrix play confirms only visible manual jobs', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('aflow.locale', 'en')
+    localStorage.setItem('aflow.theme', 'light')
+  })
+  await signIn(page)
+  const { project, headers } = await createProject(page, 'matrix')
+  const source = `version: 3
+jobs:
+  deploy:
+    image: alpine:3.22
+    group: stands
+    manual: {blocking: false}
+    matrix: {stand: [test-01, test-02, test-03, lab]}
+    steps: [{run: 'echo "$STAND"'}]
+`
+  expect((await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })).status()).toBe(201)
+  const launch = await page.request.post(`/api/v1/projects/${project.id}/pipelines`, { headers, data: {} })
+  expect(launch.status()).toBe(201)
+  const run = await launch.json()
+  await page.goto(`/pipelines/${run.id}`)
+  const graph = page.locator('.pipeline-graph')
+  await graph.getByRole('button', { name: 'Expand stands' }).press('Space')
+  await expect(graph.locator('.graph-member')).toHaveCount(4)
+  await screenshot(page, 'matrix-light.png')
+  await preference(page, 'Dark')
+  await preference(page, 'RU')
+  for (const [width, height] of [[1920,1080],[1440,900],[1280,720],[1024,768],[768,900],[390,844]]) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await expect.poll(() => graph.locator('.graph-group-members').evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true)
+  }
+  await screenshot(page, 'matrix-dark-mobile.png')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await graph.locator('input').fill('test-')
+  await expect(graph.locator('.graph-member')).toHaveCount(3)
+  await graph.locator('.graph-group-head .graph-play').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('3')
+  await expect(dialog.locator('li strong')).toHaveText(['deploy-test-01', 'deploy-test-02', 'deploy-test-03'])
+  await screenshot(page, 'matrix-confirm.png')
+  await dialog.getByRole('button', { name: 'Запуск ручных задач' }).click()
+  await expect(dialog).toBeHidden()
+  await graph.locator('input').fill('')
+  await expect(graph.locator('.graph-member[data-status="queued"]')).toHaveCount(3)
+  await expect(graph.locator('.graph-member[data-status="manual"]')).toContainText('lab')
+  await expect(page.locator('.play-report li')).toHaveCount(3)
+  await page.locator('.play-report summary').click()
+  await screenshot(page, 'matrix-result.png')
+})
+
+for (const size of [1, 10, 50, 128, 160]) {
+  test(`graph with ${size} jobs can find its last member`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
+    await signIn(page)
+    const { project, headers } = await createProject(page, `size-${size}`)
+    const stands = Array.from({ length: size }, (_, i) => `lab-${String(i).padStart(3, '0')}`)
+    const job = (name: string, values: string[]) => `
+  ${name}:
+    image: alpine:3.22
+    group: targets
+    manual: {blocking: false}
+    matrix: {stand: [${values.join(', ')}]}
+    steps: [{run: 'echo "$STAND"'}]`
+    const source = 'version: 3\njobs:' + job('publish', stands.slice(0, 128))
+      + (size > 128 ? job('additional', stands.slice(128)) : '')
+    expect((await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })).status()).toBe(201)
+    const launch = await page.request.post(`/api/v1/projects/${project.id}/pipelines`, { headers, data: {} })
+    expect(launch.status()).toBe(201)
+    const run = await launch.json()
+    const started = Date.now()
+    await page.goto(`/pipelines/${run.id}`)
+    const graph = page.locator('.pipeline-graph')
+    await expect(graph.locator('.graph-job')).toHaveCount(1)
+    const ready = Date.now()
+    if (size > 1) {
+      await graph.locator('.graph-disclose').click()
+      await expect(graph.locator('.graph-member')).toHaveCount(size)
+      await graph.locator('.graph-member .graph-select').last().click()
+    }
+    const expanded = Date.now()
+    await graph.locator('input').fill(stands[size - 1])
+    await expect(graph.locator('.graph-job')).toContainText(stands[size - 1])
+    await expect(graph.locator('.graph-member')).toHaveCount(0)
+    const filtered = Date.now()
+    const heap = await page.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize)
+    console.log(JSON.stringify({ size, navigationMs: ready - started, expandSelectMs: expanded - ready, searchMs: filtered - expanded, heap }))
+  })
+}
+
+test('workspace history and project resources retain explicit context', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.addInitScript(() => {
+    localStorage.setItem('aflow.locale', 'en')
+    localStorage.setItem('aflow.theme', 'light')
+  })
+  await signIn(page)
+  const headers = await csrfHeader(page)
+  const response = await page.request.post('/api/v1/organizations', {headers, data: {name: 'Atlas ' + Date.now()}})
+  const org = await response.json()
+  await page.reload()
+  await page.locator('.workspace-picker select').selectOption(org.id)
+  await page.goto('/pipelines')
+  await expect(page.locator('.dashboard-empty')).toBeVisible()
+  const add = async (name: string) => {
+    const result = await page.request.post(`/api/v1/organizations/${org.id}/projects`, { headers: await csrfHeader(page), data: { name } })
+    expect(result.status()).toBe(201)
+    return result.json()
+  }
+  const launch = async (id: string) => {
+    const source = 'version: 1\nname: Verify\nstages: [test]\njobs:\n  test:\n    stage: test\n    image: alpine:3.22\n    steps: [{run: echo test}]\n'
+    expect((await page.request.post(`/api/v1/projects/${id}/pipeline`, {headers:await csrfHeader(page),data:{source}})).status()).toBe(201)
+    expect((await page.request.post(`/api/v1/projects/${id}/pipelines`, {headers:await csrfHeader(page),data:{}})).status()).toBe(201)
+  }
+  const first = await add('Atlas API')
+  await launch(first.id)
+  await page.reload()
+  const selector = page.locator('#run-project')
+  await expect(selector).toHaveValue('')
+  const second = await add('Atlas web')
+  await launch(second.id)
+  for (let i=2;i<10;i++) await add('Service ' + i)
+  await page.reload()
+  await expect(selector.locator('option')).toHaveCount(11)
+  const username = 'reader' + Date.now()
+  const adminHeaders = await csrfHeader(page)
+  const account = await page.request.post('/api/v1/users',{headers:adminHeaders,data:{
+    username,display_name:'Atlas reader',email: username+'@example.com',platform_role:'member',
+  }})
+  expect(account.status()).toBe(201)
+  for (const [path,role] of [['organizations/'+org.id,'member'],['projects/'+first.id,'read']]) {
+    expect((await page.request.post('/api/v1/'+path+'/members',{headers:adminHeaders,data:{username,role}})).status()).toBe(204)
+  }
+  const reader = await page.context().browser()!.newPage({baseURL:page.url().split('/pipelines')[0]})
+  try {
+    await reader.request.get('/api/v1/auth/csrf')
+    const {temporary_password:password} = await account.json()
+    expect((await reader.request.post('/api/v1/auth/login',{headers:await csrfHeader(reader),data:{username,password}})).status()).toBe(200)
+    expect((await reader.request.post('/api/v1/auth/password',{headers:await csrfHeader(reader),data:{current_password:password,new_password:crypto.randomUUID()}})).status()).toBe(200)
+    await reader.goto('/pipelines')
+    await expect(reader.locator('.pipeline-history tbody tr')).toHaveCount(1)
+    await expect(reader.locator('.pipeline-history')).toContainText(first.name)
+    await expect(reader.locator('body')).not.toContainText(second.name)
+    const forbidden = await reader.request.get('/api/v1/organizations/'+org.id+'/pipelines?project='+second.id)
+    expect((await forbidden.json()).items).toEqual([])
+    await reader.goto('/environments?project='+second.id)
+    await expect(reader.getByRole('alert')).toBeVisible()
+    await expect(reader.locator('.resource-empty')).toHaveCount(0)
+  } finally {
+    await reader.close()
+  }
+  await expect(page.locator('.pipeline-history tbody tr')).toHaveCount(2)
+  await expect(page.locator('.sidebar-hierarchy [aria-current=page]')).toHaveCount(1)
+  await screenshot(page,'global-runs.png')
+  await page.locator('.log-filter input').fill('Atlas API')
+  await expect(page.locator('.pipeline-history tbody tr')).toHaveCount(1)
+  await page.reload()
+  await expect(page.locator('.pipeline-history')).toContainText(first.name)
+  await page.locator('.pipeline-history a').first().click()
+  await expect(page.locator('.graph-select').first()).toBeVisible()
+  await page.locator('main a[href*="q=Atlas"]').first().click()
+  await expect(page.locator('.log-filter input')).toHaveValue('Atlas API')
+  await page.locator('.log-filter input').clear()
+  await expect(page.locator('.pipeline-history tbody tr')).toHaveCount(2)
+  await selector.selectOption(first.id)
+  await expect(page.locator('.sidebar-project select')).toHaveValue(first.id)
+  await expect(page.locator('.pipeline-history tbody tr')).toHaveCount(1)
+  await expect(page.locator('.sidebar-hierarchy a[href="/pipelines"]')).toHaveCount(0)
+  await screenshot(page,'project-runs.png')
+  await page.locator('.sidebar-project select').selectOption(second.id)
+  await expect(page.locator('.pipeline-history')).toContainText(second.name)
+  await expect(page.locator('.pipeline-history')).not.toContainText(first.name)
+  await page.locator('.sidebar-hierarchy a[href*="environments"]').click()
+  await expect(page.locator('.resource-empty')).toBeVisible()
+  await screenshot(page,'environments-empty.png')
+  await page.getByRole('button',{name:'Create environment'}).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Name',{exact:true}).fill('production')
+  await dialog.getByLabel('Type').selectOption('production')
+  await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+  await dialog.getByRole('checkbox').check()
+  await screenshot(page,'environment-drawer.png')
+  await dialog.getByRole('button',{name:'Create environment'}).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('cell',{name:'Yes'})).toBeVisible()
+  await page.getByRole('button',{name:'Edit',exact:true}).click()
+  await dialog.getByLabel('Description').fill('Deployment target')
+  await dialog.getByRole('button',{name:'Save'}).click()
+  await expect(dialog).toBeHidden()
+  await page.request.post('/api/v1/projects/'+second.id+'/environments',{headers:await csrfHeader(page),data:{name:'staging',kind:'staging',network_profile:'standard'}})
+  await page.reload()
+  await expect(page.getByRole('button',{name:'staging'})).toBeVisible()
+  await screenshot(page,'environments-list.png')
+  await page.getByRole('button',{name:'staging'}).click()
+  await expect(page.getByText('No deployments yet')).toBeVisible()
+  await preference(page,'Dark')
+  await preference(page,'RU')
+  await screenshot(page,'environment-dark.png')
+  for (const [width,height] of [[1920,1080],[1440,900],[1280,720],[1024,768],[768,900],[390,844]]) {
+    await page.setViewportSize({width,height})
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    if (width===390) await screenshot(page,'mobile.png')
+  }
+})

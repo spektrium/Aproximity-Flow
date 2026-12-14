@@ -1,0 +1,18 @@
+version: 2
+name: Manual gate
+on: {manual: true}
+jobs:
+  pack:
+    image: alpine:3.22
+    run: echo lab > artifact.txt
+    artifacts: {paths: [artifact.txt]}
+  test:
+    image: alpine:3.22
+    needs: [pack]
+    matrix: {mode: [unit, smoke]}
+    run: grep -x lab artifact.txt && echo "$MODE"
+  release:
+    image: alpine:3.22
+    manual: true
+    needs: [test]
+    run: echo approved

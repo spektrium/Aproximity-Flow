@@ -34,6 +34,7 @@ func TestRunnerProcessRecoversDockerWithoutRepeatingCommand(t *testing.T) {
 stages: [build]
 jobs:
   deployment:
+    matrix: {stand: [east, west]}
     stage: build
     image: alpine:3.22
     timeout: 90
@@ -44,7 +45,7 @@ jobs:
           echo performed >> effects.txt
           printf 'before restart [%s]\n' "$RECOVERY_TOKEN" >&2
           echo SIDE_EFFECT_$(wc -l < effects.txt)
-          sleep 12
+          if [ "$STAND" = east ]; then sleep 12; fi
           printf 'after restart [%s]\n' "$RECOVERY_TOKEN" >&2
           echo RECOVERED_$(wc -l < effects.txt)
           echo completed > report.txt
@@ -210,6 +211,21 @@ jobs:
 	}
 	defer exec.Command("docker", "container", "rm", "-f", containerID).Run()
 	defer exec.Command("docker", "volume", "rm", "aflow-"+attempt.String()).Run()
+	// The daemon retains only the last 256 events across all workloads.
+	// Capture the original start before the second matrix workspace and
+	// concurrent jobs can evict it. Check the entire recovery interval too.
+	startsBetween := func(from, until time.Time) string {
+		t.Helper()
+		events := exec.CommandContext(ctx, "docker", "events", "--since", from.Format(time.RFC3339Nano), "--until", until.Format(time.RFC3339Nano),
+			"--filter", "type=container", "--filter", "event=start", "--filter", "label=aflow.attempt="+attempt.String(), "--format", "{{.Actor.ID}}")
+		started, err := events.Output()
+		if err != nil {
+			t.Fatalf("Docker starts: %v", err)
+		}
+		return string(started)
+	}
+	cut := time.Now()
+	firstStarts := startsBetween(began.Add(-time.Second), cut)
 	if !droppedStart.Load() {
 		t.Fatal("start response was not dropped")
 	}
@@ -255,8 +271,19 @@ jobs:
 	output := lookup()
 	jobs := runJobs(t, queue, actor, run.ID)
 	files, err := blobs.List(ctx, actor, project)
-	if err != nil || len(files) != 2 || files[0].Path != "effects.txt" || files[1].Path != "report.txt" {
-		t.Fatalf("expected both artifacts after restart, got %+v: %v", files, err)
+	if err != nil || len(files) != 4 || len(jobs) != 2 || len(jobs[1].Attempts) != 1 {
+		t.Fatalf("matrix results jobs=%d files=%d err=%v", len(jobs), len(files), err)
+	}
+	for _, job := range jobs {
+		var paths []string
+		for _, file := range files {
+			if file.JobID == job.ID {
+				paths = append(paths, file.Path)
+			}
+		}
+		if len(paths) != 2 || paths[0] != "effects.txt" || paths[1] != "report.txt" {
+			t.Fatalf("expected both artifacts after restart, got %+v: %v", files, err)
+		}
 	}
 	if strings.Contains(output, recoverySecret) || !strings.Contains(output, "before restart [***]") || !strings.Contains(output, "after restart [***]") {
 		t.Fatal("runner log spool did not preserve credential masking across restart")
@@ -264,11 +291,9 @@ jobs:
 	if !droppedFinish.Load() || !droppedLog.Load() || len(jobs[0].Attempts) != 1 || strings.Count(output, "SIDE_EFFECT_1") != 1 || strings.Count(output, "RECOVERED_1") != 1 {
 		t.Fatalf("attempt history or output duplicated: %+v %q", jobs[0].Attempts, output)
 	}
-	events := exec.CommandContext(ctx, "docker", "events", "--since", began.Add(-time.Second).Format(time.RFC3339Nano), "--until", time.Now().Format(time.RFC3339Nano),
-		"--filter", "type=container", "--filter", "event=start", "--filter", "label=aflow.attempt="+attempt.String(), "--format", "{{.Actor.ID}}")
-	started, err := events.Output()
-	if err != nil || strings.TrimSpace(string(started)) != containerID {
-		t.Fatalf("Docker starts: %q, want %s: %v", started, containerID, err)
+	starts := firstStarts + startsBetween(cut, time.Now())
+	if strings.TrimSpace(starts) != containerID {
+		t.Fatalf("Docker starts: %q, want exactly %s", starts, containerID)
 	}
 
 	rejectArtifactLimit.Store(true)

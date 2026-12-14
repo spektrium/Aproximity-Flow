@@ -1,0 +1,13 @@
+---
+- name: Read back the marker
+  hosts: lab
+  gather_facts: true
+  tasks:
+    - name: Read marker
+      ansible.builtin.slurp:
+        src: "{{ ansible_facts['user_dir'] }}/.flow-matrix-lab"
+      register: marker
+    - name: Confirm the selected host
+      ansible.builtin.assert:
+        that:
+          - (marker.content | b64decode | trim) == ('flow lab ' ~ inventory_hostname)

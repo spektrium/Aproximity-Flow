@@ -96,3 +96,9 @@ Flow shows structured counts from `show -json`. Only actions, CLI version and ha
 ## Project storage
 
 Create an object in **Project storage** before referring to it by name in a pipeline. Use `storage.publish` to write a new immutable version and `storage.consume` to read `latest` or pin a version UUID. Paths are workspace-relative. Flow resolves `latest` into an immutable ID when it claims the job. Lease replay and a retry of the same job use that version. A separate pipeline run resolves its own version. Publication compares against the revision observed when the job was assigned. Concurrent modifications return a conflict. Protected objects also require a protected run and runner with a project administrator as the launch identity. [Project storage example](../../../examples/v3/project-storage.yaml)
+
+## Static matrix safety in 0.3.2
+
+Use one to four direct axes. The compiler bounds the product before allocating rows, then checks the 128-instance and 160-job limits. Repeating an exclusion is invalid. The compiler specializes module inputs such as Ansible `limit` per instance. Keep the private key in a typed secret reference and set `require_hosts: all` for strict playbooks. Use a separate artifact path per instance for fan-in. Outputs belong to a producer and an attempt. Do not expect an array of outputs for a logical job name.
+
+An approved private publication can target only one environment. A producer with an explicit environment must match its consumer. Use separate producers, state names, paths and approval bindings for separate targets. Keep the approved apply job limited to the supported native operations. Run custom verification against a declared non-sensitive output in a downstream job. See the [two-state example](../../../acceptance/tofu-pair/README.md).

@@ -72,14 +72,14 @@ PidFile /tmp/lab_sshd.pid
 Subsystem sftp internal-sftp
 SSH
 exec /usr/sbin/sshd -D -e -f /tmp/lab_sshd.conf`
+	stand := func(host string) executor.Service {
+		return executor.Service{Name: host, Image: image, Command: []string{"sh", "-c", setup},
+			Env: map[string]string{"PUBLIC_KEY": string(publicKey)}, HealthCommand: []string{"test", "-f", "/tmp/lab_sshd.pid"}}
+	}
 	if _, err := docker.Launch(ctx, owner, executor.Spec{
 		AttemptID: owner.Attempt.String(), Image: image, Env: env, Hold: true, NetworkMode: "internal",
 		SecretFiles: map[string]string{name: string(privateKey)},
-		Services: []executor.Service{{
-			Name: "laboratory", Image: image, Command: []string{"sh", "-c", setup},
-			Env:           map[string]string{"PUBLIC_KEY": string(publicKey)},
-			HealthCommand: []string{"test", "-f", "/tmp/lab_sshd.pid"},
-		}},
+		Services:    []executor.Service{stand("laboratory"), stand("western")},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,17 +90,26 @@ exec /usr/sbin/sshd -D -e -f /tmp/lab_sshd.conf`
 		t.Fatal(err)
 	}
 	knownHosts := append([]byte("[laboratory]:2222 "), hostKey...)
+	secondHost := "aflow-svc-" + owner.Attempt.String() + "-western"
+	secondKey, err := exec.CommandContext(ctx, "docker", "exec", secondHost, "cat", "/tmp/lab_host.pub").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	knownHosts = append(knownHosts, []byte("[western]:2222 ")...)
+	knownHosts = append(knownHosts, secondKey...)
 	if err := docker.WriteFile(ctx, owner, "known_hosts", knownHosts); err != nil {
 		t.Fatal(err)
 	}
 	source := `version: 3
 jobs:
   verify:
+    matrix: {stand: [test, west]}
     image: alpine:3.22
     steps:
       - run: |
           set -eu
           printf 'test ansible_host=laboratory ansible_port=2222 ansible_user=aflow-lab ansible_python_interpreter=/usr/bin/python3\n' > inventory.ini
+          printf 'west ansible_host=western ansible_port=2222 ansible_user=aflow-lab ansible_python_interpreter=/usr/bin/python3\n' >> inventory.ini
           cat > site.yml <<'PLAYBOOK'
           - hosts: all
             gather_facts: false
@@ -122,16 +131,23 @@ jobs:
         with:
           inventory: inventory.ini
           playbook: site.yml
+          limit: ${{ matrix.stand }}
+          require_hosts: all
           private_key: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}
       - uses: ansible.playbook@1
         with:
           inventory: inventory.ini
           playbook: site.yml
+          limit: ${{ matrix.stand }}
+          require_hosts: all
           private_key: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}
 `
 	snapshot, err := compiler.Compile([]byte(source))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(snapshot.Jobs) != 2 || snapshot.Jobs[0].Name != "verify-test" || snapshot.Jobs[1].Name != "verify-west" {
+		t.Fatal("incorrect Ansible matrix")
 	}
 	var output bytes.Buffer
 	container := &executor.JobContainer{Docker: docker, Owner: owner}
@@ -149,6 +165,21 @@ jobs:
 		t.Fatalf("Ansible did not converge: %s", output.String())
 	}
 
+	// Check an external side effect, not just Ansible's recap. Losing limit
+	// would configure the second host during the first instance.
+	if err := exec.CommandContext(ctx, "docker", "exec", secondHost, "test", "!", "-e", "/tmp/aflow-ansible-fixture").Run(); err != nil {
+		t.Fatalf("first deployment crossed host boundary: %v", err)
+	}
+	second := plan
+	steps := snapshot.Jobs[1].Steps
+	second.Steps = steps[len(steps)-1:]
+	output.Reset()
+	if result := executor.RunPlan(ctx, container, second); result.Status != "succeeded" || !regexp.MustCompile(`(?m)^west\s+:.*changed=1`).Match(output.Bytes()) || strings.Contains(output.String(), "ok: [test]") {
+		t.Fatalf("wrong second deployment: %s", result.Status)
+	}
+	if data, err := exec.CommandContext(ctx, "docker", "exec", secondHost, "cat", "/tmp/aflow-ansible-fixture").Output(); err != nil || string(data) != "verified" {
+		t.Fatalf("missing second marker: %v", err)
+	}
 	for path, content := range map[string]string{
 		"empty.ini":   "# no hosts\n",
 		"invalid.yml": "all: [invalid\n",

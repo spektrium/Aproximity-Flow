@@ -26,15 +26,23 @@ func (s *Service) environmentByID(ctx context.Context, tx rowQuery, id uuid.UUID
 	return s.scanEnvironment(tx.QueryRow(ctx, environmentSelect+` WHERE id = $1`, id))
 }
 
-const environmentSelect = `
+const environmentFields = `
 	SELECT id, project_id, name, slug, description, url, kind, protected, allowed_refs, required_capabilities,
-	       network_profile, deployment_policy, approval_policy, archived_at IS NOT NULL, created_at, updated_at
-	FROM environments`
+	       network_profile, deployment_policy, approval_policy, archived_at IS NOT NULL, created_at, updated_at`
+const environmentSelect = environmentFields + " FROM environments"
 
-func (s *Service) scanEnvironment(row pgx.Row) (Environment, error) {
+const deploymentSummary = `SELECT jsonb_build_object('pipeline_id',pipeline_id,'job_id',job_id,'commit_sha',commit_sha,'result',result,'created_at',created_at)
+ FROM deployments WHERE environment_id=environments.id`
+const latestOrder = " ORDER BY created_at DESC,id DESC LIMIT 1)"
+
+func (s *Service) scanEnvironment(row pgx.Row, summaries ...**DeploymentSummary) (Environment, error) {
 	var env Environment
 	var refs, caps, deploy, approval []byte
-	err := row.Scan(&env.ID, &env.ProjectID, &env.Name, &env.Slug, &env.Description, &env.URL, &env.Kind, &env.Protected, &refs, &caps, &env.NetworkProfile, &deploy, &approval, &env.Archived, &env.CreatedAt, &env.UpdatedAt)
+	fields := []any{&env.ID, &env.ProjectID, &env.Name, &env.Slug, &env.Description, &env.URL, &env.Kind, &env.Protected, &refs, &caps, &env.NetworkProfile, &deploy, &approval, &env.Archived, &env.CreatedAt, &env.UpdatedAt}
+	for _, summary := range summaries {
+		fields = append(fields, summary)
+	}
+	err := row.Scan(fields...)
 	if err != nil {
 		return Environment{}, err
 	}
@@ -111,14 +119,16 @@ func (s *Service) ListEnvironments(ctx context.Context, actor, projectID uuid.UU
 	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, environmentSelect+` WHERE project_id = $1 ORDER BY name`, projectID)
+	rows, err := s.Pool.Query(ctx, environmentFields+", ("+deploymentSummary+latestOrder+", ("+deploymentSummary+" AND result='succeeded'"+latestOrder+` FROM environments WHERE project_id = $1 ORDER BY name`, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []Environment{}
 	for rows.Next() {
-		env, err := s.scanEnvironment(rows)
+		var latest, success *DeploymentSummary
+		env, err := s.scanEnvironment(rows, &latest, &success)
+		env.Latest, env.LastSuccess = latest, success
 		if err != nil {
 			return nil, err
 		}
@@ -437,7 +447,7 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
 		var jobID, pipelineID, envID, initiator uuid.UUID
-		var status, digest, revision string
+		var status, digest, revision, jobStatus string
 		var required int
 		var prevent, separation bool
 		var expires *time.Time
@@ -448,15 +458,11 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 			FROM approvals a
 			JOIN pipeline_runs pr ON pr.id = a.pipeline_id
 			JOIN job_runs j ON j.id = a.job_id
-			WHERE a.id = $1 FOR UPDATE OF a, j`, id).Scan(&jobID, &pipelineID, &envID, &status, &digest, &revision, &required, &prevent, &separation, &expires, &initiator, &projectID, new(string))
+			WHERE a.id = $1 FOR UPDATE OF a, j`, id).Scan(&jobID, &pipelineID, &envID, &status, &digest, &revision, &required, &prevent, &separation, &expires, &initiator, &projectID, &jobStatus)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
-			return err
-		}
-		var jobStatus string
-		if err := tx.QueryRow(ctx, `SELECT status FROM job_runs WHERE id = $1`, jobID).Scan(&jobStatus); err != nil {
 			return err
 		}
 		project, err := s.Accounts.GetProject(ctx, actor, projectID)
@@ -473,7 +479,7 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 		if (prevent || separation) && actor == initiator && decision == "approve" {
 			return ErrForbidden
 		}
-		if status != "pending" && decision != "revoke" {
+		if status != "pending" && !(decision == "revoke" && status == "approved") {
 			return ErrConflict
 		}
 		if expires != nil && !expires.After(s.now()) && decision == "approve" {
@@ -485,7 +491,7 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 				return err
 			}
 		}
-		if decision == "revoke" && (jobStatus == "leased" || jobStatus == "running" || jobStatus == "succeeded") {
+		if jobStatus != "awaiting_approval" && !(decision == "revoke" && (jobStatus == "queued" || jobStatus == "manual" || jobStatus == "waiting_lock")) {
 			return ErrConflict
 		}
 		now := s.now()
@@ -520,7 +526,9 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 			proposed := "queued"
 			if jobStatus == "manual" || jobStatus == "awaiting_approval" {
 				var manual bool
-				_ = tx.QueryRow(ctx, `SELECT manual FROM job_runs WHERE id = $1`, jobID).Scan(&manual)
+				if err := tx.QueryRow(ctx, `SELECT manual FROM job_runs WHERE id = $1`, jobID).Scan(&manual); err != nil {
+					return err
+				}
 				if manual && next == "approved" {
 					proposed = "manual"
 				}
@@ -546,7 +554,16 @@ func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decis
 				return err
 			}
 		}
-		_ = pipelineID
+		if next == "revoked" && jobStatus == "queued" {
+			if err := s.ReleaseQueued(ctx, tx, projectID, jobID); err != nil {
+				return err
+			}
+		}
+		if s.Settle != nil && next != status {
+			if err := s.Settle(ctx, tx, pipelineID, now); err != nil {
+				return err
+			}
+		}
 		return audit(ctx, tx, actor, "deploy.approval."+decision, id.String(), requestID, now)
 	})
 }
@@ -822,10 +839,11 @@ func (s *Service) RollbackSource(ctx context.Context, actor, environmentID, depl
 	}
 	var source RollbackSource
 	var envID uuid.UUID
+	var result string
 	err = s.Pool.QueryRow(ctx, `
-		SELECT d.id, d.pipeline_id, pr.sha, pr.git_ref, d.environment_id, pr.project_id, pr.repository, pr.trigger_source
+		SELECT d.id, d.pipeline_id, pr.sha, pr.git_ref, d.environment_id, pr.project_id, pr.repository, pr.trigger_source,d.result
 		FROM deployments d JOIN pipeline_runs pr ON pr.id = d.pipeline_id
-		WHERE d.id = $1`, deploymentID).Scan(&source.DeploymentID, &source.PipelineID, &source.SHA, &source.Ref, &envID, &source.ProjectID, &source.Repository, &source.Trigger)
+		WHERE d.id = $1`, deploymentID).Scan(&source.DeploymentID, &source.PipelineID, &source.SHA, &source.Ref, &envID, &source.ProjectID, &source.Repository, &source.Trigger, &result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RollbackSource{}, ErrNotFound
 	}
@@ -837,6 +855,9 @@ func (s *Service) RollbackSource(ctx context.Context, actor, environmentID, depl
 	}
 	if !s.can(ctx, s.Pool, environmentID, actor, current.role, "deploy") {
 		return RollbackSource{}, ErrForbidden
+	}
+	if result != "succeeded" {
+		return RollbackSource{}, ErrConflict
 	}
 	return source, nil
 }

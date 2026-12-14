@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { jobMatches } from '../features/jobGroups'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { JobRun } from '../api/engine'
@@ -19,16 +20,7 @@ const statuses = computed(() => {
   for (const job of props.jobs) values.set(job.status, (values.get(job.status) ?? 0) + 1)
   return [...values]
 })
-const visible = computed(() => {
-  const query = search.value.trim().toLocaleLowerCase()
-  return props.jobs.filter(job => {
-    if (status.value && job.status !== status.value) return false
-    if (!query) return true
-    const parts = [job.name, job.logical_name, job.instance_key, job.group, job.display_name, job.environment]
-    if (job.matrix) parts.push(...Object.values(job.matrix))
-    return parts.some(part => part?.toLocaleLowerCase().includes(query))
-  })
-})
+const visible = computed(() => props.jobs.filter(job => jobMatches(job, search.value, status.value)))
 
 function duration(job: JobRun) {
   const attempt = job.attempts.at(-1)
@@ -37,8 +29,8 @@ function duration(job: JobRun) {
 function actions(job: JobRun) {
   return [
     { id: 'open', label: t('redesign.openJob'), icon: 'external' },
-    ...(props.writable && job.status === 'manual' ? [{ id: 'play', label: t('engine.play'), icon: 'play', disabled: props.pending }] : []),
-    ...(props.writable && ['failed', 'unknown', 'canceled'].includes(job.status) ? [{ id: 'retry', label: t('engine.retry'), icon: 'refresh', disabled: props.pending }] : []),
+    ...(props.writable && job.status === 'manual' ? [{ id: 'play', label: job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play'), icon: 'play', disabled: props.pending || Boolean(job.play_blocked) }] : []),
+    ...(props.writable && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status) ? [{ id: 'retry', label: t('engine.retry'), icon: 'refresh', disabled: props.pending }] : []),
   ]
 }
 function act(action: string, id: string) {

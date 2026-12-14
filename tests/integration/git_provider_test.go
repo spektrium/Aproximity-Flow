@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -67,8 +69,9 @@ func talk(t *testing.T, image, provider string) {
 		t.Fatalf("user %s: %v %s", provider, err, out)
 	}
 	token := accessToken(t, base)
-	repo := createRepo(t, base, token)
-	if repo.Name != "flow" || repo.ID == 0 {
+	private := provider == "forgejo"
+	repo := createRepo(t, base, token, private)
+	if repo.Name != "flow" || repo.ID == 0 || repo.Private != private {
 		t.Fatalf("%s repo %+v", provider, repo)
 	}
 	file := putReadme(t, base, token)
@@ -85,6 +88,9 @@ func talk(t *testing.T, image, provider string) {
 	callProvider(t, http.MethodGet, base+"/api/v1/repos/flow/flow/git/trees/"+file+"?recursive=true&per_page=100&page=1", token, "", &tree)
 	if tree.Total != 1 || tree.Truncated == nil || *tree.Truncated || len(tree.Entries) != 1 || tree.Entries[0].Path != "README.md" {
 		t.Fatalf("%s tree by exact commit SHA: %+v", provider, tree)
+	}
+	if private {
+		checkoutPrivateCommit(t, ctx, base, token, file)
 	}
 	status := postProviderStatus(t, base, token, file)
 	if status != "pending" {
@@ -132,26 +138,27 @@ func accessToken(t *testing.T, base string) string {
 	defer res.Body.Close()
 	payload, _ := io.ReadAll(res.Body)
 	if res.StatusCode != http.StatusCreated {
-		t.Fatalf("token %d %s", res.StatusCode, payload)
+		t.Fatalf("token status %d", res.StatusCode)
 	}
 	var parsed struct {
 		SHA1 string `json:"sha1"`
 	}
 	if err := json.Unmarshal(payload, &parsed); err != nil || parsed.SHA1 == "" {
-		t.Fatalf("token body %s", payload)
+		t.Fatal("provider returned no usable token")
 	}
 	return parsed.SHA1
 }
 
 type providerRepo struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Private bool   `json:"private"`
 }
 
-func createRepo(t *testing.T, base, token string) providerRepo {
+func createRepo(t *testing.T, base, token string, private bool) providerRepo {
 	t.Helper()
 	var repo providerRepo
-	callProvider(t, http.MethodPost, base+"/api/v1/user/repos", token, `{"name":"flow","auto_init":false}`, &repo)
+	callProvider(t, http.MethodPost, base+"/api/v1/user/repos", token, fmt.Sprintf(`{"name":"flow","auto_init":false,"private":%t}`, private), &repo)
 	return repo
 }
 
@@ -223,4 +230,33 @@ func callProvider(t *testing.T, method, raw, token, body string, dest any) []byt
 		}
 	}
 	return payload
+}
+
+// Use only the disposable loopback account. No user Git credentials, helpers
+// or remote URLs containing a token should enter the checkout.
+func checkoutPrivateCommit(t *testing.T, ctx context.Context, base, token, sha string) {
+	t.Helper()
+	home := t.TempDir()
+	url := base + "/flow/flow.git"
+	run := func(args ...string) error {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = home
+		cmd.Env = []string{"HOME=" + home, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "PATH=" + os.Getenv("PATH")}
+		return cmd.Run()
+	}
+	if err := run("ls-remote", url); err == nil {
+		t.Fatal("private repository was readable anonymously")
+	}
+	if err := os.WriteFile(filepath.Join(home, ".netrc"), []byte("machine 127.0.0.1 login flow password "+token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("clone", "--no-checkout", url, "clone"); err != nil {
+		t.Fatalf("private clone: %v", err)
+	}
+	if err := run("-C", "clone", "checkout", "--detach", sha); err != nil {
+		t.Fatalf("checkout exact commit: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, "clone", "README.md")); err != nil || string(data) != "hello" {
+		t.Fatal("unexpected checkout content")
+	}
 }

@@ -8,6 +8,7 @@ const names: Record<string, string> = {
   failure: 'close', failed: 'close', revoked: 'close',
   manual: 'play', running: 'refresh', leased: 'refresh',
   canceled: 'slash', skipped: 'chevron', offline: 'slash', paused: 'pause',
+  approval_expired: 'close', approval_rejected: 'close', awaiting_approval: 'pause', waiting_lock: 'pause',
   blocked: 'pause', unknown: 'help', lost: 'help',
 }
 const icon = computed(() => names[props.status] ?? 'clock')

@@ -1,0 +1,49 @@
+version: 3
+name: Publish once
+on: {manual: true}
+defaults:
+  image: docker:27-cli
+jobs:
+  publish:
+    runner: {tags: [publisher, docker-socket], protection: protected}
+    environment: publisher
+    concurrency: publish-lab
+    steps:
+      - run: |
+          set -eu
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+          repo="$REGISTRY/flow/lab"
+          tag="$repo:lab-$(cat /proc/sys/kernel/random/uuid)"
+          docker build -t "$tag" .
+          docker push "$tag"
+          docker image inspect "$tag" --format '{{range .RepoDigests}}{{println .}}{{end}}' > pushed.txt
+          grep -F "$repo@sha256:" pushed.txt > image.txt
+          test "$(wc -l < image.txt)" -eq 1
+          echo "$tag"
+    artifacts:
+      paths: [image.txt]
+  deploy:
+    needs: [publish]
+    group: stands
+    matrix:
+      stand: [test-01, test-02, test-03]
+    runner: {tags: [docker-socket, "${{ matrix.stand }}"], protection: protected}
+    environment: "${{ matrix.stand }}"
+    concurrency: "deploy-${{ matrix.stand }}"
+    manual: {blocking: false}
+    steps:
+      - run: |
+          set -eu
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          ref="$(cat image.txt)"
+          digest="${ref##*@}"
+          test "$ref" = "$REGISTRY/flow/lab@$digest"
+          echo "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+          docker pull "$ref"
+          name="flow-lab-$STAND"
+          docker run -d --read-only --name "$name" --label flow.lab=sample -p 127.0.0.1:18080:8080 "$ref"
+          docker exec "$name" wget -Y off -qO- http://127.0.0.1:8080/ | grep -F 'Flow lab is online'

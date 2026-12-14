@@ -4,6 +4,9 @@ export interface ProjectObject {
   id: string
   name: string
   protected: boolean
+  version_count?: number
+  current_bytes?: number
+  published_at?: string
   revision: number
   current_version?: string
   deleted_at?: string

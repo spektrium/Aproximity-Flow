@@ -1,4 +1,4 @@
-FROM golang:1.27.4-bookworm AS go-toolchain
+FROM golang:1.27.5-bookworm AS go-toolchain
 FROM docker:27.5.1-cli AS docker-toolchain
 
 FROM debian:bookworm-slim

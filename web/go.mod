@@ -3,4 +3,4 @@
 // try to build them as part of the server module.
 module aproximity.dev/flow/web
 
-go 1.27.4
+go 1.27.5

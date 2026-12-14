@@ -1,0 +1,49 @@
+version: 3
+name: Matrix lab
+on: {manual: true}
+stages: [build, test, verify, deploy]
+defaults:
+  image: alpine:3.22
+jobs:
+  build:
+    stage: build
+    group: checks
+    steps:
+      - run: echo built-once > seed.txt
+    artifacts:
+      paths: [seed.txt]
+  check:
+    stage: test
+    group: checks
+    needs: [build]
+    matrix:
+      system: [linux, bsd]
+      mode: [fast, full]
+      exclude: [{system: bsd, mode: full}]
+      include: [{system: linux, mode: smoke}]
+    steps:
+      - run: |
+          test "$(cat seed.txt)" = built-once
+          for n in 1 2 3; do
+            echo "check/$SYSTEM/$MODE/$n"
+            sleep 1
+          done
+          echo "$SYSTEM-$MODE" > "$SYSTEM-$MODE.txt"
+    artifacts:
+      paths: ["${{ matrix.system }}-${{ matrix.mode }}.txt"]
+  verify:
+    stage: verify
+    needs: [check]
+    steps:
+      - run: |
+          for target in linux-fast linux-full bsd-fast linux-smoke; do
+            test "$(cat "$target.txt")" = "$target"
+          done
+          echo VERIFIED_FOUR
+  demo:
+    stage: deploy
+    needs: [verify]
+    manual: {blocking: false}
+    matrix: {stand: [test-01, test-02, test-03]}
+    steps:
+      - run: echo "preview $STAND"

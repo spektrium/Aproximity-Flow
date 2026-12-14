@@ -1,0 +1,51 @@
+version: 3
+name: SSH marker
+on: {manual: true}
+defaults:
+  image: flow-lab-ansible:local
+jobs:
+  validate:
+    runner: {tags: [lab-ansible], protection: protected}
+    steps:
+      - uses: ansible.inventory@1
+        with: {inventory: inventory.ini}
+      - run: |
+          ansible-playbook -i inventory.ini site.yml --syntax-check
+          ansible-playbook -i inventory.ini verify.yml --syntax-check
+      - uses: ansible.lint@1
+        with: {playbook: site.yml}
+      - uses: ansible.lint@1
+        with: {playbook: verify.yml}
+  configure:
+    needs: [validate]
+    runner: {tags: [lab-ansible], protection: protected}
+    matrix: {stand: [test-01, test-02]}
+    manual: {blocking: false}
+    environment: "${{ matrix.stand }}"
+    concurrency: "configure-${{ matrix.stand }}"
+    env:
+      ANSIBLE_HOST_KEY_CHECKING: "True"
+      ANSIBLE_SSH_COMMON_ARGS: "-o UserKnownHostsFile=/workspace/known_hosts -o StrictHostKeyChecking=yes"
+    steps:
+      - uses: ansible.playbook@1
+        with:
+          inventory: inventory.ini
+          playbook: site.yml
+          limit: ${{ matrix.stand }}
+          require_hosts: all
+          private_key: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}
+          check: true
+      - uses: ansible.playbook@1
+        with:
+          inventory: inventory.ini
+          playbook: site.yml
+          limit: ${{ matrix.stand }}
+          require_hosts: all
+          private_key: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}
+      - uses: ansible.playbook@1
+        with:
+          inventory: inventory.ini
+          playbook: verify.yml
+          limit: ${{ matrix.stand }}
+          require_hosts: all
+          private_key: ${{ secrets.ANSIBLE_SSH_PRIVATE_KEY }}

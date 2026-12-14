@@ -1,7 +1,15 @@
 <script setup lang="ts">
+import Breadcrumbs from '../components/Breadcrumbs.vue'
+import ResourceProject from '../components/ResourceProject.vue'
+import { useResourceForm } from '../composables/resourceForm'
+import { useRoute } from 'vue-router'
+
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppDrawer from '../components/AppDrawer.vue'
+import AppIcon from '../components/AppIcon.vue'
+import EmptyState from '../components/EmptyState.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
 import ErrorState from '../components/ErrorState.vue'
@@ -17,12 +25,28 @@ import { useSessionStore } from '../stores/session'
 const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
+const route = useRoute()
 const projects = ref<Project[]>([])
 const project = ref('')
 const objects = ref<ProjectObject[]>([])
 const selected = ref('')
 const versions = ref<ProjectVersion[]>([])
 const name = ref('')
+const ru = computed(() => locale.value === 'ru')
+const summary = computed(() => ru.value ? 'Храните файлы между запусками. В отличие от артефакта задачи, объект доступен по имени и имеет историю версий.' : 'Reuse files across runs. Unlike a job artifact, a project object has a stable name and a version history.')
+const drawer = ref(false)
+const search = ref('')
+const sort = ref('name')
+const visible = computed(() => objects.value.filter(item => item.name.toLowerCase().includes(search.value.trim().toLowerCase())).sort((a,b) =>
+  sort.value === 'name' ? a.name.localeCompare(b.name) : b.revision - a.revision))
+const dirty = () => Boolean(name.value || protectedObject.value)
+useResourceForm(drawer, dirty, closeForm)
+function closeForm() {
+  if (pending.value || (dirty() && !window.confirm(t('compiler.unsaved')))) return
+  drawer.value = false
+  name.value = error.value = ''
+  protectedObject.value = false
+}
 const protectedObject = ref(false)
 const pending = ref(false)
 const ready = ref(false)
@@ -56,7 +80,7 @@ async function setup() {
       return
     }
     projects.value = result.body.items
-    project.value ||= projects.value[0]?.id ?? ''
+    project.value ||= projects.value.find(item => item.id === route.query.project)?.id ?? ''
     if (project.value) await refresh()
   } catch {
     error.value = errorText('network')
@@ -102,19 +126,7 @@ function clearFile() {
   if (fileInput.value) fileInput.value.value = ''
 }
 
-async function changeProject() {
-  revision++
-  ready.value = false
-  selected.value = ''
-  objects.value = []
-  versions.value = []
-  historyLoading.value = false
-  saved.value = false
-  protectedObject.value = false
-  error.value = ''
-  clearFile()
-  try { await refresh() } catch { error.value = errorText('network') } finally { ready.value = true }
-}
+
 
 function picked(event: Event) {
   file.value = (event.target as HTMLInputElement).files?.[0]
@@ -142,6 +154,8 @@ async function perform(action: 'create' | 'upload' | 'delete' | 'restore' | 'ref
             : undefined
     if (!result) return
     if (result.status === 200 || result.status === 201) {
+      drawer.value = false
+      protectedObject.value = false
       selected.value = result.body.id
       name.value = ''
       clearFile()
@@ -165,11 +179,26 @@ onMounted(() => { void setup() })
 <template>
   <AuthGate>
     <section
-      class="admin-page"
+      class="admin-page resource-page"
       :aria-busy="!ready || pending"
     >
+      <Breadcrumbs
+        v-if="activeProject"
+        :items="[{label: t('nav.projects'), to: '/projects'}, {label: activeProject.name, to: '/projects/' + activeProject.id + '/settings'}, {label: t('projectStorage.title')}]"
+      />
       <header class="page-head">
-        <h1>{{ t('projectStorage.title') }}</h1>
+        <div>
+          <h1>{{ t('projectStorage.title') }}</h1><p class="summary">
+            {{ summary }}
+          </p>
+        </div>
+        <AppButton
+          v-if="write && enabled && objects.length"
+          :disabled="pending"
+          @click="drawer=true"
+        >
+          <AppIcon name="plus" />{{ t('projectStorage.create') }}
+        </AppButton>
       </header>
       <SkeletonBlock v-if="!ready" />
       <ErrorState
@@ -177,6 +206,17 @@ onMounted(() => { void setup() })
         :message="error"
         @retry="setup"
       />
+      <ResourceProject
+        v-else-if="!route.query.project && projects.length"
+        :items="projects"
+      />
+      <p
+        v-else-if="route.query.project && !project"
+        class="alert"
+        role="alert"
+      >
+        {{ errorText('forbidden') }}
+      </p>
       <p
         v-else-if="!project"
         class="summary"
@@ -190,54 +230,93 @@ onMounted(() => { void setup() })
         {{ t('projectStorage.unavailable') }}
       </p>
       <template v-else>
-        <div class="storage-tools">
-          <label class="field">
-            {{ t('engine.project') }}
-            <select
-              v-model="project"
-              :disabled="pending"
-              @change="changeProject"
+        <div
+          v-if="objects.length || error"
+          class="resource-tools"
+        >
+          <template v-if="objects.length">
+            <input
+              v-model="search"
+              class="app-control"
+              type="search"
+              :aria-label="t('projectStorage.name')"
+              :placeholder="t('projectStorage.name')"
             >
-              <option
-                v-for="item in projects"
-                :key="item.id"
-                :value="item.id"
-              >{{ item.name }}</option>
+            <select
+              v-model="sort"
+              class="app-control"
+              :aria-label="ru ? 'Сортировка' : 'Sort by'"
+            >
+              <option value="name">
+                {{ t('projectStorage.name') }} ↑
+              </option><option value="revision">
+                {{ t('projectStorage.revision') }} ↓
+              </option>
             </select>
-          </label>
+          </template>
           <AppButton
             variant="secondary"
             :disabled="pending"
             @click="perform('refresh')"
           >
-            {{ t('status.refresh') }}
+            <AppIcon name="refresh" />{{ t('status.refresh') }}
           </AppButton>
         </div>
-        <form
-          v-if="write"
-          class="storage-tools"
-          @submit.prevent="perform('create')"
+        <AppDrawer
+          :open="drawer"
+          :title="t('projectStorage.create')"
+          :description="activeProject?.name"
+          :close-disabled="pending"
+          @update:open="closeForm"
         >
-          <label class="field">{{ t('projectStorage.name') }}<input
-            v-model.trim="name"
-            maxlength="200"
-            required
-            :disabled="pending"
-          ></label>
-          <label v-if="admin"><input
-            v-model="protectedObject"
-            type="checkbox"
-            :disabled="pending"
-          > {{ t('projectStorage.protected') }}</label>
-          <AppButton
-            type="submit"
-            :disabled="pending"
+          <form
+            class="resource-form"
+            @submit.prevent="perform('create')"
           >
-            {{ t('projectStorage.create') }}
-          </AppButton>
-        </form>
+            <p>{{ summary }}</p>
+            <label>{{ t('projectStorage.name') }}<input
+              v-model.trim="name"
+              class="app-control"
+              maxlength="200"
+              required
+              pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,62}(/[a-zA-Z0-9][a-zA-Z0-9._\-]{0,62})*"
+              placeholder="infra/inventory"
+            ></label>
+            <small>{{ ru ? 'До 200 символов. Разделяйте части имени знаком /. Каждая часть начинается с буквы или цифры, до 63 символов (A–Z, a–z, 0–9, точка, дефис и подчёркивание).' : 'Up to 200 characters. Separate parts with /. Start each part with a letter or number, up to 63 characters (A–Z, a–z, 0–9, dot, hyphen and underscore).' }}</small>
+            <label
+              v-if="admin"
+              class="resource-check"
+            ><input
+              v-model="protectedObject"
+              type="checkbox"
+            >{{ t('projectStorage.protected') }}</label>
+            <small v-if="admin">{{ ru ? 'Защищённые объекты доступны в интерфейсе только администраторам и владельцам.' : 'Only administrators and owners can access protected objects in the UI.' }}</small>
+            <p>{{ ru ? 'Загрузите первую версию после создания. В YAML задачи укажите имя в storage.consume для чтения или storage.publish для публикации новой версии.' : 'Upload the first version after creation. Reference this name in the job YAML under storage.consume to read it or storage.publish to publish a new version.' }}</p>
+            <p
+              v-if="error"
+              class="alert"
+              role="alert"
+            >
+              {{ error }}
+            </p>
+            <div class="modal-actions">
+              <AppButton
+                variant="secondary"
+                :disabled="pending"
+                @click="closeForm"
+              >
+                {{ t('identity.cancel') }}
+              </AppButton><AppButton
+                type="submit"
+                :pending="pending"
+              >
+                {{ t('projectStorage.create') }}
+              </AppButton>
+            </div>
+          </form>
+        </AppDrawer>
         <p
-          v-if="error"
+          v-if="error && !drawer"
           class="alert"
           role="alert"
         >
@@ -249,23 +328,39 @@ onMounted(() => { void setup() })
         >
           {{ t('redesign.actionDone') }}
         </p>
-        <p
-          v-if="!objects.length"
-          class="summary"
+        <EmptyState
+          v-if="!objects.length && (!error || drawer)"
+          class="resource-empty"
+          :title="t('projectStorage.empty')"
+          :body="ru ? 'Создайте объект, затем загрузите файл или опубликуйте версию из задачи.' : 'Create an object, then upload a file or publish a version from a job.'"
         >
-          {{ t('projectStorage.empty') }}
+          <template #icon>
+            <AppIcon
+              name="database"
+              :size="32"
+            />
+          </template>
+          <AppButton
+            v-if="write"
+            @click="drawer=true"
+          >
+            <AppIcon name="plus" />{{ t('projectStorage.create') }}
+          </AppButton>
+        </EmptyState>
+        <p v-if="objects.length && !visible.length">
+          {{ t('redesign.noFiltered') }}
         </p>
         <div
-          v-else
+          v-if="visible.length"
           class="table-wrap panel"
         >
-          <table>
+          <table class="runner-table">
             <thead>
-              <tr><th>{{ t('projectStorage.name') }}</th><th>{{ t('projectStorage.access') }}</th><th>{{ t('projectStorage.revision') }}</th></tr>
+              <tr><th>{{ t('projectStorage.name') }}</th><th>{{ t('projectStorage.access') }}</th><th>{{ t('projectStorage.revision') }}</th><th>{{ ru ? 'Текущая версия' : 'Current version' }}</th><th>{{ ru ? 'Версии' : 'Versions' }}</th><th>{{ t('states.bytes') }}</th><th>{{ t('states.published') }}</th></tr>
             </thead>
             <tbody>
               <tr
-                v-for="item in objects"
+                v-for="item in visible"
                 :key="item.id"
               >
                 <td>
@@ -278,8 +373,20 @@ onMounted(() => { void setup() })
                     {{ item.name }}
                   </AppButton>
                 </td>
-                <td>{{ item.deleted_at ? t('projectStorage.deleted') : t(item.protected ? 'projectStorage.protected' : 'projectStorage.shared') }}</td>
-                <td>{{ item.revision }}</td>
+                <td :data-label="t('projectStorage.access')">
+                  {{ item.deleted_at ? t('projectStorage.deleted') : t(item.protected ? 'projectStorage.protected' : 'projectStorage.shared') }}
+                </td>
+                <td :data-label="t('projectStorage.revision')">
+                  {{ item.revision }}
+                </td><td :data-label="ru ? 'Текущая версия' : 'Current version'">
+                  <code :title="item.current_version">{{ item.current_version?.slice(0,8) || '—' }}</code>
+                </td><td :data-label="ru ? 'Версии' : 'Versions'">
+                  {{ item.version_count }}
+                </td><td :data-label="t('states.bytes')">
+                  {{ item.current_bytes ?? '—' }}
+                </td><td :data-label="t('states.published')">
+                  {{ item.published_at ? date(item.published_at) : '—' }}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -318,7 +425,7 @@ onMounted(() => { void setup() })
           </form>
           <SkeletonBlock v-if="historyLoading" />
           <p
-            v-else-if="!versions.length"
+            v-else-if="!versions.length && !error"
             class="summary"
           >
             {{ t('projectStorage.noVersions') }}
@@ -329,7 +436,7 @@ onMounted(() => { void setup() })
             tabindex="0"
             :aria-label="t('states.history')"
           >
-            <table>
+            <table class="runner-table">
               <thead>
                 <tr><th>{{ t('states.published') }}</th><th>{{ t('states.bytes') }}</th><th>SHA-256</th><th>{{ t('redesign.actions') }}</th></tr>
               </thead>
@@ -338,9 +445,15 @@ onMounted(() => { void setup() })
                   v-for="version in versions"
                   :key="version.id"
                 >
-                  <td>{{ date(version.published_at) }}</td>
-                  <td>{{ version.bytes }}</td>
-                  <td><code :title="version.sha256">{{ version.sha256.slice(0, 12) }}</code></td>
+                  <td :data-label="t('states.published')">
+                    {{ date(version.published_at) }} <strong v-if="object.current_version === version.id">{{ ru ? 'Текущая' : 'Current' }}</strong>
+                  </td>
+                  <td :data-label="t('states.bytes')">
+                    {{ version.bytes }}
+                  </td>
+                  <td data-label="SHA-256">
+                    <code :title="version.sha256">{{ version.sha256.slice(0, 12) }}</code>
+                  </td>
                   <td class="storage-tools">
                     <a
                       class="btn"
@@ -380,6 +493,7 @@ onMounted(() => { void setup() })
           </AppButton>
           <AppButton
             :pending="pending"
+            :variant="confirmation.kind === 'delete' ? 'danger' : 'primary'"
             @click="perform(confirmation.kind)"
           >
             {{ t(confirmation.kind === 'restore' ? 'states.restore' : 'projectStorage.delete') }}

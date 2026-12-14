@@ -10,7 +10,9 @@ const { t } = useI18n()
 
 <template>
   <div class="empty-state">
+    <slot name="icon" />
     <h2>{{ title || t('preview.emptyTitle') }}</h2>
     <p>{{ body || t('preview.emptyBody') }}</p>
+    <slot />
   </div>
 </template>

@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { JobRun } from '../api/engine'
 import { runningDuration, formatDuration } from '../composables/runTime'
-import { aggregate, rowSpan, stageRows, visibleMembers, type ClusterRow } from '../features/jobGroups'
+import { aggregate, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
 import AppIcon from './AppIcon.vue'
 import AppButton from './AppButton.vue'
 import IconButton from './IconButton.vue'
@@ -124,7 +124,7 @@ function fit() {
   viewport.value?.scrollTo({ left: 0, top: 0 })
 }
 function finished(jobs: JobRun[]) {
-  return jobs.filter(job => ['succeeded', 'failed', 'skipped', 'canceled', 'unknown'].includes(job.status)).length
+  return jobs.filter(job => ['succeeded', 'failed', 'approval_expired', 'approval_rejected', 'skipped', 'canceled', 'unknown'].includes(job.status)).length
 }
 function succeeded(jobs: JobRun[]) {
   return jobs.filter(job => job.status === 'succeeded').length
@@ -139,29 +139,44 @@ function duration(job: JobRun) {
   const attempt = job.attempts.at(-1)
   return formatDuration(runningDuration(attempt?.created_at, attempt?.finished_at, job.status === 'running', props.now), locale.value)
 }
+function stateLabel(job: JobRun) {
+  if (job.status === 'manual' && job.optional) return t('compiler.optionalManual')
+  return t(`engine.state.${job.status}`)
+}
 function tone(jobs: JobRun[]) {
   return aggregate(jobs).tone
 }
 function summary(jobs: JobRun[]) {
   const { counts } = aggregate(jobs)
+  const locks = jobs.filter(job => job.status === 'waiting_lock').length
+  const approvals = jobs.filter(job => job.status === 'awaiting_approval').length
   const parts: Array<[string, number]> = [
     ['running', counts.running],
     ['failed', counts.failed],
     ['unknown', counts.unknown],
     ['canceled', counts.canceled],
-    ['manual', counts.manual],
-    ['pending', counts.pending + counts.blocked],
+    ['manual', jobs.filter(job => job.status === 'manual' && !job.optional).length],
+    ['optional', jobs.filter(job => job.status === 'manual' && job.optional).length],
+    ['approval', approvals],
+    ['lock', locks],
+    ['pending', counts.pending + counts.blocked - approvals - locks],
     ['skipped', counts.skipped],
     ['passed', counts.passed],
   ]
   return parts.filter(([, count]) => count > 0).map(([key, count]) => t(`polish.groupCount.${key}`, { count })).join(' · ')
 }
+function memberName(job: JobRun, jobs: JobRun[]) {
+  if (!job.instance_key) return job.display_name || job.name
+  return jobs.some(other => other.logical_name !== job.logical_name) ? job.name : job.instance_key
+}
 function groupStyle(row: ClusterRow<JobRun>) {
   if (!open.value.has(row.key)) return undefined
-  return { height: `${38 + Math.min(row.jobs.length, visibleMembers) * 32}px` }
+  // Reserve three pixels between cards after accounting for both borders
+  // and the divider, keeping the final member fully visible.
+  return { height: `${rowSpan('group', row.jobs.length, true) - 3}px`, marginBottom: '3px' }
 }
 function manualIds(row: ClusterRow<JobRun>) {
-  return row.jobs.filter(job => job.status === 'manual').map(job => job.id)
+  return row.jobs.filter(job => job.status === 'manual' && !job.play_blocked).map(job => job.id)
 }
 function onKey(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
@@ -179,7 +194,7 @@ function onKey(event: KeyboardEvent) {
     const nextStage = event.key === 'ArrowRight' ? stage + 1 : stage - 1
     const next = items.find(item => item.stage === nextStage)
     if (next) emit('select', next.id)
-  } else if (event.key === 'Enter' && items[index]?.group) {
+  } else if (event.key === 'Enter' && target === viewport.value && items[index]?.group) {
     event.preventDefault()
     setOpen(items[index].group!)
   }
@@ -383,7 +398,7 @@ function onKey(event: KeyboardEvent) {
                   @click="emit('select', row.jobs[0].id)"
                 >
                   <StatusIcon :status="row.jobs[0].status" />
-                  <span><strong :title="row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small>{{ t(`engine.state.${row.jobs[0].status}`) }}</small></span>
+                  <span><strong :title="row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small>{{ stateLabel(row.jobs[0]) }}</small></span>
                   <span class="graph-duration">{{ duration(row.jobs[0]) }}</span>
                 </button>
                 <div
@@ -395,12 +410,12 @@ function onKey(event: KeyboardEvent) {
                     class="graph-play"
                     size="xs"
                     icon="play"
-                    :disabled="pending"
-                    :label="t('engine.play')"
+                    :disabled="pending || Boolean(row.jobs[0].play_blocked)"
+                    :label="row.jobs[0].play_blocked ? t(`polish.playBlocked.${row.jobs[0].play_blocked}`) : t('engine.play')"
                     @click="emit('play', row.jobs[0].id)"
                   />
                   <IconButton
-                    v-if="['failed', 'unknown', 'canceled'].includes(row.jobs[0].status)"
+                    v-if="['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(row.jobs[0].status)"
                     class="graph-play"
                     size="xs"
                     icon="refresh"
@@ -475,7 +490,7 @@ function onKey(event: KeyboardEvent) {
                       @click="emit('select', job.id)"
                     >
                       <StatusIcon :status="job.status" />
-                      <span><strong :title="job.instance_key || job.name">{{ job.instance_key || job.display_name || job.name }}</strong><small>{{ t(`engine.state.${job.status}`) }}</small></span>
+                      <span><strong :title="job.name">{{ memberName(job, row.jobs) }}</strong><small>{{ stateLabel(job) }}</small></span>
                     </button>
                     <div
                       v-if="writable"
@@ -486,12 +501,12 @@ function onKey(event: KeyboardEvent) {
                         class="graph-play"
                         size="xs"
                         icon="play"
-                        :disabled="pending"
-                        :label="t('engine.play')"
+                        :disabled="pending || Boolean(job.play_blocked)"
+                        :label="job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play')"
                         @click="emit('play', job.id)"
                       />
                       <IconButton
-                        v-if="['failed', 'unknown', 'canceled'].includes(job.status)"
+                        v-if="['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status)"
                         class="graph-play"
                         size="xs"
                         icon="refresh"

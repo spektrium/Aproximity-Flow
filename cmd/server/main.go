@@ -259,6 +259,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	queue := &engine.Store{Pool: pool, Accounts: accounts, LeaseFor: cfg.RunnerLeaseTTL, HeartbeatFor: cfg.RunnerHeartbeatTTL, HeartbeatEvery: cfg.RunnerHeartbeatInterval}
 	deployments := &deploy.Service{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey}
 	queue.Deploy = deployments
+	deployments.Settle = queue.SettleApproval
 	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
 	queue.Changed = connections.Publish
 	queue.Checkout = connections.CheckoutMaterial
