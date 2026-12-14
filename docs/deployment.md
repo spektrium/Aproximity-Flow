@@ -64,3 +64,9 @@ Assignment uses `FOR UPDATE ... SKIP LOCKED` to take a run that no other claim h
 ## Path filters
 
 Branch pushes use the two commit trees from the signed delivery. A manual run can enter the normal environment policy without a push diff. A retry or rerun keeps the original evidence. See [Path Filters](pipeline/path-filters.md) for admission, job decisions and diagnostic codes.
+
+## Version ordering in 0.3.2
+
+An older run cannot Play or Retry a deployment after a higher project run number has succeeded in that environment. Workers recheck freshness before assignment, including after a lock wait. A stale queued job fails without an attempt. Rerun checks the original pipeline for superseded deployments. Use the environment rollback operation with a successful record instead. Other environments in the snapshot are skipped, and a required dependency on such a deployment prevents rollback. Non-environment jobs can still run. Check their effects and the immutability of their inputs before confirming. Rollback itself cannot be replayed via Rerun.
+
+Manual availability hints in run details are specific to the requesting actor and may change. The server checks authorization on every action. Cancel revokes pending approvals and releases queued locks. A running or uncertain attempt retains its existing safety rules.
