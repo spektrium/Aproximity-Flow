@@ -22,7 +22,7 @@ ARG TARGETARCH
 RUN : "${VITE_AFLOW_SOURCE_URL:-}" \
  && CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED} -X aproximity.dev/flow/internal/platform/buildinfo.Source=${SOURCE}" -o /out/aproximity-runner ./cmd/runner
 
-FROM alpine:3.22
+FROM alpine:3.25
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG CREATED=
