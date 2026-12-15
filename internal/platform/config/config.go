@@ -45,6 +45,7 @@ type Config struct {
 	PreviousStateKeys                                            [][]byte
 	GitAllow                                                     []string
 	PublicURL                                                    string
+	SourceURL                                                    string
 	ArtifactDir                                                  string
 	ArtifactMaxBytes                                             int64
 	ArtifactQuota                                                int64
@@ -105,6 +106,7 @@ func Load(environ []string) (Config, error) {
 		LogLevel:       strings.ToLower(lookup(env, "AFLOW_LOG_LEVEL", "info")),
 		BootstrapToken: lookup(env, "AFLOW_BOOTSTRAP_TOKEN", ""),
 		PublicURL:      strings.TrimRight(lookup(env, "AFLOW_PUBLIC_URL", ""), "/"),
+		SourceURL:      strings.TrimRight(lookup(env, "AFLOW_SOURCE_URL", ""), "/"),
 		GitAllow:       splitList(lookup(env, "AFLOW_GIT_ALLOWLIST", "")),
 		ArtifactDir:    lookup(env, "AFLOW_ARTIFACT_DIR", "data/artifacts"),
 		StorageBackend: lookup(env, "AFLOW_STORAGE_BACKEND", "local"),
@@ -291,6 +293,12 @@ func (c Config) Validate() error {
 		public, err := url.Parse(c.PublicURL)
 		if err != nil || public.Host == "" || public.User != nil || public.RawQuery != "" || public.ForceQuery || strings.Contains(c.PublicURL, "#") || (public.Scheme != "http" && public.Scheme != "https") {
 			return fmt.Errorf("AFLOW_PUBLIC_URL must be an http or https URL")
+		}
+	}
+	if c.SourceURL != "" {
+		offered, parseErr := url.Parse(c.SourceURL)
+		if parseErr != nil || offered.Host == "" || offered.User != nil || offered.RawQuery != "" || offered.ForceQuery || strings.Contains(c.SourceURL, "#") || offered.Scheme != "https" {
+			return fmt.Errorf("AFLOW_SOURCE_URL must be an https URL without credentials, query, or fragment")
 		}
 	}
 	if c.RunnerHeartbeatInterval < time.Second || c.RunnerHeartbeatInterval > time.Minute || c.RunnerHeartbeatInterval%time.Second != 0 ||

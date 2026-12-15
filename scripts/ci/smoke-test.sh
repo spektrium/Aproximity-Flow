@@ -82,6 +82,10 @@ if [ "$mode" = release ]; then
         test "$(stat -c "%a:%U" /etc/aflow/runner.json)" = 600:aflow
         test "$(stat -c "%a" /usr/bin/aproximity-runner)" = 755
         test -f /lib/systemd/system/aproximity-runner.service
+        apt-get remove -y aproximity-runner
+        test "$(cat /etc/aflow/runner.json)" = identity-fixture
+        apt-get purge -y aproximity-runner
+        test ! -f /etc/aflow/runner.json
     ' smoke "$version")
     docker cp "dist/release/deb/aproximity-runner_${version}_amd64.deb" "$package_id:/tmp/release.deb"
     docker cp "$work/previous.deb" "$package_id:/tmp/previous.deb"

@@ -19,7 +19,7 @@ try {
   const externalRequests = []
   page.on('request', request => {
     const url = new URL(request.url())
-    if (['http:', 'https:'].includes(url.protocol) && url.origin !== origin) {
+    if (['http:', 'https:'].includes(url.protocol) && url.origin !== new URL(origin).origin) {
       externalRequests.push(url.hostname)
     }
   })

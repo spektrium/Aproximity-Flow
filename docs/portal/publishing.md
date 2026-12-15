@@ -24,3 +24,16 @@
 Для этой задачи provisioned worker должен иметь доступ к каналу сборки Docker и тегам продукта. Передайте `DOCS_RELEASE`, `DOCS_REGISTRY`, `DOCS_REPOSITORY`, `DOCS_DEPLOY_HOST` и `DOCS_DEPLOY_USER` обычными настройками запуска. Значения `docs_registry_user`, `docs_registry_password`, `docs_deploy_key` и `docs_known_hosts` храните в Woodpecker secrets. URL registry задаётся без схемы. Сборка допускается только при явном `DOCS_PUBLISH=true` и `DOCS_PUBLIC_REVIEWED=true` на доверенном агенте.
 
 На целевой машине настройте отдельного пользователя с доступом к выделенному Docker-демону документации. Закрепите SSH-ключ за forced command вида `sh /opt/aflow-docs/apply-image.sh /opt/aflow-docs example.com/docs/aflow` и отключите forwarding, PTY и произвольные команды. Разместите Compose и `.env` в указанном каталоге. Установите `flock`, сохраните текущий digest в `.active-image` и настройте pull-only авторизацию registry для этого пользователя. Выкладка принимает только digest указанного repository, сериализует обновления и при ошибке возвращает предыдущий записанный digest. [Скрипт на сервере](../../scripts/docs/apply-image.sh)
+
+## GitHub Pages
+
+В Settings → Pages выберите GitHub Actions. Проверьте доступ к сайту отдельно от доступа к репозиторию. После проверки main workflow documentation публикует портал под `/Aproximity-Flow/`. Главная Pages ведёт в preview. `/stable/` берётся из файла `documentation/stable`, а не из наибольшего номера версии. RC и beta в этот файл не записываются.
+
+Чтобы перейти, например, с 0.3.1 на 0.3.2 после успешной публикации stable-тега:
+
+```sh
+git fetch origin tag v0.3.2
+sh scripts/docs/record-stable.sh 0.3.2 "$(git rev-parse v0.3.2^{commit})"
+```
+
+Следующая сборка main построит недостающий архив из `documentation/released-docs` и не потребует правки workflow. Выкладка Pages сравнивает SHA задачи с текущим main и не публикует устаревший результат, если main уже сдвинулся. Одновременно выполняется только одна выкладка. Отдельный контейнер по-прежнему открывает stable по умолчанию.

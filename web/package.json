@@ -1,5 +1,6 @@
 {
   "type": "module",
+  "license": "AGPL-3.0-only",
   "dependencies": {
     "@lucide/vue": "^1.86.0",
     "@tanstack/vue-virtual": "^3.13.57",

@@ -53,3 +53,28 @@ RELEASE_SIGNING_PUBLIC_KEY_FILE=$PWD/keys/release-public.pem make verify-release
 - `VERSION=dev` или пустой `RELEASE_BASE_URL` не создают манифест. Задайте версию и базовый HTTPS-адрес.
 - `dpkg-deb: command not found`: пакет Debian на этой машине не собрать.
 - `docker: command not found`: образы на этой машине не собрать. Бинарник и пакет от Docker не зависят.
+
+## Build and run from source
+
+Use Go from go.mod, Node 24 with npm, Make, Git, Docker with Compose v2 and PostgreSQL 18.7. On Linux install dpkg tools for packaging. From a clean checkout run the following in a disposable environment. The development stack has fixture credentials and publishes ports 5432 and 8080. Keep it off shared networks.
+
+```sh
+make web-install
+make check build
+docker compose -f deployments/compose/compose.yaml up -d postgres
+export AFLOW_DATABASE_URL='postgres://flow:flow@127.0.0.1:5432/flow?sslmode=disable'
+export AFLOW_AUTO_MIGRATE=true AFLOW_WEB_DIR=web/dist AFLOW_HTTP_ADDR=127.0.0.1:8080
+export AFLOW_CREDENTIAL_KEY="$(openssl rand -base64 32)"
+export AFLOW_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
+bin/aproximity-server
+```
+
+Save the generated token privately before starting the process. Use it at /setup. In another terminal run the following.
+
+```sh
+bin/flow lint examples/docs/first-run.yaml
+bin/aproximity-runner --help
+make deb sbom images VERSION=0.3.2-rc.1 CHANNEL=testing
+```
+
+Use a dedicated empty test database for `AFLOW_TEST_DATABASE_URL` and run `make integration`. The [CI workflow](../../.github/workflows/ci.yml) supplies browser test settings and the optional Ansible fixture. Follow the [documentation build](../portal/contributing.md) for the hash-pinned Python environment and strict MkDocs checks. GitHub release dispatch is build-only. Protected version tags can publish after required checks and release environment approval.

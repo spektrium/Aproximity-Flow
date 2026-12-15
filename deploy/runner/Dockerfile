@@ -5,7 +5,7 @@
 # Job containers are created separately and do not receive the socket unless
 # the trusted Compose file and the server grant both allow it.
 
-FROM golang:1.27.5-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=secret,id=build-ca \
@@ -16,15 +16,20 @@ ARG VERSION=dev
 ARG REVISION=unknown
 ARG CHANNEL=dev
 ARG CREATED=
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED}" -o /out/aproximity-runner ./cmd/runner
+ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
+ARG VITE_AFLOW_SOURCE_URL
+ARG TARGETARCH
+RUN : "${VITE_AFLOW_SOURCE_URL:-}" \
+ && CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED} -X aproximity.dev/flow/internal/platform/buildinfo.Source=${SOURCE}" -o /out/aproximity-runner ./cmd/runner
 
 FROM alpine:3.22
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG CREATED=
 ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
-ARG LICENSE=UNLICENSED
+ARG LICENSE=AGPL-3.0-only
 LABEL org.opencontainers.image.title="Aproximity Flow Runner" \
+      org.opencontainers.image.description="Docker job executor for Aproximity Flow" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.source="${SOURCE}" \
@@ -36,5 +41,10 @@ RUN --mount=type=secret,id=build-ca \
     apk add --no-cache ca-certificates docker-cli \
  && addgroup -g 65532 -S runner \
  && adduser -S -D -H -u 65532 -G runner runner
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/aproximity-flow/
+COPY THIRD_PARTY_LICENSES /usr/share/doc/aproximity-flow/THIRD_PARTY_LICENSES
+RUN printf 'source: %s\nrevision: %s\nlicense: %s\n' "$SOURCE" "$REVISION" "$LICENSE" > /usr/share/doc/aproximity-flow/source.txt \
+ && find /usr/share/doc/aproximity-flow -type d -exec chmod 0755 {} + \
+ && find /usr/share/doc/aproximity-flow -type f -exec chmod 0644 {} +
 COPY --from=build /out/aproximity-runner /usr/local/bin/aproximity-runner
 ENTRYPOINT ["aproximity-runner"]

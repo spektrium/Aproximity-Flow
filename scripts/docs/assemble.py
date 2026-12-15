@@ -36,7 +36,12 @@ def assemble(site, output, release, archives):
     if release:
         versions.append(release)
     versions.sort(key=lambda version: tuple(map(int, version.split("."))), reverse=True)
-    stable = versions[0] if versions else None
+    pointer = archives.parent / "stable"
+    if not pointer.is_file():
+        raise ValueError("documentation/stable must name the published stable documentation")
+    stable = pointer.read_text().strip()
+    if not RELEASE.fullmatch(stable) or stable not in versions:
+        raise ValueError(f"published stable {stable!r} is not in this site")
     if stable:
         (output / "stable").symlink_to(stable, target_is_directory=True)
     selected = "stable" if stable else "preview"

@@ -54,6 +54,7 @@ for component in server runner; do
         --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" \
         --build-arg "CHANNEL=$CHANNEL" --build-arg "CREATED=$CREATED" \
         --build-arg "SOURCE=$SOURCE" --build-arg "LICENSE=$LICENSE" \
+        --build-arg "VITE_AFLOW_SOURCE_URL=$SOURCE/commit/$REVISION" \
         --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
         --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg NO_PROXY \
         --output "type=oci,dest=$archive,rewrite-timestamp=true" "$@" .
@@ -73,10 +74,11 @@ for component in server runner; do
             jq -e '.os == "linux" and .architecture == "arm64"' >/dev/null
     fi
     docker image inspect "$local_prefix/$component:$VERSION" |
-        jq -e --arg version "$VERSION" --arg revision "$REVISION" --argjson layers "$layers" \
+        jq -e --arg version "$VERSION" --arg revision "$REVISION" --arg license "$LICENSE" --argjson layers "$layers" \
             '.[0] | .Architecture == "amd64" and .RootFS.Layers == $layers and
              .Config.Labels["org.opencontainers.image.version"] == $version and
-             .Config.Labels["org.opencontainers.image.revision"] == $revision' >/dev/null
+             .Config.Labels["org.opencontainers.image.revision"] == $revision and
+             .Config.Labels["org.opencontainers.image.licenses"] == $license' >/dev/null
 done
 
 docker buildx rm "$builder"

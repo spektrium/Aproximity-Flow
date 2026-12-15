@@ -41,7 +41,7 @@ root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 revision=${REVISION:-unknown}
 source=${SOURCE:-https://github.com/spektrium/Aproximity-Flow}
-license=${LICENSE:-UNLICENSED}
+license=${LICENSE:-AGPL-3.0-only}
 
 for name in server runner; do
     if docker buildx imagetools inspect "$registry/$namespace/$name:$version" >/dev/null 2>&1; then

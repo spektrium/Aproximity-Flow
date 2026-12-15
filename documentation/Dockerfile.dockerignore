@@ -22,3 +22,6 @@ web/dist-preview
 web/test-results
 web/playwright-report
 test-results
+postgres-tls
+**/*.tfstate*
+**/*.tfplan

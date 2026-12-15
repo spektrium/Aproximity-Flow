@@ -115,6 +115,11 @@ def main():
         "reference/api-operations.md": reference.api(ROOT),
     }
     assets = list(config.get("extra_css", []))
+    assets.append("assets/branding/logo.svg")
+    assets.extend("assets/screenshots/" + name for name in re.findall(
+        r"\.\./assets/screenshots/([a-z0-9-]+\.png)", (DOCS / "portal/tour.md").read_text()))
+    if any(page.startswith(("internal/", "audit/")) for page in pages):
+        raise ValueError("internal pages are excluded from the portal")
     published = {(DOCS / page).resolve() for page in [*pages, *assets]}
     if not all(path.is_relative_to(DOCS) for path in published):
         raise SystemExit("all publication paths must stay inside docs/")

@@ -1,0 +1,27 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 2
+    groups:
+      go-compatible:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /web
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 2
+    groups:
+      web-compatible:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: [/deploy/server, /deploy/runner, /deployments/docker, /documentation, /build/ci-builder]
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 2
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        update-types: [minor, patch]

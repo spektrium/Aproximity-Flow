@@ -4,6 +4,7 @@ import { GitBranch, Box, Terminal, Rocket, Check, Sun, Moon, Monitor, Layers } f
 import { usePreferencesStore } from '../stores/preferences'
 import { useSessionStore } from '../stores/session'
 import AppButton from '../components/AppButton.vue'
+import SourceNotice from '../components/SourceNotice.vue'
 
 const { t } = useI18n()
 const preferences = usePreferencesStore()
@@ -151,6 +152,7 @@ const nodes = [
           {{ t('identity.working') }}
         </p>
       </slot>
+      <SourceNotice />
     </div>
   </main>
 </template>

@@ -1,5 +1,9 @@
 # Выпуск и приёмка релиза
 
+## GitHub
+
+Manual release dispatch accepts a candidate tag and builds without publishing. For a real release, review the [owner checklist](../../artifacts/audit/public-readiness/OWNER-CHECKLIST.md) and [publication and recovery procedure](../../artifacts/audit/public-readiness/RELEASE-AUTOMATION-REPORT.md). Keep Woodpecker release credentials in its trusted private repository. Do not mirror public prerelease tags into the stable-only Woodpecker tag trigger.
+
 ## Запуск
 
 У Woodpecker CLI 3.21.0 `pipeline create` принимает `--branch` и повторяемый `--var`. Установите `WOODPECKER_SERVER` и `WOODPECKER_TOKEN` через локальное защищённое окружение. Имя в командах — приватный release-репозиторий Woodpecker.

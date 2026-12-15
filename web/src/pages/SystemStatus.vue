@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { VisuallyHidden } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import SourceNotice from '../components/SourceNotice.vue'
 import { useSystemStore } from '../stores/system'
 
 const { t } = useI18n()
@@ -151,6 +152,7 @@ function dependencyLabel(ids: string[]) {
             </dd>
           </div>
         </dl>
+        <SourceNotice :offered="liveness.source_url" />
       </article>
 
       <article

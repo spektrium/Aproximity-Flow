@@ -1,0 +1,5 @@
+# Released documentation snapshots. VERSION is X.Y.Z and COMMIT is the
+# full Git commit of that stable release. RC and beta are not listed.
+# scripts/docs/backfill-released.sh builds any missing archive.
+# documentation/stable names the latest successfully published stable.
+0.3.1 8cdeb403ff41c0320319b83b6fd2fac221c4173d

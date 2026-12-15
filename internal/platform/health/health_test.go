@@ -71,6 +71,20 @@ func TestLiveAndReady(t *testing.T) {
 	}
 }
 
+func TestLiveReportsSourceURL(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	h := Handler{Service: Service{
+		Version:   "0.3.2",
+		SourceURL: "https://github.com/spektrium/Aproximity-Flow/commit/0123456789abcdef0123456789abcdef01234567",
+		Now:       func() time.Time { return now },
+	}}
+	live := httptest.NewRecorder()
+	h.Liveness(live, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if live.Code != http.StatusOK || !strings.Contains(live.Body.String(), `"source_url":"https://github.com/spektrium/Aproximity-Flow/commit/0123456789abcdef0123456789abcdef01234567"`) {
+		t.Fatalf("live %d %s", live.Code, live.Body.String())
+	}
+}
+
 func TestReadyHidesDatabaseErrors(t *testing.T) {
 	svc := Service{
 		Store:   fakeStore{pingErr: errors.New("password authentication failed for user secret-user")},

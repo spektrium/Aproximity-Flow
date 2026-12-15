@@ -65,15 +65,20 @@ func NewHandler(opts Options) http.Handler {
 	if draining == nil {
 		draining = &atomic.Bool{}
 	}
+	source := strings.TrimSpace(opts.Config.SourceURL)
+	if source == "" {
+		source = buildinfo.Offer()
+	}
 	probes := health.Handler{Service: health.Service{
-		Store:    opts.Store,
-		Version:  opts.Version,
-		Revision: buildinfo.Revision,
-		Channel:  buildinfo.Channel,
-		Now:      opts.Now,
-		Timeout:  opts.Config.ReadyTimeout,
-		Draining: draining.Load,
-		Log:      opts.Logger,
+		Store:     opts.Store,
+		Version:   opts.Version,
+		Revision:  buildinfo.Revision,
+		Channel:   buildinfo.Channel,
+		SourceURL: source,
+		Now:       opts.Now,
+		Timeout:   opts.Config.ReadyTimeout,
+		Draining:  draining.Load,
+		Log:       opts.Logger,
 	}}
 	catalog := features.Handler{PrivateJobDataEnabled: opts.Artifacts.PrivateEnabled()}
 	if opts.States != nil {

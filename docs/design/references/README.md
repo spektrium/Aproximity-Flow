@@ -1,1 +1,1 @@
-Четыре исходных AI-концепта. Визуальный ориентир, не доказательство работающих функций. Дополнительные wireframes — схемы, не скриншоты приложения.
+The four Woodpecker-branded reference images were removed from this directory. They showed another product's name and logo, and rights to redistribute them were not confirmed. Older Git commits still contain the files. Use [ui-contract](../ui-contract.md) and the project's own screenshots as the visual reference.

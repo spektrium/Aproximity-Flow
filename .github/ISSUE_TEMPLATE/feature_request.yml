@@ -1,0 +1,28 @@
+name: Feature request
+description: Discuss an improvement
+body:
+- type: markdown
+  attributes:
+    value: |
+      Use SECURITY.md for vulnerabilities. Do not post credentials, private keys,
+      tokens, passwords or unredacted logs.
+- type: textarea
+  attributes:
+    label: Problem
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Use case
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Proposed solution
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Alternatives
+  validations:
+    required: false
