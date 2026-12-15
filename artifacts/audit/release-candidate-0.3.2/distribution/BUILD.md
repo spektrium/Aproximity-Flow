@@ -24,7 +24,7 @@
 - `cmd/server` для linux/amd64, `aproximity-server version` напечатал `0.3.2-rc.1`. SHA256 `2133e93a5132d3463adf906a0b601392dc1e566698df2a5b96d50cd0c4d036a2`.
 - `cmd/flow` для linux/amd64. SHA256 `1735a0250ce9cbf4875ec47db786fdaa859f5557fc3e2058350ad83c849fb180`.
 
-OCI server, runner и documentation не собирались: `docker version` в этой среде недоступен. Образы `make images` не запускались. JFrog не использовался.
+Локально OCI не собирались: `docker version` в этой среде недоступен. Позже job `images` в GitHub Actions собрал `aflow-ci/server:0.0.0-integration` и `aflow-ci/runner:0.0.0-integration` и прогнал Compose smoke. Эти образы не имеют версии `0.3.2-rc.1` и не публиковались. JFrog не использовался.
 
 ## Пакет amd64
 

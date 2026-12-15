@@ -45,7 +45,7 @@
 
 ## Known limitations
 
-Нет подтверждённой приёмки на Proxmox, Forgejo, JFrog, обратном прокси с TLS и systemd. OCI-образы в среде подготовки кандидата не собирались: нет демона Docker. Публикация в JFrog не выполнялась. Soak с несколькими раннерами в этой среде не запускался. Полный список — `artifacts/audit/release-candidate-0.3.2/KNOWN-LIMITATIONS.md`.
+Нет подтверждённой приёмки на Proxmox, Forgejo, JFrog, обратном прокси с TLS и systemd. GitHub Actions job `images` собирает образы `0.0.0-integration` и прогоняет Compose smoke. Образы с версией `0.3.2-rc.1` не опубликованы. Публикация в JFrog не выполнялась. Soak с несколькими раннерами в этой среде не запускался. Полный список — `artifacts/audit/release-candidate-0.3.2/KNOWN-LIMITATIONS.md`.
 
 ## Acceptance status
 

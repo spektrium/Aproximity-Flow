@@ -4,7 +4,7 @@
 
 ## P1 — не проверено, выпуск блокирует
 
-- OCI server, runner и documentation не собраны. Демон Docker отсутствует.
+- В локальной среде демона Docker нет, поэтому образы `0.3.2-rc.1` здесь не собраны. В GitHub Actions job `images` собрал `aflow-ci/*:0.0.0-integration` и прогнал Compose smoke. Публикации этих образов нет.
 - Чистая установка Compose не выполнялась.
 - JFrog не публиковался. Приёмка registry не ставится.
 - Сквозной Proxmox и tag promotion на Git не запускались.

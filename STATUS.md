@@ -6,7 +6,8 @@
 - `TestUpgradeFromV031TagKeepsHistory` и `TestStorageUpgradeFromSchema23KeepsLegacyCache` прошли на PostgreSQL 16. Файлы `00001`–`00023` совпадают с тегом `v0.3.1`. Непустой `system_context` блокирует понижение схемы 30. `pg_dump` / `pg_restore` сохранили пользователя, SHA, ref, контекст и журнал. Чужой ключ не расшифровал ciphertext.
 - Комплект приёмки — `acceptance/0.3.2-rc.1/`. Пайплайны не копировались. ZIP собирает `scripts/pack.sh`. Proxmox, Forgejo, JFrog, OCI и systemd в этой среде не проверялись.
 - Манифест перечисляет `Module ABI: 1-3`. Сборка пакетов и контрольные суммы — `artifacts/audit/release-candidate-0.3.2/distribution/BUILD.md`.
-- Следующий шаг владельца — изолированный стенд по `acceptance/0.3.2-rc.1/ACCEPTANCE.md`. Тег и публикация релиза не создаются.
+- На `45408548` GitHub Actions зелёные: `ci / go`, `ci / web`, `ci / browser`, `ci / images`, `documentation / verify`. Job `images` гоняет образы `0.0.0-integration`, не опубликованный `0.3.2-rc.1`.
+- Следующий шаг владельца — изолированный стенд по `acceptance/0.3.2-rc.1/ACCEPTANCE.md`. Тег и публикация релиза не создаются. Вердикт кандидата и stable остаётся NO-GO.
 
 ## Диагностика очереди для 0.3.2-rc
 
