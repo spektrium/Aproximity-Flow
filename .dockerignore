@@ -18,6 +18,8 @@ test-results
 docs
 prompts
 *.md
+!THIRD_PARTY_NOTICES.md
+!THIRD_PARTY_LICENSES/**
 !web/**/*.md
 .env
 runner.json

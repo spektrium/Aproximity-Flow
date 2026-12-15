@@ -42,7 +42,9 @@ RUN --mount=type=secret,id=build-ca \
  && addgroup -g 65532 -S runner \
  && adduser -S -D -H -u 65532 -G runner runner
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/aproximity-flow/
+COPY THIRD_PARTY_LICENSES /usr/share/doc/aproximity-flow/THIRD_PARTY_LICENSES
 RUN printf 'source: %s\nrevision: %s\nlicense: %s\n' "$SOURCE" "$REVISION" "$LICENSE" > /usr/share/doc/aproximity-flow/source.txt \
- && chmod 0644 /usr/share/doc/aproximity-flow/*
+ && find /usr/share/doc/aproximity-flow -type d -exec chmod 0755 {} + \
+ && find /usr/share/doc/aproximity-flow -type f -exec chmod 0644 {} +
 COPY --from=build /out/aproximity-runner /usr/local/bin/aproximity-runner
 ENTRYPOINT ["aproximity-runner"]

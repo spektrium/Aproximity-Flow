@@ -49,8 +49,10 @@ RUN apt-get update \
  && install -d -m 0700 -o flow -g flow /app/data/artifacts \
  && install -d -m 0755 /usr/share/doc/aproximity-flow
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/aproximity-flow/
+COPY THIRD_PARTY_LICENSES /usr/share/doc/aproximity-flow/THIRD_PARTY_LICENSES
 RUN printf 'source: %s\nrevision: %s\nlicense: %s\n' "$SOURCE" "$REVISION" "$LICENSE" > /usr/share/doc/aproximity-flow/source.txt \
- && chmod 0644 /usr/share/doc/aproximity-flow/*
+ && find /usr/share/doc/aproximity-flow -type d -exec chmod 0755 {} + \
+ && find /usr/share/doc/aproximity-flow -type f -exec chmod 0644 {} +
 COPY --from=build /out/aproximity-server /usr/local/bin/aproximity-server
 COPY --from=web /src/web/dist /app/web
 USER flow:flow

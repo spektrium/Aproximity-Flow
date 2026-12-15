@@ -28,7 +28,8 @@ Local Linux amd64. Go 1.27.5. Node from the workspace `npm`. Python 3.12 venv fo
 | Docs Chromium | `DOCS_BROWSER_URL=http://127.0.0.1:3050/Aproximity-Flow node scripts/docs/browser.mjs` | PASS | Navigation, Russian search, YAML copy, 390px width, dark theme. Preview label visible |
 | Sign-in source link | Chromium against a local development server | PASS | `/healthz` `source_url` and the sign-in link were `https://github.com/spektrium/Aproximity-Flow`. Light and dark |
 | Compose config | `docker compose config` | BLOCKED | `docker` is not installed |
-| Image build, smoke, Trivy | CI `images` job | NOT RUN | No local Docker. GitHub Actions runs this on the PR |
+| Image build, smoke, Trivy | CI `images` job on `4d1a192` | FAIL | [images](https://github.com/spektrium/Aproximity-Flow/actions/runs/49563704825/job/152610056932). `.dockerignore` `*.md` hid `THIRD_PARTY_NOTICES.md`. The follow-up commit keeps that file in the build context |
+| Release rehearsal | `rehearsal / build` on `4d1a192` | FAIL | [rehearsal](https://github.com/spektrium/Aproximity-Flow/actions/runs/49563704892/job/152611503718). Same missing notices file in `scripts/ci/build.sh` |
 | Multiarch release dry-run | `rehearsal` job | NOT RUN | Runs on GitHub when release files change. Not a publication |
 | Attestations | | NOT APPLICABLE | Not implemented. SHA256 is not publisher authentication |
 

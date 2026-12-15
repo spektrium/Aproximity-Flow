@@ -43,6 +43,9 @@ install -m 0644 "$root/packaging/debian/runner.json.example" "$stage/etc/aproxim
 install -m 0644 "$root/packaging/debian/copyright" "$stage/usr/share/doc/aproximity-runner/copyright"
 install -m 0644 "$root/LICENSE" "$stage/usr/share/doc/aproximity-runner/LICENSE"
 install -m 0644 "$root/THIRD_PARTY_NOTICES.md" "$stage/usr/share/doc/aproximity-runner/THIRD_PARTY_NOTICES.md"
+cp -a "$root/THIRD_PARTY_LICENSES" "$stage/usr/share/doc/aproximity-runner/THIRD_PARTY_LICENSES"
+find "$stage/usr/share/doc/aproximity-runner/THIRD_PARTY_LICENSES" -type d -exec chmod 0755 {} +
+find "$stage/usr/share/doc/aproximity-runner/THIRD_PARTY_LICENSES" -type f -exec chmod 0644 {} +
 install -m 0644 "$root/packaging/debian/README.Debian" "$stage/usr/share/doc/aproximity-runner/README.Debian"
 sed -e "s/@VERSION@/${debver}/" -e "s/@ARCH@/${arch}/" "$root/packaging/debian/control" > "$stage/DEBIAN/control"
 install -m 0755 "$root/packaging/debian/postinst" "$stage/DEBIAN/postinst"

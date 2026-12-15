@@ -27,6 +27,9 @@ RUN apt-get update \
  && useradd --system --uid 65532 --gid 65532 --home-dir /nonexistent --shell /usr/sbin/nologin flow \
  && install -d -m 0755 /usr/share/doc/aproximity-flow
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/aproximity-flow/
+COPY THIRD_PARTY_LICENSES /usr/share/doc/aproximity-flow/THIRD_PARTY_LICENSES
+RUN find /usr/share/doc/aproximity-flow -type d -exec chmod 0755 {} + \
+ && find /usr/share/doc/aproximity-flow -type f -exec chmod 0644 {} +
 USER flow:flow
 
 FROM runtime AS server
