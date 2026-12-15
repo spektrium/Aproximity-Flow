@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import FormField from '../components/FormField.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import { apiCode, bootstrap, fieldNames } from '../api/identity'
-import { useIdentityText } from '../composables/identityText'
+import { authError, useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
 const { t } = useI18n()
@@ -15,6 +15,8 @@ const { errorText, fieldText } = useIdentityText()
 const session = useSessionStore()
 const { bootstrapRequired, bootstrapConfigured, csrf, ready } = storeToRefs(session)
 const router = useRouter()
+const route = useRoute()
+const confirmation = ref('')
 const token = ref('')
 const username = ref('')
 const email = ref('')
@@ -25,7 +27,11 @@ const error = ref('')
 const fields = ref<Record<string, string>>({})
 
 async function submit() {
-  if (pending.value) return
+  if (pending.value || !bootstrapRequired.value) return
+  if (confirmation.value !== password.value) {
+    error.value = 'mismatch'
+    return
+  }
   pending.value = true
   error.value = ''
   fields.value = {}
@@ -38,14 +44,23 @@ async function submit() {
       password: password.value,
     })
     if (result.status === 201 && result.body?.user) {
-      session.adopt(result.body.user)
-      await router.push('/')
+      // Bootstrap issues a session. Revoke it before asking for a fresh sign-in.
+      bootstrapRequired.value = false
+      token.value = password.value = confirmation.value = ''
+      const ended = await session.logout()
+      if (ended.status !== 204 && ended.status !== 401) {
+        error.value = 'service'
+        return
+      }
+      await router.replace({ name: 'login', query: route.query })
       return
     }
-    error.value = errorText(apiCode(result.body) || 'unknown')
+    const code = apiCode(result.body)
+    error.value = ['invalid_bootstrap', 'bootstrap_closed', 'invalid', 'conflict'].includes(code) ? code : authError(result)
+    if (code === 'bootstrap_closed') bootstrapRequired.value = false
     for (const name of fieldNames(result.body)) fields.value[name] = fieldText(name)
-  } catch {
-    error.value = errorText('network')
+  } catch (reason) {
+    error.value = authError(reason)
   } finally {
     pending.value = false
   }
@@ -54,42 +69,34 @@ async function submit() {
 
 <template>
   <section
-    class="auth-card panel"
+    class="auth-setup"
     :aria-busy="pending"
   >
     <h1>{{ t('identity.setupTitle') }}</h1>
-    <p class="summary">
-      {{ t('identity.setupSummary') }}
+    <p
+      v-if="error"
+      role="alert"
+    >
+      {{ errorText(error) }}
     </p>
     <SkeletonBlock v-if="!ready" />
     <p
-      v-else-if="!bootstrapConfigured"
-      class="alert"
-      role="status"
-    >
-      {{ t('identity.setupMissing') }}
-    </p>
-    <p
       v-else-if="!bootstrapRequired"
-      class="alert"
       role="status"
     >
       {{ t('identity.setupDone') }}
-      <RouterLink to="/login">
-        {{ t('identity.signIn') }}
-      </RouterLink>
+      <RouterLink to="/login">{{ t('identity.signIn') }}</RouterLink>
+    </p>
+    <p
+      v-else-if="!bootstrapConfigured"
+      role="status"
+    >
+      {{ t('identity.setupMissing') }}
     </p>
     <form
       v-else
       @submit.prevent="submit"
     >
-      <p
-        v-if="error"
-        class="alert"
-        role="alert"
-      >
-        {{ error }}
-      </p>
       <FormField
         :label="t('identity.bootstrapToken')"
         name="token"
@@ -158,6 +165,22 @@ async function submit() {
           required
         >
       </FormField>
+      <FormField
+        :label="t('identity.confirmPassword')"
+        name="confirmation"
+      >
+        <input
+          id="confirmation"
+          v-model="confirmation"
+          type="password"
+          name="confirmation"
+          autocomplete="new-password"
+          required
+        >
+      </FormField>
+      <p class="caption">
+        {{ t('identity.fields.password') }}
+      </p>
       <AppButton
         type="submit"
         :pending="pending"

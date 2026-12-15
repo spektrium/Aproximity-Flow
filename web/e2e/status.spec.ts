@@ -1,3 +1,4 @@
+import { preference } from './support'
 import { expect, test } from '@playwright/test'
 
 test.beforeAll(async ({ request }) => {
@@ -18,16 +19,16 @@ test.beforeEach(async ({ page }) => {
 
 test('system status light and dark', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/')
+  await page.goto('/system')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('System status')
   await expect(page.getByTestId('check-database')).toContainText('Up')
   await expect(page.getByTestId('check-schema')).toContainText('00')
 
-  await page.getByRole('button', { name: 'Dark' }).click()
+  await preference(page, 'Dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.setViewportSize({ width: 1366, height: 768 })
 
-  await page.getByRole('button', { name: 'RU' }).click()
+  await preference(page, 'RU')
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Состояние системы')
 

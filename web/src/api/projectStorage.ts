@@ -1,4 +1,4 @@
-import { getJSON } from './client'
+import { getJSON, sessionFetch } from './client'
 
 export interface ProjectObject {
   id: string
@@ -53,6 +53,6 @@ async function writeProjectStorage(path: string, method: string, body: string | 
   const headers: Record<string, string> = { 'X-CSRF-Token': csrf }
   if (revision !== undefined) headers['If-Match'] = `"${revision}"`
   if (body !== undefined) headers['Content-Type'] = typeof body === 'string' ? 'application/json' : 'application/octet-stream'
-  const response = await fetch(path, { method, headers, body, credentials: 'same-origin', cache: 'no-store' })
+  const response = await sessionFetch(path, { method, headers, body, credentials: 'same-origin', cache: 'no-store' })
   return { status: response.status, body: await response.json() as ProjectObject }
 }

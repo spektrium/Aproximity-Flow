@@ -10,19 +10,34 @@ export const useSessionStore = defineStore('session', () => {
   const bootstrapConfigured = ref(false)
   const ready = ref(false)
   const failure = ref('')
+  const expired = ref(false)
+
+  function expire() {
+    expired.value = true
+    user.value = null
+  }
 
   async function load() {
+    ready.value = false
     failure.value = ''
     try {
       const csrfRes = await getJSON<unknown>('/api/v1/auth/csrf')
       csrf.value = recordToken(csrfRes.body)
+      if (!csrf.value || csrfRes.status !== 200) throw new APIClientError(csrfRes.status, 'service', '')
       const boot = await getJSON<unknown>('/api/v1/auth/bootstrap')
+      if (boot.status !== 200) throw new APIClientError(boot.status, 'service', '')
       bootstrapRequired.value = recordFlag(boot.body, 'required')
       bootstrapConfigured.value = recordFlag(boot.body, 'configured')
       const me = await getJSON<unknown>('/api/v1/auth/me')
       user.value = me.status === 200 && isRecord(me.body) && isUser(me.body.user) ? me.body.user : null
+      if (me.status === 401 && sessionStorage.getItem('aflow.signedIn')) {
+        expired.value = true
+        sessionStorage.removeItem('aflow.signedIn')
+      }
+      if (!user.value && me.status !== 401) throw new APIClientError(me.status, 'service', '')
     } catch (error) {
-      failure.value = error instanceof APIClientError ? error.code : 'network'
+      const status = error instanceof APIClientError ? error.status : 0
+      failure.value = !status ? 'network' : status === 429 ? 'rate_limited' : 'service'
       user.value = null
     } finally {
       ready.value = true
@@ -30,6 +45,7 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   function adopt(next: User) {
+    expired.value = false
     user.value = next
     bootstrapRequired.value = false
   }
@@ -42,7 +58,7 @@ export const useSessionStore = defineStore('session', () => {
     return result
   }
 
-  return { user, csrf, bootstrapRequired, bootstrapConfigured, ready, failure, load, adopt, logout }
+  return { expired, expire, user, csrf, bootstrapRequired, bootstrapConfigured, ready, failure, load, adopt, logout }
 })
 
 function recordToken(body: unknown) {
