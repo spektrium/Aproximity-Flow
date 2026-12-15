@@ -1,7 +1,7 @@
 # Production server image. It does not include a database client or a build toolchain.
 # Credentials are process environment, not image layers.
 
-FROM golang:1.27.5-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=secret,id=build-ca \
@@ -12,9 +12,10 @@ ARG VERSION=dev
 ARG REVISION=unknown
 ARG CHANNEL=dev
 ARG CREATED=
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED}" -o /out/aproximity-server ./cmd/server
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED}" -o /out/aproximity-server ./cmd/server
 
-FROM node:24-bookworm AS web
+FROM --platform=$BUILDPLATFORM node:24-bookworm AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=secret,id=build-ca \

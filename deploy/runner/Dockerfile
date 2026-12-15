@@ -5,7 +5,7 @@
 # Job containers are created separately and do not receive the socket unless
 # the trusted Compose file and the server grant both allow it.
 
-FROM golang:1.27.5-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=secret,id=build-ca \
@@ -16,7 +16,8 @@ ARG VERSION=dev
 ARG REVISION=unknown
 ARG CHANNEL=dev
 ARG CREATED=
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED}" -o /out/aproximity-runner ./cmd/runner
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED}" -o /out/aproximity-runner ./cmd/runner
 
 FROM alpine:3.22
 ARG VERSION=dev

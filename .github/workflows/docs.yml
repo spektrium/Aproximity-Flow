@@ -16,12 +16,26 @@ concurrency:
 
 jobs:
   verify:
+    outputs:
+      candidate: ${{ steps.packaging.outputs.VERSION }}
+      channel: ${{ steps.packaging.outputs.RELEASE_CHANNEL }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+      - id: packaging
+        name: Select a build-only rehearsal for release tooling changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git diff --quiet "$BASE" HEAD -- scripts/github scripts/ci/build.sh scripts/ci/prepare-release.sh \
+              .github/workflows/release.yml .github/workflows/package.yml deploy/server/Dockerfile deploy/runner/Dockerfile; then
+            version=$(awk '/^## /{print $2;exit}' CHANGELOG.md)
+            sh scripts/github/version.sh "v$version-rc.1" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
@@ -84,10 +98,26 @@ jobs:
           path: ${{ runner.temp }}/aflow-docs/public/
 
       - run: python scripts/docs/pages.py "$RUNNER_TEMP/aflow-docs/public" "$RUNNER_TEMP/pages/Aproximity-Flow"
+      - name: Check preview at the GitHub project path
+        run: |
+          python -m http.server 3050 --bind 127.0.0.1 --directory "$RUNNER_TEMP/pages" &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          export DOCS_BROWSER_URL=http://127.0.0.1:3050/Aproximity-Flow
+          curl --retry 5 --retry-connrefused --fail --silent "$DOCS_BROWSER_URL/" >/dev/null
+          node scripts/docs/browser.mjs
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: ${{ runner.temp }}/pages/Aproximity-Flow
+
+  rehearsal:
+    if: github.event_name == 'pull_request' && needs.verify.outputs.candidate != ''
+    needs: verify
+    uses: ./.github/workflows/package.yml
+    with:
+      version: ${{ needs.verify.outputs.candidate }}
+      channel: ${{ needs.verify.outputs.channel }}
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

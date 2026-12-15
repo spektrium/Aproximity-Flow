@@ -2,7 +2,7 @@
 
 | Event | Checks | Output |
 | --- | --- | --- |
-| PR including forks | ci and documentation | Read-only checks and five-day diagnostic docs artifacts |
+| PR including forks | ci and documentation | Read-only checks and five-day artifacts. Changes to release tooling also run package.yml with a non-publishing candidate version |
 | Main push | Same | Pages from checked main only |
 | Weekly or weekly dispatch | Reusable CI, docs, full Go race and base image inspection | No deployment |
 | Release dispatch | Validate candidate, reusable checks and packaging | Five-day build artifact only |
@@ -16,4 +16,4 @@ Production and prerelease publication use the same scripts/ci/build.sh as Woodpe
 - Publication is serialized. Review the protected environment before approval. A draft holds assets before image publication. On failure inspect the step summary, draft, release and all tags. Retry only the failed publish job with the original immutable workflow artifact. Matching bytes can be reused. Differences or ambiguous access fail closed. Never retag or replace bytes to force recovery. If artifacts expire or conflict, investigate and choose a new approved version. A partial latest promotion must be reconciled using verified digests.
 - The workflow cannot make registry and release writes atomic. Restrict other writers, prevent tag deletion, and review external changes before retry. The private JFrog and Woodpecker endpoints were not exercised.
 
-No official tag, registry write or release was requested for this rehearsal. Run the build-only dispatch after the updated workflow exists on the default branch. Full OCI packaging, recovery from partial publication and actual permissions still require verification.
+No official tag, registry write or release was requested for this rehearsal. Run the build-only dispatch after the updated workflow exists on the default branch. Check the PR rehearsal result on the final commit. A rehearsal does not exercise write permissions or recovery from partial publication. For the private distribution contract make release and make verify-release passed locally with a disposable key. This key is never used for publication.

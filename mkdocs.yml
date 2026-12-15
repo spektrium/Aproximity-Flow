@@ -1,6 +1,4 @@
 site_name: Aproximity Flow
-repo_url: https://github.com/spektrium/Aproximity-Flow
-repo_name: Aproximity Flow
 site_description: Документация по установке, пайплайнам и эксплуатации Aproximity Flow
 docs_dir: docs
 site_dir: .docs-site
