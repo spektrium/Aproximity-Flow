@@ -1,0 +1,25 @@
+name: weekly
+on:
+  schedule:
+    - cron: '17 4 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+  portal:
+    uses: ./.github/workflows/docs.yml
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - run: go test -race ./...
+      - run: |
+          for image in $(awk '/^FROM /{print $2}' deploy/{server,runner}/Dockerfile | sort -u); do
+            docker buildx imagetools inspect "$image"
+          done

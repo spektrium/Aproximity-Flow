@@ -1,0 +1,7 @@
+# Installation rehearsal
+
+Local Linux amd64, rootless Docker, disposable PostgreSQL 18.7 and synthetic users. An isolated server running schema 30 served the production frontend. Browser checks exercised bootstrap, runner enrollment, pipeline history, approvals, logs, state and storage. The Docker smoke test used fresh Compose projects, generated PostgreSQL TLS, local images, temporary enrollment, a real Alpine job and verified the downloaded artifact contents. Its isolated runner link used HTTP. A first local runtime build inherited mode 0600 from the workspace and served 404. Copying readable production assets corrected that staging issue.
+
+The full multi-stage Docker build exhausted local VFS space. The successful smoke used the actual final Dockerfile stages with locally compiled Go binaries and production web assets. This does not establish parity with the full multiarch builder. Debian bookworm installed the amd64 candidate, downgraded to a synthetic earlier package, upgraded, preserved identity and permissions, removed and purged. Both DEBs were unpacked and compared to their binaries. No native arm64 or systemd VM was used.
+
+Repeat the [public guide](../../../docs/installation/public.md) from an empty directory on separate hosts after publication. Download without a token, verify all sums and image digests, pull anonymously, configure HTTPS, enroll, connect a real test Git provider, deliver a webhook, inspect logs and fetch an artifact. Rehearse key and data recovery, upgrade, removal and worker revocation. These steps remain open.

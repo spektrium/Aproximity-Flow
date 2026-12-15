@@ -1,34 +1,23 @@
 name: ci
 
 on:
-  push:
-    paths-ignore:
-      - 'docs/**'
-      - 'README.md'
-      - 'STATUS.md'
-      - 'artifacts/screenshots/documentation-portal/**'
-      - 'documentation/**'
-      - 'mkdocs.yml'
-      - 'scripts/docs/**'
-      - 'examples/docs/**'
-      - '.github/workflows/docs.yml'
-      - '.woodpecker/docs-publish.yaml'
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - 'README.md'
-      - 'STATUS.md'
-      - 'artifacts/screenshots/documentation-portal/**'
-      - 'documentation/**'
-      - 'mkdocs.yml'
-      - 'scripts/docs/**'
-      - 'examples/docs/**'
-      - '.github/workflows/docs.yml'
-      - '.woodpecker/docs-publish.yaml'
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   go:
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     services:
       postgres:
         image: postgres:18.7
@@ -44,10 +33,13 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.27.5"
+          go-version-file: go.mod
+      - run: test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
+      - run: sh scripts/ci/validate-config.sh source
+      - run: go test -race ./internal/engine ./internal/agent
       - run: go test ./...
       - run: go vet ./...
       - run: docker build -t aflow-ssh:ci tests/integration/testdata/ansible
@@ -55,15 +47,15 @@ jobs:
         env:
           AFLOW_TEST_DATABASE_URL: postgres://flow:flow@localhost:5432/flow?sslmode=disable
           AFLOW_TEST_ANSIBLE_IMAGE: aflow-ssh:ci
-      - run: go build -o bin/aproximity-server ./cmd/server
-      - run: go build -o bin/aproximity-runner ./cmd/runner
+      - run: make build
       - run: ./bin/aproximity-runner --help
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
           cache: npm
@@ -72,6 +64,7 @@ jobs:
         run: npm ci
       - working-directory: web
         run: npm run typecheck
+      - run: make web-api && git diff --exit-code web/src/api/schema.d.ts
       - working-directory: web
         run: npm run lint
       - working-directory: web
@@ -85,6 +78,7 @@ jobs:
   browser:
     needs: [web]
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     services:
       postgres:
         image: postgres:18.7
@@ -100,11 +94,11 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.27.5"
-      - uses: actions/setup-node@v4
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
           cache: npm
@@ -132,26 +126,53 @@ jobs:
           curl --retry 30 --retry-all-errors --retry-delay 1 --max-time 10 --fail --silent "${AFLOW_E2E_BASE_URL}/readyz"
           cd web
           npx playwright test --workers=2
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: browser-diagnostics
-          path: |
-            web/test-results/
-            !web/test-results/runner-*/**
-            !web/test-results/identity-*/**
-            ${{ runner.temp }}/aflow-server.log
-
   images:
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     permissions:
       contents: read
     env:
       VERSION: 0.0.0-integration
       IMAGE_NAMESPACE: aflow-ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: sh scripts/ci/validate-config.sh compose
       - name: Build local server and runner images
         run: make images
       - name: Check production Compose, PostgreSQL TLS, enrollment and artifact delivery
         run: sh scripts/ci/smoke-test.sh images "$IMAGE_NAMESPACE"
+
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          image-ref: aflow-ci/server:0.0.0-integration
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          image-ref: aflow-ci/runner:0.0.0-integration
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - run: |
+          docker run --rm --network none -v "$PWD:/scan:ro" -w /scan \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/scan \
+            zricethezav/gitleaks:v8.30.0@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9 git --redact --log-opts=--all
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - run: npm audit --audit-level=high
+        working-directory: web
+      - run: bash scripts/github/test.sh

@@ -9,6 +9,14 @@ commit=$(git rev-parse HEAD)
 [ "$commit" = "${CI_COMMIT_SHA:?Woodpecker commit SHA is required}" ] || die 'Checkout SHA differs from CI_COMMIT_SHA'
 [ -z "$(git status --porcelain --untracked-files=normal)" ] || die 'The checkout differs from the Git commit'
 case "${CI_PIPELINE_EVENT:-}" in
+    github)
+        # GitHub uses the same builder, never the Artifactory publisher.
+        sh scripts/github/version.sh "v$VERSION" > /dev/null
+        REGISTRY=ghcr.io
+        IMAGE_NAMESPACE=spektrium/aproximity-flow
+        TARGET_PLATFORMS=linux/amd64,linux/arm64
+        RELEASE_BASE_URL=$SOURCE/releases/download/v$VERSION
+        ;;
     tag)
         tag=${CI_COMMIT_TAG:-}
         printf '%s\n' "$tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || die 'A release tag must be vX.Y.Z'
@@ -41,7 +49,9 @@ done
 ARTIFACTORY_URL=${ARTIFACTORY_URL%/}
 RELEASE_BASE_URL=${RELEASE_BASE_URL:-$ARTIFACTORY_URL/$GENERIC_REPOSITORY}
 RELEASE_BASE_URL=${RELEASE_BASE_URL%/}
-for value in "$ARTIFACTORY_URL" "$RELEASE_BASE_URL" "$SOURCE"; do
+set -- "$RELEASE_BASE_URL" "$SOURCE"
+if [ "$CI_PIPELINE_EVENT" != github ]; then set -- "$@" "$ARTIFACTORY_URL"; fi
+for value do
     printf '%s\n' "$value" | grep -Eq '^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?(/[A-Za-z0-9._/-]+)?$' || die 'Set HTTPS ARTIFACTORY_URL, RELEASE_BASE_URL and SOURCE without credentials or query'
 done
 

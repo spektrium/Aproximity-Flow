@@ -9,6 +9,8 @@ trap 'git -C "$root" worktree remove "$work/snapshot" 2>/dev/null || true; rm -r
 git -C "$root" worktree add --detach "$work/snapshot" "$snapshot"
 (
     cd "$work/snapshot"
+    # Omit the historical internal audit from both navigation and search.
+    sed -i "/audit\/documentation-portal-15.md/d" mkdocs.yml
     DOCS_RELEASE=0.3.1 DOCS_SOURCE_REF="$snapshot" DOCS_WORK_DIR="$work/docs" sh scripts/docs/check.sh
 )
 mv "$work/docs/public/0.3.1" "$destination"

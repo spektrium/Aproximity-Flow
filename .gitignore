@@ -29,3 +29,7 @@ documentation/archives/*
 !documentation/archives/.gitkeep
 scripts/docs/__pycache__/
 .docs-deploy-image
+postgres-tls/
+*.tfstate*
+*.tfplan
+.env.local

@@ -12,3 +12,22 @@ users, sessions, organizations, memberships, projects, project_memberships, git_
 
 ## Развёртывание
 Server + PostgreSQL + отдельный runner; HTTPS через reverse proxy, persistent volumes, readiness/liveness, graceful shutdown, конфиг через env/file, backup DB + blobs + encryption keys, проверенный restore. Runner инициирует исходящие соединения. Не монтировать Docker socket в server. Один scheduler leader или транзакционное распределение с проверенной конкурентностью; HA позже.
+
+## Control plane and execution
+
+```text
+Git providers ──webhooks──▶ Flow server ◀──REST / SSE──▶ Web UI
+                             │ compiler + scheduler
+                             ├──▶ PostgreSQL (queue, leases, audit)
+                             ├──▶ local or S3 storage (objects)
+                             ├──▶ managed state API (locks, versions)
+                             ▲
+              enrollment + HTTPS long polling
+                             │
+                          runner ──▶ Docker job containers
+                             └─────▶ deployment targets via SSH
+```
+
+The server evaluates access and stores a snapshot of the run. The runner enrolls once, keeps its identity locally and requests work within its scope. The scheduler checks labels, capabilities, protection and deployment policy. Each accepted attempt has a lease. Renewal keeps it active and fencing prevents a stale worker from committing a result for a newer attempt. A lost lease cannot undo an external deployment. Inspect the target before retrying.
+
+The server supplies authorized secrets to the attempt and mediates artifact access. Keep signing keys and database credentials off workers. Treat job code as untrusted and isolate runner hosts by trust level. Managed state has separate access controls, encryption and locking. See [storage](unified-storage.md) and [security](security.md).

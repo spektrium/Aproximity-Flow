@@ -9,6 +9,8 @@ hide:
 
 # Документация Aproximity Flow
 
+[Обзор продукта](portal/tour.md) · [Установка из релиза](installation/public.md) · [Releases](https://github.com/spektrium/Aproximity-Flow/releases) · [Issues](https://github.com/spektrium/Aproximity-Flow/issues)
+
 Запускайте сборки и развёртывания на своих раннерах. Здесь описано, как установить Flow, написать первый пайплайн и разобраться с выполнением задач.
 
 [Первый запуск](portal/quickstart.md){ .md-button .md-button--primary }

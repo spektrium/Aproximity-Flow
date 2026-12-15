@@ -1,0 +1,17 @@
+name: Question
+description: Ask for help
+body:
+- type: markdown
+  attributes:
+    value: Use SECURITY.md for vulnerabilities. Never post passwords, API tokens,
+      SSH keys, registry credentials, Terraform state or plans.
+- type: textarea
+  attributes:
+    label: Version and environment
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Question and steps tried
+  validations:
+    required: true

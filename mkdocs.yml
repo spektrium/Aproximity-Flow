@@ -1,4 +1,6 @@
 site_name: Aproximity Flow
+repo_url: https://github.com/spektrium/Aproximity-Flow
+repo_name: Aproximity Flow
 site_description: Документация по установке, пайплайнам и эксплуатации Aproximity Flow
 docs_dir: docs
 site_dir: .docs-site
@@ -8,8 +10,8 @@ theme:
   language: ru
   custom_dir: documentation/overrides
   font: false
-  icon:
-    logo: material/source-branch
+  logo: assets/branding/logo.svg
+  favicon: assets/branding/logo.svg
   features:
     - navigation.tabs
     - navigation.sections
@@ -48,6 +50,8 @@ extra:
 nav:
   - Главная: index.md
   - Первые шаги:
+      - Установка из релиза: installation/public.md
+      - Обзор интерфейса: portal/tour.md
       - Первый запуск: portal/quickstart.md
       - Путеводитель по интерфейсу: portal/ui.md
       - Установка сервера: installation/server-docker.md
@@ -95,4 +99,3 @@ nav:
       - Развёртывание портала: portal/hosting.md
       - Версии и публикация: portal/publishing.md
       - Работа с документацией: portal/contributing.md
-      - Аудит покрытия: audit/documentation-portal-15.md

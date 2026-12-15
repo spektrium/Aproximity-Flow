@@ -25,6 +25,7 @@ ARG CREATED=
 ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
 ARG LICENSE=UNLICENSED
 LABEL org.opencontainers.image.title="Aproximity Flow Runner" \
+      org.opencontainers.image.description="Docker job executor for Aproximity Flow" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.source="${SOURCE}" \

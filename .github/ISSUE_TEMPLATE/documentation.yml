@@ -1,0 +1,22 @@
+name: Documentation
+description: Report an error or missing instruction
+body:
+- type: markdown
+  attributes:
+    value: Use SECURITY.md for vulnerabilities. Never post passwords, API tokens,
+      SSH keys, registry credentials, Terraform state or plans.
+- type: textarea
+  attributes:
+    label: Page and version
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Current instructions
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Suggested correction
+  validations:
+    required: false

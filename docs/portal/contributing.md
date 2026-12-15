@@ -16,3 +16,7 @@ sh scripts/docs/check.sh
 ```
 
 MkDocs и Material загружаются на этапе сборки. Портал использует локальные стили, шрифты системы и встроенный поиск. [Лицензия Material](https://github.com/squidfunk/mkdocs-material/blob/9.7.6/LICENSE)
+
+## Product tour
+
+Use an empty disposable database, a new credential key, a local development server at 127.0.0.1:3200 with AFLOW_RUNNER_ALLOW_HTTP=true, the production web build and a local Docker daemon. Install Chromium with `cd web && npx playwright install chromium`. From the project root, with the same AFLOW_BOOTSTRAP_TOKEN as the server, run `node scripts/docs/tour.mjs /tmp/flow-tour`. Review the PNGs for private data before copying into docs/assets/screenshots. The script creates the initial administrator, a project, isolated sample credentials and a runner. Dispose of the database after use. Regenerate the social preview with `node scripts/docs/brand.mjs`.

@@ -64,7 +64,10 @@ runner-help: build
 compose-up:
 	docker compose -f deploy/development/compose.yaml up --build
 
-build: build-server build-runner
+build: build-server build-runner build-cli
+
+.PHONY: build-cli
+build-cli:
 	$(GO) build -trimpath -ldflags="$(LDFLAGS)" -o bin/flow ./cmd/flow
 
 build-server:

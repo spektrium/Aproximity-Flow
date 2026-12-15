@@ -1,5 +1,14 @@
 # Дорожная карта
 
+## Public roadmap
+
+- **Released** · Tagged versions through 0.3.1. See the [changelog](CHANGELOG.md).
+- **In development** · 0.3.2 execution diagnostics, storage and public release tooling.
+- **Planned** · Policy management, retention and audit improvements. No target dates.
+- **Experimental** · Multi-architecture distribution and recovery testing. HA and automatic scaling remain research topics.
+
+## Historical milestones
+
 ## 0.3.1 — готовность к эксплуатации
 
 - Сверить первоначальные фазы с кодом и тестами. Закрыть блокирующие дефекты Path Filters, привязки снимка, безопасности и релизной упаковки.

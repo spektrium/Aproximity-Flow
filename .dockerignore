@@ -24,3 +24,7 @@ runner.json
 *.pem
 *.key
 web/.e2e-auth.json
+postgres-tls
+**/.env
+**/*.tfstate*
+**/*.tfplan

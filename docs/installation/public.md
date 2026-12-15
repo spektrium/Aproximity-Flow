@@ -1,0 +1,50 @@
+# Install a public release
+
+This channel is being prepared. Only use these steps when a [release](https://github.com/spektrium/Aproximity-Flow/releases) lists the files below and both packages are public. Older tags may have no assets. For evaluation today use the [source build](../development/local-build.md).
+
+## Server
+
+Use an isolated Linux host with Docker Engine, Compose v2, OpenSSL and an HTTPS reverse proxy. The commands below assume rootful Docker without user namespace remapping. Download all assets for one version into an empty directory. Review the release notes, check the tag and compare the manifest commit to GitHub. Checksums detect corruption. They do not authenticate the publisher.
+
+```bash
+sha256sum --strict -c SHA256SUMS
+umask 077
+cp env.example .env
+mkdir postgres-tls
+openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj /CN=postgres \
+  -addext subjectAltName=DNS:postgres -keyout postgres-tls/server.key -out postgres-tls/server.crt
+docker pull postgres:18.7
+sudo chown -R "$(docker run --rm --entrypoint id postgres:18.7 -u postgres)" postgres-tls
+```
+
+In `.env` keep the supplied version. Set `AFLOW_PUBLIC_URL` to your HTTPS origin. Generate independent random values for `POSTGRES_PASSWORD` and `AFLOW_BOOTSTRAP_TOKEN` with `openssl rand -hex 32`. Substitute the same hex password in `AFLOW_DATABASE_URL=postgres://flow:PASSWORD@postgres:5432/flow?sslmode=require`. Generate separate `AFLOW_CREDENTIAL_KEY` and `AFLOW_STATE_ENCRYPTION_KEY` values with `openssl rand -base64 32`. Back up these keys securely. Keep them unchanged during upgrades. Remove the runner line on the server. Keep database traffic isolated. For certificate verification and external PostgreSQL see [TLS configuration](server-docker.md).
+
+```sh
+docker compose -f compose.yml config --quiet
+docker compose -f compose.yml pull
+docker compose -f compose.yml up -d --wait
+curl -fsS http://127.0.0.1:8080/readyz
+```
+
+Route HTTPS to the loopback listener using the [proxy guide](../operations/reverse-proxy.md). Limit trusted proxies to the proxy peer. Open `/setup` through HTTPS, enter the bootstrap token, create the administrator and sign in. Clear the bootstrap token and repeat the up command. Create an organization, a project and a runner in that organization.
+
+## Runner
+
+On a separate trusted Linux worker download the matching Compose file and template. Create a fresh `.env` containing **only** the pinned AFLOW_RUNNER_IMAGE line. The Docker socket gives the runner host-level control. Keep untrusted jobs on separate workers. Register once with the temporary token from the wizard.
+
+```bash
+docker compose -f compose.runner.yml pull
+read -rsp 'Enrollment token ' TOKEN
+printf '%s' "$TOKEN" | docker compose -f compose.runner.yml run --rm -T runner register \
+  --server https://flow.example --token-stdin --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
+unset TOKEN
+docker compose -f compose.runner.yml up -d
+```
+
+Replace the example URL. Alternatively install Docker and run `sudo apt install ./aproximity-runner_VERSION_amd64.deb` using the downloaded filename. Follow [registration and service setup](runner-registration.md). Remove preserves identity. Purge can delete identity and local state, except when the package detects execution data or pending logs. Revoke the runner before decommissioning.
+
+Wait for the heartbeat. Save the [first recipe](../portal/recipes.md#minimum), run it manually and inspect the hello job log. Use the [artifact recipe](../portal/recipes.md#artifacts) to verify downloads. For pushes, [connect Git](../integrations/git.md), import the repository, configure a webhook and verify its delivery.
+
+## Upgrade or stop
+
+Drain work and take a [consistent backup](../administration/backup-restore.md). Review [migrations](../upgrades/server.md). Keep the project names, volumes, credentials and keys. Replace the Compose files and pinned image values, pull and repeat the startup checks. For digest pinning set AFLOW_SERVER_REFERENCE and AFLOW_RUNNER_IMAGE to the full names with `@sha256:…` from the manifest. Keep AFLOW_SERVER_VERSION set. Restore matching data and keys before rolling back an incompatible schema. Use the corresponding Compose file with `down` to stop without deleting persistent volumes.

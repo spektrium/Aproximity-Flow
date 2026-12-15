@@ -31,6 +31,7 @@ ARG CREATED=
 ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
 ARG LICENSE=UNLICENSED
 LABEL org.opencontainers.image.title="Aproximity Flow Server" \
+      org.opencontainers.image.description="Self-hosted CI/CD API, scheduler and web interface" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.source="${SOURCE}" \

@@ -27,7 +27,7 @@ services:
     stop_grace_period: 30s
 
   server:
-    image: ${AFLOW_SERVER_IMAGE:?Set AFLOW_SERVER_IMAGE}:${AFLOW_SERVER_VERSION:?Set AFLOW_SERVER_VERSION}
+    image: ${AFLOW_SERVER_REFERENCE:-${AFLOW_SERVER_IMAGE:-ghcr.io/spektrium/aproximity-flow/server}:${AFLOW_SERVER_VERSION:?Set AFLOW_SERVER_VERSION}}
     environment:
       AFLOW_HTTP_ADDR: ":8080"
       AFLOW_DATABASE_URL: ${AFLOW_DATABASE_URL:?Set AFLOW_DATABASE_URL}

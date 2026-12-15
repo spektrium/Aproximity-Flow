@@ -1,5 +1,7 @@
 # Известные ограничения
 
+Public distribution is pending approval and verification. A Git tag does not imply a public package. GHCR access, native arm64 operation, full upgrades on systemd and recovery on independent infrastructure need separate acceptance. The GitHub integrity manifest cannot serve as a signed runner update channel.
+
 - Bootstrap CI требует отдельного доверенного release-репозитория и выделенного Docker agent. JFrog обновляет Docker, Debian и Generic раздельно. Источником канала для Flow остаётся подписанный указатель Generic. Проверки внешних прав, опубликованных APT индексов, Woodpecker webhook и чистых VM выполняются при приёмке на целевой инфраструктуре. Сборка OCI arm64 доступна при настроенном binfmt/QEMU, запуск arm64 требует отдельной приёмки.
 - Схема 21 добавляет окружения и выполнение в существующую очередь. Несколько процессов могут брать разные задачи через `SKIP LOCKED`, если у них одна база и один ключ шифрования. Общий каталог артефактов, проверка отказа узла и непрерывная доставка событий между процессами не проверялись. Это не режим высокой доступности.
 - Новый push без предыдущего SHA, усечённое дерево GitHub, недоступный SHA или исчерпание лимита чтения Forgejo/Gitea дают неизвестный diff. Для CI появляется предупреждение, а фильтруемое развёртывание блокируется. [Правила path-фильтрации](docs/pipeline/path-filters.md).

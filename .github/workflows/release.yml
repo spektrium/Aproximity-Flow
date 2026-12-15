@@ -1,50 +1,96 @@
-# Manual release. A workstation runs the same Makefile targets.
-# Publication stays skipped until the repository owner sets the variables and secrets.
 name: release
-
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
-      version:
-        description: Immutable release version
-        required: true
+      tag:
+        description: Candidate tag for build-only validation (no publication)
         type: string
-      channel:
-        description: stable, beta, or testing
         required: true
-        default: stable
-        type: string
+permissions:
+  contents: read
 
 jobs:
-  release:
+  validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.VERSION }}
+      channel: ${{ steps.version.outputs.RELEASE_CHANNEL }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          go-version: "1.27.5"
-      - name: Test
-        run: make test
-      - name: Build the release
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
         env:
-          VERSION: ${{ inputs.version }}
-          RELEASE_CHANNEL: ${{ inputs.channel }}
-          RELEASE_BASE_URL: ${{ vars.RELEASE_BASE_URL }}
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: |
-          set -eu
-          if [ -z "$RELEASE_BASE_URL" ] || [ -z "$RELEASE_SIGNING_KEY" ]; then
-            echo "RELEASE_BASE_URL or RELEASE_SIGNING_KEY is not set. Building binaries only."
-            make binaries CHANNEL="$RELEASE_CHANNEL"
-            exit 0
-          fi
-          umask 077
-          printf '%s' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release-private.pem"
-          RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/release-private.pem" make release
-          RELEASE_SIGNING_PUBLIC_KEY_FILE="$RUNNER_TEMP/release-private.pem" make verify-release
-      - name: Save build output
-        uses: actions/upload-artifact@v4
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: sh scripts/github/version.sh "$TAG" >> "$GITHUB_OUTPUT"
+  checks:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+  docs:
+    needs: validate
+    uses: ./.github/workflows/docs.yml
+  build:
+    needs: [validate, checks, docs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    env:
+      CI_COMMIT_SHA: ${{ github.sha }}
+      CI_PIPELINE_EVENT: github
+      VERSION: ${{ needs.validate.outputs.version }}
+      RELEASE_CHANNEL: ${{ needs.validate.outputs.channel }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          name: aproximity-flow-${{ inputs.version }}-${{ inputs.channel }}
-          path: dist/release/
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - run: sudo apt-get update && sudo apt-get install -y skopeo
+      - run: sh scripts/ci/build.sh
+      - run: bash scripts/github/arm-smoke.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: docs-preview
+          path: dist/docs
+      - run: bash scripts/github/assets.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-release
+          retention-days: 5
           if-no-files-found: error
+          path: |
+            dist/public/
+            dist/ci/*.oci.tar
+  publish:
+    needs: [validate, build]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'spektrium/Aproximity-Flow'
+    concurrency: ghcr-publication
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y skopeo
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-release
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          RELEASE_CHANNEL: ${{ needs.validate.outputs.channel }}
+        run: bash scripts/github/publish.sh

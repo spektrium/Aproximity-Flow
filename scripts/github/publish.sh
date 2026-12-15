@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Resume with the original workflow artifact. Refuse to replace any differing bytes.
+set -euo pipefail
+tag=v$VERSION
+repo=$GITHUB_REPOSITORY
+prefix=ghcr.io/spektrium/aproximity-flow
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'echo "::error::Partial publication possible. Inspect draft, assets and both GHCR indexes. Retry the publish job with the original artifact." ' ERR
+sh scripts/github/version.sh "$tag"
+(cd dist/public && sha256sum --strict -c SHA256SUMS)
+jq -e --arg sha "$GITHUB_SHA" --arg v "$VERSION" --arg c "$RELEASE_CHANNEL" \
+    '.commit==$sha and .version==$v and .channel==$c' dist/public/release-manifest.json
+test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+echo "$GH_TOKEN" | skopeo login --authfile "$tmp/auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+export REGISTRY_AUTH_FILE="$tmp/auth"
+
+read_digest() {
+    if skopeo inspect --raw "docker://$1" > "$tmp/raw" 2>"$tmp/error"; then
+        printf 'sha256:%s\n' "$(sha256sum "$tmp/raw" | cut -d' ' -f1)"
+    elif grep -Ei 'manifest unknown|name unknown|manifest_unknown|name_unknown' "$tmp/error" >/dev/null; then
+        echo absent
+    else
+        cat "$tmp/error" >&2
+        return 1
+    fi
+}
+declare -A digest
+for part in server runner; do
+    image=$prefix/$part
+    skopeo inspect --raw "oci-archive:dist/ci/$part.oci.tar" > "$tmp/index"
+    digest[$part]="sha256:$(sha256sum "$tmp/index" | cut -d' ' -f1)"
+    test "${digest[$part]}" = "$(jq -er --arg key "$image:$VERSION" '.images[$key]' dist/public/release-manifest.json)"
+    for ref in "$VERSION" "sha-$GITHUB_SHA"; do
+        current=$(read_digest "$image:$ref")
+        [[ $current == absent || $current == "${digest[$part]}" ]] || { echo "Conflict at $image:$ref"; exit 1; }
+    done
+done
+# Include drafts in discovery. Match by tag and reject a reused title.
+title="Aproximity Flow $tag"
+gh api --paginate "repos/$repo/releases?per_page=100" --slurp | jq 'add // []' > "$tmp/releases"
+jq -e --arg t "$tag" --arg n "$title" 'all(.[]; .name!=$n or .tag_name==$t)' "$tmp/releases"
+pre=false
+if [[ $RELEASE_CHANNEL != stable ]]; then pre=true; fi
+if ! jq -e --arg t "$tag" 'any(.[]; .tag_name==$t)' "$tmp/releases" >/dev/null; then
+    gh release create "$tag" --verify-tag --draft --target "$GITHUB_SHA" --title "$title" \
+        --notes-file dist/public/release-notes.md --prerelease="$pre" --latest=false
+fi
+gh release view "$tag" --json isDraft,isPrerelease,targetCommitish,name,assets > "$tmp/release"
+jq -e --arg sha "$GITHUB_SHA" --arg n "$title" --argjson pre "$pre" \
+    '.targetCommitish==$sha and .name==$n and .isPrerelease==$pre' "$tmp/release"
+draft=$(jq -r .isDraft "$tmp/release")
+mkdir "$tmp/check"
+for path in dist/public/*; do
+    file=${path##*/}
+    if ! jq -e --arg f "$file" 'any(.assets[]; .name==$f)' "$tmp/release" >/dev/null; then
+        test "$draft" = true
+        gh release upload "$tag" "$path"
+    fi
+done
+verify_assets() {
+    gh release download "$tag" --dir "$1"
+    diff -qr dist/public "$1"
+}
+verify_assets "$tmp/check"
+copy_index() {
+    local ref=$1 existing
+    existing=$(read_digest "$image:$ref")
+    if [[ $existing != "${digest[$part]}" ]]; then
+        [[ $existing == absent || $ref == latest ]]
+        skopeo copy --all --preserve-digests "oci-archive:dist/ci/$part.oci.tar" "docker://$image:$ref"
+        existing=$(read_digest "$image:$ref")
+        test "$existing" = "${digest[$part]}"
+    fi
+    echo "$image:$ref verified" >> "$GITHUB_STEP_SUMMARY"
+}
+for part in server runner; do
+    image=$prefix/$part
+    copy_index "$VERSION"
+    copy_index "sha-$GITHUB_SHA"
+done
+if [[ $draft == true ]]; then gh release edit "$tag" --draft=false --latest=false; fi
+verify_assets "$tmp/published"
+if [[ $pre == false ]]; then
+    # Compare against every stable tag, including tags created while this job waited.
+    gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' > "$tmp/tags"
+    newest=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$tmp/tags" | sort -V | tail -1)
+    if [[ $newest == "$tag" ]]; then
+        for part in server runner; do image=$prefix/$part; copy_index latest; done
+        gh release edit "$tag" --latest
+    fi
+fi

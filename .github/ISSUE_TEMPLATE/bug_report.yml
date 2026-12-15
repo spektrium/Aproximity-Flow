@@ -1,0 +1,47 @@
+name: Bug report
+description: Describe a reproducible failure
+body:
+- type: markdown
+  attributes:
+    value: Use SECURITY.md for vulnerabilities. Never post passwords, API tokens,
+      SSH keys, registry credentials, Terraform state or plans.
+- type: textarea
+  attributes:
+    label: Flow, server and runner versions
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Operating system, architecture and installation method
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Pipeline syntax version
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Steps to reproduce
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Expected behavior
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Actual behavior
+  validations:
+    required: true
+- type: textarea
+  attributes:
+    label: Sanitized logs
+  validations:
+    required: false
+- type: textarea
+  attributes:
+    label: Additional context
+  validations:
+    required: false
