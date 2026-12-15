@@ -33,4 +33,4 @@
 - strict documentation build: MkDocs в среде не вызывался;
 - S3 TLS (`AFLOW_TEST_S3_ENDPOINT` пуст).
 
-GitHub Actions этого коммита на момент отчёта ещё не существуют: ветка не была отправлена до записи файла. Ссылка появится в PR после push.
+Реализация причин очереди: `d0ba4c58f1ba89a17c8b08913e395f6544463263`. GitHub Actions ветки `fix/runtime-integrity-0.3.2` стартуют после push.
