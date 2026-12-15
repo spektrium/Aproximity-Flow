@@ -12,7 +12,7 @@ import StatusIcon from './StatusIcon.vue'
 
 const props = defineProps<{ stages: string[]; jobs: JobRun[]; selected: string; writable: boolean; pending: boolean; now: number; storageKey?: string }>()
 const emit = defineEmits<{ select: [id: string]; play: [id: string]; retry: [id: string]; playGroup: [payload: { name: string; ids: string[] }] }>()
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const marker = useId()
 const graph = ref<HTMLElement>()
 const { expanded, fallback, toggle } = useFullscreen(graph)
@@ -141,7 +141,10 @@ function duration(job: JobRun) {
 }
 function stateLabel(job: JobRun) {
   if (job.status === 'manual' && job.optional) return t('compiler.optionalManual')
-  return t(`engine.state.${job.status}`)
+  const state = t(`engine.state.${job.status}`)
+  if (!job.queue_reason || !['queued', 'pending', 'waiting_lock'].includes(job.status)) return state
+  const key = `runners.waiting.${job.queue_reason}`
+  return te(key) ? `${state} · ${t(key)}` : state
 }
 function tone(jobs: JobRun[]) {
   return aggregate(jobs).tone

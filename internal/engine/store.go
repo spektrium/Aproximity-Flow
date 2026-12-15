@@ -2461,13 +2461,19 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 		return Run{}, err
 	}
 	var reasons map[uuid.UUID]string
+	var locks map[uuid.UUID]string
 	for _, job := range jobs {
-		if job.Status == "queued" {
+		if job.Status == "queued" && reasons == nil {
 			reasons, err = s.queueReasons(ctx, q, runID)
 			if err != nil {
 				return Run{}, err
 			}
-			break
+		}
+		if job.Status == "waiting_lock" && locks == nil {
+			locks, err = s.lockWaitReasons(ctx, q, runID)
+			if err != nil {
+				return Run{}, err
+			}
 		}
 	}
 	presentation, err := jobPresentation(ctx, q, runID)
@@ -2479,8 +2485,18 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 	for _, job := range jobs {
 		index[job.ID] = len(run.Jobs)
 		reason := reasons[job.ID]
-		if job.Status == "pending" {
+		switch job.Status {
+		case "pending":
 			reason = "dependencies"
+		case "manual":
+			reason = "manual_action"
+		case "awaiting_approval":
+			reason = "approval"
+		case "waiting_lock":
+			reason = locks[job.ID]
+			if reason == "" {
+				reason = "resource_lock"
+			}
 		}
 		view := Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps, QueueReason: reason, PathReason: job.PathReason}
 		if meta, ok := presentation[job.Name]; ok {

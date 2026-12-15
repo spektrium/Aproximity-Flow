@@ -42,10 +42,14 @@ func (s *Store) GetRunnerMetrics(ctx context.Context, actor, org uuid.UUID) (Run
 }
 
 // queueReasons mirrors the scheduler's scope, tag, trust, and capacity checks for queued jobs.
+// It reports a category, never a runner name, endpoint, or another project's work.
+// An unsupported runner protocol is rejected at enrollment and does not become a queued row.
+// Module, service, private-data, and secret capability failures stay runner_capability_required.
 func (s *Store) queueReasons(ctx context.Context, q queryer, runID uuid.UUID) (map[uuid.UUID]string, error) {
 	now := s.now()
 	rows, err := q.Query(ctx, `SELECT j.id,
 		CASE WHEN count(r.id) = 0 THEN 'no_matching_runner'
+			WHEN NOT coalesce(bool_or(r.tags_match),false) THEN 'runner_tags_mismatch'
 			WHEN j.protected AND NOT bool_or(r.protected) AND NOT bool_or(r.is_eligible) THEN 'protected_runner_required'
 			WHEN NOT coalesce(bool_or(r.is_eligible),false) THEN 'no_matching_runner'
 			WHEN NOT coalesce(bool_or(r.is_matching),false) THEN 'runner_capability_required'
@@ -58,6 +62,10 @@ func (s *Store) queueReasons(ctx context.Context, q queryer, runID uuid.UUID) (m
 	FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id JOIN projects project ON project.id = pr.project_id
 	LEFT JOIN LATERAL (
 		SELECT worker.id, worker.protected, worker.status, eligible.match AS is_eligible,
+			(NOT EXISTS (
+				SELECT 1 FROM jsonb_array_elements_text(j.tags) AS tag(value)
+				WHERE tag.value <> '`+dockerSocketTag+`' AND tag.value <> ALL (ARRAY(SELECT jsonb_array_elements_text(worker.tags)))
+			)) AS tags_match,
 			(eligible.match `+runnerModuleMatch("worker.module_abi")+
 		runnerServiceMatch("j", "worker.service_abi")+runnerCredentialMatch("j", "worker.module_abi", "(worker.module_abi >= 2)", "false")+`) AS is_matching,
 			(worker.status IN ('online','paused') AND (worker.protocol_floor = 1 OR (worker.session_id IS NOT NULL AND worker.last_heartbeat > $3))) AS is_online,
@@ -70,6 +78,45 @@ func (s *Store) queueReasons(ctx context.Context, q queryer, runID uuid.UUID) (m
 		) eligible
 		WHERE worker.organization_id = project.organization_id AND worker.status <> 'revoked' AND worker.archived_at IS NULL
 	) r ON true WHERE j.pipeline_id = $1 AND j.status = 'queued' GROUP BY j.id, j.protected`, runID, now, now.Add(-s.heartbeatFor()))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var reason string
+		if err := rows.Scan(&id, &reason); err != nil {
+			return nil, err
+		}
+		out[id] = reason
+	}
+	return out, rows.Err()
+}
+
+// lockWaitReasons names the lock that is keeping a waiting_lock job from the queue.
+// The holder and other projects are not included. An unknown outcome stays ahead of a held key
+// so an operator does not treat that job as safe to run again.
+func (s *Store) lockWaitReasons(ctx context.Context, q queryer, runID uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := q.Query(ctx, `SELECT j.id,
+		CASE
+			WHEN g.reason = 'lock_unknown' THEN 'lock_unknown'
+			WHEN coalesce(bool_or(l.lock_key LIKE 'group:%'), false) AND NOT coalesce(bool_or(l.lock_key LIKE 'env:%'), false) THEN 'concurrency_lock'
+			WHEN coalesce(bool_or(l.lock_key LIKE 'env:%'), false) AND NOT coalesce(bool_or(l.lock_key LIKE 'group:%'), false) THEN 'environment_lock'
+			ELSE 'resource_lock'
+		END
+	FROM job_runs j
+	JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+	JOIN job_gates g ON g.job_id = j.id
+	LEFT JOIN resource_locks l ON l.project_id = pr.project_id
+		AND l.state IN ('held', 'unknown')
+		AND l.holder_job_id IS DISTINCT FROM j.id
+		AND (
+			(g.environment_id IS NOT NULL AND l.lock_key = 'env:' || g.environment_id::text)
+			OR (g.concurrency_key <> '' AND l.lock_key = 'group:' || pr.project_id::text || ':' || g.concurrency_key)
+		)
+	WHERE j.pipeline_id = $1 AND j.status = 'waiting_lock'
+	GROUP BY j.id, g.reason`, runID)
 	if err != nil {
 		return nil, err
 	}

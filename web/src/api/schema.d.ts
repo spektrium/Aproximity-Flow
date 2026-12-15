@@ -1716,6 +1716,7 @@ export interface components {
              * @enum {string}
              */
             play_blocked?: "forbidden" | "unavailable" | "superseded";
+            /** @description Server category for a job that is not running. Known values include dependencies, no_matching_runner, runner_tags_mismatch, runner_capability_required, protected_runner_required, runners_offline, runners_paused, runners_draining, executor_unavailable, runners_busy, manual_action, approval, concurrency_lock, environment_lock, resource_lock, and lock_unknown. The value names a category. It does not include runner names, endpoints, or other projects. */
             queue_reason?: string;
             /** @enum {string} */
             path_filter_reason?: "changes" | "path_filter_unavailable";
