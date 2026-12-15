@@ -15,6 +15,11 @@ import StatusBadge from './StatusBadge.vue'
 const props = defineProps<{ job: JobRun; projectId: string; writable: boolean; pending: boolean; now: number }>()
 const emit = defineEmits<{ play: [id: string]; retry: [id: string] }>()
 const { t, te, locale } = useI18n()
+const waitingLabel = computed(() => {
+  if (!props.job.queue_reason) return ''
+  const key = `runners.waiting.${props.job.queue_reason}`
+  return te(key) ? t(key) : props.job.queue_reason
+})
 const tab = ref('logs')
 const attemptID = ref('')
 const attempt = computed(() => props.job.attempts.find(item => item.id === attemptID.value) ?? props.job.attempts.at(-1))
@@ -80,6 +85,12 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
         </div>
         <StatusBadge :status="attempt?.status ?? job.status" />
       </div>
+      <p
+        v-if="waitingLabel"
+        class="caption"
+      >
+        {{ t('runners.waitingReason') }}: {{ waitingLabel }}
+      </p>
       <span class="inspector-duration caption"><AppIcon
         name="clock"
         :size="13"

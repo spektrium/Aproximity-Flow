@@ -98,6 +98,16 @@ func TestShellAndTypedNulls(t *testing.T) {
 	}
 }
 
+func TestMissingDefinitionStaysEmpty(t *testing.T) {
+	shell := Context{PipelineID: uuid.Nil.String(), ProjectID: uuid.Nil.String(), RunID: uuid.Nil.String()}.Shell()
+	if shell["AFLOW_PIPELINE_ID"] != "" || shell["AFLOW_PROJECT_ID"] != "" || shell["AFLOW_RUN_ID"] != "" {
+		t.Fatalf("nil identifiers leaked: %#v", shell)
+	}
+	if shell["AFLOW_RUN_URL"] != "" || shell["AFLOW_SERVER_URL"] != "" {
+		t.Fatalf("empty origin produced a URL: %#v", shell)
+	}
+}
+
 func TestUnknownProviderAndUnsafeRefStayEmpty(t *testing.T) {
 	ctx := Context{Ref: "refs/heads/../main", SHA: "0000000000000000000000000000000000000000", Provider: "gitlab", Trigger: "webhook"}
 	shell := ctx.Shell()

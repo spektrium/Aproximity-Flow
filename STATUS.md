@@ -1,5 +1,13 @@
 # Состояние
 
+## Диагностика очереди для 0.3.2-rc
+
+- Основа `6c2a169`. Новых миграций нет. Схема PostgreSQL 30, протокол раннера 2 и Module ABI 3 не менялись. Политика выдачи задач не менялась.
+- `queue_reason` различает отсутствие раннера, несовпадение меток, защищённый раннер, возможности ABI и секретов, offline, паузу, drain, Docker, занятый слот, зависимости, ручное действие, согласование, блокировку группы, блокировку окружения и неизвестный результат блокировки. Причина — категория сервера. Имя раннера и чужой проект в неё не входят.
+- Проверены гипотезы системного контекста из ADR 0027. Имя актора и публичный URL читаются при выдаче. Git SHA, ref и бит защиты остаются в колонках. Нулевой UUID определения наружу не попадает. Подмена `AFLOW_REF_PROTECTED` и `AFLOW_GIT_SHA` в steps задачи не меняет выдачу.
+- `go test ./...` и `go vet ./...` прошли. `go test -race` для engine, compiler, sysenv, deploy, executor, variables, git и cmd/runner прошёл. Сборки `cmd/server` и `cmd/runner` прошли. Интеграция PostgreSQL 16 по очереди, восстановлению, variables, deploy queue и новым причинам прошла. `TestProjectStorageBetweenPipelineRuns` остановился через 45 с, потому что Docker недоступен. Docker, soak, Playwright, OCI, Forgejo, Proxmox и JFrog в этой среде не запускались. Frontend: typecheck, ESLint, Vitest 32 и production build прошли.
+- Следующий шаг — ревью этого PR. Дистрибуция, обновление с v0.3.1, backup и acceptance kit остаются отдельным PR после принятия. [Протокол](artifacts/audit/release-candidate-0.3.2/runtime/TEST-RESULTS.md)
+
 Сервер требует схему PostgreSQL 30. Типизированная выдача credentials требует протокол раннера 2. Для задач с Managed State нужен Module ABI 2. Приватная передача файлов, подтверждённые планы и команды Project Storage требуют Module ABI 3. [Развёртывание](docs/deployment.md) · [Обновление](docs/upgrades/server.md)
 
 ## Системные CI-переменные

@@ -79,3 +79,22 @@ it('excludes restricted members and keeps disclosure across status refreshes', a
   await wrapper.setProps({ writable: false })
   expect(wrapper.findAll('.graph-play')).toHaveLength(0)
 })
+
+it('shows the server queue reason beside a waiting job', () => {
+  sessionStorage.clear()
+  const waiting = job('build-1', 'queued')
+  waiting.stage = 'build'
+  waiting.group = ''
+  waiting.logical_name = ''
+  waiting.display_name = ''
+  waiting.matrix = {}
+  waiting.manual = false
+  waiting.optional = false
+  waiting.queue_reason = 'runner_tags_mismatch'
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: [waiting], selected: '', writable: false, pending: false, now: 0 },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  expect(wrapper.text()).toContain('Queued · A runner with the required tags')
+  expect(wrapper.text()).not.toContain('slot')
+})
