@@ -63,7 +63,8 @@ describe('identity screens', () => {
 
   it('keeps git out of first run', async () => {
     const wrapper = await mountPage(SetupView)
-    expect(wrapper.text()).toContain('Git is not part of setup')
+    expect(wrapper.text()).not.toContain('Git')
+    expect(wrapper.get('#confirmation').attributes('autocomplete')).toBe('new-password')
     expect(wrapper.find('input[name="repository"]').exists()).toBe(false)
     expect(wrapper.find('input[name="git"]').exists()).toBe(false)
     wrapper.unmount()

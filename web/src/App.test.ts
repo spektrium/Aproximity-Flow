@@ -17,6 +17,8 @@ function json(status: number, body: unknown, requestID = 'req-test') {
 function healthy() {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
+    if (url.endsWith('/csrf')) return json(200, { token: 'test' })
+    if (url.endsWith('/auth/me')) return json(200, { user: { id: '1', username: 'test', platform_role: 'admin' } })
     if (url.includes('/api/v1/features')) {
       return json(200, {
         items: [
@@ -41,7 +43,7 @@ function healthy() {
   })
 }
 
-async function mountApp(path = '/') {
+async function mountApp(path = '/system') {
   localStorage.clear()
   const router = createAppRouter(createMemoryHistory())
   await router.push(path)
@@ -79,7 +81,7 @@ describe('system status', () => {
       release = resolve
     })
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      await gate
+      if (!String(input).startsWith('/api/v1/')) await gate
       return healthy()(input)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -87,7 +89,7 @@ describe('system status', () => {
     const button = wrapper.get('button.button')
     expect(button.attributes('disabled')).toBeDefined()
     await button.trigger('click')
-    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/readyz')).toHaveLength(1)
     release?.()
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('System status')
@@ -96,13 +98,13 @@ describe('system status', () => {
   })
 
   it('switches theme and language from the header', async () => {
-    vi.stubGlobal('fetch', healthy())
-    const wrapper = await mountApp()
+    vi.stubGlobal('fetch', async (url: string) => url.endsWith('/auth/me') ? json(401, {}) : healthy()(url))
+    const wrapper = await mountApp('/login')
     await wrapper.get('[aria-label="Theme"] button:nth-child(2)').trigger('click')
     expect(document.documentElement.dataset.theme).toBe('dark')
     await wrapper.get('[aria-label="Language"] button:last-child').trigger('click')
     expect(document.documentElement.lang).toBe('ru')
-    expect(wrapper.get('h1').text()).toBe('Состояние системы')
+    expect(wrapper.get('h1').text()).toBe('Вход в Aproximity Flow')
     wrapper.unmount()
     vi.unstubAllGlobals()
   })
@@ -115,7 +117,7 @@ describe('system status', () => {
     expect(wrapper.find('button.button').exists()).toBe(false)
     await wrapper.get('a.back').trigger('click')
     await flushPromises()
-    expect(wrapper.get('h1').text()).toBe('System status')
+    expect(wrapper.get('h1').text()).toBe('Dashboard')
     wrapper.unmount()
     vi.unstubAllGlobals()
   })

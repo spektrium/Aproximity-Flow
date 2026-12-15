@@ -19,5 +19,22 @@ export function useIdentityText() {
 }
 
 export function safeNext(value: unknown) {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/login') ? value : '/'
+  if (typeof value !== 'string' || !value.startsWith('/')) return '/'
+  try {
+    const path = decodeURIComponent(value.split(/[?#]/)[0])
+    if (/^\/\/|\\|[%\p{Cc}]|(?:^|\/)\.{1,2}(?:\/|$)/u.test(path)) return '/'
+    if (/^\/(login|setup)(?:\/|$)/i.test(path)) return '/'
+    return value
+  } catch {
+    return '/'
+  }
+}
+
+export function authError(reason: unknown) {
+  const status = typeof reason === 'object' && reason && 'status' in reason ? reason.status : 0
+  if (!status) return 'network'
+  if (status === 401) return 'invalid_credentials'
+  if (status === 429) return 'rate_limited'
+  if (status === 403) return 'csrf'
+  return 'service'
 }

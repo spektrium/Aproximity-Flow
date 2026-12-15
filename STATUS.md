@@ -1,5 +1,11 @@
 # Состояние
 
+## Вход и первый запуск
+
+- От `847a81c`. Выделен AuthLayout для /login и /setup. Диагностика /system доступна после входа. Добавлены безопасный возврат, уведомление об истечении сессии и обработка смены CSRF-cookie между вкладками.
+- Локально прошли Go test и vet, интеграционный TestIdentityBootstrapSessionAndScope на PostgreSQL 18, typecheck, ESLint, 45 тестов Vitest, production build и 7 сценариев Playwright (identity, status, preview). Через локальный HTTPS-прокси проверены Secure/HttpOnly/SameSite=Lax, перезапуск сервера и выход. Скриншоты в `artifacts/ui/authentication/`.
+- Нет миграций и изменений API. Риск при обрыве связи между bootstrap и logout — выданная сервером сессия может остаться активной. Для дальнейшей работы над SMTP и Advanced ACL нужны отдельные решения о восстановлении доступа, приглашениях и правах.
+
 ## Кандидат 0.3.2-rc.1
 
 - Ветка от `70a6562`. Новых миграций нет. Схема 30, протокол раннера 2 и Module ABI 3 не повышались.

@@ -25,8 +25,9 @@ export default defineConfig({
     },
     {
       name: 'status',
+      dependencies: ['identity'],
       testMatch: /status\.spec\.ts/,
-      use: { ...chromium, baseURL: statusURL },
+      use: { ...chromium, baseURL: statusURL, storageState: authState },
     },
     {
       name: 'identity',
