@@ -3,6 +3,7 @@
 *.key
 node_modules/
 dist/
+acceptance/0.3.2-rc.1/archives/
 dist-preview/
 bin/
 coverage/

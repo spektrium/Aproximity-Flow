@@ -76,7 +76,7 @@ func Build(in Input) (distribution.Manifest, error) {
 		manifest.Requirements = []string{"Docker is required to execute jobs", "PostgreSQL is required by the server"}
 	}
 	if in.ModuleABI {
-		manifest.Requirements = append(manifest.Requirements, "Module ABI: 1")
+		manifest.Requirements = append(manifest.Requirements, "Module ABI: 1-3")
 	}
 	if len(in.ImagePlatforms) > 0 {
 		manifest.Requirements = append(manifest.Requirements, "OCI platforms: "+strings.Join(in.ImagePlatforms, ", "))

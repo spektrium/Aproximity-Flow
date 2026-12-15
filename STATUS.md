@@ -1,5 +1,13 @@
 # Состояние
 
+## Кандидат 0.3.2-rc.1
+
+- Ветка от `70a6562`. Новых миграций нет. Схема 30, протокол раннера 2 и Module ABI 3 не повышались.
+- `TestUpgradeFromV031TagKeepsHistory` и `TestStorageUpgradeFromSchema23KeepsLegacyCache` прошли на PostgreSQL 16. Файлы `00001`–`00023` совпадают с тегом `v0.3.1`. Непустой `system_context` блокирует понижение схемы 30. `pg_dump` / `pg_restore` сохранили пользователя, SHA, ref, контекст и журнал. Чужой ключ не расшифровал ciphertext.
+- Комплект приёмки — `acceptance/0.3.2-rc.1/`. Пайплайны не копировались. ZIP собирает `scripts/pack.sh`. Proxmox, Forgejo, JFrog, OCI и systemd в этой среде не проверялись.
+- Манифест перечисляет `Module ABI: 1-3`. Сборка пакетов и контрольные суммы — `artifacts/audit/release-candidate-0.3.2/distribution/BUILD.md`.
+- Следующий шаг владельца — изолированный стенд по `acceptance/0.3.2-rc.1/ACCEPTANCE.md`. Тег и публикация релиза не создаются.
+
 ## Диагностика очереди для 0.3.2-rc
 
 - Основа `6c2a169`. Новых миграций нет. Схема PostgreSQL 30, протокол раннера 2 и Module ABI 3 не менялись. Политика выдачи задач не менялась.

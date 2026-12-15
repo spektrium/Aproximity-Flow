@@ -33,7 +33,7 @@ git push release refs/tags/v0.3.1
 3. Publisher проверяет OCI, готовит Compose bundles, подписывает манифест Ed25519, сверяет подписанные файлы и SHA256SUMS. Сначала проверяются все immutable paths на отсутствие или совпадение. Затем файлы загружаются и считываются обратно с проверкой байтов, OCI manifests сверяются по digest, APT индекс проверяется по версии, архитектуре и SHA256.
 4. Обновляются OCI channel tags, после них — подписанный указатель Generic `<channel>/manifest.json`. Указатель Generic определяет текущее состояние канала для Flow. Все versioned URLs продолжают работать независимо от указателя.
 
-Хеш commit, номер версии и digest обоих образов печатаются в конце. Манифест содержит протокол 1–2, Module ABI 1, платформы OCI, URL, размеры и SHA256 подписанных файлов. Файлы `SHA256SUMS` и `manifest.json` лежат рядом, контрольные суммы артефактов подписаны внутри манифеста.
+Хеш commit, номер версии и digest обоих образов печатаются в конце. Манифест содержит протокол 1–2, требование Module ABI 1–3, платформы OCI, URL, размеры и SHA256 подписанных файлов. Флаг сборки `--module-abi 1` по-прежнему только включает это требование: единица здесь не номер ABI. Сервер объявляет раннеру `module_abi_max` 3. Файлы `SHA256SUMS` и `manifest.json` лежат рядом, контрольные суммы артефактов подписаны внутри манифеста.
 
 ## Воспроизводимая приёмка на тестовой инфраструктуре
 
@@ -63,3 +63,18 @@ sh tests/ci/publish-acceptance.sh /path/to/dist
 Артефакты можно сверить локально из скачанного полного каталога версии командой `sha256sum -c SHA256SUMS` и `go run ./cmd/release verify --manifest <path> --key <trusted-pem> --root <download-dir> --version <version> --channel <channel>` из checkout. Проверяйте ключ независимо от источника скачивания через доверенный канал.
 
 При сбое не меняйте канал вручную. Сохраните точный workspace с `dist/ci` и `dist/release`, включая OCI archives, если нужен повтор с идентичными данными. Сборка фиксирует timestamp Git commit, но базовые теги и mirrors могут обновиться. Если точные байты недоступны и повторная сборка отличается, выберите новую testing-версию. Межрепозиторной транзакции нет, а изменение OCI aliases до ошибки Generic pointer может быть видимым. [Диагностика](troubleshooting.md).
+
+## Обязательные проверки GitHub
+
+Имена jobs в `.github/workflows/ci.yml` и `.github/workflows/docs.yml`: `ci / go`, `ci / web`, `ci / browser`, `ci / images`, `documentation / verify`. Workflow `release` запускается вручную и не заменяет эти проверки.
+
+Настройки репозитория этим текстом не меняются. Владелец включает их в ruleset ветки `main`:
+
+1. Откройте Settings → Rules → Rulesets → New branch ruleset.
+2. Enforcement: Active. Target: branch `main`.
+3. Restrict deletions. Block force pushes.
+4. Require a pull request before merging.
+5. Require status checks to pass. Добавьте пять имён выше именно так, как их показывает GitHub после хотя бы одного зелёного прогона. Не добавляйте workflow `release`.
+6. Сохраните ruleset. Проверка — pull request в `main` не мержится, пока все пять checks не зелёные, а `git push --force` в `main` отклоняется.
+
+`paths-ignore` у `ci` не запускает эти jobs, если diff состоит только из документации. Для такого PR обязательной остаётся `documentation / verify`. Не помечайте docs-only PR успешным по отсутствию четырёх CI jobs.
