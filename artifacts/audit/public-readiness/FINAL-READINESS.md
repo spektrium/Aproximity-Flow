@@ -1,15 +1,15 @@
 # Readiness decision
 
-Baseline `5362f311c727181c4c9f5f20beae8a11c2b3f5bb`. The final SHA is the commit that contains this section, recorded on PR #73 after push. No migration, runner protocol, Module ABI or product version change. Schema remains 30.
+Baseline `5362f311c727181c4c9f5f20beae8a11c2b3f5bb`. GitHub evidence below is commit `c0df3221ef621ee4c39739be506708bb243c4de1`, tested as merge `6f698a8be4ab22e7441e98a1fc6265cd8942bf0e`. No migration, runner protocol, Module ABI or product version change. Schema remains 30.
 
 | Decision | Verdict | Reason |
 | --- | --- | --- |
-| PR merge readiness | GO after the new GitHub checks pass | Local tests that can run here passed. Docker-backed jobs run on the PR. Do not merge from this checklist |
+| PR merge readiness | GO | Required checks on `c0df3221ef621ee4c39739be506708bb243c4de1` passed: [ci](https://github.com/spektrium/Aproximity-Flow/actions/runs/49566101739), [documentation](https://github.com/spektrium/Aproximity-Flow/actions/runs/49566101746). Do not merge from this checklist |
 | Licensing readiness | NO-GO | AGPL-3.0-only is applied. Contributor rights, the Debian contact, logo, social preview and historical screenshots are still owner decisions |
 | Public repository exposure | NO-GO | No secret value was found in the scans that ran. Actions logs, artifacts, review threads and 18 commits not reported by gitleaks are not fully verified. Visibility stays a separate owner action |
-| Documentation build | GO | Strict local build, 0.3.1 archive, preview home and search exclusion |
-| Live GitHub Pages | NO-GO | The public site updates only from a later main deploy |
-| Release automation build-only | NO-GO until the PR rehearsal job is green | Local policy tests passed. The rehearsal on GitHub is the build-only evidence |
+| Documentation build | GO | `verify` passed on the same documentation run. Local strict build included the 0.3.1 archive |
+| Live GitHub Pages | NO-GO | `deploy` was skipped. Pages deploy only from a push to main |
+| Release automation build-only | GO | `rehearsal / build` passed. It built merge commit `6f698a8be4ab22e7441e98a1fc6265cd8942bf0e` as candidate `0.3.2-rc.1` and uploaded a five-day artifact. That version string is not a Git tag and the job did not publish |
 | Actual release publication | NO-GO | No tag or publish is authorized. Checksums are not signatures |
 | Public installation | NO-GO | GHCR images are not published. Compose points at those images |
 | Stable production readiness | NO-GO | The project is in active development. First public versions are for testing and evaluation |

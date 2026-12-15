@@ -11,10 +11,16 @@ tmp=$(mktemp -d)
 wrote=0
 cleanup() { rm -rf "$tmp"; }
 on_err() {
+    local message
     if [[ $wrote == 1 ]]; then
-        echo "::error::Partial publication possible. Inspect the draft, assets and both GHCR indexes. Retry the publish job with the original artifact."
+        message="Partial publication possible. Inspect the draft, assets and both GHCR indexes. Retry the publish job with the original artifact."
     else
-        echo "::error::Publication stopped before a release or image write."
+        message="Publication stopped before a release or image write."
+    fi
+    if [[ ${AFLOW_PUBLISH_ANNOTATE:-} == 1 ]]; then
+        echo "::error::$message"
+    else
+        echo "$message" >&2
     fi
 }
 trap cleanup EXIT

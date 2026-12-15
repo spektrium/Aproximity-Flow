@@ -28,9 +28,9 @@ Local Linux amd64. Go 1.27.5. Node from the workspace `npm`. Python 3.12 venv fo
 | Docs Chromium | `DOCS_BROWSER_URL=http://127.0.0.1:3050/Aproximity-Flow node scripts/docs/browser.mjs` | PASS | Navigation, Russian search, YAML copy, 390px width, dark theme. Preview label visible |
 | Sign-in source link | Chromium against a local development server | PASS | `/healthz` `source_url` and the sign-in link were `https://github.com/spektrium/Aproximity-Flow`. Light and dark |
 | Compose config | `docker compose config` | BLOCKED | `docker` is not installed |
-| Image build, smoke, Trivy | CI `images` job on `4d1a192` | FAIL | [images](https://github.com/spektrium/Aproximity-Flow/actions/runs/49563704825/job/152610056932). `.dockerignore` `*.md` hid `THIRD_PARTY_NOTICES.md`. The follow-up commit keeps that file in the build context |
-| Release rehearsal | `rehearsal / build` on `4d1a192` | FAIL | [rehearsal](https://github.com/spektrium/Aproximity-Flow/actions/runs/49563704892/job/152611503718). Same missing notices file in `scripts/ci/build.sh` |
-| Multiarch release dry-run | `rehearsal` job | NOT RUN | Runs on GitHub when release files change. Not a publication |
+| Image build, smoke, Trivy | CI `images` on `c0df322` | PASS | [images](https://github.com/spektrium/Aproximity-Flow/actions/runs/49566101739/job/152618633545). Earlier run on `4d1a192` failed because `.dockerignore` hid `THIRD_PARTY_NOTICES.md`. Trivy reported 0 findings for the runner image and binary; the job passed both image scans. QEMU is not native arm64 |
+| Release rehearsal | `rehearsal / build` on `c0df322` | PASS | [rehearsal](https://github.com/spektrium/Aproximity-Flow/actions/runs/49566101746/job/152620019594). Built merge `6f698a8be4ab22e7441e98a1fc6265cd8942bf0e` as candidate `0.3.2-rc.1`. Assets included LICENSE, notices, source archive, both DEBs, both CLI archives, compose files, env example, docs archive, manifest, notes, SBOM and third-party license texts. Five-day artifact only. The `4d1a192` rehearsal failed on the same missing notices file |
+| Multiarch release dry-run | same rehearsal job | PASS | Build-only. Not a publication and not a Git tag |
 | Attestations | | NOT APPLICABLE | Not implemented. SHA256 is not publisher authentication |
 
 ## Previous record

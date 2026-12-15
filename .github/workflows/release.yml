@@ -63,4 +63,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.validate.outputs.version }}
           RELEASE_CHANNEL: ${{ needs.validate.outputs.channel }}
+          AFLOW_PUBLISH_ANNOTATE: "1"
         run: bash scripts/github/publish.sh

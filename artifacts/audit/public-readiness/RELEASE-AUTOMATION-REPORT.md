@@ -6,7 +6,15 @@
 
 Official image names remain `ghcr.io/spektrium/aproximity-flow/server` and `ghcr.io/spektrium/aproximity-flow/runner`. Version tags and `sha-<full SHA>` tags are rejected when the remote digest differs. RC and beta do not move `latest`. Recovery steps are in [docs/operations/release-recovery.md](../../../docs/operations/release-recovery.md). GHCR and GitHub Releases are not one transaction. `SHA256SUMS` detects a changed file. It does not authenticate the publisher. Artifact attestations are not added in this change. The signed JFrog path is unchanged.
 
-`actionlint` 1.7.7 reported no workflow findings. Docker, Trivy, a multiarch build and a live GHCR rehearsal did not run here: the `docker` command is not installed. The PR's `rehearsal` job is the build-only check after this branch is pushed. A green rehearsal is not a publication.
+`actionlint` 1.7.7 reported no workflow findings. Docker is not installed in the local environment. GitHub Actions on `c0df3221ef621ee4c39739be506708bb243c4de1` is the build evidence.
+
+[CI run 49566101739](https://github.com/spektrium/Aproximity-Flow/actions/runs/49566101739): `go`, `web`, `browser`, `images` and `security` succeeded. The images job built the local images, ran smoke tests and Trivy. The runner scan reported 0 findings. QEMU smoke is not native arm64 acceptance.
+
+[Documentation run 49566101746](https://github.com/spektrium/Aproximity-Flow/actions/runs/49566101746): `verify` succeeded and `deploy` was skipped. `rehearsal / build` succeeded. It compiled merge commit `6f698a8be4ab22e7441e98a1fc6265cd8942bf0e` (merge of `c0df322` into `be77e86`) and labeled the candidate `0.3.2-rc.1`. That string is not a Git tag. The job checked LICENSE, `THIRD_PARTY_NOTICES.md`, the source archive, both runner DEBs, both CLI archives, compose files, `env.example`, the docs archive, the release manifest, release notes, the SBOM and `third-party-licenses.tar.gz`, then uploaded artifact `verified-release` with five-day retention. It did not call `publish.sh` and did not push to GHCR.
+
+The earlier runs on `4d1a192` failed in `images` and `rehearsal / build` because `.dockerignore` excluded `THIRD_PARTY_NOTICES.md`. That exclusion is removed.
+
+The security job on `c0df322` also recorded a workflow error annotation, "Partial publication possible", because the policy tests execute `publish.sh` and its error trap printed a workflow command. The job itself succeeded and did not publish. The publish workflow now sets `AFLOW_PUBLISH_ANNOTATE=1` so only that job emits the workflow command. Policy tests print the same sentence as ordinary text.
 
 ## Previous record
 

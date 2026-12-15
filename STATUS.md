@@ -5,7 +5,7 @@
 Основа `5362f311c727181c4c9f5f20beae8a11c2b3f5bb`. Схема 30, протокол раннера 2 и Module ABI не менялись. Новых миграций нет. Версия в CHANGELOG остаётся 0.3.2 в разработке.
 
 - В корне лежит неизменённый текст GNU AGPL v3. SPDX: `AGPL-3.0-only`. Сервер показывает ссылку на соответствующий исходный код. Изменённая сетевая сборка задаёт `AFLOW_SOURCE_URL`.
-- Первый прогон Actions на `4d1a192` собрал Go, web, browser, security и документацию. Сборка образов и репетиция релиза остановились: `.dockerignore` скрывал `THIRD_PARTY_NOTICES.md`. Следующий коммит оставляет этот файл и каталог лицензий в контексте сборки.
+- Actions на `c0df3221ef621ee4c39739be506708bb243c4de1`: `go`, `web`, `browser`, `images`, `security` и `verify` прошли. `rehearsal / build` собрал merge `6f698a8be4ab22e7441e98a1fc6265cd8942bf0e` как кандидат `0.3.2-rc.1` без публикации. `deploy` пропущен. Прогон `4d1a192` падал на скрытом `THIRD_PARTY_NOTICES.md`; это исправлено в `c0df322`.
 - `go test ./...`, `go vet ./...` и `go test -race ./...` прошли локально. Frontend: typecheck, lint, 47 тестов Vitest и production build прошли. `TestUpgradeFromV031TagKeepsHistory` прошёл на PostgreSQL 16.16. Строгая сборка документации прошла после архива 0.3.1. Gitleaks 8.30.0, govulncheck и npm audit без находок в доступной проверке. Docker в этой среде не установлен: образы, Trivy, Compose config, Playwright и полный интеграционный прогон не запускались.
 - Публичное открытие, публикация образов и заявление production readiness не делаются. [Итог](artifacts/audit/public-readiness/FINAL-READINESS.md) · [Чеклист владельца](artifacts/audit/public-readiness/OWNER-CHECKLIST.md)
 

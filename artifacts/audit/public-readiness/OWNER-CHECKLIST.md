@@ -2,7 +2,7 @@
 
 Do these steps yourself. This repository's settings were not changed by the readiness work. Required approvals stay at 0 while there is one maintainer. Do not turn on both a required reviewer and "prevent self-review" on the release environment. That combination would make a release impossible.
 
-The check names below are the job names reported by the Checks API on `5362f311c727181c4c9f5f20beae8a11c2b3f5bb`: `go`, `web`, `browser`, `images`, `security`, `verify`. After this PR's next push, confirm those same names on the new run before saving the ruleset. Do not require `rehearsal / build` or `deploy`. Those jobs are conditional.
+The check names below are the job names reported by the Checks API on `c0df3221ef621ee4c39739be506708bb243c4de1`: `go`, `web`, `browser`, `images`, `security`, `verify`. All six completed successfully. Do not require `rehearsal / build` or `deploy`. Those jobs are conditional. `deploy` stays skipped on a pull request.
 
 ## Before changing visibility
 
