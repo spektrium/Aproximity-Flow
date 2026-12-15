@@ -60,7 +60,7 @@ func TestDeploymentBundleIsCoveredBySignatureAndChecksums(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(m.Requirements, "Module ABI: 1") ||
+	if !slices.Contains(m.Requirements, "Module ABI: 1-3") ||
 		!slices.Contains(m.Requirements, "OCI platforms: linux/amd64") || m.Artifacts[0].Size != 14 {
 		t.Fatalf("unexpected metadata: %+v", m)
 	}
