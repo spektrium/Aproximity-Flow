@@ -3,7 +3,15 @@ Upstream-Name: aproximity-runner
 Source: https://github.com/spektrium/Aproximity-Flow
 
 Files: *
-Copyright: Aproximity Flow
-License: UNLICENSED
- The repository does not publish an SPDX license identifier.
- Set LICENSE when building a redistributable package.
+Copyright: The contributors to Aproximity Flow.
+ Individual copyright holders are not assigned in this package.
+ Git author metadata is not a copyright assignment.
+License: AGPL-3.0-only
+ The program is released under the GNU Affero General Public License,
+ version 3 only. The SPDX identifier is AGPL-3.0-only.
+ The complete license text is installed as
+ /usr/share/doc/aproximity-runner/LICENSE.
+ Third-party notices are installed as
+ /usr/share/doc/aproximity-runner/THIRD_PARTY_NOTICES.md.
+ Those notices keep the licenses of the included components.
+ .

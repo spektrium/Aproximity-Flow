@@ -3,7 +3,7 @@ VERSION ?= dev
 REVISION ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 CHANNEL ?= dev
 SOURCE ?= https://github.com/spektrium/Aproximity-Flow
-LICENSE ?= UNLICENSED
+LICENSE ?= AGPL-3.0-only
 TARGET_ARCH ?= amd64
 TARGET_PLATFORMS ?= linux/amd64
 REGISTRY ?=
@@ -20,7 +20,7 @@ GO ?= go
 NPM ?= npm
 
 CREATED ?=
-LDFLAGS := -s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=$(VERSION) -X aproximity.dev/flow/internal/platform/buildinfo.Revision=$(REVISION) -X aproximity.dev/flow/internal/platform/buildinfo.Channel=$(CHANNEL) $(if $(CREATED),-X aproximity.dev/flow/internal/platform/buildinfo.Created=$(CREATED),)
+LDFLAGS := -s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=$(VERSION) -X aproximity.dev/flow/internal/platform/buildinfo.Revision=$(REVISION) -X aproximity.dev/flow/internal/platform/buildinfo.Channel=$(CHANNEL) -X aproximity.dev/flow/internal/platform/buildinfo.Source=$(SOURCE) $(if $(CREATED),-X aproximity.dev/flow/internal/platform/buildinfo.Created=$(CREATED),)
 
 .PHONY: help test vet lint build build-server build-runner runner-help tidy binaries deb images release verify-release publish-deb publish-images publish-release publish clean web-install web-typecheck web-lint web-test web-build web-preview web-api check compose-up integration sbom keys
 

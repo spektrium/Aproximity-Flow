@@ -2352,6 +2352,10 @@ components:
           type: string
         channel:
           type: string
+        source_url:
+          type: string
+          format: uri
+          description: HTTPS URL of the corresponding source for this running version.
         time:
           type: string
           format: date-time

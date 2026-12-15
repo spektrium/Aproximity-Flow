@@ -1,17 +1,40 @@
 #!/usr/bin/env bash
 # Resume with the original workflow artifact. Refuse to replace any differing bytes.
+# GHCR and GitHub Releases are not one transaction. A failure after the first
+# write can leave a draft release, some assets, or one image. Retry this job
+# with the original artifact; do not rebuild a different commit under the same tag.
 set -euo pipefail
 tag=v$VERSION
-repo=$GITHUB_REPOSITORY
+repo=${GITHUB_REPOSITORY:-}
 prefix=ghcr.io/spektrium/aproximity-flow
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-trap 'echo "::error::Partial publication possible. Inspect draft, assets and both GHCR indexes. Retry the publish job with the original artifact." ' ERR
+wrote=0
+cleanup() { rm -rf "$tmp"; }
+on_err() {
+    if [[ $wrote == 1 ]]; then
+        echo "::error::Partial publication possible. Inspect the draft, assets and both GHCR indexes. Retry the publish job with the original artifact."
+    else
+        echo "::error::Publication stopped before a release or image write."
+    fi
+}
+trap cleanup EXIT
+trap on_err ERR
+if [[ $repo != spektrium/Aproximity-Flow ]]; then
+    echo "Refusing to publish outside spektrium/Aproximity-Flow" >&2
+    exit 1
+fi
+if [[ ${GITHUB_EVENT_NAME:-} != push || ${GITHUB_REF_TYPE:-} != tag ]]; then
+    echo "Refusing to publish from event ${GITHUB_EVENT_NAME:-unset} ref type ${GITHUB_REF_TYPE:-unset}" >&2
+    exit 1
+fi
 sh scripts/github/version.sh "$tag"
 (cd dist/public && sha256sum --strict -c SHA256SUMS)
 jq -e --arg sha "$GITHUB_SHA" --arg v "$VERSION" --arg c "$RELEASE_CHANNEL" \
-    '.commit==$sha and .version==$v and .channel==$c' dist/public/release-manifest.json
-test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+    '.commit==$sha and .version==$v and .channel==$c and .server==$v and .runner==$v' dist/public/release-manifest.json
+assert_tag() {
+    test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+}
+assert_tag
 echo "$GH_TOKEN" | skopeo login --authfile "$tmp/auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
 export REGISTRY_AUTH_FILE="$tmp/auth"
 
@@ -38,11 +61,14 @@ for part in server runner; do
 done
 # Include drafts in discovery. Match by tag and reject a reused title.
 title="Aproximity Flow $tag"
+assert_tag
 gh api --paginate "repos/$repo/releases?per_page=100" --slurp | jq 'add // []' > "$tmp/releases"
 jq -e --arg t "$tag" --arg n "$title" 'all(.[]; .name!=$n or .tag_name==$t)' "$tmp/releases"
 pre=false
 if [[ $RELEASE_CHANNEL != stable ]]; then pre=true; fi
 if ! jq -e --arg t "$tag" 'any(.[]; .tag_name==$t)' "$tmp/releases" >/dev/null; then
+    assert_tag
+    wrote=1
     gh release create "$tag" --verify-tag --draft --target "$GITHUB_SHA" --title "$title" \
         --notes-file dist/public/release-notes.md --prerelease="$pre" --latest=false
 fi
@@ -55,6 +81,8 @@ for path in dist/public/*; do
     file=${path##*/}
     if ! jq -e --arg f "$file" 'any(.assets[]; .name==$f)' "$tmp/release" >/dev/null; then
         test "$draft" = true
+        assert_tag
+        wrote=1
         gh release upload "$tag" "$path"
     fi
 done
@@ -68,6 +96,8 @@ copy_index() {
     existing=$(read_digest "$image:$ref")
     if [[ $existing != "${digest[$part]}" ]]; then
         [[ $existing == absent || $ref == latest ]]
+        assert_tag
+        wrote=1
         skopeo copy --all --preserve-digests "oci-archive:dist/ci/$part.oci.tar" "docker://$image:$ref"
         existing=$(read_digest "$image:$ref")
         test "$existing" = "${digest[$part]}"
@@ -79,14 +109,21 @@ for part in server runner; do
     copy_index "$VERSION"
     copy_index "sha-$GITHUB_SHA"
 done
-if [[ $draft == true ]]; then gh release edit "$tag" --draft=false --latest=false; fi
+if [[ $draft == true ]]; then
+    assert_tag
+    wrote=1
+    gh release edit "$tag" --draft=false --latest=false
+fi
 verify_assets "$tmp/published"
 if [[ $pre == false ]]; then
     # Compare against every stable tag, including tags created while this job waited.
+    # A newer tag that is not yet published still blocks promotion of this older release.
+    assert_tag
     gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' > "$tmp/tags"
     newest=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$tmp/tags" | sort -V | tail -1)
     if [[ $newest == "$tag" ]]; then
         for part in server runner; do image=$prefix/$part; copy_index latest; done
+        wrote=1
         gh release edit "$tag" --latest
     fi
 fi

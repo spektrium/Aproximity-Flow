@@ -22,6 +22,7 @@ func SPDX(name, version, revision string, modules []Module, npm []Module) ([]byt
 		VersionInfo      string `json:"versionInfo,omitempty"`
 		DownloadLocation string `json:"downloadLocation"`
 		FilesAnalyzed    bool   `json:"filesAnalyzed"`
+		LicenseDeclared  string `json:"licenseDeclared,omitempty"`
 	}
 	type rel struct {
 		Element string `json:"spdxElementId"`
@@ -30,7 +31,7 @@ func SPDX(name, version, revision string, modules []Module, npm []Module) ([]byt
 	}
 	packages := []pkg{{
 		SPDXID: "SPDXRef-Package-flow", Name: name, VersionInfo: version,
-		DownloadLocation: "NOASSERTION", FilesAnalyzed: false,
+		DownloadLocation: "NOASSERTION", FilesAnalyzed: false, LicenseDeclared: "AGPL-3.0-only",
 	}}
 	relations := []rel{{Element: "SPDXRef-DOCUMENT", Type: "DESCRIBES", Related: "SPDXRef-Package-flow"}}
 	add := func(prefix string, items []Module) {

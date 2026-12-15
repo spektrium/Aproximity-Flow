@@ -1,5 +1,17 @@
 # Release automation
 
+## Current result
+
+`bash scripts/github/test.sh` passed, including `scripts/github/policy_test.sh`. The policy script uses temporary Git repositories and stand-in `gh` and `skopeo` commands. Negative cases fail before a logged write, except the cases that are defined as a partial publication: a runner copy failure after the server copy, and a draft that cannot be published. Those two log the write that already happened and do not move `latest`. Same-digest republish does not copy images again. A different digest is refused. An older stable tag does not move `latest` when a newer stable tag exists. Fork, pull request, branch push and `workflow_dispatch` are refused before any write. Lightweight and annotated tags both peel to the commit, which matches `github.sha` on a tag push.
+
+Official image names remain `ghcr.io/spektrium/aproximity-flow/server` and `ghcr.io/spektrium/aproximity-flow/runner`. Version tags and `sha-<full SHA>` tags are rejected when the remote digest differs. RC and beta do not move `latest`. Recovery steps are in [docs/operations/release-recovery.md](../../../docs/operations/release-recovery.md). GHCR and GitHub Releases are not one transaction. `SHA256SUMS` detects a changed file. It does not authenticate the publisher. Artifact attestations are not added in this change. The signed JFrog path is unchanged.
+
+`actionlint` 1.7.7 reported no workflow findings. Docker, Trivy, a multiarch build and a live GHCR rehearsal did not run here: the `docker` command is not installed. The PR's `rehearsal` job is the build-only check after this branch is pushed. A green rehearsal is not a publication.
+
+## Previous record
+
+
+
 | Event | Checks | Output |
 | --- | --- | --- |
 | PR including forks | ci and documentation | Read-only checks and five-day artifacts. Changes to release tooling also run package.yml with a non-publishing candidate version |

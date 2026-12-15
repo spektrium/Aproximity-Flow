@@ -16,15 +16,18 @@ ARG VERSION=dev
 ARG REVISION=unknown
 ARG CHANNEL=dev
 ARG CREATED=
+ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
+ARG VITE_AFLOW_SOURCE_URL
 ARG TARGETARCH
-RUN CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED}" -o /out/aproximity-runner ./cmd/runner
+RUN : "${VITE_AFLOW_SOURCE_URL:-}" \
+ && CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED} -X aproximity.dev/flow/internal/platform/buildinfo.Source=${SOURCE}" -o /out/aproximity-runner ./cmd/runner
 
 FROM alpine:3.22
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG CREATED=
 ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
-ARG LICENSE=UNLICENSED
+ARG LICENSE=AGPL-3.0-only
 LABEL org.opencontainers.image.title="Aproximity Flow Runner" \
       org.opencontainers.image.description="Docker job executor for Aproximity Flow" \
       org.opencontainers.image.version="${VERSION}" \
@@ -38,5 +41,8 @@ RUN --mount=type=secret,id=build-ca \
     apk add --no-cache ca-certificates docker-cli \
  && addgroup -g 65532 -S runner \
  && adduser -S -D -H -u 65532 -G runner runner
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/aproximity-flow/
+RUN printf 'source: %s\nrevision: %s\nlicense: %s\n' "$SOURCE" "$REVISION" "$LICENSE" > /usr/share/doc/aproximity-flow/source.txt \
+ && chmod 0644 /usr/share/doc/aproximity-flow/*
 COPY --from=build /out/aproximity-runner /usr/local/bin/aproximity-runner
 ENTRYPOINT ["aproximity-runner"]

@@ -22,6 +22,9 @@ changes = re.sub(r'\]\((docs/[^)]+)\)', rf']({base}/\1)', changes)
 schema = max(int(p.name.split("_")[0]) for p in Path("migrations").glob("[0-9]*.sql"))
 (out / "release-notes.md").write_text(f"""Aproximity Flow {version} · {env['RELEASE_CHANNEL']} · self-hosted CI/CD under active development.
 
+License: AGPL-3.0-only. The corresponding source of this release is `aproximity-flow-{version}-source.tar.gz` in these assets and {base}.
+Checksums detect corruption. They do not authenticate the publisher. GHCR and GitHub Releases are updated separately and can diverge if publication stops halfway.
+
 ## Changes
 {changes}
 ## Installation and compatibility

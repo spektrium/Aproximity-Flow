@@ -1,5 +1,39 @@
 # Test matrix
 
+## Current result
+
+Local Linux amd64. Go 1.27.5. Node from the workspace `npm`. Python 3.12 venv for MkDocs 1.6.1. PostgreSQL 16.16 for the one upgrade test. Docker is not installed. The commit under test is the one that contains this section. Earlier rows below stay as the previous record and are not evidence for this tree.
+
+| Check | Command or workflow | Result | Limits |
+| --- | --- | --- | --- |
+| Go tests | `go test ./...` | PASS | Cached packages included. No integration tag |
+| Go vet | `go vet ./...` | PASS | |
+| Go race | `go test -race ./...` | PASS | All packages, not only engine and agent |
+| Go fmt | `gofmt -l` on tracked Go files | PASS | |
+| Frontend typecheck, lint, unit, build | `npm run typecheck`, `lint`, `test`, `build` | PASS | Vitest 47 tests, 13 files |
+| OpenAPI types | `npm run generate:api` | PASS | Diff is the optional `source_url` field |
+| Pipeline examples | `sh scripts/ci/validate-config.sh source` | PASS | Examples and acceptance YAML |
+| Docs unit tests | `python3 -m unittest discover -s scripts/docs -p 'test_*.py'` | PASS | Includes stable-pointer cases |
+| Docs strict build | `sh scripts/docs/check.sh` after backfill of 0.3.1 | PASS | 95 HTML pages, search index without internal docs |
+| License metadata | `sh scripts/licenses/check.sh` | PASS | Hash of LICENSE and module names in notices |
+| Release policy | `bash scripts/github/test.sh` | PASS | Temporary repos and fake gh/skopeo. No registry |
+| actionlint | actionlint 1.7.7 | PASS | |
+| gitleaks | 8.30.0 `git --redact --log-opts=--all` | PASS | 158 commits reported, 176 reachable. See exposure report |
+| govulncheck | `GOTOOLCHAIN=go1.27.5 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...` | PASS | No vulnerabilities found |
+| npm audit | `npm audit --audit-level=high` in `web/` | PASS | 0 vulnerabilities at that threshold |
+| Upgrade and restore | `TestUpgradeFromV031TagKeepsHistory` | PASS | PostgreSQL 16.16, not 18.7 |
+| Markdown lint | markdownlint-cli2 0.18.1 on the edited community pages | PASS | Not the full published tree |
+| Integration suite | `go test -tags=integration ./tests/integration` | NOT RUN | Needs Docker images and the CI database service. One test ran |
+| Playwright app | `npx playwright test` | NOT RUN | Needs PostgreSQL in the app harness and Docker for several flows |
+| Docs Chromium | `DOCS_BROWSER_URL=http://127.0.0.1:3050/Aproximity-Flow node scripts/docs/browser.mjs` | PASS | Navigation, Russian search, YAML copy, 390px width, dark theme. Preview label visible |
+| Sign-in source link | Chromium against a local development server | PASS | `/healthz` `source_url` and the sign-in link were `https://github.com/spektrium/Aproximity-Flow`. Light and dark |
+| Compose config | `docker compose config` | BLOCKED | `docker` is not installed |
+| Image build, smoke, Trivy | CI `images` job | NOT RUN | No local Docker. GitHub Actions runs this on the PR |
+| Multiarch release dry-run | `rehearsal` job | NOT RUN | Runs on GitHub when release files change. Not a publication |
+| Attestations | | NOT APPLICABLE | Not implemented. SHA256 is not publisher authentication |
+
+## Previous record
+
 All local rows refer to be77e86b2d893a13cb2cff29842e80155646a59a plus the readiness changes in this PR. Linux amd64, Go 1.27.5, Node 24, Python 3.12, Docker rootless, PostgreSQL 18.7. GitHub results belong to the SHA shown on each linked run. Evidence links below point to the reviewed reports or reproducible workflow.
 
 | Component | Command or workflow | Result | Evidence and limits |

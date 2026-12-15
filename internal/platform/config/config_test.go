@@ -33,6 +33,26 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsSourceURL(t *testing.T) {
+	_, err := Load([]string{
+		"AFLOW_DATABASE_URL=postgres://flow:secret@db:5432/flow?sslmode=disable",
+		"AFLOW_SOURCE_URL=http://example.com/source",
+	})
+	if err == nil || !strings.Contains(err.Error(), "AFLOW_SOURCE_URL") {
+		t.Fatalf("got %v", err)
+	}
+	cfg, err := Load([]string{
+		"AFLOW_DATABASE_URL=postgres://flow:secret@db:5432/flow?sslmode=disable",
+		"AFLOW_SOURCE_URL=https://github.com/example/flow/commit/0123456789abcdef0123456789abcdef01234567",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SourceURL != "https://github.com/example/flow/commit/0123456789abcdef0123456789abcdef01234567" {
+		t.Fatalf("source %s", cfg.SourceURL)
+	}
+}
+
 func TestLoadRejectsMissingDatabase(t *testing.T) {
 	_, err := Load(nil)
 	if err == nil || !strings.Contains(err.Error(), "AFLOW_DATABASE_URL") {

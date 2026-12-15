@@ -82,6 +82,7 @@ nav:
       - Частная сеть: administration/private-network.md
       - Безопасность: security.md
       - Поиск неисправностей: portal/troubleshooting.md
+      - Публикация выпуска: operations/release-recovery.md
       - Частые вопросы: portal/faq.md
   - Справочник:
       - Ключи YAML: reference/pipeline-keys.md
@@ -97,3 +98,4 @@ nav:
       - Развёртывание портала: portal/hosting.md
       - Версии и публикация: portal/publishing.md
       - Работа с документацией: portal/contributing.md
+      - Лицензия: portal/license.md

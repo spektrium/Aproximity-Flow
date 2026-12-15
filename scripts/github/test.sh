@@ -9,3 +9,4 @@ sh scripts/github/version.sh "v$v" | grep -Fx RELEASE_CHANNEL=stable
 sh scripts/github/version.sh "v$v-rc.1" | grep -Fx RELEASE_CHANNEL=testing
 sh scripts/github/version.sh "v$v-beta.1" | grep -Fx RELEASE_CHANNEL=beta
 for script in scripts/github/*.sh; do bash -n "$script"; done
+bash scripts/github/policy_test.sh

@@ -4,10 +4,12 @@
 
 [![CI](https://github.com/spektrium/Aproximity-Flow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/spektrium/Aproximity-Flow/actions/workflows/ci.yml)
 [![Documentation](https://github.com/spektrium/Aproximity-Flow/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/spektrium/Aproximity-Flow/actions/workflows/docs.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/spektrium/Aproximity-Flow?display_name=tag)](https://github.com/spektrium/Aproximity-Flow/releases)
 
 A self-hosted CI/CD platform for running builds and infrastructure changes on your own workers. Follow a job from its Git revision through the dependency graph, live logs and deployment approval.
 
-**Active development.** The latest tagged version is [v0.3.1](https://github.com/spektrium/Aproximity-Flow/tree/v0.3.1). This branch previews 0.3.2. Evaluate on isolated infrastructure before trusting it with deployments. Public GHCR packages and the new release bundles are pending verification.
+**Active development.** The latest tagged version is [v0.3.1](https://github.com/spektrium/Aproximity-Flow/tree/v0.3.1). This branch previews 0.3.2. Evaluate on isolated infrastructure. The first public versions are for testing and evaluation. Production readiness is not claimed. Public GHCR packages are not available until a release publishes them. The release badge shows a GitHub Release only after one exists.
 
 [Quick start](#quick-start) · [Product tour](docs/portal/tour.md) · [Documentation](docs/index.md) · [Releases](https://github.com/spektrium/Aproximity-Flow/releases) · [Issues](https://github.com/spektrium/Aproximity-Flow/issues) · [Русский](docs/README.ru.md)
 
@@ -68,6 +70,8 @@ jobs:
 
 Open **hello** and check its log for the greeting. [More examples](examples/README.md) · [Queue troubleshooting](docs/portal/troubleshooting.md)
 
+After the first public release lists `compose.yml`, `env.example` and checksums, switch this quick start to those downloaded files. Set `AFLOW_SERVER_VERSION` to that version, or set `AFLOW_SERVER_REFERENCE` to `image@sha256:…`. Do not use `latest` as the installation you keep. Until that release exists, the source build above is the path that can be followed.
+
 ## Installation and operations
 
 - [Public release installation](docs/installation/public.md) describes the planned source-free path with Compose, PostgreSQL TLS, a reverse proxy and a separate worker. Use versioned images or digests.
@@ -79,4 +83,4 @@ Open **hello** and check its log for the greeting. [More examples](examples/READ
 
 [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Report a vulnerability privately](SECURITY.md)
 
-**License pending owner approval.** No open-source license has been granted in this revision. See the [license review](artifacts/audit/public-readiness/LICENSE-REVIEW.md) and [proposed brand policy](TRADEMARKS.md).
+**License:** [AGPL-3.0-only](LICENSE). You may use, modify and run the program, including commercially. A modified version that users access over a network must offer those users the corresponding source of that version. Forks and unofficial builds must not present themselves as official releases. See [TRADEMARKS.md](TRADEMARKS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -4,7 +4,11 @@ set -euo pipefail
 set -a
 source dist/ci/release.env
 mkdir dist/public
-cp -L compose.yml compose.runner.yml dist/public/
+cp -L compose.yml compose.runner.yml LICENSE THIRD_PARTY_NOTICES.md dist/public/
+if [ -d THIRD_PARTY_LICENSES ]; then
+    tar --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --sort=name -czf "dist/public/third-party-licenses.tar.gz" THIRD_PARTY_LICENSES
+fi
+git archive --format=tar.gz --prefix="aproximity-flow-${VERSION}/" -o "dist/public/aproximity-flow-${VERSION}-source.tar.gz" HEAD
 cp dist/release/{deb/*.deb,sbom.spdx.json} dist/public/
 sed "s/^AFLOW_SERVER_VERSION=$/&$VERSION/;s|runner:$|runner:$VERSION|" env.example > dist/public/env.example
 for file in compose.yml compose.runner.yml; do

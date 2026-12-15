@@ -2,6 +2,8 @@
 
 This channel is being prepared. Only use these steps when a [release](https://github.com/spektrium/Aproximity-Flow/releases) lists the files below and both packages are public. Older tags may have no assets. For evaluation today use the [source build](../development/local-build.md).
 
+The release is AGPL-3.0-only. `aproximity-flow-<version>-source.tar.gz` is the corresponding source of that version, including the build scripts. Checksums show that a download was not corrupted. They do not prove who published the file. A modified server that people use over the network must set `AFLOW_SOURCE_URL` to the source of that modified version. The sign-in page and System status show the link.
+
 ## Server
 
 Use an isolated Linux host with Docker Engine, Compose v2, OpenSSL and an HTTPS reverse proxy. The commands below assume rootful Docker without user namespace remapping. Download all assets for one version into an empty directory. Review the release notes, check the tag and compare the manifest commit to GitHub. Checksums detect corruption. They do not authenticate the publisher.

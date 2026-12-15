@@ -1778,6 +1778,11 @@ export interface components {
             version: string;
             revision?: string;
             channel?: string;
+            /**
+             * Format: uri
+             * @description HTTPS URL of the corresponding source for this running version.
+             */
+            source_url?: string;
             /** Format: date-time */
             time: string;
         };

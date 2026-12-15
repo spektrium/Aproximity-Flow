@@ -1,5 +1,13 @@
 # Состояние
 
+## Лицензия AGPL-3.0-only и готовность публичного репозитория
+
+Основа `5362f311c727181c4c9f5f20beae8a11c2b3f5bb`. Схема 30, протокол раннера 2 и Module ABI не менялись. Новых миграций нет. Версия в CHANGELOG остаётся 0.3.2 в разработке.
+
+- В корне лежит неизменённый текст GNU AGPL v3. SPDX: `AGPL-3.0-only`. Сервер показывает ссылку на соответствующий исходный код. Изменённая сетевая сборка задаёт `AFLOW_SOURCE_URL`.
+- `go test ./...`, `go vet ./...` и `go test -race ./...` прошли локально. Frontend: typecheck, lint, 47 тестов Vitest и production build прошли. `TestUpgradeFromV031TagKeepsHistory` прошёл на PostgreSQL 16.16. Строгая сборка документации прошла после архива 0.3.1. Gitleaks 8.30.0, govulncheck и npm audit без находок в доступной проверке. Docker в этой среде не установлен: образы, Trivy, Compose config, Playwright и полный интеграционный прогон не запускались.
+- Публичное открытие, публикация образов и заявление production readiness не делаются. [Итог](artifacts/audit/public-readiness/FINAL-READINESS.md) · [Чеклист владельца](artifacts/audit/public-readiness/OWNER-CHECKLIST.md)
+
 ## Подготовка публичного репозитория
 
 База `be77e86b2d893a13cb2cff29842e80155646a59a`. Подготовлены публичная установка, галерея, материалы сообщества, CI, Pages, недельные проверки и выпуск по тегу с отдельным build-only запуском. Схема 30 и протокол 2 без изменений. Новых миграций нет.

@@ -1,5 +1,5 @@
 # UI contract — desktop-first
-Визуальная цель: четыре оригинальных референса в references. Основной паттерн: тёмный верхний header, компактный sidebar, breadcrumb, заголовок и actions, tabs, DAG на всю ширину, ниже таблица jobs и inspector. Light и dark одинаковая геометрия. Не копировать Issues/Merge Requests/Repository browser как собственные функции; внешние ссылки на Git допустимы.
+Визуальная цель задаётся этим контрактом и собственными экранами приложения. Сторонние макеты с чужим названием и логотипом в дереве не хранятся. Основной паттерн: тёмный верхний header, компактный sidebar, breadcrumb, заголовок и actions, tabs, DAG на всю ширину, ниже таблица jobs и inspector. Light и dark одинаковая геометрия. Не копировать Issues/Merge Requests/Repository browser как собственные функции; внешние ссылки на Git допустимы.
 
 ## Tokens (предлагаемые, проверять контраст WCAG AA)
 Light: bg #F7F8FC, surface #FFFFFF, subtle #F0F1F6, border #DCE0E8, text #182033, muted #596477, primary #6334C4, header #30204F. Dark: bg #151722, surface #1D202C, subtle #262A38, border #383D4C, text #F0F2F7, muted #A9B2C4, primary #A78BFA, header #191B27. Success #16803C/light, #65D981/dark; error #B42332/#FF8790; running #175CD3/#82B5FF; warning #986100/#F2C46D; manual purple; pending neutral. Проверять foreground на badge background отдельно. Цвет не единственный индикатор.
