@@ -72,3 +72,12 @@ describe('project CI/CD navigation', () => {
     expect(router.currentRoute.value.params.id).toBe('demo')
   })
 })
+
+describe('legacy administration URLs', () => {
+  it.each(['/runners', '/runners/new', '/runners/abc', '/system'])('keeps %s protected', async path => {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push(path)
+    expect(router.currentRoute.value.path).toBe('/admin' + path)
+    expect(router.currentRoute.value.meta.permission).toBe('platform.admin.access')
+  })
+})

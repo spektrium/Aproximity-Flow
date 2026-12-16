@@ -40,7 +40,9 @@ const mobileToggle = ref<HTMLButtonElement>()
 async function switchWorkspace(event: Event) {
   const select = event.target as HTMLSelectElement
   const id = select.value
-  const destination = route.name === 'pipelines' ? '/pipelines'
+  const destination = route.name === 'organization' || route.name === 'access'
+    ? '/organizations/' + id + (route.name === 'access' ? '/access' : '')
+    : route.name === 'pipelines' ? '/pipelines'
     : projectContext.value || route.query.project || route.path.startsWith('/projects/') ? '/' : ''
   if (destination && destination !== route.fullPath && await router.push(destination)) {
     select.value = workspace.selected
@@ -58,7 +60,7 @@ const links = computed(() => [
   { to: '/artifacts', label: t('shell.items.artifacts'), icon: 'box' },
   ...(workspace.organization && ['owner', 'admin'].includes(workspace.organization.role) ? [{ to: '/integrations', label: t('git.title'), icon: 'plug' }] : []),
   { to: '/organizations', label: t('nav.organizations'), icon: 'workspace' },
-  ...(session.can('platform.admin.access') ? [{ to: '/admin/users', label: t('nav.users'), icon: 'users' }] : []),
+  ...(session.can('platform.admin.access') ? [{ to: '/admin', label: t('access.admin'), icon: 'health' }] : []),
 ])
 const searchPages = computed(() => [
   { to: '/', label: t('dashboard.title'), icon: 'dashboard' },
@@ -79,6 +81,10 @@ watch(() => route.fullPath, async () => {
     document.getElementById('content')?.focus()
   }
 })
+
+watch([() => route.params.id, () => workspace.ready, () => route.name], ([id, ready, name]) => {
+  if (ready && typeof id === 'string' && (name === 'organization' || name === 'access')) workspace.select(id)
+}, { immediate: true })
 
 function active(to: string) {
   return route.path === to || (to !== '/' && route.path.startsWith(`${to}/`))

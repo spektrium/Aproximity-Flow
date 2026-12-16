@@ -111,6 +111,7 @@ const groups = computed(() => {
     resource('environments','shell.items.environments','rocket'),
     resource('infrastructure-states','states.title','graph','/infrastructure/states'),
   ]
+  if (id && !project.value?.permissions?.includes('state.read')) deployment.pop()
   const storage = [resource('artifacts','shell.items.artifacts','box'),resource('project-storage','projectStorage.title','database')]
   const yaml = resource('configuration','polish.pipelineYaml','code')
   const pipeline = ['pipelines','pipeline','job'].includes(String(route.name))
@@ -243,16 +244,6 @@ function toggle(id: string) {
             </template>
           </div>
         </Transition>
-      </section>
-      <section
-        class="sidebar-unavailable"
-        :aria-label="t('shell.soon')"
-      >
-        <span
-          class="nav-link"
-          aria-disabled="true"
-          :title="t('shell.soon')"
-        ><AppIcon name="calendar" /><span class="nav-text">{{ t('shell.items.schedules') }}</span></span>
       </section>
     </div>
   </TooltipProvider>

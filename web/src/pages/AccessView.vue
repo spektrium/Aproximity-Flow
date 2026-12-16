@@ -27,8 +27,15 @@ const directory = ref<Directory>()
 const members = ref<Member[]>([])
 const projects = ref<Project[]>([])
 const current = computed(() => directory.value?.groups.find(g => g.id === group))
-const children = computed(() => directory.value?.groups.filter(g => (g.parent_id || '') === group) ?? [])
-const local = computed(() => projects.value.filter(p => (p.group_id || '') === group))
+const children = computed(() => {
+  const groups = directory.value?.groups ?? []
+  const visible = new Set(groups.map(g => g.id))
+  return groups.filter(g => (g.parent_id && visible.has(g.parent_id) ? g.parent_id : '') === group)
+})
+const local = computed(() => {
+  const visible = new Set(directory.value?.groups.map(g => g.id))
+  return projects.value.filter(p => (p.group_id && visible.has(p.group_id) ? p.group_id : '') === group)
+})
 const parent = computed(() => directory.value?.groups.find(g => g.id === current.value?.parent_id))
 const failure = ref('')
 const saved = ref(false)
@@ -75,13 +82,13 @@ const bindings = computed(() => directory.value?.bindings.filter(b => matches([s
 function open(kind:string, item?:Group|Role|Project|Binding, clone=false) {
   action.value = kind
   target.value = item && !clone ? item.id : crypto.randomUUID()
-  name.value = item && 'name' in item ? item.name : ''
+  name.value = item && 'name' in item ? item.name : item && 'user_id' in item ? [subjectLabel(item),scopeLabel(item),roleLabel(item)].join(' · ') : ''
   description.value = item && 'description' in item ? item.description : ''
   slug.value = item && 'slug' in item ? item.slug : ''
   permissions.value = item && 'permissions' in item ? [...(item.permissions ?? [])] : []
   scope.value = item && 'scope' in item ? item.scope : group ? 'group' : 'organization'
   projectID.value = ''
-  destination.value = kind === 'group.create' ? group : ''
+  destination.value = kind === 'group.create' || kind === 'grant' ? group : ''
   subject.value = ''
   selectedRole.value = 'read'
   message.value = ''
@@ -111,6 +118,7 @@ async function submit() {
       draft.value = change
     }
     const res = await sendJSON<Preview>(api,'POST',{...draft.value,confirm:preview.value?.confirm},session.csrf)
+    if (res.status === 403 || res.status === 404) { directory.value = undefined; failure.value = t('access.error'); return }
     if (res.status !== 200) { preview.value = undefined; message.value = t('access.invalid'); return }
     if (!preview.value) { preview.value = res.body; return }
     action.value = ''
