@@ -1208,6 +1208,13 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			}
 			return commitResult{err: errCollisionConsumed}
 		}
+		allowed, err := executionAllowed(ctx, tx, jobID)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return failBeforeLease("access_revoked")
+		}
 		// The environment may have advanced while this job waited for its lock.
 		if s.Deploy != nil {
 			stale, err := deploy.Superseded(ctx, tx, jobID)
@@ -1919,7 +1926,7 @@ func (s *Store) applyDeployment(ctx context.Context, tx pgx.Tx, grant *Grant) er
 }
 
 func (s *Store) recheckLease(ctx context.Context, tx pgx.Tx, grant *Grant, now time.Time) error {
-	if s.Deploy == nil || grant == nil {
+	if grant == nil {
 		return nil
 	}
 	var status string
@@ -1929,7 +1936,16 @@ func (s *Store) recheckLease(ctx context.Context, tx pgx.Tx, grant *Grant, now t
 	if status != "leased" {
 		return nil
 	}
-	if err := s.applyDeployment(ctx, tx, grant); err != nil {
+	allowed, err := executionAllowed(ctx, tx, grant.JobID)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		err = deploy.ErrRevoked
+	} else if s.Deploy != nil {
+		err = s.applyDeployment(ctx, tx, grant)
+	}
+	if err != nil {
 		if errors.Is(err, deploy.ErrRevoked) || errors.Is(err, deploy.ErrForbidden) {
 			attempt, loadErr := s.attempt(ctx, tx, grant.AttemptID)
 			if loadErr != nil {
@@ -2662,4 +2678,30 @@ func nonNil(values []string) []string {
 		return []string{}
 	}
 	return values
+}
+
+// executionAllowed revalidates the initiator before issuing an attempt.
+// An already running attempt continues under its separate execution lease.
+func executionAllowed(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (bool, error) {
+	var p identity.Project
+	var protected bool
+	var trigger string
+	err := tx.QueryRow(ctx, `SELECT j.protected,pr.trigger_source,
+ CASE WHEN m.role IN ('owner','admin') THEN m.role ELSE coalesce(pm.role,'') END,pm.permissions
+ FROM job_runs j JOIN pipeline_runs pr ON pr.id=j.pipeline_id JOIN projects p ON p.id=pr.project_id
+ JOIN users u ON u.id=pr.created_by AND u.status='active'
+ LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=u.id
+ LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=u.id
+ WHERE j.id=$1`, jobID).Scan(&protected, &trigger, &p.Role, &p.Permissions)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	permission := identity.PermPipelineRun
+	if trigger == "rerun" {
+		permission = identity.PermPipelineRetry
+	}
+	return p.Allows(permission) && (!protected || p.Allows(identity.PermPipelineRunProtected)), nil
 }

@@ -60,7 +60,14 @@ func (h *Handler) effective(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var sources json.RawMessage
-	err = h.Service.Pool.QueryRow(r.Context(), `SELECT coalesce(jsonb_agg(jsonb_build_object('source',source,'role',role,'permissions',permissions)),'[]') FROM project_sources WHERE project_id=$1 AND user_id=$2`, id, actor).Scan(&sources)
+	err = h.Service.Pool.QueryRow(r.Context(), `SELECT coalesce(jsonb_agg(jsonb_build_object(
+ 'source',s.source,'role',coalesce(r.name,b.builtin,s.role),'permissions',s.permissions,
+ 'group_id',g.id,'group_name',g.name)),'[]')
+ FROM project_sources s
+ LEFT JOIN access_bindings b ON b.id=s.binding_id
+ LEFT JOIN access_roles r ON r.id=b.role_id
+ LEFT JOIN access_groups g ON g.id=coalesce(b.group_id,b.subject_group)
+ WHERE s.project_id=$1 AND s.user_id=$2`, id, actor).Scan(&sources)
 	if err != nil {
 		h.fail(w, r, err)
 		return

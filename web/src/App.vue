@@ -60,7 +60,7 @@ onUnmounted(() => {
     <AccessDenied v-if="route.meta.permission && !session.can(String(route.meta.permission))" />
     <RouterView
       v-else
-      :key="[session.user.id, route.name, route.query.project, route.params.id, route.params.group].join('/')"
+      :key="[session.user.id, route.name, route.query.project, route.params.id, route.params.group, route.query.user].join('/')"
     />
   </AppShell>
   <AuthLayout v-else-if="!session.user">

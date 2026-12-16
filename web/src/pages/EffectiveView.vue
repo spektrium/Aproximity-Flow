@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getJSON } from '../api/client'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
-interface Source { source:string; role:string; permissions:string[] }
+interface Source { group_name?:string; source:string; role:string; permissions:string[] }
 interface Result { permissions:string[]; catalog:string[]; sources:Source[]; organization_role:string }
 const route = useRoute()
 const data = ref<Result>()
@@ -37,7 +37,7 @@ onMounted(async () => {
         <span
           v-for="(s,i) in data.sources"
           :key="i"
-        >{{ $t('access.'+s.source) }} · {{ s.role }} {{ s.permissions.join(', ') }}</span>
+        >{{ $t('access.'+s.source) }} {{ s.group_name }} · {{ s.role }} {{ s.permissions.join(', ') }}</span>
       </div>
       <div class="card">
         <div

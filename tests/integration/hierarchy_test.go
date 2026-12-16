@@ -155,3 +155,48 @@ func TestScopedAccessChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestQueuedAccessRevocation(t *testing.T) {
+	ctx := t.Context()
+	q, actor, p, tokens := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	run, _, err := q.CreateRun(ctx, actor, p, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = q.Pool.Exec(ctx, "UPDATE users SET status='disabled' WHERE id=$1", actor); err != nil {
+		t.Fatal(err)
+	}
+	if grant, err := q.Acquire(ctx, tokens[0]); err != nil || grant != nil {
+		t.Fatalf("revoked grant %v: %v", grant != nil, err)
+	}
+	var status string
+	if err = q.Pool.QueryRow(ctx, "SELECT status FROM job_runs WHERE pipeline_id=$1", run.ID).Scan(&status); err != nil || status != "failed" {
+		t.Fatal(status, err)
+	}
+}
+
+func TestConcurrentOwnerDemotions(t *testing.T) {
+	ctx := t.Context()
+	q, first, project, _ := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	p, err := q.Accounts.GetProject(ctx, first, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := uuid.New()
+	if _, err = q.Pool.Exec(ctx, "INSERT INTO users(id,username,email,display_name,password_hash,platform_role,status,created_at,updated_at) VALUES($1,'second','second@example.test','Second','unused','member','active',now(),now())", second); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.AddMember(ctx, first, p.OrganizationID, "second", "owner", "test"); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	start := make(chan struct{})
+	for _, id := range []uuid.UUID{first, second} {
+		go func() { <-start; results <- q.Accounts.SetMemberRole(ctx, id, p.OrganizationID, id, "member", "test") }()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if !(a == nil && errors.Is(b, identity.ErrLastOwner) || b == nil && errors.Is(a, identity.ErrLastOwner)) {
+		t.Fatal(a, b)
+	}
+}

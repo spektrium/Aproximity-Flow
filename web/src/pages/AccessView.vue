@@ -9,7 +9,7 @@ import AppButton from '../components/AppButton.vue'
 import AppDrawer from '../components/AppDrawer.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 
-interface Group { id:string; name:string; description:string; slug:string; parent_id:string|null }
+interface Group { can_edit:boolean; id:string; name:string; description:string; slug:string; parent_id:string|null }
 interface Role { id:string; name:string; description:string; scope:string; permissions:string[] }
 interface Binding { id:string; user_id:string; subject_group:string; group_id:string; project_id:string; builtin:string; role_id:string }
 interface Directory { manage:boolean; groups:Group[]; roles:Role[]; bindings:Binding[]; catalog:string[] }
@@ -158,7 +158,14 @@ function impactName(key:string) {
           </p>
         </div>
         <AppButton
-          v-if="directory.manage"
+          v-if="current?.can_edit"
+          variant="secondary"
+          @click="open('group.edit',current)"
+        >
+          {{ t('access.edit') }}
+        </AppButton>
+        <AppButton
+          v-if="directory.manage || current?.can_edit"
           @click="open(tab === 'groups' ? 'group.create' : tab === 'roles' ? 'role.create' : 'grant')"
         >
           {{ t(tab === 'members' ? 'access.grant' : 'access.create') }}
@@ -209,9 +216,9 @@ function impactName(key:string) {
               {{ g.description || g.slug }}
             </p>
           </div>
-          <template v-if="directory.manage">
+          <template v-if="g.can_edit">
             <AppButton
-              v-for="key in ['edit','move','delete']"
+              v-for="key in directory.manage ? ['edit','move','delete'] : ['edit']"
               :key="key"
               variant="ghost"
               @click="open('group.'+key,g)"
@@ -398,11 +405,11 @@ function impactName(key:string) {
                 :required="action === 'grant'"
               >
                 <option
-                  v-if="action !== 'grant'"
+                  v-if="action !== 'grant' && directory.manage"
                   value=""
                 >{{ orgName }}</option>
                 <option
-                  v-for="g in directory.groups.filter(g => g.id !== target)"
+                  v-for="g in directory.groups.filter(g => g.id !== target && (directory.manage || g.can_edit))"
                   :key="g.id"
                   :value="g.id"
                 >{{ g.name }}</option>

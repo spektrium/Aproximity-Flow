@@ -177,3 +177,36 @@ test('403 preserves the session and concurrent 401 responses expire it once', as
   await expect(page.getByRole('status')).toContainText('session has expired')
   await expect(page.locator('.product-shell')).toHaveCount(0)
 })
+
+test('an organization owner without platform access cannot issue runner tokens', async ({ page }) => {
+  const api = page.request
+  async function csrf() {
+    const response = await api.get('/api/v1/auth/csrf')
+    return { 'X-CSRF-Token': (await response.json()).token }
+  }
+  const headers = await csrf()
+  expect((await api.post('/api/v1/auth/login', { headers, data: { username: 'ada', password } })).status()).toBe(200)
+  const username = 'operator' + Date.now()
+  const created = await api.post('/api/v1/users', { headers, data: {
+    username, display_name: 'Operator', email: username+'@example.test', platform_role: 'member',
+  } })
+  expect(created.status()).toBe(201)
+  await page.context().clearCookies()
+  const memberHeaders = await csrf()
+  expect((await api.post('/api/v1/auth/login', { headers: memberHeaders, data: {
+    username, password: (await created.json()).temporary_password,
+  } })).status()).toBe(200)
+  const org = await api.post('/api/v1/organizations', { headers: memberHeaders, data: { name: username } })
+  expect(org.status()).toBe(201)
+  const enrollment = await api.post('/api/v1/organizations/'+(await org.json()).id+'/runners', {
+    headers: memberHeaders, data: { name: 'test', tags: ['linux'], concurrency: 1 },
+  })
+  expect(enrollment.status()).toBe(403)
+  expect(await enrollment.json()).not.toHaveProperty('token')
+  expect((await api.get('/api/v1/admin/audit')).status()).toBe(403)
+  await page.goto('/runners/new')
+  await expect(page.locator('h1')).toHaveText('Access denied')
+  await expect(page.locator('.area-link, #enrollment-token')).toHaveCount(0)
+  await page.getByRole('main').getByRole('link', { name: 'Return to workspace' }).click()
+  await expect(page.locator('h1')).toHaveText('Dashboard')
+})

@@ -11,7 +11,6 @@ import ErrorState from '../components/ErrorState.vue'
 import FormField from '../components/FormField.vue'
 import {
   apiCode,
-  canManage,
   fieldNames,
   getProject,
   grantProject,
@@ -35,7 +34,7 @@ const error = ref('')
 const missing = ref(false)
 const fields = ref<Record<string, string>>({})
 const removeID = ref('')
-const manage = computed(() => canManage(project.value?.role ?? ''))
+const manage = computed(() => project.value?.permissions?.includes('project.members.manage') === true)
 const later = ['git', 'runners', 'triggers', 'webhooks', 'retention']
 
 async function refresh() {
