@@ -54,11 +54,11 @@ provide(shellProject, projectContext)
 const bare = computed(() => props.bare || route.name === 'login' || route.name === 'setup')
 const initials = computed(() => (user.value?.display_name || user.value?.username || '').trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase())
 const links = computed(() => [
-  { to: '/runners', label: t('nav.runners'), icon: 'runners' },
+
   { to: '/artifacts', label: t('shell.items.artifacts'), icon: 'box' },
-  { to: '/admin/integrations', label: t('git.title'), icon: 'plug' },
+  ...(workspace.organization && ['owner', 'admin'].includes(workspace.organization.role) ? [{ to: '/integrations', label: t('git.title'), icon: 'plug' }] : []),
   { to: '/organizations', label: t('nav.organizations'), icon: 'workspace' },
-  ...(user.value?.platform_role === 'admin' ? [{ to: '/admin/users', label: t('nav.users'), icon: 'users' }] : []),
+  ...(session.can('platform.admin.access') ? [{ to: '/admin/users', label: t('nav.users'), icon: 'users' }] : []),
 ])
 const searchPages = computed(() => [
   { to: '/', label: t('dashboard.title'), icon: 'dashboard' },
@@ -172,15 +172,11 @@ async function logout() {
         <template v-if="user && !bare">
           <GlobalSearch :pages="searchPages" />
           <RouterLink
-            class="icon-button"
-            to="/system"
-            :aria-label="t('status.title')"
-            :title="t('status.title')"
+            v-if="session.can('platform.admin.access')"
+            class="area-link"
+            :to="route.path.startsWith('/admin') ? '/' : '/admin'"
           >
-            <AppIcon
-              name="help"
-              :size="18"
-            />
+            {{ t(route.path.startsWith('/admin') ? 'access.return' : 'access.admin') }}
           </RouterLink>
           <PopoverRoot v-model:open="accountOpen">
             <PopoverTrigger
@@ -415,9 +411,20 @@ async function logout() {
     >
       <slot name="banner" />
       <div class="main-pad">
+        <ol
+          v-if="route.path.startsWith('/admin') && session.can('platform.admin.access')"
+          class="crumbs"
+        >
+          <li><RouterLink to="/admin">{{ t('access.admin') }}</RouterLink></li>
+          <li>{{ t('shell.name') }}</li>
+        </ol>
         <slot />
       </div>
     </main>
   </div>
   <ToastHost />
 </template>
+
+<style scoped>
+.area-link { color: inherit; font-weight: 600; padding: 6px; font-size: 13px; }
+</style>

@@ -59,6 +59,7 @@ test('first run, access screens, and both themes', async ({ page }) => {
   await expect(flow).toBeVisible()
   await screenshot(page, 'organization-light-1440.png')
 
+  await page.getByRole('link', { name: 'Admin Area' }).click()
   await page.getByRole('link', { name: 'Users' }).click()
   await expect(page.getByRole('cell', { name: 'ada', exact: true })).toBeVisible()
   const hopper = page.getByRole('cell', { name: 'hopper', exact: true })
@@ -100,7 +101,7 @@ test('first run, access screens, and both themes', async ({ page }) => {
   await page.getByLabel('Username').fill('ada')
   await page.locator('#password').fill(password)
   await page.locator('#password').press('Enter')
-  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/system\?from=login$/)
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/admin\/system\?from=login$/)
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('System status')
   const { cookies } = await page.context().storageState()

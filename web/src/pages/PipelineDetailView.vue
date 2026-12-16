@@ -137,7 +137,7 @@ async function refresh(id: string, current: number) {
   try {
     const result = await getRun(id)
     if (current !== generation) return
-    if (result.status === 404) {
+    if (result.status === 404 || (route.query.project && result.body?.project_id !== route.query.project)) {
       run.value = undefined
       missing.value = true
       return

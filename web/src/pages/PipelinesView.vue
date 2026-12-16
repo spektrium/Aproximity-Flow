@@ -41,6 +41,7 @@ const error = ref('')
 const options = ['running', 'failed', 'manual'] as const
 const project = computed(() => allProjects.value.find(project => project.id === route.query.project))
 const projects = computed(() => allProjects.value.filter(item => item.organization_id === (project.value?.organization_id ?? workspace.selected)))
+const canRun = computed(() => project.value?.permissions?.includes('pipeline.run') ?? writable.value)
 const writable = computed(() => Boolean(project.value && (canManage(project.value.role) || project.value.role === 'write')))
 const showConfigurations = computed(() => route.hash === '#configurations')
 const showRuns = computed(() => route.hash !== '#configurations')
@@ -122,7 +123,7 @@ function changeFilter(key: string, value: string) {
 }
 
 function startRun() {
-  if (!project.value || !writable.value) return
+  if (!project.value || !canRun.value) return
   launchOpen.value = true
 }
 
@@ -188,7 +189,7 @@ async function started(id: string) {
           </p>
         </div>
         <div
-          v-if="writable && showRuns"
+          v-if="canRun && showRuns"
           class="row-actions"
         >
           <AppButton

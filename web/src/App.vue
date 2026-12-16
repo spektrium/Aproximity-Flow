@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AccessDenied from './pages/AccessDenied.vue'
+import { isUser } from './api/identity'
 import AppShell from './layouts/AppShell.vue'
 import AuthLayout from './layouts/AuthLayout.vue'
 import { useShellChrome } from './composables/shell'
@@ -30,8 +32,14 @@ watch([() => session.ready, () => session.user, () => route.fullPath], () => {
   }
 }, { immediate: true })
 
-function checkSession() {
-  if (session.user) void getJSON('/api/v1/auth/me').catch(() => undefined)
+async function checkSession() {
+  const user = session.user
+  if (!user) return
+  const result = await getJSON<{user: unknown}>('/api/v1/auth/me').catch(() => undefined)
+  if (session.user === user && result?.status === 200 && isUser(result.body.user)) {
+    if (result.body.user.id !== user.id) session.expire()
+    else session.adopt(result.body.user)
+  }
 }
 
 let timer: number
@@ -49,7 +57,11 @@ onUnmounted(() => {
 
 <template>
   <AppShell v-if="session.user && !auth">
-    <RouterView :key="String($route.query.project || $route.params.id || '')" />
+    <AccessDenied v-if="route.meta.permission && !session.can(String(route.meta.permission))" />
+    <RouterView
+      v-else
+      :key="[session.user.id, route.name, route.query.project, route.params.id, route.params.group].join('/')"
+    />
   </AppShell>
   <AuthLayout v-else-if="!session.user">
     <RouterView v-if="auth && session.ready && !session.failure" />
