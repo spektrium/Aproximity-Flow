@@ -122,6 +122,10 @@ func TestScopedAccessChanges(t *testing.T) {
 	if _, token, _, err := store.CreateEnrollment(ctx, owner, org, "runner", nil, 1, false, "test"); !errors.Is(err, identity.ErrForbidden) || token != "" {
 		t.Fatal(err)
 	}
+	var denied int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE actor_id=$1 AND action='runner.manage' AND result='denied' AND target=$2", owner, org.String()).Scan(&denied); err != nil || denied != 1 {
+		t.Fatal("missing denial", err)
+	}
 	if _, err := s.GetProject(ctx, user, project); !errors.Is(err, identity.ErrNotFound) {
 		t.Fatal(err)
 	}

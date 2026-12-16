@@ -3,6 +3,7 @@ package identity
 import (
 	"aproximity.dev/flow/internal/platform/httpx"
 	"encoding/json"
+	"errors"
 	"github.com/google/uuid"
 	"net/http"
 )
@@ -25,6 +26,9 @@ func (h *Handler) access(w http.ResponseWriter, r *http.Request) {
 		result, err = h.Service.ChangeAccess(r.Context(), actor, org, change, httpx.RequestID(r.Context()))
 	}
 	if err != nil {
+		if r.Method == http.MethodPost && errors.Is(err, ErrForbidden) {
+			_ = h.Service.writeAudit(r.Context(), &actor, "access.change", org.String(), "denied", httpx.RequestID(r.Context()))
+		}
 		h.fail(w, r, accessError(err))
 		return
 	}

@@ -1051,7 +1051,7 @@ func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID 
 
 // CreateRunner stores an organization queue consumer and returns its token once.
 func (s *Store) CreateRunner(ctx context.Context, actor, orgID uuid.UUID, name string, tags []string, concurrency int, requestID string) (Runner, string, error) {
-	if err := s.orgAdmin(ctx, actor, orgID); err != nil {
+	if err := s.runnerWriteAccess(ctx, actor, orgID, requestID); err != nil {
 		return Runner{}, "", err
 	}
 	if concurrency < 1 || concurrency > 20 || name == "" || len(name) > 80 {
@@ -1064,7 +1064,7 @@ func (s *Store) CreateRunner(ctx context.Context, actor, orgID uuid.UUID, name s
 	runner := Runner{ID: uuid.New(), Organization: orgID, Name: name, Tags: nonNil(tags), Concurrency: concurrency, Status: "online"}
 	rawTags, _ := json.Marshal(runner.Tags)
 	now := s.now()
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.runnerMutation(ctx, actor, orgID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO runners (id, organization_id, name, tags, concurrency, status, created_at)
 			VALUES ($1, $2, $3, $4::jsonb, $5, 'online', $6)`, runner.ID, orgID, name, string(rawTags), concurrency, now); err != nil {
