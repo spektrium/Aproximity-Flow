@@ -95,9 +95,10 @@ FROM access_bindings b
 JOIN projects p ON p.organization_id=b.organization_id AND (b.project_id IS NULL OR b.project_id=p.id)
 LEFT JOIN access_bindings gm ON gm.group_id=b.subject_group
 LEFT JOIN access_roles r ON r.id=b.role_id
+LEFT JOIN group_tree t ON t.id=p.group_id AND t.ancestor=b.group_id
 WHERE current_setting('aflow.hierarchy',true)='on'
 AND (b.subject_group IS NULL OR gm.user_id IS NOT NULL)
-AND (b.group_id IS NULL OR EXISTS(SELECT FROM group_tree t WHERE t.id=p.group_id AND t.ancestor=b.group_id));
+AND (b.group_id IS NULL OR t.id IS NOT NULL);
 
 CREATE VIEW effective_project_memberships AS
 SELECT s.project_id,s.user_id,

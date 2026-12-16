@@ -3,7 +3,10 @@
 package integration
 
 import (
+	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/db"
+	"errors"
 	"github.com/google/uuid"
 	"testing"
 )
@@ -77,4 +80,78 @@ func TestHierarchyUpgrade(t *testing.T) {
 	check("read")
 	run("DELETE FROM project_memberships WHERE user_id=$1", u)
 	check("")
+}
+
+func TestScopedAccessChanges(t *testing.T) {
+	ctx := t.Context()
+	dsn := disposableDatabase(t)
+	fs, err := db.MigrationFS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Up(ctx, dsn, fs); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.OpenPool(ctx, dsn+"&aflow.hierarchy=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	s := identity.Service{Pool: pool}
+	org, owner, user, project, group, role, binding := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	run := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("INSERT INTO organizations(id,name,slug,created_at) VALUES($1,'A','a',now())", org)
+	run("INSERT INTO users(id,username,email,display_name,password_hash,platform_role,status,created_at,updated_at) VALUES($1,'a','a@a.com','A','unused','member','active',now(),now()),($2,'b','b@b.com','B','unused','admin','active',now(),now())", owner, user)
+	run("INSERT INTO memberships VALUES($1,$2,'owner',now()),($1,$3,'member',now())", org, owner, user)
+	run("INSERT INTO projects(id,organization_id,name,slug,created_at) VALUES($1,$2,'P','p',now())", project, org)
+	store := engine.Store{Pool: pool, Accounts: &s}
+	if _, token, _, err := store.CreateEnrollment(ctx, owner, org, "runner", nil, 1, false, "test"); !errors.Is(err, identity.ErrForbidden) || token != "" {
+		t.Fatal(err)
+	}
+	if _, err := s.GetProject(ctx, user, project); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatal(err)
+	}
+	change := func(c identity.AccessChange) {
+		t.Helper()
+		preview, err := s.ChangeAccess(ctx, owner, org, c, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Confirm = preview["confirm"].(string)
+		if _, err = s.ChangeAccess(ctx, owner, org, c, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := identity.AccessChange{ID: &group, Action: "group.create", Name: "Group", Slug: "group"}
+	if _, err := s.ChangeAccess(ctx, user, org, c, "test"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatal(err)
+	}
+	change(c)
+	change(identity.AccessChange{Action: "project.move", ID: &project, Group: &group})
+	c = identity.AccessChange{Action: "role.create", ID: &role, Scope: "group", Name: "CI", Permissions: []string{"pipeline.run"}}
+	change(c)
+	change(identity.AccessChange{Action: "grant", ID: &binding, User: &user, Group: &group, Role: &role})
+	p, err := s.GetProject(ctx, user, project)
+	if err != nil || !p.Allows("pipeline.run") || p.Allows("pipeline.retry") || p.Allows("state.read") {
+		t.Fatal(p, err)
+	}
+	if _, err = s.AccessDirectory(ctx, user, org); err != nil {
+		t.Fatal(err)
+	}
+	c.Action = "role.edit"
+	c.Permissions = []string{"pipeline.retry"}
+	change(c)
+	p, err = s.GetProject(ctx, user, project)
+	if err != nil || p.Allows("pipeline.run") || !p.Allows("pipeline.retry") {
+		t.Fatal(p, err)
+	}
+	change(identity.AccessChange{Action: "revoke", ID: &binding})
+	if _, err = s.GetProject(ctx, user, project); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatal(err)
+	}
 }

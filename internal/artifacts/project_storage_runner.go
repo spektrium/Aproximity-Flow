@@ -39,7 +39,7 @@ func (s *Store) authorizeProjectStorage(ctx context.Context, tx pgx.Tx, access p
 	err = tx.QueryRow(ctx, `SELECT coalesce(m.role,''),coalesce(pm.role,'') FROM pipeline_runs p
 		JOIN projects pr ON pr.id=p.project_id JOIN users u ON u.id=p.created_by AND u.status='active'
 		LEFT JOIN memberships m ON m.organization_id=pr.organization_id AND m.user_id=u.id
-		LEFT JOIN project_memberships pm ON pm.project_id=pr.id AND pm.user_id=u.id
+		LEFT JOIN effective_project_memberships pm ON pm.project_id=pr.id AND pm.user_id=u.id
 		WHERE p.id=$1`, scope.run).Scan(&org, &project)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ProjectObject{}, ErrNotFound

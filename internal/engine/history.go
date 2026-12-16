@@ -109,7 +109,7 @@ func (s *Store) History(ctx context.Context, actor, org uuid.UUID, f HistoryFilt
 
 const workspaceScope = ` JOIN projects p ON p.id=r.project_id
  LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=$1
- LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
+ LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
  WHERE p.organization_id=$2 AND (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
 `
 

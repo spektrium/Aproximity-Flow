@@ -20,6 +20,80 @@ tags:
   - name: identity
     description: Local accounts, sessions, organizations, and project permissions.
 paths:
+  /api/v1/organizations/{id}/access:
+    parameters:
+      - $ref: "#/components/parameters/UUID"
+    get:
+      operationId: organizationAccess
+      summary: Visible groups and delegable permissions. Managers also receive roles and bindings.
+      responses:
+        "200":
+          description: Organization directory
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  manage: {type: boolean}
+                  groups: {type: array, items: {type: object}}
+                  roles: {type: array, items: {type: object}}
+                  bindings: {type: array, items: {type: object}}
+                  catalog: {type: array, items: {type: string}}
+        "404": {description: Hidden or disabled}
+    post:
+      operationId: changeAccess
+      summary: Preview an access change or commit with the returned fingerprint and CSRF token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, id]
+              properties:
+                action: {type: string, enum: [group.create, group.edit, group.move, group.delete, project.move, role.create, role.edit, role.delete, grant, revoke]}
+                id: {type: string, format: uuid}
+                group_id: {type: string, format: uuid, nullable: true}
+                project_id: {type: string, format: uuid}
+                subject_group: {type: string, format: uuid}
+                role_id: {type: string, format: uuid}
+                user_id: {type: string, format: uuid}
+                builtin: {type: string, enum: [read, write, admin, manager]}
+                scope: {type: string, enum: [organization, group, project]}
+                name: {type: string}
+                slug: {type: string}
+                description: {type: string}
+                permissions: {type: array, items: {type: string}}
+                confirm: {type: string}
+      responses:
+        "200": {description: Preview with confirm and impact keyed by project/user, or applied}
+        "400": {description: Invalid change}
+        "403": {description: Manager required}
+        "404": {description: Hidden or disabled}
+        "409": {description: Stale preview or resource conflict}
+  /api/v1/projects/{id}/access:
+    get:
+      operationId: effectiveProjectAccess
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - {name: user, in: query, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Project permissions and grant sources before runtime policies}
+        "403": {description: Manager required to inspect other accounts}
+        "404": {description: No visible grant}
+  /api/v1/admin/audit:
+    get:
+      operationId: auditEvents
+      parameters:
+        - {name: actor, in: query, schema: {type: string}}
+        - {name: action, in: query, schema: {type: string}}
+        - {name: scope, in: query, schema: {type: string}}
+        - {name: result, in: query, schema: {type: string}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+      responses:
+        "200": {description: Latest 100 matching events}
+        "403": {description: Platform administrator required}
   /healthz:
     get:
       operationId: getLiveness
@@ -2469,6 +2543,7 @@ components:
       type: object
       required: [id, username, email, display_name, platform_role, status, created_at]
       properties:
+        capabilities: {type: array, items: {type: string}}
         id:
           type: string
           format: uuid
@@ -2612,6 +2687,8 @@ components:
       type: object
       required: [id, organization_id, organization_name, name, slug, role, created_at]
       properties:
+        group_id: {type: string, format: uuid}
+        permissions: {type: array, items: {type: string}}
         id:
           type: string
           format: uuid

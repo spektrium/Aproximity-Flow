@@ -117,7 +117,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	if !canMaintain(project.Role) {
+	if !project.Allows(identity.PermPipelineRun) {
 		h.fail(w, r, ErrForbidden)
 		return
 	}

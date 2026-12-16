@@ -161,7 +161,7 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, propose
 		SELECT CASE WHEN m.role IN ('owner', 'admin') THEN m.role ELSE coalesce(pm.role, '') END
 		FROM projects p
 		JOIN memberships m ON m.organization_id = p.organization_id AND m.user_id = $2
-		LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = $2
+		LEFT JOIN effective_project_memberships pm ON pm.project_id = p.id AND pm.user_id = $2
 		WHERE p.id = $1`, projectID, actor).Scan(&membership); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
@@ -388,7 +388,7 @@ func (s *Service) Credentials(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (
 		SELECT CASE WHEN m.role IN ('owner', 'admin') THEN m.role ELSE coalesce(pm.role, '') END
 		FROM projects p
 		JOIN memberships m ON m.organization_id = p.organization_id AND m.user_id = $2
-		LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = $2
+		LEFT JOIN effective_project_memberships pm ON pm.project_id = p.id AND pm.user_id = $2
 		WHERE p.id = $1`, projectID, actor).Scan(&membership); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Credential{}, err
 	}

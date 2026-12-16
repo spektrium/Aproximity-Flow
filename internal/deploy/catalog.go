@@ -758,6 +758,9 @@ func (s *Service) SetProfile(ctx context.Context, actor, orgID uuid.UUID, name s
 	if err != nil {
 		return err
 	}
+	if err := s.platformAdmin(ctx, actor); err != nil {
+		return err
+	}
 	if !identity.RoleAllows(role, identity.PermRunnerManage) {
 		return ErrForbidden
 	}
