@@ -31,3 +31,7 @@ Git providers ──webhooks──▶ Flow server ◀──REST / SSE──▶ W
 The server evaluates access and stores a snapshot of the run. The runner enrolls once, keeps its identity locally and requests work within its scope. The scheduler checks labels, capabilities, protection and deployment policy. Each accepted attempt has a lease. Renewal keeps it active and fencing prevents a stale worker from committing a result for a newer attempt. A lost lease cannot undo an external deployment. Inspect the target before retrying.
 
 The server supplies authorized secrets to the attempt and mediates artifact access. Keep signing keys and database credentials off workers. Treat job code as untrusted and isolate runner hosts by trust level. Managed state has separate access controls, encryption and locking. See [storage](unified-storage.md) and [security](security.md).
+
+## Доступ к проектам
+
+[Группы и наследование](administration/hierarchical-access.md) используют существующие назначения identity. Модель и границы делегирования описывает [ADR 0029](adr/0029-hierarchical-access.md).
