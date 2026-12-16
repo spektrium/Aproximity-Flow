@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getJSON, sendJSON } from '../api/client'
@@ -78,8 +78,15 @@ const available = computed(() => directory.value?.roles.filter(r => r.scope === 
 const subjectLabel = (item:Binding) => members.value.find(m => m.user_id === item.user_id)?.username || directory.value?.groups.find(g => g.id === item.subject_group)?.name || '—'
 const scopeLabel = (item:Binding) => projects.value.find(p => p.id === item.project_id)?.name || directory.value?.groups.find(g => g.id === item.group_id)?.name || orgName.value
 const roleLabel = (item:Binding) => item.builtin ? t('access.'+(item.builtin === 'admin' ? 'maintainer' : item.builtin)) : directory.value?.roles.find(r => r.id === item.role_id)?.name
-const bindings = computed(() => directory.value?.bindings.filter(b => matches([subjectLabel(b),scopeLabel(b),roleLabel(b)].join(' '))) ?? [])
+const permissionSearch = ref('')
+const describe = (key:string) => t('access.'+key.replaceAll('.', '_'))
+const catalog = computed(() => directory.value?.catalog.filter(key => (key+' '+describe(key)).toLowerCase().includes(permissionSearch.value.trim().toLowerCase())) ?? [])
+const page = ref(1)
+const pageSize = 25
+watch([tab,search,directory], () => { page.value = 1 })
+const bindings = computed(() => directory.value?.bindings.filter(b => (!group || b.group_id === group || b.subject_group === group || local.value.some(p => p.id === b.project_id)) && matches([subjectLabel(b),scopeLabel(b),roleLabel(b)].join(' '))) ?? [])
 function open(kind:string, item?:Group|Role|Project|Binding, clone=false) {
+  permissionSearch.value = ''
   action.value = kind
   target.value = item && !clone ? item.id : crypto.randomUUID()
   name.value = item && 'name' in item ? item.name : item && 'user_id' in item ? [subjectLabel(item),scopeLabel(item),roleLabel(item)].join(' · ') : ''
@@ -113,6 +120,10 @@ async function submit() {
         if (scope.value === 'project') change.project_id = projectID.value
         if (subject.value.startsWith('group:')) change.subject_group = subject.value.slice(6)
         else change.user_id = subject.value
+        const binding:Binding = { id:target.value, user_id:String(change.user_id || ''), subject_group:String(change.subject_group || ''), project_id:String(change.project_id || ''), group_id:String(change.group_id || ''), builtin:'', role_id:'' }
+        if (selectedRole.value.includes('-')) binding.role_id = selectedRole.value
+        else binding.builtin = selectedRole.value
+        name.value = [subjectLabel(binding),scopeLabel(binding),roleLabel(binding)].join(' · ')
         change[selectedRole.value.includes('-') ? 'role_id' : 'builtin'] = selectedRole.value
       }
       draft.value = change
@@ -297,7 +308,7 @@ function impactName(key:string) {
           {{ t('access.empty') }}
         </p>
         <div
-          v-for="b in bindings"
+          v-for="b in bindings.slice((page-1)*pageSize,page*pageSize)"
           :key="b.id"
           class="entry"
         >
@@ -314,6 +325,24 @@ function impactName(key:string) {
             @click="open('revoke',b)"
           >
             {{ t('access.revoke') }}
+          </AppButton>
+        </div>
+        <div
+          v-if="bindings.length > pageSize"
+          class="toolbar"
+        >
+          <AppButton
+            :disabled="page === 1"
+            @click="page--"
+          >
+            {{ t('access.previous') }}
+          </AppButton>
+          <span>{{ page }} / {{ Math.ceil(bindings.length/pageSize) }}</span>
+          <AppButton
+            :disabled="page*pageSize >= bindings.length"
+            @click="page++"
+          >
+            {{ t('access.next') }}
           </AppButton>
         </div>
       </div>
@@ -369,7 +398,7 @@ function impactName(key:string) {
                 maxlength="500"
               /></label>
             </template>
-            <template v-else>
+            <template v-else-if="action !== 'grant'">
               <strong>{{ name || target }}</strong>
             </template>
             <label v-if="action === 'grant' || ['role.create','role.edit'].includes(action)">{{ t('access.scope') }}
@@ -389,14 +418,30 @@ function impactName(key:string) {
               <p class="summary">
                 {{ t('access.viewer') }}
               </p>
+              <input
+                v-model="permissionSearch"
+                type="search"
+                class="app-control"
+                :aria-label="t('access.search')"
+                :placeholder="t('access.search')"
+              >
+              <p v-if="!catalog.length">
+                {{ t('access.empty') }}
+              </p>
               <label
-                v-for="key in directory.catalog"
+                v-for="key in catalog"
                 :key="key"
               ><input
                 v-model="permissions"
                 type="checkbox"
                 :value="key"
-              > {{ key }}</label>
+              > {{ describe(key) }} <small>{{ key }}</small></label>
+              <p
+                v-if="permissions.some(p => p !== 'pipeline.cancel')"
+                class="summary"
+              >
+                {{ t('access.executionRisk') }}
+              </p>
             </template>
             <label v-if="action.endsWith('.move') || action === 'group.create' || (action === 'grant' && scope === 'group')">{{ t('access.target') }}
               <select
@@ -409,7 +454,7 @@ function impactName(key:string) {
                   value=""
                 >{{ orgName }}</option>
                 <option
-                  v-for="g in directory.groups.filter(g => g.id !== target && (directory.manage || g.can_edit))"
+                  v-for="g in directory.groups.filter(g => g.id !== target && (directory?.manage || g.can_edit))"
                   :key="g.id"
                   :value="g.id"
                 >{{ g.name }}</option>
@@ -494,6 +539,6 @@ function impactName(key:string) {
 .directory .card { padding:20px }
 .directory h2 { margin:16px 0 8px }
 .directory h2:first-child { margin-top:0 }
-.access-form { display:grid; gap:16px; padding:18px; overflow-wrap:anywhere }
+.access-form { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; padding:18px; overflow-wrap:anywhere }
 .access-form .app-control { display:block; width:100%; margin-top:6px }
 </style>
