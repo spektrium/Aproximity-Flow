@@ -72,6 +72,15 @@ func TestHierarchyUpgrade(t *testing.T) {
 	defer enabled.Close()
 	pool = enabled
 	check("write")
+	parent := sub
+	for level := 3; level <= 8; level++ {
+		next := uuid.New()
+		run("INSERT INTO access_groups(id,organization_id,parent_id,name,slug) VALUES($1,$2,$3,'Nested',$4)", next, org, parent, next.String())
+		parent = next
+	}
+	reject("INSERT INTO access_groups(id,organization_id,parent_id,name,slug) VALUES(gen_random_uuid(),$1,$2,'Too deep','deep')", org, parent)
+	reject("UPDATE projects SET organization_id=$1 WHERE id=$2", other, p)
+	reject("INSERT INTO access_bindings(id,organization_id,subject_group,project_id,builtin) VALUES(gen_random_uuid(),$1,$2,$3,'write')", other, g, p)
 	reject("INSERT INTO access_roles(id,organization_id,name,scope,permissions) VALUES(gen_random_uuid(),$1,'Bad','group','{platform.admin.access}')", org)
 	if err := db.Down(ctx, dsn, fs); err == nil {
 		t.Fatal("unsafe downgrade")
@@ -143,6 +152,17 @@ func TestScopedAccessChanges(t *testing.T) {
 	if _, err = s.AccessDirectory(ctx, user, org); err != nil {
 		t.Fatal(err)
 	}
+	shared, shareID := uuid.New(), uuid.New()
+	run("INSERT INTO projects(id,organization_id,name,slug,created_at) VALUES($1,$2,'Shared','shared',now())", shared, org)
+	write := "write"
+	share := identity.AccessChange{Action: "grant", ID: &shareID, Subject: &group, Project: &shared, Builtin: &write}
+	preview, err := s.ChangeAccess(ctx, owner, org, share, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.GetProject(ctx, user, shared); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatal("preview leaked a grant", err)
+	}
 	c.Action = "role.edit"
 	c.Permissions = []string{"pipeline.retry"}
 	change(c)
@@ -150,7 +170,22 @@ func TestScopedAccessChanges(t *testing.T) {
 	if err != nil || p.Allows("pipeline.run") || !p.Allows("pipeline.retry") {
 		t.Fatal(p, err)
 	}
+	share.Confirm = preview["confirm"].(string)
+	if _, err = s.ChangeAccess(ctx, owner, org, share, "test"); !errors.Is(err, identity.ErrConflict) {
+		t.Fatal("accepted stale preview", err)
+	}
+	share.Confirm = ""
+	change(share)
+	if granted, err := s.GetProject(ctx, user, shared); err != nil || !granted.Allows("pipeline.retry") || granted.Allows("state.manage") {
+		t.Fatal(granted, err)
+	}
+	if _, err = s.ChangeAccess(ctx, owner, org, identity.AccessChange{Action: "role.delete", ID: &role}, "test"); err == nil {
+		t.Fatal("deleted an assigned role")
+	}
 	change(identity.AccessChange{Action: "revoke", ID: &binding})
+	if _, err = s.GetProject(ctx, user, shared); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatal("stale access via group share", err)
+	}
 	if _, err = s.GetProject(ctx, user, project); !errors.Is(err, identity.ErrNotFound) {
 		t.Fatal(err)
 	}
