@@ -13,10 +13,16 @@ for part in server runner docs; do
         skopeo --override-os linux --override-arch "$arch" copy \
             "oci-archive:dist/ci/${part}.oci.tar" \
             "docker-archive:${archive}:scan/${part}:${arch}"
-        trivy image --input "$archive" \
+        if ! trivy image --input "$archive" \
             --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
             --exit-code 1 --ignorefile dist/trivy.ignore \
-            --format json --output "dist/trivy/${part}-${arch}-fixed.json"
+            --format json --output "dist/trivy/${part}-${arch}-fixed.json"; then
+            echo "fixed high or critical findings in ${part} linux/${arch}:" >&2
+            trivy image --input "$archive" \
+                --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+                --exit-code 0 --ignorefile dist/trivy.ignore --format table >&2 || true
+            exit 1
+        fi
         trivy image --input "$archive" \
             --scanners vuln --severity HIGH,CRITICAL \
             --exit-code 0 --ignorefile dist/trivy.ignore \

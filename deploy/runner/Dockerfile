@@ -39,6 +39,7 @@ LABEL org.opencontainers.image.title="Aproximity Flow Runner" \
 RUN --mount=type=secret,id=build-ca \
     if [ -f /run/secrets/build-ca ]; then export SSL_CERT_FILE=/run/secrets/build-ca; fi; \
     apk add --no-cache ca-certificates docker-cli \
+ && apk upgrade --no-cache \
  && addgroup -g 65532 -S runner \
  && adduser -S -D -H -u 65532 -G runner runner
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/aproximity-flow/

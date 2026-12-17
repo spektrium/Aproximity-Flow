@@ -6,6 +6,7 @@
 
 - Исправлен `startup_failure` выпусков v0.3.3 и v0.3.5: проверка документации больше не запрашивает `pages: write` и `id-token: write`. Публикация Pages вынесена в отдельный workflow. Публичный выпуск добавляет образ `docs` и не использует тег `sha-<commit>`.
 - Локально прошли `gofmt`, `go test` для `cmd/flow`, `internal/release` и `internal/engine`, `actionlint` 1.7.7, `shellcheck` 0.9.0 и `bash scripts/github/test.sh`. Две сборки DEB `0.3.5-rc.1` на этой машине дали одинаковые sha256. Docker, native arm64, systemd и анонимный GHCR pull здесь не принимались.
+- Репетиция на `73b7022` остановилась на исправленных HIGH в Debian 12.15 образа сервера. Сборка теперь обновляет пакеты сервера, раннера и образа документации. Локальный Trivy 0.69.3 на этих наборах пакетов и на собранном `aproximity-server` не показал исправленных HIGH/CRITICAL. Сами образы здесь не собирались: Docker не установлен. Ожидание `FLOW_LIVE_MISSED` в матрице увеличено до 30 с: строка пишется после `sleep 9`, а общий таймаут ожидания был 10 с.
 - Следующий шаг владельца — ruleset, environment `release` и видимость GHCR по [чеклисту](artifacts/audit/production-release-pipeline/OWNER-CHECKLIST.md). Общий production-ready не заявляется. [Итог](artifacts/audit/production-release-pipeline/FINAL-READINESS.md)
 
 ## Интеграция рабочей области и выравнивание продукта

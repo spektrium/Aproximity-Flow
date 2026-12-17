@@ -22,7 +22,7 @@ COPY . .
 COPY --from=build /tmp/docs/examples/ /tmp/examples/
 RUN go run ./cmd/flow lint /tmp/examples/*.yaml
 
-FROM nginxinc/nginx-unprivileged:1.28.0-alpine@sha256:c97ff0bf7cbae369953c6da1232ec14ad9f971d66360c5698db0856a4cd657a0
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
 ARG DOCS_SOURCE_REF=main
 ARG DOCS_RELEASE=
 ARG VERSION=dev
@@ -39,6 +39,11 @@ LABEL org.opencontainers.image.title="Aproximity Flow Documentation" \
       org.opencontainers.image.licenses="${LICENSE}" \
       dev.aproximity.docs.source-ref="$DOCS_SOURCE_REF" \
       dev.aproximity.docs.release="$DOCS_RELEASE"
+USER root
+RUN alpine_branch="$(cut -d. -f1,2 /etc/alpine-release)" \
+ && wget -q -O /etc/apk/keys/nginx_signing.rsa.pub https://nginx.org/keys/nginx_signing.rsa.pub \
+ && echo "https://nginx.org/packages/alpine/v${alpine_branch}/main" >> /etc/apk/repositories \
+ && apk upgrade --no-cache
 COPY --chmod=0644 documentation/nginx-main.conf /etc/nginx/nginx.conf
 COPY --chmod=0644 documentation/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build --chown=101:101 /out/ /usr/share/nginx/html/
