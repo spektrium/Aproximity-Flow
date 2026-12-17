@@ -13,6 +13,11 @@ if [ "${AFLOW_OCI_ATTEST:-}" = 1 ]; then
 fi
 archive=dist/ci/docs.oci.tar
 builder=${AFLOW_DOCS_BUILDER:?documentation image needs the release buildx builder}
+stable=$(tr -d '[:space:]' < documentation/stable)
+if [ ! -f "documentation/archives/$stable/index.html" ]; then
+    echo "documentation/archives/$stable is missing; run scripts/docs/backfill-released.sh before the image build" >&2
+    exit 1
+fi
 # The portal treats DOCS_RELEASE as a stable X.Y.Z directory. RC and beta keep that
 # argument empty so the site stays a preview; OCI labels still carry the candidate version.
 docs_release=$VERSION
