@@ -18,11 +18,12 @@
 | История доступа | [Открыть](admin-en-activity.png) | [Открыть](admin-ru-activity.png) | [Открыть](admin-ru-390-activity.png) | [Открыть](admin-en-768-activity.png) |
 | Редактор роли | [Открыть](admin-en-role.png) | [Открыть](admin-ru-role.png) | [Открыть](admin-ru-390-role.png) | [Открыть](admin-en-768-role.png) |
 | Действующие права | [Открыть](admin-en-effective.png) | [Открыть](admin-ru-effective.png) | [Открыть](admin-ru-390-effective.png) | [Открыть](admin-en-768-effective.png) |
+| Доступность раннеров | [Открыть](admin-en-availability.png) | [Открыть](admin-ru-availability.png) | [Открыть](admin-ru-390-availability.png) | [Открыть](admin-en-768-availability.png) |
 | Раннеры | [Открыть](admin-en-runners.png) | [Открыть](admin-ru-runners.png) | — | — |
 | Аудит | [Открыть](admin-en-audit.png) | [Открыть](admin-ru-audit.png) | — | — |
 
 ## Участники без системных прав, 1366 × 900
 
-- **read** · [Обзор](read-en-workspace.png) · [Права](read-en-effective.png) · [Отказ](read-en-denied.png)
-- **write** · [Обзор](write-en-workspace.png) · [Права](write-en-effective.png) · [Отказ](write-en-denied.png)
-- **maintainer** · [Обзор](maintainer-en-workspace.png) · [Права](maintainer-en-effective.png) · [Отказ](maintainer-en-denied.png)
+- **read** · [Обзор](read-en-workspace.png) · [Права](read-en-effective.png) · [Отказ](read-en-denied.png) · [Доступность раннеров](read-en-availability.png)
+- **write** · [Обзор](write-en-workspace.png) · [Права](write-en-effective.png) · [Отказ](write-en-denied.png) · [Доступность раннеров](write-en-availability.png)
+- **maintainer** · [Обзор](maintainer-en-workspace.png) · [Права](maintainer-en-effective.png) · [Отказ](maintainer-en-denied.png) · [Доступность раннеров](maintainer-en-availability.png)
