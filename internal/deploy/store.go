@@ -654,13 +654,61 @@ func (s *Service) holdLocks(ctx context.Context, tx pgx.Tx, projectID, envID, jo
 	})
 }
 
-func accessGroups(role string) []string {
+// accessGroupsFor matches stored environment group subjects.
+// Organization role and project role are independent: an organization member
+// with project read matches both "member" and "project:read".
+func accessGroupsFor(orgRole, projectRole string) []string {
 	var groups []string
-	switch role {
+	switch orgRole {
 	case "owner", "admin", "member":
-		groups = []string{role}
+		groups = append(groups, orgRole)
+	}
+	switch projectRole {
+	case "admin":
+		groups = append(groups, "project:admin")
 	case "write", "read":
-		groups = []string{"project:" + role}
+		groups = append(groups, "project:"+projectRole)
+	}
+	return groups
+}
+
+// accessGroups is the folded-role fallback used when the live membership
+// cannot be read. Project admin and organization admin share the name "admin".
+func accessGroups(role string) []string {
+	switch role {
+	case "owner":
+		return accessGroupsFor("owner", "")
+	case "admin":
+		return []string{"admin", "project:admin"}
+	case "member":
+		return accessGroupsFor("member", "")
+	case "write", "read":
+		return accessGroupsFor("", role)
+	default:
+		return nil
+	}
+}
+
+// actorGroups reads the caller's current organization and project roles.
+// A disabled account matches no group subject.
+func (s *Service) actorGroups(ctx context.Context, tx rowQuery, projectID, actor uuid.UUID, fallback string) []string {
+	var orgRole, projectRole, status string
+	err := tx.QueryRow(ctx, `
+		SELECT coalesce(m.role, ''), coalesce(pm.role, ''), coalesce(u.status, '')
+		FROM projects p
+		LEFT JOIN memberships m ON m.organization_id = p.organization_id AND m.user_id = $2
+		LEFT JOIN users u ON u.id = $2
+		LEFT JOIN effective_project_memberships pm ON pm.project_id = p.id AND pm.user_id = $2
+		WHERE p.id = $1`, projectID, actor).Scan(&orgRole, &projectRole, &status)
+	if err != nil {
+		return accessGroups(fallback)
+	}
+	if status != "active" {
+		return nil
+	}
+	groups := accessGroupsFor(orgRole, projectRole)
+	if len(groups) == 0 {
+		return accessGroups(fallback)
 	}
 	return groups
 }
@@ -668,6 +716,11 @@ func accessGroups(role string) []string {
 // ManualBlocks returns presentation hints for the run detail view in one
 // query. Authorization and freshness are always checked again on Play.
 func (s *Service) ManualBlocks(ctx context.Context, runID, actor uuid.UUID, role string) (map[uuid.UUID]string, error) {
+	var projectID uuid.UUID
+	if err := s.Pool.QueryRow(ctx, `SELECT project_id FROM pipeline_runs WHERE id = $1`, runID).Scan(&projectID); err != nil {
+		return nil, err
+	}
+	groups := s.actorGroups(ctx, s.Pool, projectID, actor, role)
 	rows, err := s.Pool.Query(ctx, `
 		SELECT j.id, CASE
 			WHEN j.protected AND NOT $3 THEN 'forbidden'
@@ -687,7 +740,7 @@ func (s *Service) ManualBlocks(ctx context.Context, runID, actor uuid.UUID, role
 		LEFT JOIN job_gates g ON g.job_id=j.id
 		LEFT JOIN environments e ON e.id=g.environment_id AND e.project_id=pr.project_id
 		WHERE j.pipeline_id=$1 AND j.status='manual'`, runID, actor.String(),
-		identity.RoleAllows(role, identity.PermPipelineRunProtected), identity.RoleAllows(role, identity.PermEnvironmentDeploy), accessGroups(role))
+		identity.RoleAllows(role, identity.PermPipelineRunProtected), identity.RoleAllows(role, identity.PermEnvironmentDeploy), groups)
 	if err != nil {
 		return nil, err
 	}
@@ -720,6 +773,10 @@ func (s *Service) can(ctx context.Context, tx rowQuery, envID, actor uuid.UUID, 
 		}
 	}
 	groups := accessGroups(role)
+	var projectID uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT project_id FROM environments WHERE id = $1`, envID).Scan(&projectID); err == nil {
+		groups = s.actorGroups(ctx, tx, projectID, actor, role)
+	}
 	var ok bool
 	err := tx.QueryRow(ctx, `
 		SELECT EXISTS (

@@ -1391,6 +1391,18 @@ func (s *Store) Start(ctx context.Context, token string, attemptID uuid.UUID, ep
 			}
 			return commitResult{ErrStale}
 		}
+		// A lease is not permission to run. Revocation between acquire and start
+		// fails the attempt here; a job that is already running keeps its lease.
+		allowed, err := executionAllowed(ctx, tx, attempt.JobID)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			if err := s.finishLocked(ctx, tx, attempt, now, "failed"); err != nil {
+				return err
+			}
+			return commitResult{ErrStale}
+		}
 		if s.Deploy != nil {
 			if _, err := s.Deploy.Credentials(ctx, tx, attempt.JobID); err != nil {
 				if errors.Is(err, deploy.ErrRevoked) || errors.Is(err, deploy.ErrForbidden) {
@@ -1405,7 +1417,7 @@ func (s *Store) Start(ctx context.Context, token string, attemptID uuid.UUID, ep
 		if _, err := tx.Exec(ctx, `UPDATE job_attempts SET status = 'running' WHERE id = $1`, attempt.ID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'running', version = version + 1 WHERE id = $1 AND status = 'leased'`, attempt.JobID)
+		_, err = tx.Exec(ctx, `UPDATE job_runs SET status = 'running', version = version + 1 WHERE id = $1 AND status = 'leased'`, attempt.JobID)
 		return err
 	})
 }

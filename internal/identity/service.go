@@ -485,6 +485,30 @@ func (s *Service) setStatus(ctx context.Context, actor, target uuid.UUID, status
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if status != "active" {
+		// Lock owner organizations before user rows. Membership changes take the
+		// same order, so disabling the last owner cannot race a demotion.
+		orgs, err := tx.Query(ctx, `
+			SELECT o.id FROM organizations o
+			JOIN memberships m ON m.organization_id = o.id
+			WHERE m.user_id = $1 AND m.role = 'owner'
+			ORDER BY o.id
+			FOR UPDATE OF o`, target)
+		if err != nil {
+			return err
+		}
+		for orgs.Next() {
+			var id uuid.UUID
+			if err := orgs.Scan(&id); err != nil {
+				orgs.Close()
+				return err
+			}
+		}
+		orgs.Close()
+		if err := orgs.Err(); err != nil {
+			return err
+		}
+	}
 	rows, err := tx.Query(ctx, `
 		SELECT id, platform_role, status FROM users
 		WHERE id = $1 OR (platform_role = 'admin' AND status = 'active')
@@ -530,6 +554,27 @@ func (s *Service) setStatus(ctx context.Context, actor, target uuid.UUID, status
 		return ErrLastAdmin
 	case DisableSelf:
 		return ErrSelf
+	}
+	if status != "active" {
+		var sole bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1
+				FROM memberships m
+				JOIN users u ON u.id = m.user_id
+				WHERE m.user_id = $1 AND m.role = 'owner' AND u.status = 'active'
+				AND (
+					SELECT count(*)
+					FROM memberships o
+					JOIN users ou ON ou.id = o.user_id
+					WHERE o.organization_id = m.organization_id AND o.role = 'owner' AND ou.status = 'active'
+				) = 1
+			)`, target).Scan(&sole); err != nil {
+			return err
+		}
+		if sole {
+			return ErrLastOwner
+		}
 	}
 	now := s.now()
 	if _, err := tx.Exec(ctx, `UPDATE users SET status = $2, updated_at = $3 WHERE id = $1`, target, status, now); err != nil {

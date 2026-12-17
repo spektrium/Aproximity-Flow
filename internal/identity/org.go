@@ -141,33 +141,28 @@ func (s *Service) SetMemberRole(ctx context.Context, actor, orgID, memberID uuid
 	if err := lockOrg(ctx, tx, orgID); err != nil {
 		return err
 	}
-	var actorRole string
-	err = tx.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE`, orgID, actor).Scan(&actorRole)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
+	actorRole, actorStatus, err := lockedMembership(ctx, tx, orgID, actor)
 	if err != nil {
 		return err
+	}
+	if actorStatus != "active" {
+		return ErrForbidden
 	}
 	if !CanAssignRole(actorRole, role) {
 		return ErrForbidden
 	}
-	var current string
-	err = tx.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE`, orgID, memberID).Scan(&current)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
+	current, memberStatus, err := lockedMembership(ctx, tx, orgID, memberID)
 	if err != nil {
 		return err
 	}
 	if !CanAssignRole(actorRole, current) && actor != memberID {
 		return ErrForbidden
 	}
-	var owners int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM memberships WHERE organization_id = $1 AND role = 'owner'`, orgID).Scan(&owners); err != nil {
+	owners, err := activeOwners(ctx, tx, orgID)
+	if err != nil {
 		return err
 	}
-	if !OwnerChangeDecision(current, role, owners) {
+	if memberStatus == "active" && !OwnerChangeDecision(current, role, owners) {
 		return ErrLastOwner
 	}
 	if _, err := tx.Exec(ctx, `UPDATE memberships SET role = $3 WHERE organization_id = $1 AND user_id = $2`, orgID, memberID, role); err != nil {
@@ -189,32 +184,25 @@ func (s *Service) RemoveMember(ctx context.Context, actor, orgID, memberID uuid.
 	if err := lockOrg(ctx, tx, orgID); err != nil {
 		return err
 	}
-	var actorRole, current string
-	err = tx.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE`, orgID, actor).Scan(&actorRole)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
+	actorRole, actorStatus, err := lockedMembership(ctx, tx, orgID, actor)
 	if err != nil {
 		return err
 	}
-	err = tx.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE`, orgID, memberID).Scan(&current)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
+	if actorStatus != "active" {
+		return ErrForbidden
 	}
+	current, memberStatus, err := lockedMembership(ctx, tx, orgID, memberID)
 	if err != nil {
 		return err
 	}
 	if !CanAssignRole(actorRole, current) && !(actor == memberID && current != "owner") {
 		return ErrForbidden
 	}
-	var owners int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM memberships WHERE organization_id = $1 AND role = 'owner'`, orgID).Scan(&owners); err != nil {
+	owners, err := activeOwners(ctx, tx, orgID)
+	if err != nil {
 		return err
 	}
-	if !OwnerChangeDecision(current, "member", owners) && current == "owner" {
-		return ErrLastOwner
-	}
-	if current == "owner" && owners < 2 {
+	if memberStatus == "active" && current == "owner" && !OwnerChangeDecision(current, "member", owners) {
 		return ErrLastOwner
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM memberships WHERE organization_id = $1 AND user_id = $2`, orgID, memberID); err != nil {
@@ -453,6 +441,30 @@ func (s *Service) RevokeProject(ctx context.Context, actor, projectID, memberID 
 		return ErrNotFound
 	}
 	return s.commitMembership(ctx, tx, actor, "identity.project.revoke", projectID.String()+":"+memberID.String(), requestID)
+}
+
+func lockedMembership(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (string, string, error) {
+	var role, status string
+	err := tx.QueryRow(ctx, `
+		SELECT m.role, u.status
+		FROM memberships m
+		JOIN users u ON u.id = m.user_id
+		WHERE m.organization_id = $1 AND m.user_id = $2
+		FOR UPDATE OF m, u`, orgID, userID).Scan(&role, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	return role, status, err
+}
+
+func activeOwners(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (int, error) {
+	var owners int
+	err := tx.QueryRow(ctx, `
+		SELECT count(*)
+		FROM memberships m
+		JOIN users u ON u.id = m.user_id
+		WHERE m.organization_id = $1 AND m.role = 'owner' AND u.status = 'active'`, orgID).Scan(&owners)
+	return owners, err
 }
 
 func lockOrg(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {

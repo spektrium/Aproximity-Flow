@@ -268,6 +268,50 @@ func TestScopedAccessChanges(t *testing.T) {
 	}
 }
 
+func TestStartRechecksRevokedInitiator(t *testing.T) {
+	ctx := t.Context()
+	q, actor, p, tokens := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	if _, _, err := q.CreateRun(ctx, actor, p, "", "test", engine.RunMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	grant, err := q.Acquire(ctx, tokens[0])
+	if err != nil || grant == nil {
+		t.Fatalf("lease %v", err)
+	}
+	if _, err = q.Pool.Exec(ctx, "UPDATE users SET status='disabled' WHERE id=$1", actor); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Start(ctx, tokens[0], grant.AttemptID, grant.FencingEpoch); !errors.Is(err, engine.ErrStale) {
+		t.Fatal(err)
+	}
+	var status string
+	if err = q.Pool.QueryRow(ctx, "SELECT status FROM job_runs WHERE id=$1", grant.JobID).Scan(&status); err != nil || status != "failed" {
+		t.Fatal(status, err)
+	}
+}
+
+func TestDisableLastOrganizationOwner(t *testing.T) {
+	ctx := t.Context()
+	q, owner, project, _ := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	p, err := q.Accounts.GetProject(ctx, owner, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, _, err := q.Accounts.CreateUser(ctx, owner, "ops", "ops@example.test", "Ops", "admin", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.DisableUser(ctx, admin.ID, owner, "test"); !errors.Is(err, identity.ErrLastOwner) {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.AddMember(ctx, owner, p.OrganizationID, "ops", "owner", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.DisableUser(ctx, admin.ID, owner, "test"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestQueuedAccessRevocation(t *testing.T) {
 	ctx := t.Context()
 	q, actor, p, tokens := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
@@ -315,9 +359,17 @@ func TestConcurrentOwnerDemotions(t *testing.T) {
 
 func TestConcurrentAdminDisable(t *testing.T) {
 	ctx := t.Context()
-	q, first, _, _ := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	q, first, project, _ := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
 	second, _, err := q.Accounts.CreateUser(ctx, first, "second", "second@example.test", "Second", "admin", "test")
 	if err != nil {
+		t.Fatal(err)
+	}
+	details, err := q.Accounts.GetProject(ctx, first, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both stay organization owners so the race is only the last platform administrator.
+	if err = q.Accounts.AddMember(ctx, first, details.OrganizationID, "second", "owner", "test"); err != nil {
 		t.Fatal(err)
 	}
 	start := make(chan struct{})
