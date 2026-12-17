@@ -7,14 +7,24 @@ describe('production routes', () => {
     expect(routes.map((route) => route.path)).toEqual([
       '/',
       '/system',
+      '/admin',
+      '/admin/system',
+      '/admin/audit',
+      '/organizations/:id/access/:group?',
+      '/projects/:id/access',
+      '/projects/:id',
       '/login',
       '/setup',
       '/profile',
       '/admin/users',
       '/admin/integrations',
+      '/integrations',
       '/admin/integrations/new',
+      '/integrations/new',
       '/admin/integrations/:id/deliveries',
+      '/integrations/:id/deliveries',
       '/admin/integrations/:id',
+      '/integrations/:id',
       '/admin/distribution',
       '/organizations',
       '/organizations/:id',
@@ -40,9 +50,21 @@ describe('production routes', () => {
       '/runners',
       '/runners/new',
       '/runners/:id',
+      '/admin/runners',
+      '/admin/runners/new',
+      '/admin/runners/:id',
       '/:pathMatch(.*)*',
     ])
     expect(routes.map((route) => route.path)).not.toContain('/schedules')
+  })
+})
+
+describe('project home', () => {
+  it('keeps /projects/:id on the project overview', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/projects/demo')
+    expect(router.currentRoute.value.name).toBe('project')
+    expect(router.currentRoute.value.params.id).toBe('demo')
   })
 })
 
@@ -57,5 +79,14 @@ describe('project CI/CD navigation', () => {
     await router.push(path)
     expect(router.currentRoute.value.path).toBe(`/projects/demo/pipelines/${section}`)
     expect(router.currentRoute.value.params.id).toBe('demo')
+  })
+})
+
+describe('legacy administration URLs', () => {
+  it.each(['/runners', '/runners/new', '/runners/abc', '/system'])('keeps %s protected', async path => {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push(path)
+    expect(router.currentRoute.value.path).toBe('/admin' + path)
+    expect(router.currentRoute.value.meta.permission).toBe('platform.admin.access')
   })
 })

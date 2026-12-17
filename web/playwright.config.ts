@@ -82,5 +82,10 @@ export default defineConfig({
       testMatch: /redesign\.spec\.ts/,
       use: { ...chromium, baseURL: statusURL, storageState: authState, viewport: { width: 1440, height: 900 } },
     },
+    {
+      name: 'polish',
+      testMatch: /workspace-polish\.spec\.ts/,
+      use: { ...chromium, baseURL: statusURL, viewport: { width: 1440, height: 900 } },
+    },
   ],
 })

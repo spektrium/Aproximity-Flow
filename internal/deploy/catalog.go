@@ -725,7 +725,12 @@ func (s *Service) ListProfiles(ctx context.Context, actor, orgID uuid.UUID) ([]P
 	if err != nil {
 		return nil, err
 	}
-	_ = role
+	if err := s.platformAdmin(ctx, actor); err != nil {
+		return nil, err
+	}
+	if !identity.RoleAllows(role, identity.PermRunnerManage) {
+		return nil, identity.ErrForbidden
+	}
 	rows, err := s.Pool.Query(ctx, `SELECT name, enabled FROM network_profile_grants WHERE organization_id = $1`, orgID)
 	if err != nil {
 		return nil, err

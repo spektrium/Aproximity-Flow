@@ -58,7 +58,12 @@ export const useSessionStore = defineStore('session', () => {
     return result
   }
 
-  return { expired, expire, user, csrf, bootstrapRequired, bootstrapConfigured, ready, failure, load, adopt, logout }
+  function can(permission: string) {
+    if (user.value?.capabilities) return user.value.capabilities.includes(permission)
+    return permission === 'platform.admin.access' && user.value?.platform_role === 'admin'
+  }
+
+  return { can, expired, expire, user, csrf, bootstrapRequired, bootstrapConfigured, ready, failure, load, adopt, logout }
 })
 
 function recordToken(body: unknown) {

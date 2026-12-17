@@ -33,6 +33,9 @@ func Execute(ctx context.Context, client Client, runner Executor, grant engine.G
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// A Docker subprocess may return an exit status instead of context.Canceled.
+	// Only a confirmed server cancellation overrides such a failure.
+	serverCanceled := false
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -45,6 +48,7 @@ func Execute(ctx context.Context, client Client, runner Executor, grant engine.G
 			case <-ticker.C:
 				renewal, err := client.Renew(runCtx, grant.LeaseID.String(), grant.FencingEpoch)
 				if err != nil || renewal.CancelRequested {
+					serverCanceled = err == nil && renewal.CancelRequested
 					cancel()
 					return
 				}
@@ -69,7 +73,7 @@ func Execute(ctx context.Context, client Client, runner Executor, grant engine.G
 	<-done
 	runner.Cleanup(context.Background(), grant.AttemptID.String())
 	result := "succeeded"
-	if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+	if (serverCanceled || errors.Is(err, context.Canceled)) && ctx.Err() == nil {
 		result = "canceled"
 	} else if err != nil || code != 0 {
 		result = "failed"

@@ -111,7 +111,7 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
         <RouterLink
           v-if="enabled && manageable()"
           class="btn"
-          to="/admin/integrations/new"
+          to="/integrations/new"
         >
           {{ t('git.add') }}
         </RouterLink>
@@ -216,7 +216,7 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
                   <RouterLink
                     class="btn"
                     data-variant="secondary"
-                    :to="`/admin/integrations/${item.id}/deliveries`"
+                    :to="`/integrations/${item.id}/deliveries`"
                   >
                     {{ t('git.deliveries') }}
                   </RouterLink>

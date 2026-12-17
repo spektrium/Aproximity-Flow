@@ -184,7 +184,7 @@ onMounted(() => { void setup() })
     >
       <Breadcrumbs
         v-if="activeProject"
-        :items="[{label: t('nav.projects'), to: '/projects'}, {label: activeProject.name, to: '/projects/' + activeProject.id + '/settings'}, {label: t('projectStorage.title')}]"
+        :items="[{label: t('nav.projects'), to: '/projects'}, {label: activeProject.name, to: '/projects/' + activeProject.id}, {label: t('projectStorage.title')}]"
       />
       <header class="page-head">
         <div>

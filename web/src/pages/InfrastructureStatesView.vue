@@ -57,7 +57,8 @@ const confirmBody = computed(() => {
 })
 const address = computed(() => new URL(statePath(project.value, selected.value), window.location.origin).href)
 const date = (value: string) => new Date(value).toLocaleString(locale.value)
-let revision = 0
+let listGeneration = 0
+let historyGeneration = 0
 
 function describe(status: number, body: unknown) {
   if (status === 423 || status === 409) return t('states.conflict')
@@ -94,11 +95,11 @@ async function setup() {
 }
 
 async function refresh() {
-  const ticket = ++revision
+  const ticket = ++listGeneration
   loading.value = true
   try {
     const response = await listStates(project.value)
-    if (ticket !== revision) return
+    if (ticket !== listGeneration) return
     if (response.status !== 200 || !Array.isArray(response.body)) {
       error.value = describe(response.status, response.body)
       return
@@ -106,25 +107,25 @@ async function refresh() {
     states.value = response.body
     if (state.value) await history()
   } catch {
-    if (ticket === revision) error.value = errorText('network')
+    if (ticket === listGeneration) error.value = errorText('network')
   } finally {
-    loading.value = false
+    if (ticket === listGeneration) loading.value = false
   }
 }
 
 async function history() {
-  const ticket = ++revision
+  const ticket = ++historyGeneration
   versions.value = []
   historyLoading.value = true
   try {
     const response = await listStateVersions(project.value, selected.value)
-    if (ticket !== revision) return
+    if (ticket !== historyGeneration) return
     if (response.status === 200 && Array.isArray(response.body)) versions.value = response.body
     else error.value = describe(response.status, response.body)
   } catch {
-    if (ticket === revision) error.value = errorText('network')
+    if (ticket === historyGeneration) error.value = errorText('network')
   } finally {
-    if (ticket === revision) historyLoading.value = false
+    if (ticket === historyGeneration) historyLoading.value = false
   }
 }
 

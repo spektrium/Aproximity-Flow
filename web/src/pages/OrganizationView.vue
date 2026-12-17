@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import AppModal from '../components/AppModal.vue'
+import SkeletonBlock from '../components/SkeletonBlock.vue'
 import AuthGate from '../components/AuthGate.vue'
 import DataTable from '../components/DataTable.vue'
 import FormField from '../components/FormField.vue'
@@ -37,16 +38,24 @@ const projectName = ref('')
 const pending = ref('')
 const error = ref('')
 const missing = ref(false)
+const loading = ref(true)
 const fields = ref<Record<string, string>>({})
 const removeID = ref('')
 const manage = computed(() => canManage(organization.value?.role ?? ''))
 
+let generation = 0
 async function refresh() {
+  const current = ++generation
   const id = String(route.params.id)
+  organization.value = null
+  members.value = []
+  projects.value = []
   error.value = ''
   missing.value = false
+  loading.value = true
   try {
     const [org, listed] = await Promise.all([getOrganization(id), listProjects()])
+    if (current !== generation) return
     if (org.status === 404) {
       missing.value = true
       return
@@ -63,7 +72,9 @@ async function refresh() {
       document.getElementById('project-name')?.focus()
     }
   } catch {
-    error.value = errorText('network')
+    if (current === generation) error.value = errorText('network')
+  } finally {
+    if (current === generation) loading.value = false
   }
 }
 
@@ -159,12 +170,28 @@ async function addProject() {
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending !== ''">
+    <section :aria-busy="pending !== '' || loading">
+      <SkeletonBlock v-if="loading && !organization" />
       <p
-        v-if="missing"
+        v-else-if="missing"
         class="summary"
       >
         {{ t('identity.notFound') }}
+      </p>
+      <p
+        v-else-if="error && !organization"
+        class="alert"
+        role="alert"
+      >
+        {{ error }}
+        <button
+          type="button"
+          class="btn"
+          data-variant="secondary"
+          @click="refresh"
+        >
+          {{ t('status.refresh') }}
+        </button>
       </p>
       <template v-else-if="organization">
         <header class="page-head">
@@ -306,7 +333,7 @@ async function addProject() {
             ]"
             :rows="projects.map((item) => ({
               id: item.id,
-              href: `/projects/${item.id}/settings`,
+              href: `/projects/${item.id}`,
               cells: { name: item.name, role: t(`identity.roles.${item.role}`) },
             }))"
           />

@@ -326,7 +326,7 @@ async function attach(repo: GitRepo) {
         </ul>
         <div class="panel-actions">
           <RouterLink
-            to="/admin/integrations"
+            to="/integrations"
             class="btn"
             data-variant="secondary"
           >{{ t('git.back') }}</RouterLink>

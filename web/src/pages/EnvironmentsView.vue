@@ -41,7 +41,8 @@ const latestSuccess = computed(() => deployments.value.find(item => item.result 
 const target = ref<DeploymentRecord>()
 const historyLoading = ref(false)
 const historyError = ref('')
-let revision = 0
+let refreshGeneration = 0
+let historyGeneration = 0
 const approvals = ref<ApprovalRecord[]>([])
 const locks = ref<LockRecord[]>([])
 const ready = ref(false)
@@ -106,7 +107,7 @@ async function load() {
 }
 
 async function refresh() {
-  const current = ++revision
+  const current = ++refreshGeneration
   const id = projectID.value
   refreshing.value = Boolean(id)
   items.value = []
@@ -119,7 +120,7 @@ async function refresh() {
   error.value = ''
   try {
     const [envs, gates, held] = await Promise.all([listEnvironments(id), listApprovals(id), listLocks(id)])
-    if (current !== revision) return
+    if (current !== refreshGeneration) return
     if (envs.status === 200 && Array.isArray(envs.body?.items)) items.value = envs.body.items
     else error.value = errorText(apiCode(envs.body) || 'unknown')
     if (gates.status === 200 && Array.isArray(gates.body?.items)) approvals.value = gates.body.items
@@ -128,28 +129,28 @@ async function refresh() {
     selected.value = items.value.find(item => item.id === previous)?.id ?? items.value.find(item => item.name === route.query.environment)?.id ?? ''
     if (selected.value) await history()
   } catch {
-    error.value = errorText('network')
+    if (current === refreshGeneration) error.value = errorText('network')
   } finally {
-    refreshing.value = false
+    if (current === refreshGeneration) refreshing.value = false
   }
 }
 
 async function history() {
   const id = selected.value
-  const current = ++revision
+  const current = ++historyGeneration
   historyLoading.value = Boolean(id)
   historyError.value = ''
   deployments.value = []
   if (!id) return
   try {
     const result = await listDeployments(id)
-    if (current !== revision) return
+    if (current !== historyGeneration) return
     if (result.status === 200 && Array.isArray(result.body?.items)) deployments.value = result.body.items
     else historyError.value = errorText(apiCode(result.body) || 'unknown')
   } catch {
-    if (current === revision) historyError.value = errorText('network')
+    if (current === historyGeneration) historyError.value = errorText('network')
   } finally {
-    if (current === revision) historyLoading.value = false
+    if (current === historyGeneration) historyLoading.value = false
   }
 }
 
@@ -265,7 +266,7 @@ async function rollback(deploymentID: string) {
     >
       <Breadcrumbs
         v-if="project"
-        :items="[{label: t('nav.projects'), to: '/projects'}, {label: project.name, to: '/projects/' + project.id + '/settings'}, {label: t('deployments.title')}]"
+        :items="[{label: t('nav.projects'), to: '/projects'}, {label: project.name, to: '/projects/' + project.id}, {label: t('deployments.title')}]"
       />
       <header class="page-head">
         <div>

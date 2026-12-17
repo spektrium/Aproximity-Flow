@@ -51,11 +51,14 @@ async function load(id: string, current: number) {
     const result = await getJob(id)
     if (revision !== current) return
     if (result.status === 200 && result.body?.id) {
+      if (route.query.project && route.query.project !== result.body.project_id) { job.value = undefined; error.value = t("logs.missing"); return }
       job.value = result.body
-      if (contextProject && !contextProject.value && result.body.project_id) {
-        const details = await getProject(result.body.project_id)
+      if (contextProject && result.body.project_id && contextProject.value?.id !== result.body.project_id) {
+        const requested = result.body.project_id
+        contextProject.value = undefined
+        const details = await getProject(requested)
         if (revision !== current) return
-        if (details.status === 200) contextProject.value = details.body.project
+        if (details.status === 200 && details.body.project.id === requested) contextProject.value = details.body.project
       }
       error.value = ''
       await loadPrivate(id, current)
