@@ -38,6 +38,17 @@ paths:
                   groups: {type: array, items: {type: object}}
                   roles: {type: array, items: {type: object}}
                   bindings: {type: array, items: {type: object}}
+                  activity:
+                    type: array
+                    description: Latest 50 committed hierarchy changes for organization managers only
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, format: uuid}
+                        created_at: {type: string, format: date-time}
+                        actor_id: {type: string, format: uuid}
+                        action: {type: string}
+                        object_id: {type: string, format: uuid}
                   catalog: {type: array, items: {type: string}}
         "404": {description: Hidden or disabled}
     post:
@@ -71,6 +82,24 @@ paths:
         "403": {description: Manager required}
         "404": {description: Hidden or disabled}
         "409": {description: Stale preview or resource conflict}
+  /api/v1/projects/{id}/runner-availability:
+    get:
+      operationId: projectRunnerAvailability
+      summary: Whether a standard runner is online in the project organization. Job eligibility is checked separately.
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: Presence only, excluding protected runners
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [online]
+                properties:
+                  online: {type: boolean}
+        "401": {description: Sign in required}
+        "404": {description: Project unavailable}
   /api/v1/projects/{id}/access:
     get:
       operationId: effectiveProjectAccess

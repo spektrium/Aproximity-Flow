@@ -1,6 +1,7 @@
 import { getJSON, sendJSON } from './client'
 
 export interface User {
+  capabilities?: string[]
   id: string
   username: string
   email: string
@@ -35,6 +36,8 @@ export interface Member {
 }
 
 export interface Project {
+  group_id?: string
+  permissions?: string[]
   id: string
   organization_id: string
   organization_name: string

@@ -54,12 +54,6 @@ function dependencyLabel(ids: string[]) {
   <section :aria-busy="pending">
     <header class="page-head">
       <div>
-        <ol class="crumbs">
-          <li>{{ t('shell.workspace') }}</li>
-          <li aria-current="page">
-            {{ t('shell.system') }}
-          </li>
-        </ol>
         <h1>{{ t('status.title') }}</h1>
         <p class="summary">
           {{ t('status.summary') }}

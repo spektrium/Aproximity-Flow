@@ -10,7 +10,7 @@ import IconButton from './IconButton.vue'
 import { useFullscreen } from '../composables/fullscreen'
 import StatusIcon from './StatusIcon.vue'
 
-const props = defineProps<{ stages: string[]; jobs: JobRun[]; selected: string; writable: boolean; pending: boolean; now: number; storageKey?: string }>()
+const props = defineProps<{ stages: string[]; jobs: JobRun[]; selected: string; writable: boolean; playOnly?: boolean; retryOnly?: boolean; pending: boolean; now: number; storageKey?: string }>()
 const emit = defineEmits<{ select: [id: string]; play: [id: string]; retry: [id: string]; playGroup: [payload: { name: string; ids: string[] }] }>()
 const { t, te, locale } = useI18n()
 const marker = useId()
@@ -405,11 +405,11 @@ function onKey(event: KeyboardEvent) {
                   <span class="graph-duration">{{ duration(row.jobs[0]) }}</span>
                 </button>
                 <div
-                  v-if="writable"
+                  v-if="writable || playOnly || retryOnly"
                   class="graph-actions"
                 >
                   <IconButton
-                    v-if="row.jobs[0].status === 'manual'"
+                    v-if="(writable || playOnly) && row.jobs[0].status === 'manual'"
                     class="graph-play"
                     size="xs"
                     icon="play"
@@ -418,7 +418,7 @@ function onKey(event: KeyboardEvent) {
                     @click="emit('play', row.jobs[0].id)"
                   />
                   <IconButton
-                    v-if="['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(row.jobs[0].status)"
+                    v-if="(writable || retryOnly) && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(row.jobs[0].status)"
                     class="graph-play"
                     size="xs"
                     icon="refresh"
@@ -462,7 +462,7 @@ function onKey(event: KeyboardEvent) {
                     />
                   </button>
                   <div
-                    v-if="writable && manualIds(row).length"
+                    v-if="(writable || playOnly) && manualIds(row).length"
                     class="graph-actions"
                   >
                     <IconButton
@@ -496,11 +496,11 @@ function onKey(event: KeyboardEvent) {
                       <span><strong :title="job.name">{{ memberName(job, row.jobs) }}</strong><small>{{ stateLabel(job) }}</small></span>
                     </button>
                     <div
-                      v-if="writable"
+                      v-if="writable || playOnly || retryOnly"
                       class="graph-actions"
                     >
                       <IconButton
-                        v-if="job.status === 'manual'"
+                        v-if="(writable || playOnly) && job.status === 'manual'"
                         class="graph-play"
                         size="xs"
                         icon="play"
@@ -509,7 +509,7 @@ function onKey(event: KeyboardEvent) {
                         @click="emit('play', job.id)"
                       />
                       <IconButton
-                        v-if="['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status)"
+                        v-if="(writable || retryOnly) && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status)"
                         class="graph-play"
                         size="xs"
                         icon="refresh"

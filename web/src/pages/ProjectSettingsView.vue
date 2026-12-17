@@ -11,7 +11,6 @@ import ErrorState from '../components/ErrorState.vue'
 import FormField from '../components/FormField.vue'
 import {
   apiCode,
-  canManage,
   fieldNames,
   getProject,
   grantProject,
@@ -19,6 +18,7 @@ import {
   type Project,
   type ProjectMember,
 } from '../api/identity'
+import { getJSON } from '../api/client'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
@@ -35,8 +35,8 @@ const error = ref('')
 const missing = ref(false)
 const fields = ref<Record<string, string>>({})
 const removeID = ref('')
-const manage = computed(() => canManage(project.value?.role ?? ''))
-const later = ['git', 'runners', 'triggers', 'webhooks', 'retention']
+const manage = computed(() => project.value?.permissions?.includes('project.members.manage') === true)
+const online = ref<boolean | null>(null)
 
 async function refresh() {
   const id = String(route.params.id)
@@ -55,12 +55,15 @@ async function refresh() {
     }
     project.value = result.body.project
     members.value = result.body.members ?? []
+    const summary = await getJSON<{online:boolean}>('/api/v1/projects/'+encodeURIComponent(id)+'/runner-availability').catch(() => null)
+    if (id === route.params.id && summary?.status === 200 && typeof summary.body.online === 'boolean') online.value = summary.body.online
   } catch {
     if (id === route.params.id) error.value = errorText('network')
   }
 }
 
 watch(() => route.params.id, () => {
+  online.value = null
   project.value = null
   members.value = []
   void refresh()
@@ -174,15 +177,12 @@ async function confirmRevoke() {
                 <dd>{{ t(`identity.roles.${project.role}`) }}</dd>
               </div>
             </dl>
-            <ul class="plain-list">
-              <li
-                v-for="item in later"
-                :key="item"
-              >
-                <span>{{ t(`identity.later.${item}`) }}</span>
-                <span>{{ t('featureStatus.planned') }}</span>
-              </li>
-            </ul>
+            <p
+              v-if="online !== null"
+              data-testid="runner-availability"
+            >
+              {{ t(online ? 'access.runnerOnline' : 'access.runnerOffline') }}
+            </p>
           </TabsContent>
           <TabsContent
             class="panel"

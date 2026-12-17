@@ -103,19 +103,20 @@ func (s *Service) Members(ctx context.Context, actor, orgID uuid.UUID) (Organiza
 
 // AddMember grants an existing user a role in the organization.
 func (s *Service) AddMember(ctx context.Context, actor, orgID uuid.UUID, username, role, requestID string) error {
-	actorRole, err := s.orgRole(ctx, orgID, actor)
+	tx, actorRole, err := s.membershipTx(ctx, actor, orgID)
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback(ctx)
 	if !CanAssignRole(actorRole, role) {
 		return ErrForbidden
 	}
-	account, err := s.accountByUsername(ctx, normalize(username))
+	account, err := scanAccount(tx.QueryRow(ctx, accountSelect+" WHERE username=$1", normalize(username)))
 	if err != nil {
 		return err
 	}
 	now := s.now()
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO memberships (organization_id, user_id, role, created_at) VALUES ($1, $2, $3, $4)
 		ON CONFLICT DO NOTHING`, orgID, account.ID, role, now)
 	if err != nil {
@@ -124,7 +125,7 @@ func (s *Service) AddMember(ctx context.Context, actor, orgID uuid.UUID, usernam
 	if tag.RowsAffected() == 0 {
 		return ErrConflict
 	}
-	return s.writeAudit(ctx, &actor, "identity.member.add", orgID.String()+":"+account.ID.String(), "ok", requestID)
+	return s.commitMembership(ctx, tx, actor, "identity.member.add", orgID.String()+":"+account.ID.String(), requestID)
 }
 
 // SetMemberRole changes a membership without removing the last owner.
@@ -234,10 +235,11 @@ func trimName(name string) string {
 
 // CreateProject adds a project when the caller manages the organization.
 func (s *Service) CreateProject(ctx context.Context, actor, orgID uuid.UUID, name, requestID string) (Project, error) {
-	role, err := s.orgRole(ctx, orgID, actor)
+	tx, role, err := s.membershipTx(ctx, actor, orgID)
 	if err != nil {
 		return Project{}, err
 	}
+	defer tx.Rollback(ctx)
 	if !CanManageOrgMembers(role) {
 		return Project{}, ErrForbidden
 	}
@@ -247,24 +249,28 @@ func (s *Service) CreateProject(ctx context.Context, actor, orgID uuid.UUID, nam
 		return Project{}, &Invalid{Fields: []FieldFailure{{Field: "name", Code: "invalid", Message: "Enter a project name."}}}
 	}
 	var orgName string
-	if err := s.Pool.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, orgID).Scan(&orgName); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, orgID).Scan(&orgName); err != nil {
 		return Project{}, err
 	}
 	project := Project{ID: uuid.New(), OrganizationID: orgID, OrganizationName: orgName, Name: name, Slug: slug, Role: role, CreatedAt: s.now()}
-	if _, err := s.Pool.Exec(ctx, `INSERT INTO projects (id, organization_id, name, slug, created_at) VALUES ($1, $2, $3, $4, $5)`, project.ID, orgID, name, slug, project.CreatedAt); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO projects (id, organization_id, name, slug, created_at) VALUES ($1, $2, $3, $4, $5)`, project.ID, orgID, name, slug, project.CreatedAt); err != nil {
 		if isUnique(err) {
 			return Project{}, ErrConflict
 		}
 		return Project{}, err
 	}
-	return project, s.writeAudit(ctx, &actor, "identity.project.create", project.ID.String(), "ok", requestID)
+	return project, s.commitMembership(ctx, tx, actor, "identity.project.create", project.ID.String(), requestID)
 }
 
 // ListProjects returns projects the caller can read.
 func (s *Service) ListProjects(ctx context.Context, actor uuid.UUID) ([]Project, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT p.id, p.organization_id, o.name, p.name, p.slug, p.created_at,
-			CASE WHEN m.role IN ('owner', 'admin') THEN m.role ELSE pm.role END, p.group_id,pm.permissions
+			CASE WHEN m.role IN ('owner', 'admin') THEN m.role ELSE pm.role END, CASE WHEN current_setting('aflow.hierarchy',true)='on' AND
+ (m.role IN ('owner','admin') OR EXISTS (
+ SELECT FROM access_bindings b LEFT JOIN group_tree t ON t.ancestor=b.group_id AND t.id=p.group_id
+ WHERE b.user_id=m.user_id AND b.organization_id=p.organization_id AND (b.scope='organization' OR t.id IS NOT NULL)))
+ THEN p.group_id END,pm.permissions,coalesce(m.role,'')
 		FROM projects p JOIN users active ON active.id=$1 AND active.status='active'
 		JOIN organizations o ON o.id = p.organization_id
 		LEFT JOIN memberships m ON m.organization_id = p.organization_id AND m.user_id = $1
@@ -278,10 +284,14 @@ func (s *Service) ListProjects(ctx context.Context, actor uuid.UUID) ([]Project,
 	items := []Project{}
 	for rows.Next() {
 		var item Project
-		if err := rows.Scan(&item.ID, &item.OrganizationID, &item.OrganizationName, &item.Name, &item.Slug, &item.CreatedAt, &item.Role, &item.GroupID, &item.Permissions); err != nil {
+		var orgRole string
+		if err := rows.Scan(&item.ID, &item.OrganizationID, &item.OrganizationName, &item.Name, &item.Slug, &item.CreatedAt, &item.Role, &item.GroupID, &item.Permissions, &orgRole); err != nil {
 			return nil, err
 		}
 		item.resolve()
+		if CanManageOrgMembers(orgRole) {
+			item.Permissions = append(item.Permissions, "project.members.manage")
+		}
 		items = append(items, item)
 	}
 	return items, rows.Err()
@@ -292,7 +302,11 @@ func (s *Service) visibleProject(ctx context.Context, actor, projectID uuid.UUID
 	var orgRole *string
 	var projectRole *string
 	err := s.Pool.QueryRow(ctx, `
-		SELECT p.id, p.organization_id, o.name, p.name, p.slug, p.created_at, m.role, pm.role,p.group_id,pm.permissions
+		SELECT p.id, p.organization_id, o.name, p.name, p.slug, p.created_at, m.role, pm.role,CASE WHEN current_setting('aflow.hierarchy',true)='on' AND
+ (m.role IN ('owner','admin') OR EXISTS (
+ SELECT FROM access_bindings b LEFT JOIN group_tree t ON t.ancestor=b.group_id AND t.id=p.group_id
+ WHERE b.user_id=m.user_id AND b.organization_id=p.organization_id AND (b.scope='organization' OR t.id IS NOT NULL)))
+ THEN p.group_id END,pm.permissions
 		FROM projects p
 		JOIN organizations o ON o.id = p.organization_id
 		LEFT JOIN memberships m ON m.organization_id = p.organization_id AND m.user_id = $2
@@ -319,6 +333,9 @@ func (s *Service) visibleProject(ctx context.Context, actor, projectID uuid.UUID
 	}
 	project.Role = ProjectRole(org, grant)
 	project.resolve()
+	if CanManageOrgMembers(org) {
+		project.Permissions = append(project.Permissions, "project.members.manage")
+	}
 	return project, org, nil
 }
 
@@ -361,51 +378,81 @@ func (s *Service) GrantProject(ctx context.Context, actor, projectID uuid.UUID, 
 	if role != "admin" && role != "write" && role != "read" {
 		return &Invalid{Fields: []FieldFailure{{Field: "role", Code: "invalid", Message: "Role must be admin, write, or read."}}}
 	}
-	project, orgRole, err := s.visibleProject(ctx, actor, projectID)
+	var org uuid.UUID
+	if err := s.Pool.QueryRow(ctx, "SELECT organization_id FROM projects WHERE id=$1", projectID).Scan(&org); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	tx, orgRole, err := s.membershipTx(ctx, actor, org)
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback(ctx)
 	if !CanManageOrgMembers(orgRole) {
+		var visible bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM effective_project_memberships WHERE user_id=$1 AND project_id=$2)", actor, projectID).Scan(&visible); err != nil {
+			return err
+		}
+		if !visible {
+			return ErrNotFound
+		}
 		return ErrForbidden
 	}
-	account, err := s.accountByUsername(ctx, normalize(username))
+	account, err := scanAccount(tx.QueryRow(ctx, accountSelect+" WHERE username=$1", normalize(username)))
 	if err != nil {
 		return err
 	}
 	var member string
-	err = s.Pool.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2`, project.OrganizationID, account.ID).Scan(&member)
+	err = tx.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2`, org, account.ID).Scan(&member)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	_, err = s.Pool.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO project_memberships (project_id, user_id, role, created_at) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role`, projectID, account.ID, role, s.now())
 	if err != nil {
 		return err
 	}
-	return s.writeAudit(ctx, &actor, "identity.project.grant", projectID.String()+":"+account.ID.String(), "ok", requestID)
+	return s.commitMembership(ctx, tx, actor, "identity.project.grant", projectID.String()+":"+account.ID.String(), requestID)
 }
 
 // RevokeProject removes an explicit project grant.
 func (s *Service) RevokeProject(ctx context.Context, actor, projectID, memberID uuid.UUID, requestID string) error {
-	_, orgRole, err := s.visibleProject(ctx, actor, projectID)
+	var org uuid.UUID
+	if err := s.Pool.QueryRow(ctx, "SELECT organization_id FROM projects WHERE id=$1", projectID).Scan(&org); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	tx, orgRole, err := s.membershipTx(ctx, actor, org)
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback(ctx)
 	if !CanManageOrgMembers(orgRole) {
+		var visible bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM effective_project_memberships WHERE user_id=$1 AND project_id=$2)", actor, projectID).Scan(&visible); err != nil {
+			return err
+		}
+		if !visible {
+			return ErrNotFound
+		}
 		return ErrForbidden
 	}
-	tag, err := s.Pool.Exec(ctx, `DELETE FROM project_memberships WHERE project_id = $1 AND user_id = $2`, projectID, memberID)
+	tag, err := tx.Exec(ctx, `DELETE FROM project_memberships WHERE project_id = $1 AND user_id = $2`, projectID, memberID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return s.writeAudit(ctx, &actor, "identity.project.revoke", projectID.String()+":"+memberID.String(), "ok", requestID)
+	return s.commitMembership(ctx, tx, actor, "identity.project.revoke", projectID.String()+":"+memberID.String(), requestID)
 }
 
 func lockOrg(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
@@ -415,4 +462,32 @@ func lockOrg(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 		return ErrNotFound
 	}
 	return err
+}
+
+// membershipTx serializes grants and removals on the same organization.
+// The actor is checked again after the lock, before any target lookup.
+func (s *Service) membershipTx(ctx context.Context, actor, org uuid.UUID) (pgx.Tx, string, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	var role string
+	if err = lockOrg(ctx, tx, org); err == nil {
+		err = tx.QueryRow(ctx, `SELECT role FROM memberships JOIN users ON users.id=user_id WHERE organization_id=$1 AND user_id=$2 AND status='active'`, org, actor).Scan(&role)
+	}
+	if err != nil {
+		tx.Rollback(ctx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, "", ErrNotFound
+		}
+		return nil, "", err
+	}
+	return tx, role, nil
+}
+
+func (s *Service) commitMembership(ctx context.Context, tx pgx.Tx, actor uuid.UUID, action, target, requestID string) error {
+	if err := insertAudit(ctx, tx, &actor, action, target, "ok", requestID, s.now()); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

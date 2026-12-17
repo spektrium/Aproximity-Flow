@@ -44,7 +44,7 @@ func (s *Store) CreateEnrollment(ctx context.Context, actor, orgID uuid.UUID, na
 }
 
 func (s *Store) CreateEnrollmentForEndpoint(ctx context.Context, actor, orgID uuid.UUID, name string, tags []string, concurrency int, protected bool, requestID, endpoint string) (Runner, string, time.Time, error) {
-	if err := s.orgAdmin(ctx, actor, orgID); err != nil {
+	if err := s.runnerWriteAccess(ctx, actor, orgID, requestID); err != nil {
 		return Runner{}, "", time.Time{}, err
 	}
 	if concurrency < 1 || concurrency > 20 || name == "" || len(name) > 80 {
@@ -58,7 +58,7 @@ func (s *Store) CreateEnrollmentForEndpoint(ctx context.Context, actor, orgID uu
 	expires := now.Add(EnrollmentTTL)
 	runner := Runner{ID: uuid.New(), Organization: orgID, Name: name, Tags: nonNil(tags), Concurrency: concurrency, Status: "offline", Executor: "docker", Protected: protected, ServerEndpoint: endpoint}
 	rawTags, _ := json.Marshal(runner.Tags)
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.runnerMutation(ctx, actor, orgID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO runners (id, organization_id, name, tags, concurrency, status, executor, protected, draining, created_at, server_endpoint)
 			VALUES ($1, $2, $3, $4::jsonb, $5, 'offline', 'docker', $6, false, $7, $8)`,
@@ -306,10 +306,7 @@ func (s *Store) Reenroll(ctx context.Context, actor, runnerID uuid.UUID, request
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if status == "revoked" {
-		return "", time.Time{}, ErrConflict
-	}
-	if err := s.orgAdmin(ctx, actor, orgID); err != nil {
+	if err := s.runnerWriteAccess(ctx, actor, orgID, requestID); err != nil {
 		return "", time.Time{}, err
 	}
 	token, err := identity.RandomToken(32)
@@ -318,7 +315,7 @@ func (s *Store) Reenroll(ctx context.Context, actor, runnerID uuid.UUID, request
 	}
 	now := s.now()
 	expires := now.Add(EnrollmentTTL)
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	err = s.runnerMutation(ctx, actor, orgID, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT status FROM runners WHERE id = $1 FOR UPDATE`, runnerID).Scan(&status); err != nil {
 			return err
 		}
@@ -335,7 +332,10 @@ func (s *Store) Reenroll(ctx context.Context, actor, runnerID uuid.UUID, request
 		}
 		return s.audit(ctx, tx, actor, "runner.enrollment.create", runnerID.String(), requestID, now)
 	})
-	return token, expires, err
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return token, expires, nil
 }
 
 // ListRunners returns the organization's runners.
@@ -436,10 +436,10 @@ func (s *Store) Revoke(ctx context.Context, actor, runnerID uuid.UUID, requestID
 	if err != nil {
 		return err
 	}
-	if err := s.orgAdmin(ctx, actor, orgID); err != nil {
+	if err := s.runnerWriteAccess(ctx, actor, orgID, requestID); err != nil {
 		return err
 	}
-	return s.tx(ctx, func(tx pgx.Tx) error {
+	return s.runnerMutation(ctx, actor, orgID, func(tx pgx.Tx) error {
 		now := s.now()
 		tag, err := tx.Exec(ctx, `UPDATE runners SET status = 'revoked', draining = false, session_id = NULL, session_draining = false WHERE id = $1 AND archived_at IS NULL`, runnerID)
 		if err != nil {
@@ -467,10 +467,10 @@ func (s *Store) Archive(ctx context.Context, actor, runnerID uuid.UUID, requestI
 	if err != nil {
 		return err
 	}
-	if err := s.orgAdmin(ctx, actor, runner.Organization); err != nil {
+	if err := s.runnerWriteAccess(ctx, actor, runner.Organization, requestID); err != nil {
 		return err
 	}
-	return s.tx(ctx, func(tx pgx.Tx) error {
+	return s.runnerMutation(ctx, actor, runner.Organization, func(tx pgx.Tx) error {
 		now := s.now()
 		tag, err := tx.Exec(ctx, `UPDATE runners r SET archived_at = $2 WHERE r.id = $1
 			AND r.status = 'revoked' AND r.archived_at IS NULL AND NOT EXISTS (
@@ -529,10 +529,10 @@ func (s *Store) setRunner(ctx context.Context, actor, runnerID uuid.UUID, reques
 	if err != nil {
 		return err
 	}
-	if err := s.orgAdmin(ctx, actor, orgID); err != nil {
+	if err := s.runnerWriteAccess(ctx, actor, orgID, requestID); err != nil {
 		return err
 	}
-	return s.tx(ctx, func(tx pgx.Tx) error {
+	return s.runnerMutation(ctx, actor, orgID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, query, runnerID)
 		if err != nil {
 			return err
@@ -544,9 +544,35 @@ func (s *Store) setRunner(ctx context.Context, actor, runnerID uuid.UUID, reques
 	})
 }
 
+func (s *Store) runnerWriteAccess(ctx context.Context, actor, orgID uuid.UUID, request string) error {
+	err := s.orgAdmin(ctx, actor, orgID)
+	if errors.Is(err, identity.ErrForbidden) {
+		_, _ = s.Pool.Exec(ctx, `INSERT INTO audit_events (id,actor_id,action,target,result,request_id,created_at)
+			VALUES ($1,$2,'runner.manage',$3,'denied',$4,$5)`, uuid.New(), actor, orgID.String(), request, s.now())
+	}
+	return err
+}
+
+// Keep both grants stable until the runner mutation and its audit event commit.
+func (s *Store) runnerMutation(ctx context.Context, actor, orgID uuid.UUID, fn func(pgx.Tx) error) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if err := checkRunnerAdmin(tx.QueryRow(ctx, runnerAccessSQL+" FOR SHARE OF m,u", orgID, actor)); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+const runnerAccessSQL = `SELECT m.role,u.platform_role FROM memberships m JOIN users u ON u.id=m.user_id
+	WHERE m.organization_id=$1 AND m.user_id=$2 AND u.status='active'`
+
 func (s *Store) orgAdmin(ctx context.Context, actor, orgID uuid.UUID) error {
+	return checkRunnerAdmin(s.Pool.QueryRow(ctx, runnerAccessSQL, orgID, actor))
+}
+
+func checkRunnerAdmin(row pgx.Row) error {
 	var role, platform string
-	err := s.Pool.QueryRow(ctx, `SELECT role,platform_role FROM memberships JOIN users ON users.id=user_id WHERE organization_id=$1 AND user_id=$2 AND status='active'`, orgID, actor).Scan(&role, &platform)
+	err := row.Scan(&role, &platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}

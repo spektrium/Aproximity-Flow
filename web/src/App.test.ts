@@ -122,3 +122,19 @@ describe('system status', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('platform boundary', () => {
+  it('blocks deep links before loading runner data for ordinary users', async () => {
+    const api = healthy()
+    const fetchMock = vi.fn(async (url: string) => url.endsWith('/auth/me')
+      ? json(200, { user: { id: '2', username: 'reader', platform_role: 'member', capabilities: [] } })
+      : api(url))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = await mountApp('/runners/new')
+    expect(wrapper.get('h1').text()).toBe('Access denied')
+    expect(wrapper.find('.area-link').exists()).toBe(false)
+    expect(fetchMock.mock.calls.some(([url]) => url.includes('/runners'))).toBe(false)
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+})

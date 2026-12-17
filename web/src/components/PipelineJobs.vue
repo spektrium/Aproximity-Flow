@@ -9,7 +9,7 @@ import ActionMenu from './ActionMenu.vue'
 import AppIcon from './AppIcon.vue'
 import StatusIcon from './StatusIcon.vue'
 
-const props = defineProps<{ jobs: JobRun[]; selected: string; writable: boolean; pending: boolean; now: number }>()
+const props = defineProps<{ jobs: JobRun[]; selected: string; writable: boolean; playOnly?: boolean; retryOnly?: boolean; pending: boolean; now: number }>()
 const emit = defineEmits<{ select: [id: string]; play: [id: string]; retry: [id: string] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -29,8 +29,8 @@ function duration(job: JobRun) {
 function actions(job: JobRun) {
   return [
     { id: 'open', label: t('redesign.openJob'), icon: 'external' },
-    ...(props.writable && job.status === 'manual' ? [{ id: 'play', label: job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play'), icon: 'play', disabled: props.pending || Boolean(job.play_blocked) }] : []),
-    ...(props.writable && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status) ? [{ id: 'retry', label: t('engine.retry'), icon: 'refresh', disabled: props.pending }] : []),
+    ...((props.writable || props.playOnly) && job.status === 'manual' ? [{ id: 'play', label: job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play'), icon: 'play', disabled: props.pending || Boolean(job.play_blocked) }] : []),
+    ...((props.writable || props.retryOnly) && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status) ? [{ id: 'retry', label: t('engine.retry'), icon: 'refresh', disabled: props.pending }] : []),
   ]
 }
 function act(action: string, id: string) {

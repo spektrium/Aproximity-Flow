@@ -14,15 +14,25 @@ import UnavailableView from '../pages/UnavailableView.vue'
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: HomeView },
-  { path: '/system', name: 'status', component: SystemStatus },
+  { path: '/system', redirect: '/admin/system' },
+  { path: '/admin', name: 'admin', component: SystemStatus },
+  { path: '/admin/system', name: 'status', component: SystemStatus },
+  { path: '/admin/audit', name: 'audit', component: () => import('../pages/AuditView.vue') },
+  { path: '/organizations/:id/access/:group?', name: 'access', component: () => import('../pages/AccessView.vue'), meta: { permission: 'hierarchy.enabled' } },
+  { path: '/projects/:id/access', name: 'project-access', component: () => import('../pages/EffectiveView.vue') },
+  { path: '/projects/:id', redirect: to => ({ name: 'pipelines', query: { project: to.params.id } }) },
   { path: '/login', name: 'login', component: LoginView },
   { path: '/setup', name: 'setup', component: SetupView },
   { path: '/profile', name: 'profile', component: ProfileView },
   { path: '/admin/users', name: 'users', component: () => import('../pages/UsersView.vue') },
-  { path: '/admin/integrations', name: 'integrations', component: () => import('../pages/IntegrationsView.vue') },
-  { path: '/admin/integrations/new', name: 'integration-new', component: () => import('../pages/NewIntegrationView.vue') },
-  { path: '/admin/integrations/:id/deliveries', name: 'deliveries', component: () => import('../pages/DeliveriesView.vue') },
-  { path: '/admin/integrations/:id', name: 'integration-detail', component: () => import('../pages/IntegrationDetailView.vue') },
+  { path: '/admin/integrations', redirect: '/integrations' },
+  { path: '/integrations', name: 'integrations', component: () => import('../pages/IntegrationsView.vue') },
+  { path: '/admin/integrations/new', redirect: '/integrations/new' },
+  { path: '/integrations/new', name: 'integration-new', component: () => import('../pages/NewIntegrationView.vue') },
+  { path: '/admin/integrations/:id/deliveries', redirect: to => ({ name: 'deliveries', params: to.params }) },
+  { path: '/integrations/:id/deliveries', name: 'deliveries', component: () => import('../pages/DeliveriesView.vue') },
+  { path: '/admin/integrations/:id', redirect: to => ({ name: 'integration-detail', params: to.params }) },
+  { path: '/integrations/:id', name: 'integration-detail', component: () => import('../pages/IntegrationDetailView.vue') },
   { path: '/admin/distribution', name: 'distribution', component: () => import('../pages/DistributionView.vue') },
   { path: '/organizations', name: 'organizations', component: OrganizationsView },
   { path: '/organizations/:id', name: 'organization', component: OrganizationView },
@@ -49,11 +59,18 @@ export const routes: RouteRecordRaw[] = [
   { path: '/infrastructure/states', name: 'infrastructure-states', component: () => import('../pages/InfrastructureStatesView.vue') },
   { path: '/environments', name: 'environments', component: () => import('../pages/EnvironmentsView.vue') },
   { path: '/admin/infrastructure', name: 'infrastructure', component: () => import('../pages/InfrastructureView.vue') },
-  { path: '/runners', name: 'runners', component: () => import('../pages/RunnersView.vue') },
-  { path: '/runners/new', name: 'runner-new', component: () => import('../pages/RunnersView.vue') },
-  { path: '/runners/:id', name: 'runner-detail', component: () => import('../pages/RunnersView.vue') },
+  { path: '/runners', redirect: '/admin/runners' },
+  { path: '/runners/new', redirect: '/admin/runners/new' },
+  { path: '/runners/:id', redirect: to => ({ name: 'runner-detail', params: to.params }) },
+  { path: '/admin/runners', name: 'runners', component: () => import('../pages/RunnersView.vue') },
+  { path: '/admin/runners/new', name: 'runner-new', component: () => import('../pages/RunnersView.vue') },
+  { path: '/admin/runners/:id', name: 'runner-detail', component: () => import('../pages/RunnersView.vue') },
   { path: '/:pathMatch(.*)*', name: 'unavailable', component: UnavailableView },
 ]
+
+for (const route of routes) {
+  if (route.path === '/admin' || route.path.startsWith('/admin/')) route.meta = { permission: 'platform.admin.access' }
+}
 
 export function createAppRouter(history = createWebHistory()) {
   const router = createRouter({ history, routes, scrollBehavior: (_to, _from, saved) => saved || false })

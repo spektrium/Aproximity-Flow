@@ -20,7 +20,7 @@ const error = ref('')
 const retry = ref(0)
 const secret = computed(() => route.name === 'project-secrets')
 const title = computed(() => t(secret.value ? 'variables.secrets' : 'variables.title'))
-const writable = computed(() => canManage(project.value?.role ?? '') || project.value?.role === 'write')
+const writable = computed(() => canManage(project.value?.role ?? '') || (!secret.value && project.value?.role === 'write'))
 
 watch([() => route.params.id, () => session.user?.id, retry], async ([id, userID], _, onCleanup) => {
   project.value = undefined

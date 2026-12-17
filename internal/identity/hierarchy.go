@@ -40,24 +40,40 @@ func (s *Service) AccessDirectory(ctx context.Context, actor, org uuid.UUID) (ma
 	if !s.hierarchy() {
 		return nil, ErrNotFound
 	}
-	var groups, roles, bindings json.RawMessage
+	var groups, roles, bindings, activity json.RawMessage
 	var manager bool
 	err := s.Pool.QueryRow(ctx, `
- WITH viewer AS (SELECT role IN ('admin','owner') AS manage FROM memberships WHERE user_id=$1 AND organization_id=$2)
+ WITH viewer AS (
+ SELECT role IN ('admin','owner') AS manage FROM memberships WHERE user_id=$1 AND organization_id=$2
+ ), visible AS (
+ SELECT g.*,v.manage OR EXISTS(
+   SELECT FROM group_tree t JOIN access_bindings b ON t.ancestor=b.group_id
+   WHERE t.id=g.id AND b.user_id=$1 AND b.builtin='manager'
+ ) AS can_edit
+ FROM access_groups g CROSS JOIN viewer v WHERE organization_id=$2 AND
+ (v.manage OR EXISTS(SELECT FROM group_tree t JOIN access_bindings b ON t.ancestor=b.group_id WHERE t.id=g.id AND b.user_id=$1)
+ OR EXISTS(SELECT FROM access_bindings b WHERE b.user_id=$1 AND b.organization_id=$2 AND b.scope='organization')))
  SELECT manage,
- (SELECT coalesce(jsonb_agg(g ORDER BY slug),'[]') FROM access_groups g WHERE organization_id=$2 AND
- (manage OR EXISTS(SELECT FROM group_tree t JOIN access_bindings b ON t.ancestor=b.group_id WHERE t.id=g.id AND b.user_id=$1)
- OR EXISTS(SELECT FROM access_bindings b WHERE b.user_id=$1 AND b.organization_id=$2 AND b.scope='organization'))),
+ (SELECT coalesce(jsonb_agg(to_jsonb(g) || jsonb_build_object('parent_id',p.id) ORDER BY g.slug),'[]')
+ FROM visible g LEFT JOIN visible p ON p.id=g.parent_id),
  CASE WHEN manage THEN (SELECT coalesce(jsonb_agg(r ORDER BY name),'[]') FROM access_roles r WHERE organization_id=$2) ELSE '[]' END,
- CASE WHEN manage THEN (SELECT coalesce(jsonb_agg(b ORDER BY id),'[]') FROM access_bindings b WHERE organization_id=$2) ELSE '[]' END
- FROM viewer`, actor, org).Scan(&manager, &groups, &roles, &bindings)
+ CASE WHEN manage THEN (SELECT coalesce(jsonb_agg(b ORDER BY id),'[]') FROM access_bindings b WHERE organization_id=$2) ELSE '[]' END,
+ CASE WHEN manage THEN (
+   SELECT coalesce(jsonb_agg(a ORDER BY created_at DESC,id),'[]') FROM (
+     SELECT id,created_at,actor_id,action,split_part(target,'/',2) AS object_id
+     FROM audit_events WHERE action LIKE 'access.%' AND result='ok'
+       AND split_part(target,'/',1)=($2::uuid)::text
+     ORDER BY created_at DESC,id LIMIT 50
+   ) a
+ ) ELSE '[]' END
+ FROM viewer`, actor, org).Scan(&manager, &groups, &roles, &bindings, &activity)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"manage": manager, "groups": groups, "roles": roles, "bindings": bindings, "catalog": delegated}, nil
+	return map[string]any{"manage": manager, "groups": groups, "roles": roles, "bindings": bindings, "activity": activity, "catalog": delegated}, nil
 }
 
 // The preview runs the exact mutation and rolls it back. Recompute under
@@ -66,7 +82,7 @@ func (s *Service) ChangeAccess(ctx context.Context, actor, org uuid.UUID, c Acce
 	if !s.hierarchy() {
 		return nil, ErrNotFound
 	}
-	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +99,24 @@ func (s *Service) ChangeAccess(ctx context.Context, actor, org uuid.UUID, c Acce
 		return nil, err
 	}
 	if !CanManageOrgMembers(role) {
-		return nil, ErrForbidden
+		// Metadata and child creation cannot change anyone's grants.
+		var node *uuid.UUID
+		switch c.Action {
+		case "group.edit":
+			node = c.ID
+		case "group.create":
+			node = c.Group
+		default:
+			return nil, ErrForbidden
+		}
+		var allowed bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM group_tree t JOIN access_bindings b ON t.ancestor=b.group_id WHERE b.organization_id=$1 AND t.id=$2 AND b.user_id=$3 AND b.builtin='manager')`, org, node, actor).Scan(&allowed)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return nil, ErrForbidden
+		}
 	}
 	if c.ID == nil {
 		return nil, &Invalid{}
@@ -100,14 +133,21 @@ func (s *Service) ChangeAccess(ctx context.Context, actor, org uuid.UUID, c Acce
 	if err != nil {
 		return nil, err
 	}
-	before, err := snapshot(ctx, tx, org)
+	var before map[string]string
+	// Only managers may see a tenant-wide impact comparison.
+	if CanManageOrgMembers(role) {
+		before, err = snapshot(ctx, tx, org)
+	}
 	if err != nil {
 		return nil, err
 	}
 	if err = c.apply(ctx, tx, org); err != nil {
 		return nil, accessError(err)
 	}
-	after, err := snapshot(ctx, tx, org)
+	var after map[string]string
+	if CanManageOrgMembers(role) {
+		after, err = snapshot(ctx, tx, org)
+	}
 	if err != nil {
 		return nil, err
 	}

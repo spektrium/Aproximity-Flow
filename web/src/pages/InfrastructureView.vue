@@ -12,7 +12,7 @@ import { useSessionStore } from '../stores/session'
 const { t } = useI18n()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
-const { csrf, user } = storeToRefs(session)
+const { csrf } = storeToRefs(session)
 const orgs = ref<Organization[]>([])
 const orgID = ref('')
 const profiles = ref<NetworkProfile[]>([])
@@ -24,7 +24,7 @@ const report = ref('')
 const error = ref('')
 const ready = ref(false)
 const pending = ref('')
-const admin = () => user.value?.platform_role === 'admin'
+const admin = () => session.can('platform.admin.access')
 const manager = () => orgs.value.find(item => item.id === orgID.value)?.role ? canManage(orgs.value.find(item => item.id === orgID.value)!.role) : false
 
 onMounted(() => { void load() })

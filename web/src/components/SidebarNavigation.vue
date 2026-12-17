@@ -34,9 +34,10 @@ function readExpanded() {
   return { ...defaults }
 }
 const expanded = ref(readExpanded())
-const projectRoute = computed(() => ['project-settings', 'project-variables', 'project-secrets'].includes(String(route.name)))
+const projectRoute = computed(() => ['project-access', 'project-settings', 'project-variables', 'project-secrets'].includes(String(route.name)))
 const contextual = ['pipelines','configuration','environments','artifacts','infrastructure-states','project-storage']
 const projectID = computed(() => {
+  if (route.path.startsWith('/admin')) return ''
   if (projectRoute.value) return String(route.params.id)
   if (contextual.includes(String(route.name)) && typeof route.query.project === 'string') return route.query.project
   return props.project?.id ?? ''
@@ -76,16 +77,41 @@ function path(id: string, label: string, icon: string, to: string, active = rout
 const groups = computed(() => {
   const id = projectID.value
   const ru = locale.value === 'ru'
-  const admin = session.user?.platform_role === 'admin'
+  const admin = session.can('platform.admin.access')
   const items = (group: string, children: NavLink[], label = t('shell.groups.' + group)) => ({
     id: group, label, children, active: children.some(item => item.active),
   })
+  const org = workspace.organization
+  const access = (orgID: string) => session.can('hierarchy.enabled') ? [path('groups', t('access.groups'), 'layers', '/organizations/' + orgID + '/access', route.name === 'access')] : []
+  const git = path('git', t('polish.integrations'), 'plug', '/integrations', route.path.startsWith('/integrations'))
+  if (route.path.startsWith('/admin') && admin) return [
+    items('administration', [
+      path('overview', t('status.title'), 'health', '/admin', route.name === 'admin' || route.name === 'status'),
+      path('users', t('nav.users'), 'users', '/admin/users'),
+      path('audit', t('access.audit'), 'list', '/admin/audit'),
+    ], t('access.admin')),
+    items('infrastructure', [
+      ...(org && canManage(org.role) ? [path('runners', t('nav.runners'), 'runners', '/admin/runners', route.path.startsWith('/admin/runners'))] : []),
+      path('distribution', t('distribution.title'), 'box', '/admin/distribution'),
+      path('infrastructure', t('deployments.network'), 'settings', '/admin/infrastructure'),
+    ], t('access.infrastructure')),
+  ]
+  if (route.name === 'organization' || route.name === 'access') {
+    const current = workspace.organizations.find(item => item.id === route.params.id)
+    return [items('workspace', [
+      path('workspace', t('access.return'), 'left', '/'),
+      path('organization', current?.name || t('nav.organizations'), 'workspace', '/organizations/' + route.params.id),
+      ...access(String(route.params.id)),
+      ...(current && canManage(current.role) ? [git] : []),
+    ], t('nav.organizations'))]
+  }
   const resource = (key: string, label: string, icon: string, url = '/' + key) =>
     path(key, t(label), icon, url + (id ? '?project=' + encodeURIComponent(id) : ''), route.name === key)
   const deployment = [
     resource('environments','shell.items.environments','rocket'),
     resource('infrastructure-states','states.title','graph','/infrastructure/states'),
   ]
+  if (id && !project.value?.permissions?.includes('state.read')) deployment.pop()
   const storage = [resource('artifacts','shell.items.artifacts','box'),resource('project-storage','projectStorage.title','database')]
   const yaml = resource('configuration','polish.pipelineYaml','code')
   const pipeline = ['pipelines','pipeline','job'].includes(String(route.name))
@@ -102,7 +128,7 @@ const groups = computed(() => {
       ], t('shell.groups.cicd')),
       items('deployment', deployment, ru ? 'Развёртывание' : 'Deployment'),
       items('storage', storage, ru ? 'Хранилища' : 'Storage'),
-      items('projectAdmin', [path('settings', t('polish.projectSettings'), 'settings',settings + '/settings')],t('shell.groups.administration')),
+      items('projectAdmin', [path('access', t('access.effective'), 'users', settings + '/access'), path('settings', t('polish.projectSettings'), 'settings',settings + '/settings')],t('access.project')),
     ]
   }
   const pipelines = (['all','running','failed','manual'] as const).map((filter,index) =>
@@ -115,19 +141,14 @@ const groups = computed(() => {
     ]),
     items('cicd', [...pipelines,yaml,path('modules',t('polish.modules.title'),'layers','/modules')]),
     items('resources', [
-      path('runners',t('nav.runners'),'runners','/runners',route.path.startsWith('/runners')),
       ...deployment,...storage,
     ]),
     items('administration', [
-      path('git',t('polish.integrations'),'plug','/admin/integrations',route.path.startsWith('/admin/integrations')),
       path('organizations',t('nav.organizations'),'workspace','/organizations',route.path.startsWith('/organizations')),
-      ...(admin ? [
-        path('users',t('nav.users'),'users','/admin/users'),
-        path('distribution',t('distribution.title'),'box','/admin/distribution'),
-        path('infrastructure',t('deployments.network'),'settings','/admin/infrastructure'),
-      ] : []),
-      path('system',t('status.title'),'health','/system'),
-    ]),
+      ...(org ? access(org.id) : []),
+      ...(org && canManage(org.role) ? [git] : []),
+      path('profile',t('nav.account'),'users','/profile'),
+    ], t('nav.organizations')),
   ]
 })
 watch(() => [route.name, route.hash, projectID.value], () => {
@@ -223,16 +244,6 @@ function toggle(id: string) {
             </template>
           </div>
         </Transition>
-      </section>
-      <section
-        class="sidebar-unavailable"
-        :aria-label="t('shell.soon')"
-      >
-        <span
-          class="nav-link"
-          aria-disabled="true"
-          :title="t('shell.soon')"
-        ><AppIcon name="calendar" /><span class="nav-text">{{ t('shell.items.schedules') }}</span></span>
       </section>
     </div>
   </TooltipProvider>

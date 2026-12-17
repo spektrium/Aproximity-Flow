@@ -12,7 +12,7 @@ import LogPanel from './LogPanel.vue'
 import SkeletonBlock from './SkeletonBlock.vue'
 import StatusBadge from './StatusBadge.vue'
 
-const props = defineProps<{ job: JobRun; projectId: string; writable: boolean; pending: boolean; now: number }>()
+const props = defineProps<{ job: JobRun; projectId: string; writable: boolean; playOnly?: boolean; retryOnly?: boolean; pending: boolean; now: number }>()
 const emit = defineEmits<{ play: [id: string]; retry: [id: string] }>()
 const { t, te, locale } = useI18n()
 const waitingLabel = computed(() => {
@@ -121,7 +121,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
       </label>
       <div class="inspector-actions">
         <IconButton
-          v-if="writable && job.status === 'manual'"
+          v-if="(writable || playOnly) && job.status === 'manual'"
           size="sm"
           icon="play"
           :disabled="pending || Boolean(job.play_blocked)"
@@ -129,7 +129,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           @click="emit('play', job.id)"
         />
         <IconButton
-          v-if="writable && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status)"
+          v-if="(writable || retryOnly) && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status)"
           size="sm"
           icon="refresh"
           :disabled="pending"
