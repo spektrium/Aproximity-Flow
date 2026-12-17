@@ -40,7 +40,7 @@ func (s *Service) AccessDirectory(ctx context.Context, actor, org uuid.UUID) (ma
 	if !s.hierarchy() {
 		return nil, ErrNotFound
 	}
-	var groups, roles, bindings json.RawMessage
+	var groups, roles, bindings, activity json.RawMessage
 	var manager bool
 	err := s.Pool.QueryRow(ctx, `
  WITH viewer AS (
@@ -57,15 +57,23 @@ func (s *Service) AccessDirectory(ctx context.Context, actor, org uuid.UUID) (ma
  (SELECT coalesce(jsonb_agg(to_jsonb(g) || jsonb_build_object('parent_id',p.id) ORDER BY g.slug),'[]')
  FROM visible g LEFT JOIN visible p ON p.id=g.parent_id),
  CASE WHEN manage THEN (SELECT coalesce(jsonb_agg(r ORDER BY name),'[]') FROM access_roles r WHERE organization_id=$2) ELSE '[]' END,
- CASE WHEN manage THEN (SELECT coalesce(jsonb_agg(b ORDER BY id),'[]') FROM access_bindings b WHERE organization_id=$2) ELSE '[]' END
- FROM viewer`, actor, org).Scan(&manager, &groups, &roles, &bindings)
+ CASE WHEN manage THEN (SELECT coalesce(jsonb_agg(b ORDER BY id),'[]') FROM access_bindings b WHERE organization_id=$2) ELSE '[]' END,
+ CASE WHEN manage THEN (
+   SELECT coalesce(jsonb_agg(a ORDER BY created_at DESC,id),'[]') FROM (
+     SELECT id,created_at,actor_id,action,split_part(target,'/',2) AS object_id
+     FROM audit_events WHERE action LIKE 'access.%' AND result='ok'
+       AND split_part(target,'/',1)=($2::uuid)::text
+     ORDER BY created_at DESC,id LIMIT 50
+   ) a
+ ) ELSE '[]' END
+ FROM viewer`, actor, org).Scan(&manager, &groups, &roles, &bindings, &activity)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"manage": manager, "groups": groups, "roles": roles, "bindings": bindings, "catalog": delegated}, nil
+	return map[string]any{"manage": manager, "groups": groups, "roles": roles, "bindings": bindings, "activity": activity, "catalog": delegated}, nil
 }
 
 // The preview runs the exact mutation and rolls it back. Recompute under

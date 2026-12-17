@@ -3,8 +3,8 @@ import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getJSON } from '../api/client'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
-interface Source { group_name?:string; source:string; role:string; permissions:string[] }
-interface Result { permissions:string[]; catalog:string[]; sources:Source[]; organization_role:string }
+interface Source { group_id?:string; group_name?:string; source:string; role:string; permissions:string[] }
+interface Result { organization_id:string; permissions:string[]; catalog:string[]; sources:Source[]; organization_role:string }
 const route = useRoute()
 const data = ref<Result>()
 const failed = ref(false)
@@ -37,7 +37,10 @@ onMounted(async () => {
         <span
           v-for="(s,i) in data.sources"
           :key="i"
-        >{{ $t('access.'+s.source) }} {{ s.group_name }} · {{ s.role }} {{ s.permissions.join(', ') }}</span>
+        >{{ $t('access.'+s.source) }} <RouterLink
+          v-if="s.group_id && data.organization_id"
+          :to="'/organizations/'+data.organization_id+'/access/'+s.group_id"
+        >{{ s.group_name }}</RouterLink> · {{ s.role }} {{ s.permissions.join(', ') }}</span>
       </div>
       <div class="card">
         <div
@@ -54,7 +57,7 @@ onMounted(async () => {
 </template>
 <style scoped>
 .sources,.permission { display:flex; gap:8px; flex-wrap:wrap; padding:10px 0 }
-.sources span { padding:6px 10px; background:var(--af-raised); border-radius:6px }
+.sources span { overflow-wrap:anywhere; padding:6px 10px; background:var(--af-raised); border-radius:6px }
 .permission { justify-content:space-between; border-bottom:1px solid var(--af-border); color:var(--af-muted) }
 .allowed { color:var(--af-success) }
 </style>

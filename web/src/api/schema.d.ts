@@ -2107,6 +2107,18 @@ export interface operations {
                         groups?: Record<string, never>[];
                         roles?: Record<string, never>[];
                         bindings?: Record<string, never>[];
+                        /** @description Latest 50 committed hierarchy changes for organization managers only */
+                        activity?: {
+                            /** Format: uuid */
+                            id?: string;
+                            /** Format: date-time */
+                            created_at?: string;
+                            /** Format: uuid */
+                            actor_id?: string;
+                            action?: string;
+                            /** Format: uuid */
+                            object_id?: string;
+                        }[];
                         catalog?: string[];
                     };
                 };

@@ -390,3 +390,47 @@ jobs:
     await expect(page.locator('.graph-edges > path[data-selected="true"]')).toHaveCount(count)
   }
 })
+
+test('hierarchy gate and access review follow the server configuration', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
+  await signIn(page)
+  const { organization, project } = await createProject(page, 'hierarchy')
+  const path = '/organizations/' + organization.id + '/access'
+  const directory = await page.request.get('/api/v1' + path)
+  await page.goto(path)
+  if (process.env.AFLOW_E2E_HIERARCHY !== 'on') {
+    expect(directory.status()).toBe(404)
+    await expect(page.locator('h1')).toHaveText('Access denied')
+    await expect(page.locator('.access-form')).toHaveCount(0)
+    return
+  }
+  expect(directory.status()).toBe(200)
+  const form = page.locator('form.access-form')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const save = async () => {
+    await button('Review changes').click()
+    await button('Confirm change').click()
+    await expect(form).toBeHidden()
+    await expect(page.getByText('Changes saved', { exact: true })).toBeVisible()
+  }
+  await button('Create').click()
+  await form.getByLabel('Name', { exact: true }).fill('Engineering')
+  await form.getByLabel('URL slug').fill('engineering')
+  await save()
+  await button('Custom roles').click()
+  await button('Create').click()
+  await form.getByLabel('Name', { exact: true }).fill('Retry only')
+  await form.getByRole('searchbox').fill('retry')
+  await form.getByRole('checkbox').check()
+  await save()
+  await expect(page.locator('.entry')).toContainText('pipeline.retry')
+  await button('Access activity').click()
+  await expect(page.locator('.entry')).toHaveCount(2)
+  await expect(page.locator('.entry').first()).toContainText('Retry only')
+  await button('Effective access').click()
+  await form.locator('select').first().selectOption({ index: 0 })
+  await form.locator('select').last().selectOption(project.id)
+  await form.getByRole('button', { name: 'Effective access' }).click()
+  await expect(page.locator('h1')).toHaveText('Effective access')
+  await expect(page.locator('.permission').filter({ hasText: 'project.members.manage' })).toContainText('Allowed')
+})

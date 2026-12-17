@@ -38,6 +38,17 @@ paths:
                   groups: {type: array, items: {type: object}}
                   roles: {type: array, items: {type: object}}
                   bindings: {type: array, items: {type: object}}
+                  activity:
+                    type: array
+                    description: Latest 50 committed hierarchy changes for organization managers only
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, format: uuid}
+                        created_at: {type: string, format: date-time}
+                        actor_id: {type: string, format: uuid}
+                        action: {type: string}
+                        object_id: {type: string, format: uuid}
                   catalog: {type: array, items: {type: string}}
         "404": {description: Hidden or disabled}
     post:

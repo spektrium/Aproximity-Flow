@@ -13,6 +13,9 @@
 | Администрирование | [Открыть](admin-en-admin.png) | [Открыть](admin-ru-admin.png) | [Открыть](admin-ru-390-admin.png) | [Открыть](admin-en-768-admin.png) |
 | Пользователи | [Открыть](admin-en-users.png) | [Открыть](admin-ru-users.png) | — | — |
 | Назначения | [Открыть](admin-en-members.png) | [Открыть](admin-ru-members.png) | [Открыть](admin-ru-390-members.png) | [Открыть](admin-en-768-members.png) |
+| Наследование | [Открыть](admin-en-inherited.png) | [Открыть](admin-ru-inherited.png) | — | — |
+| Выбор участника и проекта | [Открыть](admin-en-inspect.png) | [Открыть](admin-ru-inspect.png) | [Открыть](admin-ru-390-inspect.png) | [Открыть](admin-en-768-inspect.png) |
+| История доступа | [Открыть](admin-en-activity.png) | [Открыть](admin-ru-activity.png) | [Открыть](admin-ru-390-activity.png) | [Открыть](admin-en-768-activity.png) |
 | Редактор роли | [Открыть](admin-en-role.png) | [Открыть](admin-ru-role.png) | [Открыть](admin-ru-390-role.png) | [Открыть](admin-en-768-role.png) |
 | Действующие права | [Открыть](admin-en-effective.png) | [Открыть](admin-ru-effective.png) | [Открыть](admin-ru-390-effective.png) | [Открыть](admin-en-768-effective.png) |
 | Раннеры | [Открыть](admin-en-runners.png) | [Открыть](admin-ru-runners.png) | — | — |

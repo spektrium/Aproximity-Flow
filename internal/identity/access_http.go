@@ -77,7 +77,7 @@ func (h *Handler) effective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, 200, map[string]any{"permissions": p.Permissions, "catalog": projectCatalog, "organization_role": orgRole, "sources": sources})
+	httpx.WriteJSON(w, 200, map[string]any{"organization_id": p.OrganizationID, "permissions": p.Permissions, "catalog": projectCatalog, "organization_role": orgRole, "sources": sources})
 }
 
 func (h *Handler) audit(w http.ResponseWriter, r *http.Request) {

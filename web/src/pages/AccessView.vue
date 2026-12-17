@@ -12,7 +12,8 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 interface Group { can_edit:boolean; id:string; name:string; description:string; slug:string; parent_id:string|null }
 interface Role { id:string; name:string; description:string; scope:string; permissions:string[] }
 interface Binding { id:string; user_id:string; subject_group:string; group_id:string; project_id:string; builtin:string; role_id:string }
-interface Directory { manage:boolean; groups:Group[]; roles:Role[]; bindings:Binding[]; catalog:string[] }
+interface Activity { id:string; actor_id:string; action:string; object_id:string; created_at:string }
+interface Directory { activity:Activity[]; manage:boolean; groups:Group[]; roles:Role[]; bindings:Binding[]; catalog:string[] }
 interface Preview { confirm:string; impact:Record<string,[string,string]> }
 const route = useRoute()
 const router = useRouter()
@@ -43,7 +44,7 @@ const pending = ref(false)
 const tab = ref('groups')
 const search = ref('')
 const matches = (name:string) => name.toLowerCase().includes(search.value.trim().toLowerCase())
-const tabs = computed(() => directory.value?.manage ? ['groups','members','roles'] : ['groups'])
+const tabs = computed(() => directory.value?.manage ? ['groups','members','roles','effective','activity'] : ['groups'])
 async function load() {
   failure.value = ''
   try {
@@ -84,7 +85,23 @@ const catalog = computed(() => directory.value?.catalog.filter(key => (key+' '+d
 const page = ref(1)
 const pageSize = 25
 watch([tab,search,directory], () => { page.value = 1 })
-const bindings = computed(() => directory.value?.bindings.filter(b => (!group || b.group_id === group || b.subject_group === group || local.value.some(p => p.id === b.project_id)) && matches([subjectLabel(b),scopeLabel(b),roleLabel(b)].join(' '))) ?? [])
+const ancestors = computed(() => {
+  const ids = new Set<string>()
+  let node = current.value?.parent_id
+  while (node && !ids.has(node)) {
+    ids.add(node)
+    node = directory.value?.groups.find(g => g.id === node)?.parent_id
+  }
+  return ids
+})
+const inherited = (b:Binding) => !!group && ((!b.group_id && !b.project_id) || ancestors.value.has(b.group_id))
+const memberName = (id:string) => members.value.find(m => m.user_id === id)?.display_name
+const memberLabel = (id:string) => members.value.find(m => m.user_id === id)?.username ?? id
+const eventTarget = (id:string) => directory.value?.groups.find(g => g.id === id)?.name || directory.value?.roles.find(r => r.id === id)?.name || projects.value.find(p => p.id === id)?.name || id
+const events = computed(() => (directory.value?.activity ?? []).filter(a => matches([a.action,eventTarget(a.object_id),memberLabel(a.actor_id)].join(' '))))
+const bindings = computed(() => directory.value?.bindings.filter(b => (!group || inherited(b) || b.group_id === group || b.subject_group === group || local.value.some(p => p.id === b.project_id)) && matches([memberName(b.user_id),subjectLabel(b),scopeLabel(b),roleLabel(b)].join(' '))) ?? [])
+const inspectUser = ref('')
+const inspectProject = ref('')
 function open(kind:string, item?:Group|Role|Project|Binding, clone=false) {
   permissionSearch.value = ''
   action.value = kind
@@ -169,14 +186,14 @@ function impactName(key:string) {
           </p>
         </div>
         <AppButton
-          v-if="current?.can_edit"
+          v-if="current?.can_edit && tab === 'groups'"
           variant="secondary"
           @click="open('group.edit',current)"
         >
           {{ t('access.edit') }}
         </AppButton>
         <AppButton
-          v-if="directory.manage || current?.can_edit"
+          v-if="(directory.manage || current?.can_edit) && ['groups','members','roles'].includes(tab)"
           @click="open(tab === 'groups' ? 'group.create' : tab === 'roles' ? 'role.create' : 'grant')"
         >
           {{ t(tab === 'members' ? 'access.grant' : 'access.create') }}
@@ -193,6 +210,7 @@ function impactName(key:string) {
           {{ t('access.'+key) }}
         </AppButton>
         <input
+          v-if="tab !== 'effective'"
           v-model="search"
           type="search"
           class="app-control"
@@ -301,6 +319,65 @@ function impactName(key:string) {
         </div>
       </div>
       <div
+        v-else-if="tab === 'activity'"
+        class="card"
+      >
+        <p class="summary">
+          {{ t('access.latest') }}
+        </p>
+        <p v-if="!events.length">
+          {{ t('access.empty') }}
+        </p>
+        <div
+          v-for="event in events"
+          :key="event.id"
+          class="entry"
+        >
+          <strong>{{ memberLabel(event.actor_id) }}</strong>
+          <span>{{ event.action }}</span>
+          <span>{{ eventTarget(event.object_id) }}</span>
+          <time :datetime="event.created_at">{{ new Date(event.created_at).toLocaleString($i18n.locale) }}</time>
+        </div>
+      </div>
+      <form
+        v-else-if="tab === 'effective'"
+        class="card access-form"
+        @submit.prevent="router.push({path:'/projects/'+inspectProject+'/access',query:{user:inspectUser}})"
+      >
+        <label>{{ t('access.user') }}
+          <select
+            v-model="inspectUser"
+            class="app-control"
+            required
+          >
+            <option
+              v-for="m in members"
+              :key="m.user_id"
+              :value="m.user_id"
+            >{{ m.username }} · {{ m.display_name }}</option>
+          </select>
+        </label>
+        <label>{{ t('access.project') }}
+          <select
+            v-model="inspectProject"
+            class="app-control"
+            required
+          >
+            <option
+              v-for="p in projects"
+              :key="p.id"
+              :value="p.id"
+            >{{ p.name }}</option>
+          </select>
+        </label>
+        <AppButton
+          type="submit"
+          :disabled="!inspectUser || !inspectProject"
+        >
+          {{ t('access.effective') }}
+        </AppButton>
+      </form>
+      <div
         v-else
         class="card"
       >
@@ -312,7 +389,17 @@ function impactName(key:string) {
           :key="b.id"
           class="entry"
         >
-          <strong>{{ subjectLabel(b) }}</strong><span>{{ scopeLabel(b) }}</span><span>{{ roleLabel(b) }}</span>
+          <div>
+            <strong>{{ subjectLabel(b) }}</strong>
+            <p class="summary">
+              {{ b.subject_group ? t('access.group') : memberName(b.user_id) }}
+            </p>
+          </div>
+          <RouterLink
+            v-if="inherited(b)"
+            :to="b.group_id ? base+'/'+b.group_id : base"
+          >{{ t('access.inherited') }} · {{ scopeLabel(b) }}</RouterLink>
+          <span v-else>{{ t('access.direct') }} · {{ scopeLabel(b) }}</span><span>{{ roleLabel(b) }}</span>
           <AppButton
             v-if="b.user_id && b.project_id"
             variant="ghost"
@@ -321,6 +408,7 @@ function impactName(key:string) {
             {{ t('access.effective') }}
           </AppButton>
           <AppButton
+            v-if="!inherited(b)"
             variant="ghost"
             @click="open('revoke',b)"
           >

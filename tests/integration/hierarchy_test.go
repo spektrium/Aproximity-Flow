@@ -3,12 +3,20 @@
 package integration
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/db"
-	"errors"
-	"github.com/google/uuid"
-	"testing"
+	"aproximity.dev/flow/internal/server"
 )
 
 func TestHierarchyUpgrade(t *testing.T) {
@@ -153,8 +161,53 @@ func TestScopedAccessChanges(t *testing.T) {
 	if err != nil || !p.Allows("pipeline.run") || p.Allows("pipeline.retry") || p.Allows("state.read") {
 		t.Fatal(p, err)
 	}
-	if _, err = s.AccessDirectory(ctx, user, org); err != nil {
-		t.Fatal(err)
+	run("INSERT INTO audit_events (id,actor_id,action,target,result,request_id,created_at) VALUES (gen_random_uuid(),$1,'access.grant',$2,'ok','test',now())", owner, uuid.NewString()+"/"+uuid.NewString())
+	for who, want := range map[uuid.UUID]int{user: 0, owner: 4} {
+		dir, err := s.AccessDirectory(ctx, who, org)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var events []json.RawMessage
+		if err = json.Unmarshal(dir["activity"].(json.RawMessage), &events); err != nil || len(events) != want {
+			t.Fatal("activity scope", len(events), want, err)
+		}
+	}
+	// The user is a platform administrator but has only a delegated role here.
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := server.NewHandler(server.Options{Logger: log, Identity: &identity.Handler{Service: &s, Log: log}})
+	csrf, csrfCookie := csrfToken(t, handler)
+	session := func(actor uuid.UUID) []http.Cookie {
+		token := uuid.NewString()
+		run("INSERT INTO sessions (id,user_id,token_hash,expires_at,created_at) VALUES(gen_random_uuid(),$1,$2,now()+interval '1 hour',now())", actor, identity.TokenHash(token))
+		return []http.Cookie{csrfCookie, {Name: "aflow_session", Value: token}}
+	}
+	reader, manager := session(user), session(owner)
+	path := "/api/v1/projects/" + project.String() + "/access"
+	directory := "/api/v1/organizations/" + org.String() + "/access"
+	other := uuid.New()
+	run("INSERT INTO organizations(id,name,slug,created_at) VALUES($1,'Other','other',now())", other)
+	for _, tc := range []struct {
+		path    string
+		cookies []http.Cookie
+		code    int
+	}{
+		{path, nil, 401}, {path, reader, 200}, {path + "?user=" + owner.String(), reader, 403},
+		{path + "?user=" + user.String(), manager, 200}, {"/api/v1/admin/audit", manager, 403},
+		{"/api/v1/organizations/" + other.String() + "/access", reader, 404},
+	} {
+		if res := call(t, handler, "GET", tc.path, nil, tc.cookies); res.Code != tc.code {
+			t.Fatalf("%s: got %d want %d", tc.path, res.Code, tc.code)
+		}
+	}
+	if res := call(t, handler, "GET", directory, nil, reader); res.Code != 200 || strings.Contains(res.Body.String(), binding.String()) || strings.Contains(res.Body.String(), owner.String()) {
+		t.Fatal("private directory information", res.Code)
+	}
+	revoke := identity.AccessChange{Action: "revoke", ID: &binding}
+	if res := call(t, handler, "POST", directory, revoke, manager); res.Code != 403 {
+		t.Fatal("missing CSRF", res.Code)
+	}
+	if res := call(t, handler, "POST", directory, revoke, reader, csrf); res.Code != 403 {
+		t.Fatal("forbidden mutation", res.Code)
 	}
 	shared, shareID := uuid.New(), uuid.New()
 	run("INSERT INTO projects(id,organization_id,name,slug,created_at) VALUES($1,$2,'Shared','shared',now())", shared, org)
@@ -187,6 +240,9 @@ func TestScopedAccessChanges(t *testing.T) {
 		t.Fatal("deleted an assigned role")
 	}
 	change(identity.AccessChange{Action: "revoke", ID: &binding})
+	if res := call(t, handler, "GET", path, nil, reader); res.Code != 404 {
+		t.Fatal("cached access after revocation", res.Code)
+	}
 	if _, err = s.GetProject(ctx, user, shared); !errors.Is(err, identity.ErrNotFound) {
 		t.Fatal("stale access via group share", err)
 	}

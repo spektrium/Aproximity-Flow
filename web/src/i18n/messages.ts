@@ -1,6 +1,7 @@
 export const messages = {
   en: {
     access: {
+      activity: 'Access activity', latest: 'Last 50 hierarchy changes in this organization', inherited: 'Inherited',
       "admin": "Admin Area",
       "return": "Return to workspace",
       "audit": "Audit log",
@@ -857,6 +858,7 @@ export const messages = {
       "user": "Пользователь",
       "target": "Назначение",
       "search": "Поиск",
+      activity: 'История доступа', latest: 'Последние 50 изменений иерархии в организации', inherited: 'Унаследовано',
       previous: 'Назад', next: 'Далее', pipeline_run: 'Запустить сохранённый пайплайн', pipeline_retry: 'Повторить пайплайн или задачу', pipeline_cancel: 'Отменить пайплайн', job_manual_run: 'Запустить ручную задачу',
       executionRisk: 'Запускаемый код может получить доступ к незащищённым ресурсам. Проверьте изменения пайплайна и политики секретов.',
       "viewer": "Включает чтение всех проектов в области назначения. Выберите дополнительные действия CI.",
