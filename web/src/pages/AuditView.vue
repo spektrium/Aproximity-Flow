@@ -42,7 +42,7 @@ onMounted(load)
       <div>
         <h1>{{ t('access.audit') }}</h1>
         <p class="summary">
-          {{ t('access.policy') }}
+          {{ t('access.auditSummary') }}
         </p>
       </div>
     </header>
