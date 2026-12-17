@@ -163,9 +163,18 @@ function impactName(key:string) {
   <section class="directory">
     <p
       v-if="failure"
+      class="alert"
       role="alert"
     >
       {{ failure }}
+      <button
+        type="button"
+        class="btn"
+        data-variant="secondary"
+        @click="load"
+      >
+        {{ t('status.refresh') }}
+      </button>
     </p>
     <SkeletonBlock v-else-if="!directory" />
     <template v-else>

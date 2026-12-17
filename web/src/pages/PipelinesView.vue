@@ -180,12 +180,12 @@ async function started(id: string) {
     >
       <Breadcrumbs
         v-if="project"
-        :items="[{label: t('nav.projects'), to: '/projects'}, {label: project.name, to: '/projects/' + project.id + '/settings'}, {label: t(showRuns ? 'polish.projectSections.runs' : 'polish.projectSections.configurations')}]"
+        :items="[{label: t('nav.projects'), to: '/projects'}, {label: project.name, to: '/projects/' + project.id}, {label: t(showRuns ? 'polish.projectSections.runs' : 'polish.projectSections.configurations')}]"
       />
       <header class="page-head">
         <div>
           <h1>{{ t(!project && showRuns ? 'engine.title' : showRuns ? 'polish.projectSections.runs' : 'polish.projectSections.configurations') }}</h1><p class="summary">
-            {{ showConfigurations ? t('engine.launch.definitionsSummary') : project ? t('engine.summary') : locale === 'ru' ? 'История запусков доступных проектов. Выберите проект, чтобы запустить пайплайн.' : 'Run history across accessible projects. Select a project to start a pipeline.' }}
+            {{ showConfigurations ? t('engine.launch.definitionsSummary') : project ? t('engine.summary') : t('engine.workspaceSummary') }}
           </p>
         </div>
         <div
@@ -247,7 +247,7 @@ async function started(id: string) {
               v-if="showRuns || !project"
               value=""
             >
-              {{ locale === 'ru' ? 'Все проекты' : 'All projects' }}
+              {{ t('engine.allProjects') }}
             </option>
             <option
               v-for="item in projects"
@@ -274,7 +274,7 @@ async function started(id: string) {
             @change="changeFilter('definition', ($event.target as HTMLSelectElement).value)"
           >
             <option value="">
-              {{ locale === 'ru' ? 'Все документы' : 'All documents' }}
+              {{ t('engine.allDocuments') }}
             </option>
             <option
               v-for="doc in definitions"
@@ -499,7 +499,7 @@ async function started(id: string) {
             :disabled="page <= 1"
             @click="changeFilter('page',String(page-1))"
           >
-            {{ locale === 'ru' ? 'Назад' : 'Previous' }}
+            {{ t('access.previous') }}
           </AppButton>
           <span>{{ page }}</span>
           <AppButton
@@ -507,7 +507,7 @@ async function started(id: string) {
             :disabled="!more"
             @click="changeFilter('page',String(page+1))"
           >
-            {{ locale === 'ru' ? 'Далее' : 'Next' }}
+            {{ t('access.next') }}
           </AppButton>
         </div>
         <LaunchDialog

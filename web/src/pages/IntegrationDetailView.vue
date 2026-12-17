@@ -102,7 +102,7 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
       <header class="page-head">
         <div>
           <p class="caption">
-            <RouterLink to="/admin/integrations">{{ t('git.back') }}</RouterLink>
+            <RouterLink to="/integrations">{{ t('git.back') }}</RouterLink>
           </p>
           <h1>{{ item?.name || t('git.title') }}</h1>
           <p class="summary">

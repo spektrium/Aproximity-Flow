@@ -40,7 +40,7 @@ onMounted(async () => {
             {{ t('git.deliveriesSummary') }}
           </p>
         </div>
-        <RouterLink to="/admin/integrations">
+        <RouterLink to="/integrations">
           {{ t('git.back') }}
         </RouterLink>
       </header>
