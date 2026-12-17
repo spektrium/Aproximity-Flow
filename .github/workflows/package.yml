@@ -46,73 +46,12 @@ jobs:
       - name: systemd acceptance on this amd64 host
         run: sudo bash scripts/github/systemd-acceptance.sh "dist/release/deb/aproximity-runner_${VERSION}_amd64.deb"
       - run: python3 scripts/github/vuln-policy.py security/vulnerability-exceptions.json dist/trivy.ignore
-      - run: mkdir -p dist/trivy
-      - name: Scan fixed high and critical vulnerabilities in server
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+      - uses: aquasecurity/setup-trivy@e6c2c5e321ed9123bda567646e2f96565e34abe1 # installs v0.69.3, the Trivy used by trivy-action 0.35.0
         with:
-          input: dist/ci/server.oci.tar
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
-          trivyignores: dist/trivy.ignore
-          format: json
-          output: dist/trivy/server-fixed.json
-      - name: Scan fixed high and critical vulnerabilities in runner
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
-        with:
-          input: dist/ci/runner.oci.tar
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
-          trivyignores: dist/trivy.ignore
-          format: json
-          output: dist/trivy/runner-fixed.json
-      - name: Scan fixed high and critical vulnerabilities in docs
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
-        with:
-          input: dist/ci/docs.oci.tar
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
-          trivyignores: dist/trivy.ignore
-          format: json
-          output: dist/trivy/docs-fixed.json
-      - name: Record unfixed high and critical vulnerabilities
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
-        with:
-          input: dist/ci/server.oci.tar
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: false
-          exit-code: '0'
-          trivyignores: dist/trivy.ignore
-          format: json
-          output: dist/trivy/server-unfixed.json
-      - name: Record unfixed high and critical vulnerabilities in runner
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
-        with:
-          input: dist/ci/runner.oci.tar
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: false
-          exit-code: '0'
-          trivyignores: dist/trivy.ignore
-          format: json
-          output: dist/trivy/runner-unfixed.json
-      - name: Record unfixed high and critical vulnerabilities in docs
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
-        with:
-          input: dist/ci/docs.oci.tar
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: false
-          exit-code: '0'
-          trivyignores: dist/trivy.ignore
-          format: json
-          output: dist/trivy/docs-unfixed.json
+          version: v0.69.3
+          cache: "true"
+      - name: Scan each image platform for high and critical vulnerabilities
+        run: bash scripts/github/image-scan.sh
       - run: sudo bash scripts/github/install-syft.sh
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
