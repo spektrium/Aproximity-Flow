@@ -13,12 +13,18 @@ if [ "${AFLOW_OCI_ATTEST:-}" = 1 ]; then
 fi
 archive=dist/ci/docs.oci.tar
 builder=${AFLOW_DOCS_BUILDER:?documentation image needs the release buildx builder}
+# The portal treats DOCS_RELEASE as a stable X.Y.Z directory. RC and beta keep that
+# argument empty so the site stays a preview; OCI labels still carry the candidate version.
+docs_release=$VERSION
+case $VERSION in
+    *-*) docs_release= ;;
+esac
 docker buildx build --builder "$builder" --platform "$TARGET_PLATFORMS" \
     --file documentation/Dockerfile --provenance="$provenance" --sbom="$sbom_flag" \
     --tag "$REGISTRY/$IMAGE_NAMESPACE/docs:$VERSION" \
     --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" \
     --build-arg "CREATED=$CREATED" --build-arg "SOURCE=$SOURCE" --build-arg "LICENSE=$LICENSE" \
-    --build-arg "DOCS_SOURCE_REF=$REVISION" --build-arg "DOCS_RELEASE=$VERSION" \
+    --build-arg "DOCS_SOURCE_REF=$REVISION" --build-arg "DOCS_RELEASE=$docs_release" \
     --output "type=oci,dest=$archive,rewrite-timestamp=true" .
 skopeo inspect --raw "oci-archive:$archive" > dist/ci/docs.manifest
 jq -e '[.manifests[] | select((.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest") | .platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]' \
