@@ -312,3 +312,35 @@ func TestConcurrentOwnerDemotions(t *testing.T) {
 		t.Fatal(a, b)
 	}
 }
+
+func TestConcurrentAdminDisable(t *testing.T) {
+	ctx := t.Context()
+	q, first, _, _ := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	second, _, err := q.Accounts.CreateUser(ctx, first, "second", "second@example.test", "Second", "admin", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, pair := range [][2]uuid.UUID{{first, second.ID}, {second.ID, first}} {
+		go func() { <-start; results <- q.Accounts.DisableUser(ctx, pair[0], pair[1], "test") }()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if !(a == nil && errors.Is(b, identity.ErrForbidden) || b == nil && errors.Is(a, identity.ErrForbidden)) {
+		t.Fatal(a, b)
+	}
+	var active, disabled uuid.UUID
+	if err = q.Pool.QueryRow(ctx, "SELECT a.id,d.id FROM users a CROSS JOIN users d WHERE a.status='active' AND d.status='disabled' AND a.platform_role='admin' AND d.platform_role='admin'").Scan(&active, &disabled); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.EnableUser(ctx, disabled, disabled, "test"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.RevokeUserSessions(ctx, disabled, active, "test"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.EnableUser(ctx, active, disabled, "test"); err != nil {
+		t.Fatal(err)
+	}
+}
