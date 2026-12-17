@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.5
+
+- Тег `v0.3.5` указывает на `3cde8f8b6c8cc19c1048b41b751a2027fd1e0432`, merge [PR #83](https://github.com/spektrium/Aproximity-Flow/pull/83). Схема PostgreSQL 31, миграция `00031_hierarchy.sql`. Протокол раннера 2. Module ABI 1–3. Лицензия AGPL-3.0-only.
+- GitHub Release для этого тега создан без файлов. Workflow выпуска завершился `startup_failure` до создания jobs: [run 50146282322](https://github.com/spektrium/Aproximity-Flow/actions/runs/50146282322). Этот заголовок описывает уже существующий тег. Он не назначает следующий номер выпуска. Репетиция сборки использует `v0.3.5-rc.1` и не публикует его.
+
+## 0.3.3
+
+- Тег `v0.3.3` указывает на `d4187ea1851e52f198fc70ecd05f7e678a4a681c`, merge [PR #73](https://github.com/spektrium/Aproximity-Flow/pull/73). Последняя миграция на этом commit — `00030_system_context.sql`, схема 30. Протокол раннера 2. Тега `v0.3.4` нет.
+- GitHub Release без файлов. Тот же класс `startup_failure`: [run 49572916311](https://github.com/spektrium/Aproximity-Flow/actions/runs/49572916311). CHANGELOG на самом tagged commit по-прежнему начинается с 0.3.2. Этот текст на `main` историю тега не переписывает.
+
 ## 0.3.2 — в разработке
 
 - Лицензия проекта — AGPL-3.0-only. Сервер показывает ссылку на соответствующий исходный код на странице входа и в состоянии системы. Изменённая сетевая сборка задаёт её через `AFLOW_SOURCE_URL`.

@@ -28,6 +28,7 @@ documentation/.env
 documentation/archives/*
 !documentation/archives/.gitkeep
 scripts/docs/__pycache__/
+scripts/github/__pycache__/
 .docs-deploy-image
 postgres-tls/
 *.tfstate*

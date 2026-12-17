@@ -19,9 +19,11 @@ import (
 const (
 	ProtocolVersion        = 1
 	CurrentProtocolVersion = 2
-	EnrollmentTTL          = 15 * time.Minute
-	CredentialTTL          = 24 * time.Hour
-	HeartbeatTTL           = 45 * time.Second
+	// ModuleABIMax is the highest module ABI this server can ask a runner to advertise.
+	ModuleABIMax  = 3
+	EnrollmentTTL = 15 * time.Minute
+	CredentialTTL = 24 * time.Hour
+	HeartbeatTTL  = 45 * time.Second
 )
 
 func (s *Store) heartbeatFor() time.Duration {

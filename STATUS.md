@@ -1,5 +1,13 @@
 # Состояние
 
+## Поставка: production release pipeline
+
+База `3cde8f8b6c8cc19c1048b41b751a2027fd1e0432`. Новых миграций нет. Схема 31. Протокол раннера 2. Module ABI 1–3. Лицензия AGPL-3.0-only. Теги, релизы и образы этим изменением не публиковались. Настройки репозитория не менялись.
+
+- Исправлен `startup_failure` выпусков v0.3.3 и v0.3.5: проверка документации больше не запрашивает `pages: write` и `id-token: write`. Публикация Pages вынесена в отдельный workflow. Публичный выпуск добавляет образ `docs` и не использует тег `sha-<commit>`.
+- Локально прошли `gofmt`, `go test` для `cmd/flow`, `internal/release` и `internal/engine`, `actionlint` 1.7.7, `shellcheck` 0.9.0 и `bash scripts/github/test.sh`. Две сборки DEB `0.3.5-rc.1` на этой машине дали одинаковые sha256. Docker, native arm64, systemd и анонимный GHCR pull здесь не принимались.
+- Следующий шаг владельца — ruleset, environment `release` и видимость GHCR по [чеклисту](artifacts/audit/production-release-pipeline/OWNER-CHECKLIST.md). Общий production-ready не заявляется. [Итог](artifacts/audit/production-release-pipeline/FINAL-READINESS.md)
+
 ## Интеграция рабочей области и выравнивание продукта
 
 База `b6fab615705e7f49f6fe351bc7fe26872542e163`. Новых миграций нет. Схема 31. Иерархия остаётся выключенной. Версия продукта не менялась.

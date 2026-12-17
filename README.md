@@ -9,7 +9,7 @@
 
 A self-hosted CI/CD platform for running builds and infrastructure changes on your own workers. Follow a job from its Git revision through the dependency graph, live logs and deployment approval.
 
-**Active development.** The latest tagged version is [v0.3.1](https://github.com/spektrium/Aproximity-Flow/tree/v0.3.1). This branch previews 0.3.2. Evaluate on isolated infrastructure. The first public versions are for testing and evaluation. Production readiness is not claimed. Public GHCR packages are not available until a release publishes them. The release badge shows a GitHub Release only after one exists.
+**Active development.** The newest Git tag is [v0.3.5](https://github.com/spektrium/Aproximity-Flow/tree/v0.3.5). Tags `v0.3.3` and `v0.3.5` have GitHub Releases without assets. Evaluate on isolated infrastructure. Production readiness is not claimed. Public GHCR packages are not available until a release workflow publishes them. Install a published version by its exact tag or by the digest in `release-manifest.json`. Do not use `latest` as the installation you keep. The release badge shows a GitHub Release only after one exists.
 
 [Quick start](#quick-start) · [Product tour](docs/portal/tour.md) · [Documentation](docs/index.md) · [Releases](https://github.com/spektrium/Aproximity-Flow/releases) · [Issues](https://github.com/spektrium/Aproximity-Flow/issues) · [Русский](docs/README.ru.md)
 

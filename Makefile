@@ -22,7 +22,7 @@ NPM ?= npm
 CREATED ?=
 LDFLAGS := -s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=$(VERSION) -X aproximity.dev/flow/internal/platform/buildinfo.Revision=$(REVISION) -X aproximity.dev/flow/internal/platform/buildinfo.Channel=$(CHANNEL) -X aproximity.dev/flow/internal/platform/buildinfo.Source=$(SOURCE) $(if $(CREATED),-X aproximity.dev/flow/internal/platform/buildinfo.Created=$(CREATED),)
 
-.PHONY: help test vet lint build build-server build-runner runner-help tidy binaries deb images release verify-release publish-deb publish-images publish-release publish clean web-install web-typecheck web-lint web-test web-build web-preview web-api check compose-up integration sbom keys
+.PHONY: help test vet lint build build-server build-runner runner-help tidy binaries deb images release verify-release publish-deb publish-images publish-release publish clean web-install web-typecheck web-lint web-test web-build web-preview web-api check compose-up integration sbom keys release-policy
 
 help:
 	@printf '%s\n' \
@@ -42,7 +42,8 @@ help:
 		'make publish-images    Build and push images with buildx' \
 		'make publish-release   Upload the generic release and channel pointer' \
 		'make publish           publish-images, publish-deb, and publish-release' \
-		'make clean             Remove bin/ and dist/'
+		'make clean             Remove bin/ and dist/' \
+		'make release-policy    Version, workflow graph, and publication policy tests'
 
 test:
 	$(GO) test ./...
@@ -114,6 +115,9 @@ publish:
 	$(MAKE) publish-images
 	$(MAKE) publish-deb
 	$(MAKE) publish-release
+
+release-policy:
+	bash scripts/github/test.sh
 
 clean:
 	rm -rf bin dist

@@ -19,7 +19,7 @@ docker_config=$(mktemp -d)
 export DOCKER_CONFIG=$docker_config
 cleanup() {
     if [ -n "$builder" ]; then docker buildx rm "$builder" >/dev/null 2>&1 || true; fi
-    for component in server runner; do
+    for component in server runner docs; do
         docker image rm "$local_prefix/$component:$VERSION" >/dev/null 2>&1 || true
     done
     rm -rf "$docker_config"
@@ -44,12 +44,18 @@ if [ -n "${BUILD_CA_FILE:-}" ]; then
 fi
 docker buildx create --name "$builder" --driver docker-container "$@" >/dev/null
 
+provenance=false
+sbom_flag=false
+if [ "${AFLOW_OCI_ATTEST:-}" = 1 ]; then
+    provenance=mode=max
+    sbom_flag=true
+fi
 for component in server runner; do
     archive="dist/ci/$component.oci.tar"
     set --
     if [ -n "${BUILD_CA_FILE:-}" ]; then set -- --secret "id=build-ca,src=$BUILD_CA_FILE"; fi
     docker buildx build --builder "$builder" --platform "$TARGET_PLATFORMS" \
-        --file "deploy/$component/Dockerfile" --provenance=false --sbom=false \
+        --file "deploy/$component/Dockerfile" --provenance="$provenance" --sbom="$sbom_flag" \
         --tag "$REGISTRY/$IMAGE_NAMESPACE/$component:$VERSION" \
         --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" \
         --build-arg "CHANNEL=$CHANNEL" --build-arg "CREATED=$CREATED" \
@@ -68,8 +74,12 @@ for component in server runner; do
     layers=$(skopeo --override-os linux --override-arch amd64 inspect --config "oci-archive:$archive" |
         jq -ce '.rootfs.diff_ids')
     if [ "$TARGET_PLATFORMS" != linux/amd64 ]; then
-        jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]' \
+        jq -e '[.manifests[] | select((.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest") | .platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]' \
             "dist/ci/$component.manifest" >/dev/null
+        if [ "${AFLOW_OCI_ATTEST:-}" = 1 ]; then
+            jq -e '[.manifests[] | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest")] | length >= 2' \
+                "dist/ci/$component.manifest" >/dev/null
+        fi
         skopeo --override-os linux --override-arch arm64 inspect --config "oci-archive:$archive" |
             jq -e '.os == "linux" and .architecture == "arm64"' >/dev/null
     fi
@@ -81,6 +91,9 @@ for component in server runner; do
              .Config.Labels["org.opencontainers.image.licenses"] == $license' >/dev/null
 done
 
+if [ "${CI_PIPELINE_EVENT:-}" = github ]; then
+    AFLOW_DOCS_BUILDER=$builder sh scripts/github/release-images.sh
+fi
 docker buildx rm "$builder"
 builder=
 sh scripts/ci/smoke-test.sh release "$local_prefix"

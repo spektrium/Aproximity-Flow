@@ -25,8 +25,18 @@ RUN go run ./cmd/flow lint /tmp/examples/*.yaml
 FROM nginxinc/nginx-unprivileged:1.28.0-alpine@sha256:c97ff0bf7cbae369953c6da1232ec14ad9f971d66360c5698db0856a4cd657a0
 ARG DOCS_SOURCE_REF=main
 ARG DOCS_RELEASE=
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CREATED=
+ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
+ARG LICENSE=AGPL-3.0-only
 LABEL org.opencontainers.image.title="Aproximity Flow Documentation" \
-      org.opencontainers.image.source="https://github.com/spektrium/Aproximity-Flow" \
+      org.opencontainers.image.description="Self-hosted documentation portal for Aproximity Flow" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}" \
+      org.opencontainers.image.source="${SOURCE}" \
+      org.opencontainers.image.licenses="${LICENSE}" \
       dev.aproximity.docs.source-ref="$DOCS_SOURCE_REF" \
       dev.aproximity.docs.release="$DOCS_RELEASE"
 COPY --chmod=0644 documentation/nginx-main.conf /etc/nginx/nginx.conf

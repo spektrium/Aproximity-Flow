@@ -2,7 +2,28 @@
 
 ## GitHub
 
-Manual release dispatch accepts a candidate tag and builds without publishing. For a real release, review the [owner checklist](../../artifacts/audit/public-readiness/OWNER-CHECKLIST.md) and [publication and recovery procedure](../../artifacts/audit/public-readiness/RELEASE-AUTOMATION-REPORT.md). Keep Woodpecker release credentials in its trusted private repository. Do not mirror public prerelease tags into the stable-only Woodpecker tag trigger.
+A version tag push is the release. `workflow_dispatch` builds the same packaging path and writes a plan. It does not push to GHCR, create a GitHub Release, or move documentation. The candidate for that rehearsal is `v<changelog>-rc.1`. While the changelog starts at 0.3.5, the candidate is `v0.3.5-rc.1`. That string is not the next product version. The owner inserts the next heading with `scripts/github/prepare-changelog.sh` before tagging. This repository does not assign that number here.
+
+Supported tags are `vX.Y.Z`, `vX.Y.Z-rc.N` and `vX.Y.Z-beta.N`. Debian orders them as `X.Y.Z~beta.N`, then `X.Y.Z~rc.N`, then `X.Y.Z`. Alpha and build metadata are not release channels.
+
+The release workflow calls reusable CI, documentation verification and packaging, then a quality gate. Publication runs only for a tag push in `spektrium/Aproximity-Flow`, after the gate, in the `release` environment. It publishes three images, `server`, `runner` and `docs`, from the already built OCI archives. Pages deployment is a separate workflow and is not part of the release job. Recovery is [release-recovery.md](../operations/release-recovery.md). The signed Woodpecker and JFrog channel below stays separate. Do not mirror public prerelease tags into the stable-only Woodpecker tag trigger.
+
+## Обязательные проверки GitHub
+
+Имена jobs: `ci / go`, `ci / web`, `ci / browser`, `ci / images`, `ci / security`, `ci / workflows`, `documentation / verify`. На `main` публикация Pages — `pages / deploy` после `pages / documentation / verify`. Workflow `release` на pull request не запускается и required check для `main` не заменяет.
+
+Настройки репозитория этим текстом не меняются. Владелец включает их в ruleset ветки `main` и отдельный ruleset тегов `v*`. Пошаговый список — [owner checklist](../../artifacts/audit/production-release-pipeline/OWNER-CHECKLIST.md).
+
+1. Откройте Settings → Rules → Rulesets → New branch ruleset.
+2. Enforcement: Active. Target: branch `main`.
+3. Restrict deletions. Block force pushes.
+4. Require a pull request before merging. Один maintainer должен иметь возможность одобрить собственный выпуск через environment `release` без второго обязательного рецензента, которого в проекте нет.
+5. Require status checks to pass. Добавьте семь имён выше именно так, как их показывает GitHub после хотя бы одного зелёного прогона.
+6. Сохраните ruleset. Проверка — pull request в `main` не мержится, пока эти checks не зелёные, а `git push --force` в `main` отклоняется.
+
+`paths-ignore` у `ci` не запускает эти jobs, если diff состоит только из документации. Для такого PR обязательной остаётся `documentation / verify`. Не помечайте docs-only PR успешным по отсутствию CI jobs.
+
+Фиксированные HIGH и CRITICAL в release-образах останавливают сборку. Неисправленные записываются и сами по себе сборку не останавливают. Исключение в `security/vulnerability-exceptions.json` содержит id, причину, срок и принявшего риск. Просроченное исключение останавливает сборку. Уровень SLSA не заявляется.
 
 ## Запуск
 
@@ -68,17 +89,3 @@ sh tests/ci/publish-acceptance.sh /path/to/dist
 
 При сбое не меняйте канал вручную. Сохраните точный workspace с `dist/ci` и `dist/release`, включая OCI archives, если нужен повтор с идентичными данными. Сборка фиксирует timestamp Git commit, но базовые теги и mirrors могут обновиться. Если точные байты недоступны и повторная сборка отличается, выберите новую testing-версию. Межрепозиторной транзакции нет, а изменение OCI aliases до ошибки Generic pointer может быть видимым. [Диагностика](troubleshooting.md).
 
-## Обязательные проверки GitHub
-
-Имена jobs в `.github/workflows/ci.yml` и `.github/workflows/docs.yml`: `ci / go`, `ci / web`, `ci / browser`, `ci / images`, `documentation / verify`. Workflow `release` запускается вручную и не заменяет эти проверки.
-
-Настройки репозитория этим текстом не меняются. Владелец включает их в ruleset ветки `main`:
-
-1. Откройте Settings → Rules → Rulesets → New branch ruleset.
-2. Enforcement: Active. Target: branch `main`.
-3. Restrict deletions. Block force pushes.
-4. Require a pull request before merging.
-5. Require status checks to pass. Добавьте пять имён выше именно так, как их показывает GitHub после хотя бы одного зелёного прогона. Не добавляйте workflow `release`.
-6. Сохраните ruleset. Проверка — pull request в `main` не мержится, пока все пять checks не зелёные, а `git push --force` в `main` отклоняется.
-
-`paths-ignore` у `ci` не запускает эти jobs, если diff состоит только из документации. Для такого PR обязательной остаётся `documentation / verify`. Не помечайте docs-only PR успешным по отсутствию четырёх CI jobs.

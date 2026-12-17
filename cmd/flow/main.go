@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/platform/buildinfo"
 )
 
 type result struct {
@@ -42,10 +43,13 @@ func main() {
 }
 
 func run(args []string, out, stderr io.Writer) int {
-	const usage = "usage: flow lint [--json] [--inputs inputs.json] <file>...\n       flow compile [--inputs inputs.json] <file>"
+	const usage = "usage: flow lint [--json] [--inputs inputs.json] <file>...\n       flow compile [--inputs inputs.json] <file>\n       flow version [--json]\n       flow --version"
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Fprintln(out, usage)
 		return 0
+	}
+	if len(args) > 0 && (args[0] == "version" || args[0] == "--version") {
+		return versionCommand(args[1:], out, stderr)
 	}
 	if len(args) == 0 || (args[0] != "lint" && args[0] != "compile") {
 		fmt.Fprintln(stderr, usage)
@@ -120,6 +124,38 @@ func run(args []string, out, stderr io.Writer) int {
 		}
 	}
 	return exit
+}
+
+func versionCommand(args []string, out, stderr io.Writer) int {
+	asJSON := false
+	for _, arg := range args {
+		switch arg {
+		case "--json":
+			asJSON = true
+		case "--help", "-h":
+			fmt.Fprintln(out, "usage: flow version [--json]")
+			return 0
+		default:
+			fmt.Fprintln(stderr, "invalid version arguments")
+			return 2
+		}
+	}
+	info := buildinfo.Current()
+	if asJSON {
+		payload := map[string]string{
+			"version": info.Version, "revision": info.Revision, "channel": info.Channel,
+			"created": info.Created, "source": buildinfo.Offer(),
+		}
+		encoder := json.NewEncoder(out)
+		encoder.SetIndent("", "  ")
+		if err := encoder.Encode(payload); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		return 0
+	}
+	fmt.Fprintln(out, info.Version)
+	return 0
 }
 
 func diagnostics(file string, err error) []diagnostic {

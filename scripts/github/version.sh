@@ -15,6 +15,9 @@ esac
 if [ "${GITHUB_EVENT_NAME:-}" = push ]; then
     test "$GITHUB_REF" = "refs/tags/$tag"
     test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$(git rev-parse HEAD)"
+    if [ -n "${GITHUB_SHA:-}" ]; then
+        test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+    fi
     git merge-base --is-ancestor HEAD origin/main
 fi
 printf 'VERSION=%s\nRELEASE_CHANNEL=%s\n' "$version" "$channel"

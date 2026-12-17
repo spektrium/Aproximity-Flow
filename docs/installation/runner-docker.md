@@ -10,7 +10,7 @@ cp .env.example .env
 chmod 0600 .env
 ```
 
-`AFLOW_RUNNER_IMAGE` включает реестр и тег версии. Тег `latest` для production не используйте.
+`AFLOW_RUNNER_IMAGE` для публичного выпуска — `ghcr.io/spektrium/aproximity-flow/runner:<version>` или тот же образ с `@sha256:<digest>` из `release-manifest.json`. Тег `latest` для production не используйте.
 
 ## Регистрация и запуск
 
