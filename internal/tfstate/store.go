@@ -266,7 +266,7 @@ const liveCredential = `SELECT c.id,c.state_id,c.actor_id,c.writable,
 	JOIN infrastructure_states s ON s.id=c.state_id
 	JOIN projects p ON p.id=s.project_id JOIN users u ON u.id=c.actor_id
 	LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=c.actor_id
-	LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=c.actor_id
+	LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=c.actor_id
 	WHERE u.status='active' AND s.archived_at IS NULL AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()
 	  AND (c.attempt_id IS NULL OR EXISTS (SELECT 1 FROM infrastructure_state_live_attempts a
 	      WHERE a.id=c.attempt_id AND a.project_id=s.project_id))`

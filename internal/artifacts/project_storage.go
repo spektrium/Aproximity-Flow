@@ -92,7 +92,7 @@ func (s *Store) browserObject(ctx context.Context, q rowQuery, access projectSto
 	err := q.QueryRow(ctx, `SELECT coalesce(m.role,''),coalesce(pm.role,'')
 		FROM projects p JOIN users u ON u.id=$2 AND u.status='active'
 		LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=u.id
-		LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=u.id WHERE p.id=$1`,
+		LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=u.id WHERE p.id=$1`,
 		access.project, access.actor).Scan(&orgRole, &projectRole)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ProjectObject{}, ErrNotFound

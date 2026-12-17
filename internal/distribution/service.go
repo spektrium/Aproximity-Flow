@@ -359,7 +359,7 @@ func (s *Service) Save(ctx context.Context, actor uuid.UUID, update Update) erro
 
 // Grant creates a short-lived Flow download credential for one verified artifact.
 func (s *Service) Grant(ctx context.Context, actor uuid.UUID, osName, arch, kind string) (string, string, time.Time, error) {
-	if err := s.operator(ctx, actor); err != nil {
+	if err := s.admin(ctx, actor); err != nil {
 		return "", "", time.Time{}, err
 	}
 	view, err := s.Current(ctx)
@@ -450,18 +450,6 @@ func (s *Service) Consume(ctx context.Context, token, osName, arch string) (stri
 		return "", ErrInvalid
 	}
 	return version, nil
-}
-
-func (s *Service) operator(ctx context.Context, actor uuid.UUID) error {
-	if s.admin(ctx, actor) == nil {
-		return nil
-	}
-	var count int
-	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM memberships WHERE user_id = $1 AND role IN ('owner', 'admin')`, actor).Scan(&count)
-	if err != nil || count == 0 {
-		return identity.ErrForbidden
-	}
-	return nil
 }
 
 func (s *Service) admin(ctx context.Context, actor uuid.UUID) error {

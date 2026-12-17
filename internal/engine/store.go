@@ -396,7 +396,11 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 	if err != nil {
 		return Run{}, false, err
 	}
-	if !canMaintain(project.Role) {
+	permission := identity.PermPipelineRun
+	if originalID != uuid.Nil {
+		permission = identity.PermPipelineRetry
+	}
+	if !project.Allows(permission) {
 		return Run{}, false, identity.ErrForbidden
 	}
 	// The role is read from membership. A caller cannot claim it.
@@ -793,7 +797,7 @@ func (s *Store) GetRun(ctx context.Context, actor, runID uuid.UUID) (Run, error)
 		if job.Status != "manual" {
 			continue
 		}
-		if !canMaintain(project.Role) || (run.Protected && !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected)) {
+		if !project.Allows(identity.PermPlay) || (run.Protected && !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected)) {
 			job.PlayBlocked = "forbidden"
 			continue
 		}
@@ -849,7 +853,7 @@ func (s *Store) ListRuns(ctx context.Context, actor, projectID uuid.UUID, summar
 
 // Cancel asks executing jobs to stop and cancels the ones that have not started.
 func (s *Store) Cancel(ctx context.Context, actor, runID uuid.UUID, requestID string) error {
-	err := s.withRun(ctx, actor, runID, true, func(tx pgx.Tx, jobs []jobRow) error {
+	err := s.withRun(ctx, actor, runID, identity.PermCancel, func(tx pgx.Tx, jobs []jobRow) error {
 		now := s.now()
 		tag, err := tx.Exec(ctx, `UPDATE pipeline_runs SET cancel_requested = true WHERE id = $1 AND NOT cancel_requested AND finished_at IS NULL`, runID)
 		if err != nil || tag.RowsAffected() == 0 {
@@ -959,7 +963,7 @@ func (s *Store) authorizeJobAction(ctx context.Context, tx pgx.Tx, actor, jobID 
 
 // Play queues a manual job whose dependencies are already satisfied.
 func (s *Store) Play(ctx context.Context, actor, jobID uuid.UUID, requestID string) error {
-	return s.withJob(ctx, actor, jobID, true, func(tx pgx.Tx, job jobRow, jobs []jobRow) error {
+	return s.withJob(ctx, actor, jobID, identity.PermPlay, func(tx pgx.Tx, job jobRow, jobs []jobRow) error {
 		if job.Status != "manual" {
 			return ErrConflict
 		}
@@ -1002,7 +1006,7 @@ func (s *Store) Retry(ctx context.Context, actor, jobID uuid.UUID, requestID str
 }
 
 func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID string, confirmUnknown bool) error {
-	return s.withJob(ctx, actor, jobID, true, func(tx pgx.Tx, job jobRow, _ []jobRow) error {
+	return s.withJob(ctx, actor, jobID, identity.PermPipelineRetry, func(tx pgx.Tx, job jobRow, _ []jobRow) error {
 		switch job.Status {
 		case "unknown":
 			if !confirmUnknown {
@@ -1047,16 +1051,8 @@ func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID 
 
 // CreateRunner stores an organization queue consumer and returns its token once.
 func (s *Store) CreateRunner(ctx context.Context, actor, orgID uuid.UUID, name string, tags []string, concurrency int, requestID string) (Runner, string, error) {
-	var role string
-	err := s.Pool.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2`, orgID, actor).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Runner{}, "", ErrNotFound
-	}
-	if err != nil {
+	if err := s.orgAdmin(ctx, actor, orgID); err != nil {
 		return Runner{}, "", err
-	}
-	if !identity.CanManageOrgMembers(role) {
-		return Runner{}, "", identity.ErrForbidden
 	}
 	if concurrency < 1 || concurrency > 20 || name == "" || len(name) > 80 {
 		return Runner{}, "", ErrInvalid
@@ -2378,7 +2374,7 @@ func scanJobs(rows pgx.Rows, includeSteps bool) ([]jobRow, error) {
 	return jobs, rows.Err()
 }
 
-func (s *Store) withRun(ctx context.Context, actor, runID uuid.UUID, write bool, fn func(pgx.Tx, []jobRow) error) error {
+func (s *Store) withRun(ctx context.Context, actor, runID uuid.UUID, permission string, fn func(pgx.Tx, []jobRow) error) error {
 	var projectID uuid.UUID
 	err := s.Pool.QueryRow(ctx, `SELECT project_id FROM pipeline_runs WHERE id = $1`, runID).Scan(&projectID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -2391,7 +2387,7 @@ func (s *Store) withRun(ctx context.Context, actor, runID uuid.UUID, write bool,
 	if err != nil {
 		return err
 	}
-	if write && !canMaintain(project.Role) {
+	if !project.Allows(permission) {
 		return identity.ErrForbidden
 	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
@@ -2406,7 +2402,7 @@ func (s *Store) withRun(ctx context.Context, actor, runID uuid.UUID, write bool,
 	})
 }
 
-func (s *Store) withJob(ctx context.Context, actor, jobID uuid.UUID, write bool, fn func(pgx.Tx, jobRow, []jobRow) error) error {
+func (s *Store) withJob(ctx context.Context, actor, jobID uuid.UUID, permission string, fn func(pgx.Tx, jobRow, []jobRow) error) error {
 	var pipelineID uuid.UUID
 	err := s.Pool.QueryRow(ctx, `SELECT pipeline_id FROM job_runs WHERE id = $1`, jobID).Scan(&pipelineID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -2415,7 +2411,7 @@ func (s *Store) withJob(ctx context.Context, actor, jobID uuid.UUID, write bool,
 	if err != nil {
 		return err
 	}
-	return s.withRun(ctx, actor, pipelineID, write, func(tx pgx.Tx, jobs []jobRow) error {
+	return s.withRun(ctx, actor, pipelineID, permission, func(tx pgx.Tx, jobs []jobRow) error {
 		for _, job := range jobs {
 			if job.ID == jobID {
 				return fn(tx, job, jobs)
@@ -2652,13 +2648,6 @@ func (s *Store) outbox(ctx context.Context, tx pgx.Tx, pipelineID uuid.UUID, kin
 func (s *Store) audit(ctx context.Context, tx pgx.Tx, actor uuid.UUID, action, target, requestID string, now time.Time) error {
 	_, err := tx.Exec(ctx, `INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at) VALUES ($1, $2, $3, $4, 'ok', $5, $6)`, uuid.New(), actor, action, target, requestID, now)
 	return err
-}
-
-func canMaintain(role string) bool {
-	if role == "owner" || role == "admin" {
-		return identity.CanWriteProject(role, "")
-	}
-	return identity.CanWriteProject("member", role)
 }
 
 func nullableUUID(id uuid.UUID) any {

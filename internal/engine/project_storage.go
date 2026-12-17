@@ -27,7 +27,7 @@ func projectStorageContracts(ctx context.Context, tx pgx.Tx, pipeline, job uuid.
 	err := tx.QueryRow(ctx, `SELECT p.project_id,coalesce(m.role,''),coalesce(pm.role,'')
 		FROM pipeline_runs p JOIN projects pr ON pr.id=p.project_id JOIN users u ON u.id=p.created_by AND u.status='active'
 		LEFT JOIN memberships m ON m.organization_id=pr.organization_id AND m.user_id=u.id
-		LEFT JOIN project_memberships pm ON pm.project_id=pr.id AND pm.user_id=u.id WHERE p.id=$1`,
+		LEFT JOIN effective_project_memberships pm ON pm.project_id=pr.id AND pm.user_id=u.id WHERE p.id=$1`,
 		pipeline).Scan(&project, &orgRole, &projectRole)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, ErrPrivateInput

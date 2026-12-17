@@ -137,6 +137,9 @@ func (s *Service) SetMemberRole(ctx context.Context, actor, orgID, memberID uuid
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockOrg(ctx, tx, orgID); err != nil {
+		return err
+	}
 	var actorRole string
 	err = tx.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE`, orgID, actor).Scan(&actorRole)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -182,6 +185,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor, orgID, memberID uuid.
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockOrg(ctx, tx, orgID); err != nil {
+		return err
+	}
 	var actorRole, current string
 	err = tx.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2 FOR UPDATE`, orgID, actor).Scan(&actorRole)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -258,11 +264,11 @@ func (s *Service) CreateProject(ctx context.Context, actor, orgID uuid.UUID, nam
 func (s *Service) ListProjects(ctx context.Context, actor uuid.UUID) ([]Project, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT p.id, p.organization_id, o.name, p.name, p.slug, p.created_at,
-			CASE WHEN m.role IN ('owner', 'admin') THEN m.role ELSE pm.role END
-		FROM projects p
+			CASE WHEN m.role IN ('owner', 'admin') THEN m.role ELSE pm.role END, p.group_id,pm.permissions
+		FROM projects p JOIN users active ON active.id=$1 AND active.status='active'
 		JOIN organizations o ON o.id = p.organization_id
 		LEFT JOIN memberships m ON m.organization_id = p.organization_id AND m.user_id = $1
-		LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = $1
+		LEFT JOIN effective_project_memberships pm ON pm.project_id = p.id AND pm.user_id = $1
 		WHERE m.role IN ('owner', 'admin') OR pm.user_id IS NOT NULL
 		ORDER BY o.name, p.name`, actor)
 	if err != nil {
@@ -272,9 +278,10 @@ func (s *Service) ListProjects(ctx context.Context, actor uuid.UUID) ([]Project,
 	items := []Project{}
 	for rows.Next() {
 		var item Project
-		if err := rows.Scan(&item.ID, &item.OrganizationID, &item.OrganizationName, &item.Name, &item.Slug, &item.CreatedAt, &item.Role); err != nil {
+		if err := rows.Scan(&item.ID, &item.OrganizationID, &item.OrganizationName, &item.Name, &item.Slug, &item.CreatedAt, &item.Role, &item.GroupID, &item.Permissions); err != nil {
 			return nil, err
 		}
+		item.resolve()
 		items = append(items, item)
 	}
 	return items, rows.Err()
@@ -285,13 +292,13 @@ func (s *Service) visibleProject(ctx context.Context, actor, projectID uuid.UUID
 	var orgRole *string
 	var projectRole *string
 	err := s.Pool.QueryRow(ctx, `
-		SELECT p.id, p.organization_id, o.name, p.name, p.slug, p.created_at, m.role, pm.role
+		SELECT p.id, p.organization_id, o.name, p.name, p.slug, p.created_at, m.role, pm.role,p.group_id,pm.permissions
 		FROM projects p
 		JOIN organizations o ON o.id = p.organization_id
 		LEFT JOIN memberships m ON m.organization_id = p.organization_id AND m.user_id = $2
-		LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = $2
-		WHERE p.id = $1`, projectID, actor).Scan(
-		&project.ID, &project.OrganizationID, &project.OrganizationName, &project.Name, &project.Slug, &project.CreatedAt, &orgRole, &projectRole,
+		LEFT JOIN effective_project_memberships pm ON pm.project_id = p.id AND pm.user_id = $2
+		WHERE p.id = $1 AND EXISTS(SELECT FROM users WHERE id=$2 AND status='active')`, projectID, actor).Scan(
+		&project.ID, &project.OrganizationID, &project.OrganizationName, &project.Name, &project.Slug, &project.CreatedAt, &orgRole, &projectRole, &project.GroupID, &project.Permissions,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Project{}, "", ErrNotFound
@@ -311,6 +318,7 @@ func (s *Service) visibleProject(ctx context.Context, actor, projectID uuid.UUID
 		return Project{}, "", ErrNotFound
 	}
 	project.Role = ProjectRole(org, grant)
+	project.resolve()
 	return project, org, nil
 }
 
@@ -398,4 +406,13 @@ func (s *Service) RevokeProject(ctx context.Context, actor, projectID, memberID 
 		return ErrNotFound
 	}
 	return s.writeAudit(ctx, &actor, "identity.project.revoke", projectID.String()+":"+memberID.String(), "ok", requestID)
+}
+
+func lockOrg(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	var locked uuid.UUID
+	err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR UPDATE", id).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
 }

@@ -545,27 +545,22 @@ func (s *Store) setRunner(ctx context.Context, actor, runnerID uuid.UUID, reques
 }
 
 func (s *Store) orgAdmin(ctx context.Context, actor, orgID uuid.UUID) error {
-	var role string
-	err := s.Pool.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2`, orgID, actor).Scan(&role)
+	var role, platform string
+	err := s.Pool.QueryRow(ctx, `SELECT role,platform_role FROM memberships JOIN users ON users.id=user_id WHERE organization_id=$1 AND user_id=$2 AND status='active'`, orgID, actor).Scan(&role, &platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if !identity.CanManageOrgMembers(role) {
+	if platform != "admin" || !identity.CanManageOrgMembers(role) {
 		return identity.ErrForbidden
 	}
 	return nil
 }
 
 func (s *Store) orgReader(ctx context.Context, actor, orgID uuid.UUID) error {
-	var role string
-	err := s.Pool.QueryRow(ctx, `SELECT role FROM memberships WHERE organization_id = $1 AND user_id = $2`, orgID, actor).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	return err
+	return s.orgAdmin(ctx, actor, orgID)
 }
 
 const runnerRecordsSQL = `

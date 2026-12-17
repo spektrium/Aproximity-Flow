@@ -49,6 +49,7 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/users/{id}/enable", h.enableUser)
 			write.Post("/users/{id}/sessions/revoke", h.revokeUserSessions)
 			write.Post("/organizations", h.createOrganization)
+			write.Post("/organizations/{id}/access", h.access)
 			write.Post("/organizations/{id}/members", h.addMember)
 			write.Patch("/organizations/{id}/members/{userID}", h.setMemberRole)
 			write.Delete("/organizations/{id}/members/{userID}", h.removeMember)
@@ -57,6 +58,9 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Delete("/projects/{id}/members/{userID}", h.revokeProject)
 		})
 		protected.Get("/users", h.listUsers)
+		protected.Get("/organizations/{id}/access", h.access)
+		protected.Get("/projects/{id}/access", h.effective)
+		protected.Get("/admin/audit", h.audit)
 		protected.Get("/organizations", h.listOrganizations)
 		protected.Get("/organizations/{id}", h.getOrganization)
 		protected.Get("/projects", h.listProjects)
@@ -111,7 +115,7 @@ func (h *Handler) bootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setSession(w, issued)
-	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"user": issued.User})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"user": h.sessionUser(issued.User)})
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
@@ -129,11 +133,11 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setSession(w, issued)
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": issued.User})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": h.sessionUser(issued.User)})
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": current(r).User})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": h.sessionUser(current(r).User)})
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +162,7 @@ func (h *Handler) patchMe(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": user})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": h.sessionUser(user)})
 }
 
 func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +179,7 @@ func (h *Handler) password(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setSession(w, issued)
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": issued.User})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": h.sessionUser(issued.User)})
 }
 
 func (h *Handler) sessions(w http.ResponseWriter, r *http.Request) {
@@ -566,4 +570,15 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, boo
 		return uuid.Nil, false
 	}
 	return id, true
+}
+
+func (h *Handler) sessionUser(u User) User {
+	u.Capabilities = []string{"organization.create"}
+	if u.PlatformRole == "admin" {
+		u.Capabilities = append(u.Capabilities, "platform.admin.access", "platform.audit.read")
+	}
+	if h.Service.hierarchy() {
+		u.Capabilities = append(u.Capabilities, "hierarchy.enabled")
+	}
+	return u
 }

@@ -4,6 +4,58 @@
  */
 
 export interface paths {
+    "/api/v1/organizations/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        /** Visible groups and delegable permissions. Managers also receive roles and bindings. */
+        get: operations["organizationAccess"];
+        put?: never;
+        /** Preview an access change or commit with the returned fingerprint and CSRF token. */
+        post: operations["changeAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["effectiveProjectAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["auditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -1841,6 +1893,7 @@ export interface components {
             remember?: boolean;
         };
         User: {
+            capabilities?: string[];
             /** Format: uuid */
             id: string;
             username: string;
@@ -1916,6 +1969,9 @@ export interface components {
             role: "owner" | "admin" | "member";
         };
         Project: {
+            /** Format: uuid */
+            group_id?: string;
+            permissions?: string[];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -2029,6 +2085,185 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    organizationAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization directory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        manage?: boolean;
+                        groups?: Record<string, never>[];
+                        roles?: Record<string, never>[];
+                        bindings?: Record<string, never>[];
+                        catalog?: string[];
+                    };
+                };
+            };
+            /** @description Hidden or disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    changeAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "group.create" | "group.edit" | "group.move" | "group.delete" | "project.move" | "role.create" | "role.edit" | "role.delete" | "grant" | "revoke";
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    group_id?: string | null;
+                    /** Format: uuid */
+                    project_id?: string;
+                    /** Format: uuid */
+                    subject_group?: string;
+                    /** Format: uuid */
+                    role_id?: string;
+                    /** Format: uuid */
+                    user_id?: string;
+                    /** @enum {string} */
+                    builtin?: "read" | "write" | "admin" | "manager";
+                    /** @enum {string} */
+                    scope?: "organization" | "group" | "project";
+                    name?: string;
+                    slug?: string;
+                    description?: string;
+                    permissions?: string[];
+                    confirm?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Preview with confirm and impact keyed by project/user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid change */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Manager required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hidden or disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale preview or resource conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    effectiveProjectAccess: {
+        parameters: {
+            query?: {
+                user?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Project permissions and grant sources before runtime policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Manager required to inspect other accounts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No visible grant */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    auditEvents: {
+        parameters: {
+            query?: {
+                actor?: string;
+                action?: string;
+                scope?: string;
+                result?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest 100 matching events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Platform administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getLiveness: {
         parameters: {
             query?: never;

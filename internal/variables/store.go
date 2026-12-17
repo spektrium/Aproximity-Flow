@@ -57,7 +57,7 @@ func (s *Store) Create(ctx context.Context, actor, projectID uuid.UUID, name, va
 }
 
 func (s *Store) create(ctx context.Context, actor, projectID uuid.UUID, name, value, description string, protected bool, delivery string, requestedPolicy *Policy, requestID string) (Variable, error) {
-	if err := s.checkWrite(ctx, actor, projectID); err != nil {
+	if err := s.checkWrite(ctx, actor, projectID, uuid.Nil, protected); err != nil {
 		return Variable{}, err
 	}
 	if !nameOK(name) || !descriptionOK(description) || (!protected && requestedPolicy != nil) || (delivery != "env" && (delivery != "file" || !protected)) {
@@ -143,7 +143,7 @@ func (s *Store) UpdateMetadata(ctx context.Context, actor, projectID, id uuid.UU
 }
 
 func (s *Store) update(ctx context.Context, actor, projectID, id uuid.UUID, name, description *string, patch *PolicyPatch, requestID string) (Variable, error) {
-	if err := s.checkWrite(ctx, actor, projectID); err != nil {
+	if err := s.checkWrite(ctx, actor, projectID, id, false); err != nil {
 		return Variable{}, err
 	}
 	if (name == nil && description == nil && patch == nil) || (name != nil && !nameOK(*name)) || (description != nil && !descriptionOK(*description)) {
@@ -184,7 +184,7 @@ func (s *Store) update(ctx context.Context, actor, projectID, id uuid.UUID, name
 
 // ReplaceValue changes only the value, retaining the protection of the record.
 func (s *Store) ReplaceValue(ctx context.Context, actor, projectID, id uuid.UUID, value, requestID string) (Variable, error) {
-	if err := s.checkWrite(ctx, actor, projectID); err != nil {
+	if err := s.checkWrite(ctx, actor, projectID, id, false); err != nil {
 		return Variable{}, err
 	}
 	var item Variable
@@ -239,7 +239,7 @@ func writeError(err error) error {
 
 // Delete removes one variable inside the project.
 func (s *Store) Delete(ctx context.Context, actor, projectID, id uuid.UUID, requestID string) error {
-	if err := s.checkWrite(ctx, actor, projectID); err != nil {
+	if err := s.checkWrite(ctx, actor, projectID, id, false); err != nil {
 		return err
 	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
@@ -291,10 +291,24 @@ func lockValueForChange(ctx context.Context, tx pgx.Tx, projectID, id uuid.UUID)
 	return true, nil
 }
 
-func (s *Store) checkWrite(ctx context.Context, actor, projectID uuid.UUID) error {
+func (s *Store) checkWrite(ctx context.Context, actor, projectID, id uuid.UUID, secret bool) error {
 	project, err := s.Accounts.GetProject(ctx, actor, projectID)
 	if err != nil {
 		return err
+	}
+	if !project.Allows(identity.PermSecretManage) {
+		if id != uuid.Nil {
+			err = s.Pool.QueryRow(ctx, "SELECT is_secret FROM variables WHERE project_id=$1 AND id=$2", projectID, id).Scan(&secret)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if secret {
+			return identity.ErrForbidden
+		}
 	}
 	if !identity.CanWriteProject(project.Role, project.Role) {
 		return identity.ErrForbidden

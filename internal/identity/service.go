@@ -14,6 +14,7 @@ import (
 
 // User is the public account record. It never includes a password hash.
 type User struct {
+	Capabilities []string   `json:"capabilities,omitempty"`
 	ID           uuid.UUID  `json:"id"`
 	Username     string     `json:"username"`
 	Email        string     `json:"email"`
@@ -52,13 +53,15 @@ type Member struct {
 
 // Project is a named scope inside one organization.
 type Project struct {
-	ID               uuid.UUID `json:"id"`
-	OrganizationID   uuid.UUID `json:"organization_id"`
-	OrganizationName string    `json:"organization_name"`
-	Name             string    `json:"name"`
-	Slug             string    `json:"slug"`
-	Role             string    `json:"role"`
-	CreatedAt        time.Time `json:"created_at"`
+	GroupID          *uuid.UUID `json:"group_id,omitempty"`
+	Permissions      []string   `json:"permissions"`
+	ID               uuid.UUID  `json:"id"`
+	OrganizationID   uuid.UUID  `json:"organization_id"`
+	OrganizationName string     `json:"organization_name"`
+	Name             string     `json:"name"`
+	Slug             string     `json:"slug"`
+	Role             string     `json:"role"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 // ProjectMember is an explicit project grant.

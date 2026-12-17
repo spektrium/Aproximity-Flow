@@ -74,7 +74,7 @@ func (h *Handler) instructions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.operator(r.Context(), actor); err != nil {
+	if err := h.Service.admin(r.Context(), actor); err != nil {
 		h.fail(w, r, err)
 		return
 	}
