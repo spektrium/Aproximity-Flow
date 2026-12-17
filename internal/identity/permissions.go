@@ -47,7 +47,7 @@ func RoleAllows(role, permission string) bool {
 }
 
 var delegated = []string{PermPipelineRun, PermPipelineRetry, PermCancel, PermPlay}
-var projectCatalog = []string{"project.read", "pipeline.read", "artifact.read", "job.logs.read", PermPipelineRun, PermPipelineRetry, PermCancel, PermPlay, PermPipelineRunProtected, PermEnvironmentManage, PermSecretManage, PermProjectStorageRead, PermProjectStorageWrite, PermProjectStorageManage, PermPrivateDataInspect, PermStateRead, PermStateWrite, PermStateManage, PermStateForceUnlock}
+var projectCatalog = []string{"project.members.manage", "project.read", "pipeline.read", "artifact.read", "job.logs.read", PermPipelineRun, PermPipelineRetry, PermCancel, PermPlay, PermPipelineRunProtected, PermEnvironmentManage, PermSecretManage, PermProjectStorageRead, PermProjectStorageWrite, PermProjectStorageManage, PermPrivateDataInspect, PermStateRead, PermStateWrite, PermStateManage, PermStateForceUnlock}
 
 // Allows combines additive CI grants with the existing built-in role.
 func (p Project) Allows(permission string) bool {

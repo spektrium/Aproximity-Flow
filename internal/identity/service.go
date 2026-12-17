@@ -362,6 +362,16 @@ func (s *Service) RevokeSession(ctx context.Context, userID, sessionID uuid.UUID
 	return s.writeAudit(ctx, &userID, "identity.session.revoke", sessionID.String(), "ok", requestID)
 }
 
+// Hold the actor's active platform grant through the write and its audit event.
+func lockPlatformAdmin(ctx context.Context, tx pgx.Tx, actor uuid.UUID) error {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, "SELECT id FROM users WHERE id=$1 AND status='active' AND platform_role='admin' FOR SHARE", actor).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrForbidden
+	}
+	return err
+}
+
 // CreateUser adds an account and returns a one-time password.
 func (s *Service) CreateUser(ctx context.Context, actor uuid.UUID, username, email, displayName, role, requestID string) (User, string, error) {
 	if role != "admin" && role != "member" {
@@ -384,6 +394,9 @@ func (s *Service) CreateUser(ctx context.Context, actor uuid.UUID, username, ema
 		return User{}, "", err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockPlatformAdmin(ctx, tx, actor); err != nil {
+		return User{}, "", err
+	}
 	user, err := insertUser(ctx, tx, normalize(username), normalize(email), strings.TrimSpace(displayName), hash, role, s.now())
 	if err != nil {
 		return User{}, "", err
@@ -424,25 +437,46 @@ func (s *Service) DisableUser(ctx context.Context, actor, target uuid.UUID, requ
 
 // EnableUser reactivates an account.
 func (s *Service) EnableUser(ctx context.Context, actor, target uuid.UUID, requestID string) error {
-	tag, err := s.Pool.Exec(ctx, `UPDATE users SET status = 'active', updated_at = $2 WHERE id = $1 AND status = 'disabled'`, target, s.now())
-	if err != nil {
+	return s.accountChange(ctx, actor, target, requestID, "identity.user.enable", func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE users SET status = 'active', updated_at = $2 WHERE id = $1 AND status = 'disabled'`, target, s.now())
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return s.writeAudit(ctx, &actor, "identity.user.enable", target.String(), "ok", requestID)
+	})
 }
 
 // RevokeUserSessions revokes every session for a user.
 func (s *Service) RevokeUserSessions(ctx context.Context, actor, target uuid.UUID, requestID string) error {
-	if _, err := s.userByID(ctx, target); err != nil {
+	return s.accountChange(ctx, actor, target, requestID, "identity.user.sessions.revoke", func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM users WHERE id=$1)", target).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		_, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`, target, s.now())
+		return err
+	})
+}
+
+func (s *Service) accountChange(ctx context.Context, actor, target uuid.UUID, requestID, action string, fn func(pgx.Tx) error) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
 		return err
 	}
-	if _, err := s.Pool.Exec(ctx, `UPDATE sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`, target, s.now()); err != nil {
+	defer tx.Rollback(ctx)
+	if err = lockPlatformAdmin(ctx, tx, actor); err != nil {
 		return err
 	}
-	return s.writeAudit(ctx, &actor, "identity.user.sessions.revoke", target.String(), "ok", requestID)
+	if err = fn(tx); err != nil {
+		return err
+	}
+	if err = insertAudit(ctx, tx, &actor, action, target.String(), "ok", requestID, s.now()); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Service) setStatus(ctx context.Context, actor, target uuid.UUID, status, requestID string) error {
@@ -459,6 +493,7 @@ func (s *Service) setStatus(ctx context.Context, actor, target uuid.UUID, status
 		return err
 	}
 	var others int
+	actorActiveAdmin := false
 	targetFound := false
 	targetActiveAdmin := false
 	for rows.Next() {
@@ -467,6 +502,9 @@ func (s *Service) setStatus(ctx context.Context, actor, target uuid.UUID, status
 		if err := rows.Scan(&id, &role, &st); err != nil {
 			rows.Close()
 			return err
+		}
+		if id == actor && role == "admin" && st == "active" {
+			actorActiveAdmin = true
 		}
 		if id == target {
 			targetFound = true
@@ -480,6 +518,9 @@ func (s *Service) setStatus(ctx context.Context, actor, target uuid.UUID, status
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	if !actorActiveAdmin {
+		return ErrForbidden
 	}
 	if !targetFound {
 		return ErrNotFound

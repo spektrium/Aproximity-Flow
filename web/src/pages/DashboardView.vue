@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../components/AppIcon.vue'
@@ -9,32 +9,23 @@ import StatusIcon from '../components/StatusIcon.vue'
 import { getJSON } from '../api/client'
 import { type PipelineRun } from '../api/engine'
 import { canManage, listProjects, type Project } from '../api/identity'
-import { listRunners, type RunnerRecord } from '../api/runners'
 import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
-import { useSystemStore } from '../stores/system'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const { t, locale } = useI18n()
 const workspace = useWorkspaceStore()
-const system = useSystemStore()
 const { organization, selected } = storeToRefs(workspace)
 const days = ref(7)
 const loading = ref(false)
 const failed = ref(false)
-const runnersFailed = ref(false)
 const projects = ref<Project[]>([])
 type DailyRuns = { date: string; succeeded: number; failed: number; other: number; seconds: number; finished: number }
 const totals = ref<DailyRuns[]>([])
 const runs = ref<PipelineRun[]>([])
-const runners = ref<RunnerRecord[]>([])
 const day = 86_400_000
 const periodEnd = ref(new Date())
 const projectByID = computed(() => new Map(projects.value.map(project => [project.id, project])))
 const recent = computed(() => [...runs.value].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 6))
-const online = computed(() => runners.value.filter(runner => runner.status === 'online'))
-const slots = computed(() => online.value.filter(runner => !runner.draining).reduce((total, runner) => total + runner.concurrency, 0))
-const database = computed(() => system.errorCode ? undefined : system.readiness?.checks.database.status)
-const schema = computed(() => system.errorCode ? undefined : system.readiness?.checks.schema.status)
 const metrics = computed(() => {
   const sum = (key: Exclude<keyof DailyRuns,'date'>) => totals.value.reduce((count,item) => count + item[key],0)
   const done = sum('succeeded') + sum('failed')
@@ -43,7 +34,6 @@ const metrics = computed(() => {
     { label: t('nav.pipelines'), icon: 'pipeline', tone: 'accent', value: failed.value ? '—' : number(done + sum('other')) },
     { label: t('dashboard.success'), icon: 'check', tone: 'success', value: done ? new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }).format(sum('succeeded') / done) : '—' },
     { label: t('dashboard.average'), icon: 'clock', tone: 'accent', value: formatDuration(average, locale.value) },
-    { label: t('dashboard.activeRunners'), icon: 'runners', tone: 'success', value: runnersFailed.value ? '—' : `${number(online.value.length)} / ${number(runners.value.length)}` },
   ]
 })
 const activity = computed(() => {
@@ -60,16 +50,13 @@ const activity = computed(() => {
 })
 const activityMax = computed(() => Math.max(1, ...activity.value.map(item => item.succeeded + item.failed + item.other)))
 
-onMounted(() => { void system.load() })
 let generation = 0
 watch([selected, days], async ([id]) => {
   const current = ++generation
   projects.value = []
   runs.value = []
   totals.value = []
-  runners.value = []
   failed.value = false
-  runnersFailed.value = false
   if (!id) {
     loading.value = false
     return
@@ -79,12 +66,10 @@ watch([selected, days], async ([id]) => {
   const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
   periodEnd.value = date
   try {
-    const [listed, runnerList] = await Promise.allSettled([listProjects(), listRunners(id)])
+    const listed = await listProjects()
     if (current !== generation) return
-    if (runnerList.status === 'fulfilled' && runnerList.value.status === 200) runners.value = runnerList.value.body.items
-    else runnersFailed.value = true
-    if (listed.status !== 'fulfilled' || listed.value.status !== 200) throw new Error('projects')
-    projects.value = listed.value.body.items.filter(project => project.organization_id === id)
+    if (listed.status !== 200) throw new Error('projects')
+    projects.value = listed.body.items.filter(project => project.organization_id === id)
     const result = await getJSON<{ items: PipelineRun[]; activity?: DailyRuns[] }>(`/api/v1/organizations/${id}/pipelines?days=${days.value}`)
     if (current !== generation) return
     if (result.status !== 200) throw new Error('runs')
@@ -169,7 +154,7 @@ function dayLabel(date: Date, short = false) {
     </div>
     <template v-else>
       <div
-        v-if="failed || runnersFailed"
+        v-if="failed"
         class="alert"
         role="alert"
       >
@@ -252,36 +237,6 @@ function dayLabel(date: Date, short = false) {
               </tbody>
             </table>
           </div>
-        </section>
-        <section class="dashboard-panel">
-          <header>
-            <h2>{{ t('dashboard.health') }}</h2><RouterLink to="/system">{{ t('dashboard.viewDetails') }} <AppIcon
-              name="arrow"
-              :size="13"
-            /></RouterLink>
-          </header>
-          <dl class="health-list">
-            <div><dt><AppIcon name="runners" />{{ t('nav.runners') }}</dt><dd><RouterLink to="/runners">{{ runnersFailed ? t('dashboard.unavailable') : t('dashboard.onlineCount', { online: online.length, total: runners.length }) }}</RouterLink></dd></div>
-            <div><dt><AppIcon name="pipeline" />{{ t('dashboard.slots') }}</dt><dd>{{ runnersFailed ? '—' : number(slots) }}</dd></div>
-            <div>
-              <dt><AppIcon name="database" />{{ t('status.database') }}</dt><dd>
-                <StatusBadge
-                  v-if="database"
-                  :status="database === 'up' ? 'success' : 'failed'"
-                  :label="t(`check.${database}`)"
-                /><span v-else>—</span>
-              </dd>
-            </div>
-            <div>
-              <dt><AppIcon name="box" />{{ t('status.schema') }}</dt><dd>
-                <StatusBadge
-                  v-if="schema"
-                  :status="schema === 'up' ? 'success' : 'failed'"
-                  :label="t(`check.${schema}`)"
-                /><span v-else>—</span>
-              </dd>
-            </div>
-          </dl>
         </section>
         <section class="dashboard-panel">
           <header>

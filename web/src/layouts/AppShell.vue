@@ -40,7 +40,9 @@ const mobileToggle = ref<HTMLButtonElement>()
 async function switchWorkspace(event: Event) {
   const select = event.target as HTMLSelectElement
   const id = select.value
-  const destination = route.name === 'pipelines' ? '/pipelines'
+  const destination = route.name === 'organization' || route.name === 'access'
+    ? '/organizations/' + id + (route.name === 'access' ? '/access' : '')
+    : route.name === 'pipelines' ? '/pipelines'
     : projectContext.value || route.query.project || route.path.startsWith('/projects/') ? '/' : ''
   if (destination && destination !== route.fullPath && await router.push(destination)) {
     select.value = workspace.selected
@@ -54,11 +56,11 @@ provide(shellProject, projectContext)
 const bare = computed(() => props.bare || route.name === 'login' || route.name === 'setup')
 const initials = computed(() => (user.value?.display_name || user.value?.username || '').trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase())
 const links = computed(() => [
-  { to: '/runners', label: t('nav.runners'), icon: 'runners' },
+
   { to: '/artifacts', label: t('shell.items.artifacts'), icon: 'box' },
-  { to: '/admin/integrations', label: t('git.title'), icon: 'plug' },
+  ...(workspace.organization && ['owner', 'admin'].includes(workspace.organization.role) ? [{ to: '/integrations', label: t('git.title'), icon: 'plug' }] : []),
   { to: '/organizations', label: t('nav.organizations'), icon: 'workspace' },
-  ...(user.value?.platform_role === 'admin' ? [{ to: '/admin/users', label: t('nav.users'), icon: 'users' }] : []),
+  ...(session.can('platform.admin.access') ? [{ to: '/admin', label: t('access.admin'), icon: 'health' }] : []),
 ])
 const searchPages = computed(() => [
   { to: '/', label: t('dashboard.title'), icon: 'dashboard' },
@@ -79,6 +81,10 @@ watch(() => route.fullPath, async () => {
     document.getElementById('content')?.focus()
   }
 })
+
+watch([() => route.params.id, () => workspace.ready, () => route.name], ([id, ready, name]) => {
+  if (ready && typeof id === 'string' && (name === 'organization' || name === 'access')) workspace.select(id)
+}, { immediate: true })
 
 function active(to: string) {
   return route.path === to || (to !== '/' && route.path.startsWith(`${to}/`))
@@ -172,15 +178,11 @@ async function logout() {
         <template v-if="user && !bare">
           <GlobalSearch :pages="searchPages" />
           <RouterLink
-            class="icon-button"
-            to="/system"
-            :aria-label="t('status.title')"
-            :title="t('status.title')"
+            v-if="session.can('platform.admin.access')"
+            class="area-link"
+            :to="route.path.startsWith('/admin') ? '/' : '/admin'"
           >
-            <AppIcon
-              name="help"
-              :size="18"
-            />
+            {{ t(route.path.startsWith('/admin') ? 'access.return' : 'access.admin') }}
           </RouterLink>
           <PopoverRoot v-model:open="accountOpen">
             <PopoverTrigger
@@ -415,9 +417,20 @@ async function logout() {
     >
       <slot name="banner" />
       <div class="main-pad">
+        <ol
+          v-if="route.path.startsWith('/admin') && session.can('platform.admin.access')"
+          class="crumbs"
+        >
+          <li><RouterLink to="/admin">{{ t('access.admin') }}</RouterLink></li>
+          <li>{{ t('shell.name') }}</li>
+        </ol>
         <slot />
       </div>
     </main>
   </div>
   <ToastHost />
 </template>
+
+<style scoped>
+.area-link { color: inherit; font-weight: 600; padding: 6px; font-size: 13px; }
+</style>

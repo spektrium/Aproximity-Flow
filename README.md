@@ -84,3 +84,7 @@ After the first public release lists `compose.yml`, `env.example` and checksums,
 [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Report a vulnerability privately](SECURITY.md)
 
 **License:** [AGPL-3.0-only](LICENSE). You may use, modify and run the program, including commercially. A modified version that users access over a network must offer those users the corresponding source of that version. Forks and unofficial builds must not present themselves as official releases. See [TRADEMARKS.md](TRADEMARKS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Workspace access
+
+This branch requires PostgreSQL schema 31. Review [groups, role inheritance and upgrade limits](docs/administration/hierarchical-access.md) before testing the optional hierarchy. Organization managers who operate runners also need platform administration rights.

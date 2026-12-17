@@ -4,6 +4,7 @@
 
 | Метод и путь | Операция | Назначение | Ответы в контракте |
 |---|---|---|---|
+| `GET /api/v1/admin/audit` | `auditEvents` | — | 200, 403 |
 | `POST /api/v1/approvals/{id}` | `decideApproval` | Approve, reject, or revoke | 204 |
 | `GET /api/v1/auth/bootstrap` | `getBootstrap` | Whether first-run setup is still required | 200 |
 | `POST /api/v1/auth/bootstrap` | `bootstrap` | Create the first administrator | 201, 401, 403, 404, 409 |
@@ -38,6 +39,8 @@
 | `GET /api/v1/organizations` | `listOrganizations` | Organizations visible to the caller | 200 |
 | `POST /api/v1/organizations` | `createOrganization` | — | 201 |
 | `GET /api/v1/organizations/{id}` | `getOrganization` | — | 200, 404 |
+| `GET /api/v1/organizations/{id}/access` | `organizationAccess` | Visible groups and delegable permissions. Managers also receive roles and bindings. | 200, 404 |
+| `POST /api/v1/organizations/{id}/access` | `changeAccess` | Preview an access change or commit with the returned fingerprint and CSRF token. | 200, 400, 403, 404, 409 |
 | `POST /api/v1/organizations/{id}/members` | `addMember` | — | 204 |
 | `PATCH /api/v1/organizations/{id}/members/{userID}` | `setMemberRole` | — | 204, 409 |
 | `DELETE /api/v1/organizations/{id}/members/{userID}` | `removeMember` | — | 204, 409 |
@@ -53,6 +56,7 @@
 | `POST /api/v1/pipelines/{id}/rerun` | `rerunPipeline` | Queue a finished run's original snapshot and execution context | 200, 201, 403, 404, 409 |
 | `GET /api/v1/projects` | `listProjects` | Projects the caller can read | 200 |
 | `GET /api/v1/projects/{id}` | `getProject` | — | 200, 404 |
+| `GET /api/v1/projects/{id}/access` | `effectiveProjectAccess` | — | 200, 403, 404 |
 | `GET /api/v1/projects/{id}/approvals` | `listApprovals` | Approvals in a project | 200 |
 | `GET /api/v1/projects/{id}/definitions` | `listPipelineDefinitions` | List pipeline documents in a project | 200, 404 |
 | `POST /api/v1/projects/{id}/definitions/discover` | `discoverPipelineDefinitions` | Read pipeline documents from one resolved commit | 200, 409 |
@@ -70,6 +74,7 @@
 | `POST /api/v1/projects/{id}/pipelines` | `createPipelineRun` | Queue the latest snapshot, or a version 2 plan specialized with inputs | 200, 201, 400 |
 | `GET /api/v1/projects/{id}/protected-refs` | `getProtectedRefs` | Read the protected ref policy for the project's linked repository | 200, 404 |
 | `PUT /api/v1/projects/{id}/protected-refs` | `setProtectedRefs` | Replace the protected ref policy | 200, 400, 403, 404 |
+| `GET /api/v1/projects/{id}/runner-availability` | `projectRunnerAvailability` | Whether a standard runner is online in the project organization. Job eligibility is checked separately. | 200, 401, 404 |
 | `GET /api/v1/projects/{project}/storage` | `listProjectStorage` | — | 200 |
 | `POST /api/v1/projects/{project}/storage` | `createProjectStorageObject` | — | 201 |
 | `DELETE /api/v1/projects/{project}/storage/{id}` | `deleteProjectStorageObject` | — | 200, 409 |

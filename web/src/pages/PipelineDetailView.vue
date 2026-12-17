@@ -61,7 +61,7 @@ const refLabel = computed(() => {
 })
 const triggerKey = computed(() => run.value?.system?.trigger || run.value?.trigger || '')
 const visibleSHA = computed(() => run.value?.system?.short_sha || run.value?.sha?.slice(0, 8) || '')
-const rerunnable = computed(() => Boolean(writable.value && run.value?.finished_at))
+const rerunnable = computed(() => Boolean(retry.value && run.value?.finished_at))
 const runDuration = computed(() => formatDuration(runningDuration(run.value?.created_at, run.value?.finished_at, run.value?.status === 'running', now.value), locale.value))
 const menu = computed(() => [
   ...(run.value?.sha ? [{ id: 'sha', label: t('polish.copyCommit'), icon: 'copy' }] : []),
@@ -73,6 +73,10 @@ const runArtifacts = computed(() => {
   return artifacts.value.filter(artifact => jobIDs.has(artifact.job_id))
 })
 const writable = computed(() => Boolean(project.value && (canManage(project.value.role) || project.value.role === 'write')))
+const granted = (key: string) => project.value?.permissions?.includes(key) ?? writable.value
+const retry = computed(() => granted('pipeline.retry'))
+const play = computed(() => granted('job.manual.run'))
+const cancel = computed(() => granted('pipeline.cancel'))
 const cancelable = computed(() => run.value && !run.value.cancel_requested && ['created', 'queued', 'running', 'blocked'].includes(run.value.status))
 const stages = computed(() => {
   const jobs = run.value?.jobs ?? []
@@ -137,7 +141,7 @@ async function refresh(id: string, current: number) {
   try {
     const result = await getRun(id)
     if (current !== generation) return
-    if (result.status === 404) {
+    if (result.status === 404 || (route.query.project && result.body?.project_id !== route.query.project)) {
       run.value = undefined
       missing.value = true
       return
@@ -222,7 +226,8 @@ function confirmOperation() {
   void act(confirmAction.value, job, confirmAction.value === 'retry' || run.value?.status === 'unknown')
 }
 async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' | 'playGroup', job?: JobRun, confirmUnknown = false) {
-  if (pending.value || !run.value || !writable.value) return
+  if (pending.value || !run.value) return
+  if (!(kind === 'cancel' ? cancel.value : kind === 'play' || kind === 'playGroup' ? play.value : retry.value)) return
   if (kind === 'cancel' && !cancelable.value) return
   if (kind === 'retry' && (!job || !canRetry(job))) return
   if (kind === 'play' && (job?.status !== 'manual' || job.play_blocked)) return
@@ -399,7 +404,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
             </div>
             <div class="run-actions">
               <div
-                v-if="writable && failedJobs.length"
+                v-if="retry && failedJobs.length"
                 class="button-split"
               >
                 <AppButton
@@ -426,7 +431,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                 <AppIcon name="refresh" />{{ t('polish.rerun') }}
               </AppButton>
               <AppButton
-                v-if="writable"
+                v-if="cancel"
                 variant="outline"
                 :disabled="!cancelable || pending !== ''"
                 @click="confirmAction = 'cancel'"
@@ -434,7 +439,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                 <AppIcon name="slash" />{{ t('engine.cancel') }}
               </AppButton>
               <ActionMenu
-                v-if="!writable || !failedJobs.length"
+                v-if="!retry || !failedJobs.length"
                 :label="t('polish.pipelineActions')"
                 :items="menu"
                 @select="handleMenu"
@@ -518,7 +523,9 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
               :stages="stages"
               :jobs="orderedJobs"
               :selected="selectedJob?.id ?? ''"
-              :writable="writable"
+              :writable="retry && play"
+              :retry-only="retry"
+              :play-only="play"
               :pending="pending !== ''"
               :now="now"
               :storage-key="run.id"
@@ -548,7 +555,9 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                 <PipelineJobs
                   :jobs="orderedJobs"
                   :selected="selectedJob.id"
-                  :writable="writable"
+                  :writable="retry && play"
+                  :retry-only="retry"
+                  :play-only="play"
                   :pending="pending !== ''"
                   :now="now"
                   @select="selectJob"
@@ -569,7 +578,9 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                   :key="selectedJob.id"
                   :job="selectedJob"
                   :project-id="run.project_id"
-                  :writable="writable"
+                  :writable="retry && play"
+                  :retry-only="retry"
+                  :play-only="play"
                   :pending="pending !== ''"
                   :now="now"
                   @play="actOnJob('play', $event)"

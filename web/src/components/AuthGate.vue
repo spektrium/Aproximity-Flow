@@ -8,7 +8,7 @@ const props = defineProps<{ admin?: boolean }>()
 const session = useSessionStore()
 const { ready, user } = storeToRefs(session)
 
-const forbidden = computed(() => Boolean(props.admin && user.value && user.value.platform_role !== 'admin'))
+const forbidden = computed(() => Boolean(props.admin && user.value && !session.can('platform.admin.access')))
 </script>
 
 <template>

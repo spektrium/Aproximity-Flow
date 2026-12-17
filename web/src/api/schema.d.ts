@@ -24,6 +24,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/runner-availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether a standard runner is online in the project organization. Job eligibility is checked separately. */
+        get: operations["projectRunnerAvailability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/access": {
         parameters: {
             query?: never;
@@ -2107,6 +2124,18 @@ export interface operations {
                         groups?: Record<string, never>[];
                         roles?: Record<string, never>[];
                         bindings?: Record<string, never>[];
+                        /** @description Latest 50 committed hierarchy changes for organization managers only */
+                        activity?: {
+                            /** Format: uuid */
+                            id?: string;
+                            /** Format: date-time */
+                            created_at?: string;
+                            /** Format: uuid */
+                            actor_id?: string;
+                            action?: string;
+                            /** Format: uuid */
+                            object_id?: string;
+                        }[];
                         catalog?: string[];
                     };
                 };
@@ -2189,6 +2218,44 @@ export interface operations {
             };
             /** @description Stale preview or resource conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    projectRunnerAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Presence only, excluding protected runners */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        online: boolean;
+                    };
+                };
+            };
+            /** @description Sign in required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Project unavailable */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
