@@ -36,6 +36,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Group(func(protected chi.Router) {
 		protected.Use(h.requireSession)
 		protected.Get("/projects/{id}/pipelines", h.list)
+		protected.Get("/projects/{id}/runner-availability", h.runnerAvailability)
 		protected.Get("/organizations/{id}/pipelines", h.history)
 		protected.Get("/pipelines/{id}", h.get)
 		protected.Get("/organizations/{id}/runners", h.listRunners)
@@ -416,6 +417,37 @@ func (h *Handler) runnerMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, metrics)
+}
+
+// runnerAvailability intentionally exposes no identities, labels, capacity or
+// protected infrastructure. Scheduling still evaluates each job separately.
+func (h *Handler) runnerAvailability(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	project, err := h.Store.Accounts.GetProject(r.Context(), actor, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	var online bool
+	err = h.Store.Pool.QueryRow(r.Context(), `SELECT EXISTS (
+    SELECT FROM runners WHERE organization_id=$1 AND archived_at IS NULL
+      AND status='online' AND NOT protected AND NOT draining AND NOT session_draining
+      AND executor_healthy IS NOT FALSE AND last_heartbeat >= $2
+      AND (protocol_floor < $3 OR session_id IS NOT NULL)
+  )`, project.OrganizationID, h.Store.now().Add(-h.Store.heartbeatFor()*2/3), CurrentProtocolVersion).Scan(&online)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, 200, map[string]bool{"online": online})
 }
 
 func (h *Handler) listRunners(w http.ResponseWriter, r *http.Request) {

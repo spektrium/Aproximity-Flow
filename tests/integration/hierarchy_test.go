@@ -174,7 +174,7 @@ func TestScopedAccessChanges(t *testing.T) {
 	}
 	// The user is a platform administrator but has only a delegated role here.
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := server.NewHandler(server.Options{Logger: log, Identity: &identity.Handler{Service: &s, Log: log}})
+	handler := server.NewHandler(server.Options{Logger: log, Engine: &engine.Handler{Store: &store, Log: log}, Identity: &identity.Handler{Service: &s, Log: log}})
 	csrf, csrfCookie := csrfToken(t, handler)
 	session := func(actor uuid.UUID) []http.Cookie {
 		token := uuid.NewString()
@@ -184,6 +184,20 @@ func TestScopedAccessChanges(t *testing.T) {
 	reader, manager := session(user), session(owner)
 	path := "/api/v1/projects/" + project.String() + "/access"
 	directory := "/api/v1/organizations/" + org.String() + "/access"
+	availability := "/api/v1/projects/" + project.String() + "/runner-availability"
+	checkOnline := func(want string) {
+		t.Helper()
+		res := call(t, handler, "GET", availability, nil, reader)
+		if res.Code != 200 || strings.TrimSpace(res.Body.String()) != want {
+			t.Fatalf("unexpected availability payload %d %q", res.Code, res.Body.String())
+		}
+	}
+	run("INSERT INTO runners(id,organization_id,name,tags,concurrency,status,executor,protected,created_at,last_heartbeat) VALUES(gen_random_uuid(),$1,'sensitive-host','[]',1,'online','docker',true,now(),now())", org)
+	checkOnline(`{"online":false}`)
+	run("UPDATE runners SET protected=false WHERE organization_id=$1", org)
+	checkOnline(`{"online":true}`)
+	run("UPDATE runners SET draining=true WHERE organization_id=$1", org)
+	checkOnline(`{"online":false}`)
 	other := uuid.New()
 	run("INSERT INTO organizations(id,name,slug,created_at) VALUES($1,'Other','other',now())", other)
 	for _, tc := range []struct {
@@ -242,6 +256,9 @@ func TestScopedAccessChanges(t *testing.T) {
 	change(identity.AccessChange{Action: "revoke", ID: &binding})
 	if res := call(t, handler, "GET", path, nil, reader); res.Code != 404 {
 		t.Fatal("cached access after revocation", res.Code)
+	}
+	if res := call(t, handler, "GET", availability, nil, reader); res.Code != 404 {
+		t.Fatal("runner information after revocation", res.Code)
 	}
 	if _, err = s.GetProject(ctx, user, shared); !errors.Is(err, identity.ErrNotFound) {
 		t.Fatal("stale access via group share", err)

@@ -128,7 +128,7 @@ const groups = computed(() => {
       ], t('shell.groups.cicd')),
       items('deployment', deployment, ru ? 'Развёртывание' : 'Deployment'),
       items('storage', storage, ru ? 'Хранилища' : 'Storage'),
-      items('projectAdmin', [path('access', t('access.effective'), 'users', settings + '/access'), path('settings', t('polish.projectSettings'), 'settings',settings + '/settings')],t('shell.groups.administration')),
+      items('projectAdmin', [path('access', t('access.effective'), 'users', settings + '/access'), path('settings', t('polish.projectSettings'), 'settings',settings + '/settings')],t('access.project')),
     ]
   }
   const pipelines = (['all','running','failed','manual'] as const).map((filter,index) =>

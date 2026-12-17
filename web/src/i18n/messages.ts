@@ -1,6 +1,8 @@
 export const messages = {
   en: {
     access: {
+      runnerOnline: 'A standard runner is online in this organization. Job tags and policies still apply.',
+      runnerOffline: 'No standard runner is online in this organization.',
       activity: 'Access activity', latest: 'Last 50 hierarchy changes in this organization', inherited: 'Inherited',
       "admin": "Admin Area",
       "return": "Return to workspace",
@@ -858,6 +860,8 @@ export const messages = {
       "user": "Пользователь",
       "target": "Назначение",
       "search": "Поиск",
+      runnerOnline: 'В организации есть обычный раннер на связи. При выдаче задачи проверяются теги и политики.',
+      runnerOffline: 'В организации нет обычных раннеров на связи.',
       activity: 'История доступа', latest: 'Последние 50 изменений иерархии в организации', inherited: 'Унаследовано',
       previous: 'Назад', next: 'Далее', pipeline_run: 'Запустить сохранённый пайплайн', pipeline_retry: 'Повторить пайплайн или задачу', pipeline_cancel: 'Отменить пайплайн', job_manual_run: 'Запустить ручную задачу',
       executionRisk: 'Запускаемый код может получить доступ к незащищённым ресурсам. Проверьте изменения пайплайна и политики секретов.',

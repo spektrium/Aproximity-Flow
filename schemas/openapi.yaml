@@ -82,6 +82,24 @@ paths:
         "403": {description: Manager required}
         "404": {description: Hidden or disabled}
         "409": {description: Stale preview or resource conflict}
+  /api/v1/projects/{id}/runner-availability:
+    get:
+      operationId: projectRunnerAvailability
+      summary: Whether a standard runner is online in the project organization. Job eligibility is checked separately.
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200":
+          description: Presence only, excluding protected runners
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [online]
+                properties:
+                  online: {type: boolean}
+        "401": {description: Sign in required}
+        "404": {description: Project unavailable}
   /api/v1/projects/{id}/access:
     get:
       operationId: effectiveProjectAccess
