@@ -59,6 +59,15 @@ describe('production routes', () => {
   })
 })
 
+describe('project home', () => {
+  it('keeps /projects/:id on the project overview', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/projects/demo')
+    expect(router.currentRoute.value.name).toBe('project')
+    expect(router.currentRoute.value.params.id).toBe('demo')
+  })
+})
+
 describe('project CI/CD navigation', () => {
   it.each([
     ['/projects/demo/settings/variables', 'variables'],

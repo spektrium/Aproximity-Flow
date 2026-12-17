@@ -52,7 +52,7 @@ watch([() => route.params.id, () => session.user?.id, retry], async ([id, userID
         <Breadcrumbs
           :items="[
             { label: t('nav.projects'), to: '/projects' },
-            { label: project.name, to: `/projects/${project.id}/settings` },
+            { label: project.name, to: `/projects/${project.id}` },
             { label: t('nav.pipelines'), to: `/pipelines?project=${project.id}#runs` },
             { label: title },
           ]"

@@ -20,7 +20,7 @@ const trigger = ref<HTMLButtonElement>()
 const results = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase()
   const items = [...props.pages, ...projects.value.map(project => ({
-    to: `/projects/${project.id}/settings`,
+    to: `/projects/${project.id}`,
     label: project.name,
     icon: 'folder',
   }))]

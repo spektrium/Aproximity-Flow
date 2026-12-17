@@ -259,7 +259,7 @@ function dayLabel(date: Date, short = false) {
               v-for="project in projects.slice(0, 5)"
               :key="project.id"
             >
-              <RouterLink :to="{ name: 'project-settings', params: { id: project.id } }">
+              <RouterLink :to="{ name: 'project', params: { id: project.id } }">
                 <span class="metric-icon"><AppIcon name="folder" /></span>
                 <span><strong>{{ project.name }}</strong><small>{{ project.organization_name }}</small></span>
                 <StatusIcon

@@ -82,7 +82,7 @@ async function refresh() {
         ]"
         :rows="visible.map((item) => ({
           id: item.id,
-          href: `/projects/${item.id}/settings`,
+          href: `/projects/${item.id}`,
           cells: {
             name: item.name,
             organization: item.organization_name,

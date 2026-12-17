@@ -338,7 +338,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
             <ol class="crumbs">
               <li><RouterLink to="/projects">{{ t('nav.projects') }}</RouterLink></li>
               <li v-if="project">
-                <RouterLink :to="{ name: 'project-settings', params: { id: project.id } }">{{ project.name }}</RouterLink>
+                <RouterLink :to="{ name: 'project', params: { id: project.id } }">{{ project.name }}</RouterLink>
               </li>
               <li><RouterLink :to="typeof route.query.from === 'string' && /^\/pipelines(?:[?#]|$)/.test(route.query.from) ? route.query.from : { name: 'pipelines', query: { project: run.project_id } }">{{ t('nav.pipelines') }}</RouterLink></li>
               <li aria-current="page">

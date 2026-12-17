@@ -11,7 +11,7 @@ import { useWorkspaceStore } from '../stores/workspace'
 
 const props = defineProps<{ compact: boolean; project?: Project }>()
 const emit = defineEmits<{ expand: [] }>()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const route = useRoute()
 const session = useSessionStore()
 const workspace = useWorkspaceStore()
@@ -34,15 +34,19 @@ function readExpanded() {
   return { ...defaults }
 }
 const expanded = ref(readExpanded())
-const projectRoute = computed(() => ['project-access', 'project-settings', 'project-variables', 'project-secrets'].includes(String(route.name)))
+const projectRoute = computed(() => ['project', 'project-access', 'project-settings', 'project-variables', 'project-secrets'].includes(String(route.name)))
 const contextual = ['pipelines','configuration','environments','artifacts','infrastructure-states','project-storage']
 const projectID = computed(() => {
   if (route.path.startsWith('/admin')) return ''
   if (projectRoute.value) return String(route.params.id)
   if (contextual.includes(String(route.name)) && typeof route.query.project === 'string') return route.query.project
-  return props.project?.id ?? ''
+  if (route.name === 'pipeline' || route.name === 'job') return props.project?.id ?? ''
+  return ''
 })
-const project = computed(() => choices.value.find(item => item.id === projectID.value) ?? props.project)
+const project = computed(() => {
+  if (!projectID.value) return undefined
+  return choices.value.find(item => item.id === projectID.value) ?? (props.project?.id === projectID.value ? props.project : undefined)
+})
 watch([() => !!projectID.value, () => session.user?.id], async ([active, userID], _, onCleanup) => {
   choices.value = []
   if (!active || !userID) return
@@ -66,9 +70,23 @@ function switchProject(event: Event) {
   const select = event.target as HTMLSelectElement
   const id = select.value
   select.value = projectID.value
-  if (projectRoute.value) void router.push({ name: route.name!, params: { id } })
-  else if (route.name === 'pipeline' || route.name === 'job') void router.push({ name: 'pipelines', query: { project: id } })
-  else void router.push({ path: route.path, hash: route.hash, query: { project: id } })
+  if (!id || id === projectID.value) return
+  if (projectRoute.value) {
+    const query = { ...route.query }
+    delete query.user
+    void router.push({ name: route.name!, params: { id }, query, hash: route.hash })
+    return
+  }
+  if (route.name === 'pipeline' || route.name === 'job') {
+    void router.push({ name: 'pipelines', query: { project: id } })
+    return
+  }
+  const query: Record<string, string> = { project: id }
+  for (const key of ['status', 'q', 'ref'] as const) {
+    const value = route.query[key]
+    if (typeof value === 'string' && value) query[key] = value
+  }
+  void router.push({ path: route.path, hash: route.hash, query })
 }
 type NavLink = { id: string; label: string; icon: string; to: RouteLocationRaw; active: boolean }
 function path(id: string, label: string, icon: string, to: string, active = route.path === to): NavLink {
@@ -76,7 +94,6 @@ function path(id: string, label: string, icon: string, to: string, active = rout
 }
 const groups = computed(() => {
   const id = projectID.value
-  const ru = locale.value === 'ru'
   const admin = session.can('platform.admin.access')
   const items = (group: string, children: NavLink[], label = t('shell.groups.' + group)) => ({
     id: group, label, children, active: children.some(item => item.active),
@@ -86,12 +103,13 @@ const groups = computed(() => {
   const git = path('git', t('polish.integrations'), 'plug', '/integrations', route.path.startsWith('/integrations'))
   if (route.path.startsWith('/admin') && admin) return [
     items('administration', [
+      path('workspace', t('access.return'), 'left', '/', false),
       path('overview', t('status.title'), 'health', '/admin', route.name === 'admin' || route.name === 'status'),
       path('users', t('nav.users'), 'users', '/admin/users'),
       path('audit', t('access.audit'), 'list', '/admin/audit'),
     ], t('access.admin')),
     items('infrastructure', [
-      ...(org && canManage(org.role) ? [path('runners', t('nav.runners'), 'runners', '/admin/runners', route.path.startsWith('/admin/runners'))] : []),
+      path('runners', t('nav.runners'), 'runners', '/admin/runners', route.path.startsWith('/admin/runners')),
       path('distribution', t('distribution.title'), 'box', '/admin/distribution'),
       path('infrastructure', t('deployments.network'), 'settings', '/admin/infrastructure'),
     ], t('access.infrastructure')),
@@ -120,14 +138,15 @@ const groups = computed(() => {
     const settings = '/projects/' + encodeURIComponent(id)
     return [
       items('projectCI', [
+        path('overview', t('shell.items.overview'), 'dashboard', settings, route.name === 'project'),
         path('runs', t('polish.projectSections.runs'), 'list', base + '#runs', pipeline && route.hash !== '#configurations'),
         path('configurations', t('polish.projectSections.configurations'), 'layers', base + '#configurations', pipeline && route.hash === '#configurations'),
         yaml,
         path('variables', t('variables.title'), 'file', settings + '/pipelines/variables'),
         path('secrets', t('variables.secrets'), 'key', settings + '/pipelines/secrets'),
       ], t('shell.groups.cicd')),
-      items('deployment', deployment, ru ? 'Развёртывание' : 'Deployment'),
-      items('storage', storage, ru ? 'Хранилища' : 'Storage'),
+      items('deployment', deployment, t('shell.groups.deployment')),
+      items('storage', storage, t('shell.groups.storage')),
       items('projectAdmin', [path('access', t('access.effective'), 'users', settings + '/access'), path('settings', t('polish.projectSettings'), 'settings',settings + '/settings')],t('access.project')),
     ]
   }
@@ -147,7 +166,6 @@ const groups = computed(() => {
       path('organizations',t('nav.organizations'),'workspace','/organizations',route.path.startsWith('/organizations')),
       ...(org ? access(org.id) : []),
       ...(org && canManage(org.role) ? [git] : []),
-      path('profile',t('nav.account'),'users','/profile'),
     ], t('nav.organizations')),
   ]
 })
@@ -185,7 +203,7 @@ function toggle(id: string) {
         <select
           v-if="!compact"
           class="app-control"
-          :aria-label="locale === 'ru' ? 'Сменить проект' : 'Switch project'"
+          :aria-label="t('shell.switchProject')"
           :title="project?.name"
           :value="projectID"
           @change="switchProject"
