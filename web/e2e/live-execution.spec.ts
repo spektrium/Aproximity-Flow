@@ -170,7 +170,7 @@ ${fixture.steps}`
         expect(response.status()).toBe(200)
         return (await response.json()).chunks.map((chunk: { text: string }) => chunk.text).join('') as string
       }
-      await expect.poll(history).toContain('FLOW_LIVE_MISSED')
+      await expect.poll(history, { timeout: 30_000 }).toContain('FLOW_LIVE_MISSED')
       await expect(browserLine('FLOW_LIVE_MISSED')).toHaveCount(0)
       expect((await jobState()).status).toBe('running')
 

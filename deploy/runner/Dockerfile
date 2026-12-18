@@ -22,7 +22,7 @@ ARG TARGETARCH
 RUN : "${VITE_AFLOW_SOURCE_URL:-}" \
  && CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED} -X aproximity.dev/flow/internal/platform/buildinfo.Source=${SOURCE}" -o /out/aproximity-runner ./cmd/runner
 
-FROM alpine:3.22
+FROM alpine:3.25
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG CREATED=
@@ -39,6 +39,7 @@ LABEL org.opencontainers.image.title="Aproximity Flow Runner" \
 RUN --mount=type=secret,id=build-ca \
     if [ -f /run/secrets/build-ca ]; then export SSL_CERT_FILE=/run/secrets/build-ca; fi; \
     apk add --no-cache ca-certificates docker-cli \
+ && apk upgrade --no-cache \
  && addgroup -g 65532 -S runner \
  && adduser -S -D -H -u 65532 -G runner runner
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/aproximity-flow/

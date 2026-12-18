@@ -248,7 +248,7 @@ func (p *protocol) heartbeat(ctx context.Context, draining bool) (time.Duration,
 	body["service_abi"] = 1
 	err := p.call(requestCtx, "heartbeat", nil, body, true, uuid.Nil, &info)
 	if err == nil && info.ModuleABIMax >= 1 {
-		p.advertiseABI.Store(int32(min(3, info.ModuleABIMax)))
+		p.advertiseABI.Store(int32(min(engine.ModuleABIMax, info.ModuleABIMax)))
 	}
 	if errors.Is(err, errEmpty) || (err == nil && (!info.Compatible || info.ProtocolMax < engine.CurrentProtocolVersion)) {
 		return 0, &responseError{status: 409, code: "unsupported"}

@@ -1,5 +1,14 @@
 # Состояние
 
+## Поставка: production release pipeline
+
+База `3cde8f8b6c8cc19c1048b41b751a2027fd1e0432`. Новых миграций нет. Схема 31. Протокол раннера 2. Module ABI 1–3. Лицензия AGPL-3.0-only. Теги, релизы и образы этим изменением не публиковались. Настройки репозитория не менялись.
+
+- Исправлен `startup_failure` выпусков v0.3.3 и v0.3.5: проверка документации больше не запрашивает `pages: write` и `id-token: write`. Публикация Pages вынесена в отдельный workflow. Публичный выпуск добавляет образ `docs` и не использует тег `sha-<commit>`.
+- Локально прошли `gofmt`, `go test` для `cmd/flow`, `internal/release` и `internal/engine`, `actionlint` 1.7.7, `shellcheck` 0.9.0 и `bash scripts/github/test.sh`. Две сборки DEB `0.3.5-rc.1` на этой машине дали одинаковые sha256. Docker, native arm64, systemd и анонимный GHCR pull здесь не принимались.
+- Репетиция на `73b7022` остановилась на исправленных HIGH в Debian 12.15 образа сервера. Сборка обновляет пакеты сервера, раннера и образа документации. На `39e6605` сервер и раннер обеих архитектур прошли скан. На `a956506` документация осталась на nginx 1.30.6-r1: незакреплённый `apk add` не снимает версию из `/etc/apk/world`. На `87fa75b` nginx обновился, amd64 прошёл скан, arm64 остался на Alpine 3.24 `busybox` 1.37.0-r32 (`CVE-2026-38754`, исправление 1.37.0-r33 для arm64 не опубликовано). Сборка ставит busybox из Alpine 3.25. На `e8fb23e` сканы server, runner и docs обеих архитектур прошли. Дальше Syft 1.58.0 отверг схему `deb:` у пакета раннера. Скрипт передаёт `.deb` как `file:`. Локальный Syft 1.58.0 на фиктивном `aproximity-runner_0.3.5-rc.1_amd64.deb` записал пакет `aproximity-runner` `0.3.5-rc.1` типа `deb`. Полный набор SBOM на GitHub ещё не принят. На `b22c003` проверка документации упала при записи `/etc/apk/repositories`: `Interrupted system call`. Тот же Dockerfile на `e8fb23e` собрался. Запись репозитория повторяется до пяти раз. `ci` на `e8fb23e` прошёл. Сами образы здесь не собирались: Docker не установлен. Ожидание `FLOW_LIVE_MISSED` в матрице увеличено до 30 с.
+- Следующий шаг владельца — ruleset, environment `release` и видимость GHCR по [чеклисту](artifacts/audit/production-release-pipeline/OWNER-CHECKLIST.md). Общий production-ready не заявляется. [Итог](artifacts/audit/production-release-pipeline/FINAL-READINESS.md)
+
 ## Интеграция рабочей области и выравнивание продукта
 
 База `b6fab615705e7f49f6fe351bc7fe26872542e163`. Новых миграций нет. Схема 31. Иерархия остаётся выключенной. Версия продукта не менялась.

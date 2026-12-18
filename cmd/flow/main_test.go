@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -77,10 +78,32 @@ func TestHelpDoesNotRequireAPipeline(t *testing.T) {
 			t.Fatalf("%v: exit %d: %s", args, code, output.String())
 		}
 	}
-	for _, args := range [][]string{nil, {"lint"}, {"compile", "--invalid"}} {
+	for _, args := range [][]string{nil, {"lint"}, {"compile", "--invalid"}, {"version", "--nope"}} {
 		var output bytes.Buffer
 		if code := run(args, &output, &output); code != 2 {
 			t.Fatalf("%v: exit %d: %s", args, code, output.String())
+		}
+	}
+}
+
+func TestVersionCommand(t *testing.T) {
+	for _, args := range [][]string{{"version"}, {"--version"}} {
+		var out, stderr bytes.Buffer
+		if code := run(args, &out, &stderr); code != 0 || strings.TrimSpace(out.String()) == "" || stderr.Len() != 0 {
+			t.Fatalf("%v: exit %d out %q err %q", args, code, out.String(), stderr.String())
+		}
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"version", "--json"}, &out, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"version", "revision", "channel", "source"} {
+		if payload[key] == "" {
+			t.Fatalf("missing %s in %s", key, out.String())
 		}
 	}
 }

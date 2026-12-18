@@ -1,6 +1,21 @@
 # Install a public release
 
-This channel is being prepared. Only use these steps when a [release](https://github.com/spektrium/Aproximity-Flow/releases) lists the files below and both packages are public. Older tags may have no assets. For evaluation today use the [source build](../development/local-build.md).
+This channel is being prepared. Only use these steps when a [release](https://github.com/spektrium/Aproximity-Flow/releases) lists the files below and the GHCR packages are public. `v0.3.3` and `v0.3.5` currently have no assets. For evaluation today use the [source build](../development/local-build.md).
+
+Published image names, when a release exists:
+
+- `ghcr.io/spektrium/aproximity-flow/server:<version>`
+- `ghcr.io/spektrium/aproximity-flow/runner:<version>`
+- `ghcr.io/spektrium/aproximity-flow/docs:<version>` is an optional self-hosted copy of the documentation. GitHub Pages remains the public portal.
+
+Pin the exact version or the index digest from `release-manifest.json`. `latest`, a major tag and a major.minor tag move only after a newer stable release and are not the production reference.
+
+```sh
+docker pull ghcr.io/spektrium/aproximity-flow/server:<version>
+docker pull ghcr.io/spektrium/aproximity-flow/server@sha256:<digest>
+```
+
+Replace `<version>` and `<digest>` from the release you reviewed. A package that is still private cannot be pulled anonymously. Do not treat a failed anonymous pull as a successful public install.
 
 The release is AGPL-3.0-only. `aproximity-flow-<version>-source.tar.gz` is the corresponding source of that version, including the build scripts. Checksums show that a download was not corrupted. They do not prove who published the file. A modified server that people use over the network must set `AFLOW_SOURCE_URL` to the source of that modified version. The sign-in page and System status show the link.
 
@@ -43,7 +58,7 @@ unset TOKEN
 docker compose -f compose.runner.yml up -d
 ```
 
-Replace the example URL. Alternatively install Docker and run `sudo apt install ./aproximity-runner_VERSION_amd64.deb` using the downloaded filename. Follow [registration and service setup](runner-registration.md). Remove preserves identity. Purge can delete identity and local state, except when the package detects execution data or pending logs. Revoke the runner before decommissioning.
+Replace the example URL. Alternatively install Docker and run `sudo apt install ./aproximity-runner_<version>_amd64.deb` or the `arm64` package using the downloaded filename. The Flow CLI archives are `flow_<version>_linux_amd64.tar.gz` and `flow_<version>_linux_arm64.tar.gz`. Each contains `flow`, `LICENSE` and `THIRD_PARTY_NOTICES.md`. `flow version`, `flow --version` and `flow version --json` print the same version, full commit and channel. Follow [registration and service setup](runner-registration.md). Remove preserves identity. Purge can delete identity and local state, except when the package detects execution data or pending logs. Revoke the runner before decommissioning.
 
 Wait for the heartbeat. Save the [first recipe](../portal/recipes.md#minimum), run it manually and inspect the hello job log. Use the [artifact recipe](../portal/recipes.md#artifacts) to verify downloads. For pushes, [connect Git](../integrations/git.md), import the repository, configure a webhook and verify its delivery.
 

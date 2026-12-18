@@ -42,6 +42,7 @@ LABEL org.opencontainers.image.title="Aproximity Flow Server" \
       org.opencontainers.image.created="${CREATED}" \
       org.opencontainers.image.vendor="Aproximity"
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 65532 flow \

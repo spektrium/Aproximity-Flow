@@ -2,7 +2,7 @@
 # Build one aproximity-runner .deb from a binary that was already compiled.
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 version=${VERSION:?VERSION is required}
 arch=${TARGET_ARCH:?TARGET_ARCH is required}
 binary=${BINARY:?BINARY is required}

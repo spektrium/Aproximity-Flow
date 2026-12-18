@@ -3,7 +3,9 @@ package release
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"os/exec"
+	"strconv"
 	"time"
 )
 
@@ -50,13 +52,30 @@ func SPDX(name, version, revision string, modules []Module, npm []Module) ([]byt
 		"spdxVersion": "SPDX-2.3", "dataLicense": "CC0-1.0", "SPDXID": "SPDXRef-DOCUMENT",
 		"name": name, "documentNamespace": "https://aproximity.dev/flow/spdx/" + version + "/" + revision,
 		"creationInfo": map[string]any{
-			"created":  time.Now().UTC().Format(time.RFC3339),
+			"created":  sbomCreated().Format(time.RFC3339),
 			"creators": []string{"Tool: aproximity-flow-release"},
 		},
 		"packages":      packages,
 		"relationships": relations,
 	}
 	return json.MarshalIndent(doc, "", "  ")
+}
+
+// sbomCreated uses the release clock when the build exported one.
+// CREATED is the commit timestamp in RFC3339. SOURCE_DATE_EPOCH is the same instant as a Unix second.
+// A local sbom without either value records the wall clock and is not a release checksum input.
+func sbomCreated() time.Time {
+	if value := os.Getenv("CREATED"); value != "" {
+		if parsed, err := time.Parse(time.RFC3339, value); err == nil {
+			return parsed.UTC()
+		}
+	}
+	if value := os.Getenv("SOURCE_DATE_EPOCH"); value != "" {
+		if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
+			return time.Unix(seconds, 0).UTC()
+		}
+	}
+	return time.Now().UTC()
 }
 
 // GoModules runs `go list -m all` in the module root.
