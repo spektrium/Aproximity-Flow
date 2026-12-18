@@ -43,7 +43,18 @@ USER root
 # The base image pins nginx versions in /etc/apk/world. An unversioned add keeps that pin.
 RUN alpine_branch="$(cut -d. -f1,2 /etc/alpine-release)" \
  && wget -q -O /etc/apk/keys/nginx_signing.rsa.pub https://nginx.org/keys/nginx_signing.rsa.pub \
- && echo "https://nginx.org/packages/alpine/v${alpine_branch}/main" >> /etc/apk/repositories \
+ && nginx_repo="https://nginx.org/packages/alpine/v${alpine_branch}/main" \
+ && attempt=0 \
+ && while true; do \
+      if cp /etc/apk/repositories /tmp/apk-repositories \
+        && echo "$nginx_repo" >> /tmp/apk-repositories \
+        && mv /tmp/apk-repositories /etc/apk/repositories; then \
+        break; \
+      fi; \
+      attempt=$((attempt + 1)); \
+      if [ "$attempt" -ge 5 ]; then echo "could not update apk repositories" >&2; exit 1; fi; \
+      sleep 1; \
+    done \
  && awk -F= '/^nginx(=|$)/ || /^nginx-module-/ { print $1; next } { print }' /etc/apk/world > /tmp/apk-world \
  && mv /tmp/apk-world /etc/apk/world \
  && apk upgrade --no-cache --available \
