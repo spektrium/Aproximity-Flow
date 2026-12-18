@@ -46,7 +46,14 @@ RUN alpine_branch="$(cut -d. -f1,2 /etc/alpine-release)" \
  && echo "https://nginx.org/packages/alpine/v${alpine_branch}/main" >> /etc/apk/repositories \
  && awk -F= '/^nginx(=|$)/ || /^nginx-module-/ { print $1; next } { print }' /etc/apk/world > /tmp/apk-world \
  && mv /tmp/apk-world /etc/apk/world \
- && apk upgrade --no-cache --available
+ && apk upgrade --no-cache --available \
+ && busybox_repo="https://dl-cdn.alpinelinux.org/alpine/v3.25/main" \
+ && busybox_version="$(apk search -X "$busybox_repo" -e busybox | sed -n 's/^busybox-//p' | sort -V | tail -1)" \
+ && test -n "$busybox_version" \
+ && apk add --no-cache -X "$busybox_repo" \
+      "busybox=${busybox_version}" \
+      "busybox-binsh=${busybox_version}" \
+      "ssl_client=${busybox_version}"
 COPY --chmod=0644 documentation/nginx-main.conf /etc/nginx/nginx.conf
 COPY --chmod=0644 documentation/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build --chown=101:101 /out/ /usr/share/nginx/html/
