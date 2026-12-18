@@ -10,7 +10,9 @@ This SBOM is the toolchain bill. It is not an image or package scan.
 
 ## Component SBOMs
 
-`scripts/github/install-syft.sh` pins Syft v1.58.0. amd64 archive sha256 `8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8`. arm64 archive sha256 `3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2`. `component-sbom.sh` scans each OCI archive per platform and the deb and tar archives. Syft is not installed here. Those scans were NOT RUN. The Syft CLI flags were not executed, so a first CI run may need a flag adjustment. Do not treat the script's presence as a generated SBOM.
+`scripts/github/install-syft.sh` pins Syft v1.58.0. amd64 archive sha256 `8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8`. arm64 archive sha256 `3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2`. `component-sbom.sh` scans each OCI archive per platform and the deb and tar archives.
+
+The rehearsal on `e8fb23e` reached this step. Syft rejected `deb:` because that is not a source scheme in 1.58.0. The script now passes the package as `file:`. A local Syft 1.58.0 scan of a fixture `aproximity-runner_0.3.5-rc.1_amd64.deb` wrote package `aproximity-runner` version `0.3.5-rc.1` with type `deb`. The OCI and tar component SBOMs from that GitHub run were not saved: the job stopped on the first deb. Do not treat the script's presence as a complete generated SBOM.
 
 ## Provenance
 

@@ -4,9 +4,9 @@ Baseline `3cde8f8b6c8cc19c1048b41b751a2027fd1e0432`. The pull-request head is th
 
 ## Verdicts
 
-1. **CI quality-gate readiness: implemented, not accepted on GitHub.** The reusable CI, documentation verification, security job, and workflow-validation job are wired. `actionlint` 1.7.7, shellcheck 0.9.0, and the local Go tests of the touched packages passed. `go test ./...`, the frontend, Playwright, integration, gitleaks, govulncheck, and npm audit were not run in this session. This branch has not gone through GitHub Actions yet.
+1. **CI quality-gate readiness: passed on `e8fb23e`.** The `ci` workflow, including the browser job, passed. `actionlint` 1.7.7 and shellcheck 0.9.0 passed locally. A full local `go test ./...` and the frontend suites were not repeated in the later image-fix commits.
 
-2. **Release-build readiness: partial.** linux/amd64 and linux/arm64 runner debs were built twice and matched. A linux/amd64 CLI archive was built twice, extracted, and checked. OCI server, runner, and docs images were not built. Syft component SBOMs were not generated. The full public directory and `SHA256SUMS` for a real release were not assembled.
+2. **Release-build readiness: partial.** On `e8fb23e` the rehearsal built the images, passed smokes, deb inspection, systemd acceptance, and Trivy for server, runner, and docs on amd64 and arm64. Syft 1.58.0 then rejected the `deb:` source scheme, so the component SBOM set and `SHA256SUMS` were not finished. A local fixture `.deb` scanned with `file:` produced package `aproximity-runner` `0.3.5-rc.1`. That GitHub run has not been accepted.
 
 3. **Publication-implementation readiness: ready for review, not live.** `publish.sh` and the stateful fake registry covered conflict, retry, partial copy, RC then stable from one commit, missing attestations, checksum failure, and anonymous-pull failure. The fake is not GHCR.
 

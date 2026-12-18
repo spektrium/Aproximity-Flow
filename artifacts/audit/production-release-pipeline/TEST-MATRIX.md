@@ -32,7 +32,7 @@ Source for local commands: working tree based on `3cde8f8b6c8cc19c1048b41b751a20
 | OpenAPI, auth, runner protocol, pipeline v1/v2/v3, secrets, Terraform | existing suites not started | NOT RUN |
 | Gitleaks, govulncheck, npm audit, Trivy, license script | not started | NOT RUN |
 | Multiarch OCI build and arm smoke | Docker is not installed | BLOCKED |
-| Syft component SBOMs | Syft is not installed; flags unverified | NOT RUN |
+| Syft component SBOMs | Syft 1.58.0 `file:` on a fixture deb | PASS for that fixture; full set NOT RUN |
 | Native arm64 execution | host is x86_64 | BLOCKED |
 | systemd acceptance | `/run/systemd/system` is absent. Script exits 78 and records BLOCKED. Not executed | BLOCKED |
 | Upgrade from a previous public deb | no historical package was published. Script records `upgrade=NOT_AVAILABLE` when run | NOT AVAILABLE |

@@ -18,7 +18,8 @@ for part in server runner docs; do
     done
 done
 for arch in amd64 arm64; do
-    scan "deb:dist/public/aproximity-runner_${VERSION}_${arch}.deb" \
+    # Syft 1.58 has no deb: source scheme. file: selects the .deb archive cataloger.
+    scan "file:dist/public/aproximity-runner_${VERSION}_${arch}.deb" \
         "dist/public/sbom-aproximity-runner-deb-$arch.spdx.json" "aproximity-runner-$arch"
     scan "file:dist/public/aproximity-runner_${VERSION}_linux_${arch}.tar.gz" \
         "dist/public/sbom-aproximity-runner-linux-$arch.spdx.json" "runner-binary-$arch"
