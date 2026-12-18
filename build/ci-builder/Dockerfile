@@ -1,5 +1,5 @@
 FROM golang:1.27.5-bookworm AS go-toolchain
-FROM docker:27.5.1-cli AS docker-toolchain
+FROM docker:29.10.1-cli AS docker-toolchain
 
 FROM debian:bookworm-slim
 RUN --mount=type=secret,id=build-ca \
