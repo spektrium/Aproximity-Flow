@@ -75,6 +75,7 @@
 | `GET /api/v1/projects/{id}/protected-refs` | `getProtectedRefs` | Read the protected ref policy for the project's linked repository | 200, 404 |
 | `PUT /api/v1/projects/{id}/protected-refs` | `setProtectedRefs` | Replace the protected ref policy | 200, 400, 403, 404 |
 | `GET /api/v1/projects/{id}/runner-availability` | `projectRunnerAvailability` | Whether a standard runner is online in the project organization. Job eligibility is checked separately. | 200, 401, 404 |
+| `GET /api/v1/projects/{id}/schedules` | `listProjectSchedules` | List schedules saved from pipeline documents | 200, 404 |
 | `GET /api/v1/projects/{project}/storage` | `listProjectStorage` | — | 200 |
 | `POST /api/v1/projects/{project}/storage` | `createProjectStorageObject` | — | 201 |
 | `DELETE /api/v1/projects/{project}/storage/{id}` | `deleteProjectStorageObject` | — | 200, 409 |
@@ -97,6 +98,9 @@
 | `GET /api/v1/projects/{project}/terraform/state/{name}/versions` | `listStateVersions` | — | 200, default |
 | `GET /api/v1/runners/{id}` | `getRunner` | Read a runner in a visible organization | 200, 404 |
 | `DELETE /api/v1/runners/{id}` | `archiveRunner` | Remove a revoked runner from management and retain its attempt history | 204, 403, 409 |
+| `POST /api/v1/schedules/{id}/pause` | `pauseSchedule` | — | 204, 403, 404 |
+| `POST /api/v1/schedules/{id}/resume` | `resumeSchedule` | — | 204, 403, 404 |
+| `POST /api/v1/schedules/{id}/run` | `runSchedule` | — | 201, 403, 404 |
 | `GET /api/v1/users` | `listUsers` | List users | 200, 403 |
 | `POST /api/v1/users` | `createUser` | Create a user with a one-time password | 201 |
 | `POST /api/v1/users/{id}/disable` | `disableUser` | — | 204, 409 |

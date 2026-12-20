@@ -95,9 +95,9 @@
 - Действия: Deploy, approve, rollback.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
-## Schedules — `/schedules`
-- Компоновка: Cron, timezone, next run, ref, owner.
-- Действия: Create, pause, run now.
+## Schedules — `/schedules` and `/projects/:id/schedules`
+- Компоновка: Cron, timezone, next run, ref, pause state, last skip, recent starts.
+- Действия: Pause, resume, run now. Cron, timezone and ref stay in the saved YAML. There is no second scheduler.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
 ## Templates and lint — `/configuration`

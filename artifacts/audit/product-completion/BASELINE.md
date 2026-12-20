@@ -26,5 +26,7 @@ Workflow [50286168074](https://github.com/spektrium/Aproximity-Flow/actions/runs
 ## Среда этой проверки
 
 - Go 1.27.5, Node 22.24.0, npm 10.9.9
-- PostgreSQL 16.16 установлен в этой среде
-- Docker в этой среде отсутствует
+- PostgreSQL 16.16
+- Docker 29.1.3, Compose 2.40.3
+- Chrome 157 used for Playwright because the Playwright browser cache was empty
+- Native arm64, public GHCR, systemd, and an independent install were not accepted here
