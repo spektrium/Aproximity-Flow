@@ -296,21 +296,22 @@ func (s *Store) checkWrite(ctx context.Context, actor, projectID, id uuid.UUID, 
 	if err != nil {
 		return err
 	}
-	if !project.Allows(identity.PermSecretManage) {
-		if id != uuid.Nil {
-			err = s.Pool.QueryRow(ctx, "SELECT is_secret FROM variables WHERE project_id=$1 AND id=$2", projectID, id).Scan(&secret)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			if err != nil {
-				return err
-			}
+	if id != uuid.Nil && !secret {
+		err = s.Pool.QueryRow(ctx, "SELECT is_secret FROM variables WHERE project_id=$1 AND id=$2", projectID, id).Scan(&secret)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
 		}
-		if secret {
-			return identity.ErrForbidden
+		if err != nil {
+			return err
 		}
 	}
-	if !identity.CanWriteProject(project.Role, project.Role) {
+	if secret {
+		if !project.Allows(identity.PermSecretManage) {
+			return identity.ErrForbidden
+		}
+		return nil
+	}
+	if !project.Allows(identity.PermVariableManage) {
 		return identity.ErrForbidden
 	}
 	return nil

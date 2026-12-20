@@ -29,7 +29,7 @@ func (s *Store) PutCache(ctx context.Context, actor, projectID uuid.UUID, name, 
 	if err != nil {
 		return err
 	}
-	if !identity.CanWriteProject(project.Role, project.Role) {
+	if !project.Allows(identity.PermPipelineWrite) {
 		return identity.ErrForbidden
 	}
 	if s.Root == nil {

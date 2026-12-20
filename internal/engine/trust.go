@@ -57,7 +57,7 @@ func (s *Store) protection(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, 
 		Repository:         meta.Repository,
 		Verified:           meta.Verified,
 		ScheduleAuthorized: meta.ScheduleAuthorized,
-		ActorCanProtect:    canProtect(meta.ActorRole),
+		ActorCanProtect:    identity.ActorAllows(meta.ActorRole, meta.ActorPermissions, identity.PermPipelineRunProtected),
 		TagMoved:           meta.TagMoved,
 	}
 	if err := s.loadTrustPolicy(ctx, tx, projectID, &facts); err != nil {
@@ -151,10 +151,6 @@ func trustDecision(in trustFacts) (bool, string) {
 		}
 	}
 	return false, "ref_not_protected"
-}
-
-func canProtect(role string) bool {
-	return identity.RoleAllows(role, identity.PermPipelineRunProtected)
 }
 
 func exactSHA(sha string) bool {

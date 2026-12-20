@@ -76,24 +76,25 @@ func scanProjectObject(row pgx.Row) (ProjectObject, error) {
 const projectObjectColumns = "id,name,protected,revision,current_id,deleted_at"
 const projectVersionColumns = "id,bytes,sha256,published_at,backend,key_id"
 
-func projectStorageRole(role string, protected, write bool) bool {
+func projectStorageAllows(role string, permissions []string, protected, write bool) bool {
 	switch {
 	case protected:
-		return identity.RoleAllows(role, identity.PermProjectStorageManage)
+		return identity.ActorAllows(role, permissions, identity.PermProjectStorageManage)
 	case write:
-		return identity.RoleAllows(role, identity.PermProjectStorageWrite)
+		return identity.ActorAllows(role, permissions, identity.PermProjectStorageWrite)
 	default:
-		return identity.RoleAllows(role, identity.PermProjectStorageRead)
+		return identity.ActorAllows(role, permissions, identity.PermProjectStorageRead)
 	}
 }
 
 func (s *Store) browserObject(ctx context.Context, q rowQuery, access projectStorageAccess, id uuid.UUID, write, lock bool) (ProjectObject, error) {
 	var orgRole, projectRole string
-	err := q.QueryRow(ctx, `SELECT coalesce(m.role,''),coalesce(pm.role,'')
+	var permissions []string
+	err := q.QueryRow(ctx, `SELECT coalesce(m.role,''),coalesce(pm.role,''),coalesce(pm.permissions, ARRAY[]::text[])
 		FROM projects p JOIN users u ON u.id=$2 AND u.status='active'
 		LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=u.id
 		LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=u.id WHERE p.id=$1`,
-		access.project, access.actor).Scan(&orgRole, &projectRole)
+		access.project, access.actor).Scan(&orgRole, &projectRole, &permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ProjectObject{}, ErrNotFound
 	}
@@ -101,7 +102,7 @@ func (s *Store) browserObject(ctx context.Context, q rowQuery, access projectSto
 		return ProjectObject{}, err
 	}
 	role := identity.ProjectRole(orgRole, projectRole)
-	if !projectStorageRole(role, false, write) {
+	if !projectStorageAllows(role, permissions, false, write) {
 		return ProjectObject{}, ErrNotFound
 	}
 	lockClause := ""
@@ -113,7 +114,7 @@ func (s *Store) browserObject(ctx context.Context, q rowQuery, access projectSto
 	if err != nil {
 		return ProjectObject{}, err
 	}
-	if !projectStorageRole(role, object.Protected, write) {
+	if !projectStorageAllows(role, permissions, object.Protected, write) {
 		return ProjectObject{}, ErrNotFound
 	}
 	return object, nil
@@ -131,7 +132,7 @@ func (s *Store) ListProjectObjects(ctx context.Context, actor, project uuid.UUID
  max(published_at) FILTER (WHERE id=o.current_id) AS published
  FROM project_storage_versions WHERE object_id=o.id AND published_at IS NOT NULL AND cleanup_claim_until IS NULL
  ) v WHERE project_id=$1
- AND (NOT protected OR $2) ORDER BY name LIMIT 500`, project, projectStorageRole(p.Role, true, false))
+ AND (NOT protected OR $2) ORDER BY name LIMIT 500`, project, p.Allows(identity.PermProjectStorageManage))
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +157,7 @@ func (s *Store) CreateProjectObject(ctx context.Context, actor, project uuid.UUI
 	if err != nil {
 		return ProjectObject{}, err
 	}
-	if !projectStorageRole(p.Role, protected, true) {
+	if !projectStorageAllows(p.Role, p.Permissions, protected, true) {
 		return ProjectObject{}, identity.ErrForbidden
 	}
 	tx, err := s.Pool.Begin(ctx)

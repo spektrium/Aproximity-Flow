@@ -114,6 +114,8 @@ type Job struct {
 	Steps           []string          `json:"steps,omitempty"`
 	PlayBlocked     string            `json:"play_blocked,omitempty"`
 	QueueReason     string            `json:"queue_reason,omitempty"`
+	QueueReasons    []string          `json:"queue_reasons,omitempty"`
+	QueueWaitMS     *int64            `json:"queue_wait_ms,omitempty"`
 	PathReason      string            `json:"path_filter_reason,omitempty"`
 	Group           string            `json:"group,omitempty"`
 	GroupKey        string            `json:"group_key,omitempty"`
@@ -235,6 +237,7 @@ type RunMeta struct {
 	Verified           bool
 	ScheduleAuthorized bool
 	ActorRole          string
+	ActorPermissions   []string
 	OriginalTrigger    string
 	DefinitionID       uuid.UUID
 	occurrence         *scheduleOccurrence
@@ -405,6 +408,7 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 	}
 	// The role is read from membership. A caller cannot claim it.
 	meta.ActorRole = project.Role
+	meta.ActorPermissions = project.Permissions
 	var created bool
 	var runID uuid.UUID
 	err = s.tx(ctx, func(tx pgx.Tx) error {
@@ -797,13 +801,13 @@ func (s *Store) GetRun(ctx context.Context, actor, runID uuid.UUID) (Run, error)
 		if job.Status != "manual" {
 			continue
 		}
-		if !project.Allows(identity.PermPlay) || (run.Protected && !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected)) {
+		if !project.Allows(identity.PermPlay) || (run.Protected && !project.Allows(identity.PermPipelineRunProtected)) {
 			job.PlayBlocked = "forbidden"
 			continue
 		}
 		if s.Deploy != nil {
 			if blocks == nil {
-				blocks, err = s.Deploy.ManualBlocks(ctx, runID, actor, project.Role)
+				blocks, err = s.Deploy.ManualBlocks(ctx, runID, actor, project)
 				if err != nil {
 					return Run{}, err
 				}
@@ -940,7 +944,7 @@ func (s *Store) authorizeJobAction(ctx context.Context, tx pgx.Tx, actor, jobID 
 	if err != nil {
 		return err
 	}
-	if protected && !identity.RoleAllows(project.Role, identity.PermPipelineRunProtected) {
+	if protected && !project.Allows(identity.PermPipelineRunProtected) {
 		return identity.ErrForbidden
 	}
 	if environment != "" {
@@ -986,7 +990,7 @@ func (s *Store) Play(ctx context.Context, actor, jobID uuid.UUID, requestID stri
 		if deploy.TerminalStatus(next) {
 			finished = &now
 		}
-		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = $3, finished_at = $4, version = version + 1 WHERE id = $1 AND version = $2 AND status = 'manual'`, job.ID, job.Version, next, finished)
+		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = $3, finished_at = $4, operator_id = $5, operator_action = 'play', queued_at = $6, version = version + 1 WHERE id = $1 AND version = $2 AND status = 'manual'`, job.ID, job.Version, next, finished, actor, now)
 		if err != nil {
 			return err
 		}
@@ -1032,7 +1036,7 @@ func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID 
 		if deploy.TerminalStatus(next) {
 			finished = &now
 		}
-		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = $3, cancel_requested = false, finished_at = $4, version = version + 1 WHERE id = $1 AND version = $2`, job.ID, job.Version, next, finished)
+		tag, err := tx.Exec(ctx, `UPDATE job_runs SET status = $3, cancel_requested = false, finished_at = $4, operator_id = $5, operator_action = 'retry', queued_at = $6, version = version + 1 WHERE id = $1 AND version = $2`, job.ID, job.Version, next, finished, actor, now)
 		if err != nil {
 			return err
 		}
@@ -1260,8 +1264,9 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		now = s.now()
 		expires := now.Add(s.leaseFor())
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO job_attempts (id, job_id, number, status, fencing_epoch, created_at)
-			VALUES ($1, $2, $3, 'leased', $4, $5)`, attemptID, jobID, number, epoch, now); err != nil {
+			INSERT INTO job_attempts (id, job_id, number, status, fencing_epoch, created_at, operator_id, initiator_id)
+			SELECT $1, $2, $3, 'leased', $4, $5, j.operator_id, pr.created_by
+			FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id WHERE j.id = $2`, attemptID, jobID, number, epoch, now); err != nil {
 			return err
 		}
 		var claimKey *uuid.UUID
@@ -2484,7 +2489,7 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 	if err != nil {
 		return Run{}, err
 	}
-	var reasons map[uuid.UUID]string
+	var reasons map[uuid.UUID][]string
 	var locks map[uuid.UUID]string
 	for _, job := range jobs {
 		if job.Status == "queued" && reasons == nil {
@@ -2504,25 +2509,45 @@ func (s *Store) loadRun(ctx context.Context, q queryer, runID uuid.UUID) (Run, e
 	if err != nil {
 		return Run{}, err
 	}
+	waits, err := jobWaitStarts(ctx, q, runID)
+	if err != nil {
+		return Run{}, err
+	}
+	now := s.now()
 	run.Jobs = make([]Job, 0, len(jobs))
 	index := make(map[uuid.UUID]int, len(jobs))
 	for _, job := range jobs {
 		index[job.ID] = len(run.Jobs)
-		reason := reasons[job.ID]
+		factors := reasons[job.ID]
+		reason := ""
+		if len(factors) > 0 {
+			reason = factors[0]
+		}
 		switch job.Status {
 		case "pending":
 			reason = "dependencies"
+			factors = []string{reason}
 		case "manual":
 			reason = "manual_action"
+			factors = []string{reason}
 		case "awaiting_approval":
 			reason = "approval"
+			factors = []string{reason}
 		case "waiting_lock":
 			reason = locks[job.ID]
 			if reason == "" {
 				reason = "resource_lock"
 			}
+			factors = []string{reason}
 		}
-		view := Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps, QueueReason: reason, PathReason: job.PathReason}
+		view := Job{ID: job.ID, Name: job.Name, Stage: job.Stage, Status: job.Status, Manual: job.Manual, Optional: job.Optional, AllowFailure: job.AllowFailure, Needs: nonNil(job.Needs), CancelRequested: job.CancelRequested, Attempts: []Attempt{}, Steps: job.Steps, QueueReason: reason, QueueReasons: factors, PathReason: job.PathReason}
+		if start, ok := waits[job.ID]; ok && waitingStatus(job.Status) {
+			wait := now.Sub(start).Milliseconds()
+			if wait < 0 {
+				wait = 0
+			}
+			view.QueueWaitMS = &wait
+		}
 		if meta, ok := presentation[job.Name]; ok {
 			view.Group = meta.Group
 			view.LogicalName = meta.LogicalName
@@ -2678,6 +2703,33 @@ func (s *Store) audit(ctx context.Context, tx pgx.Tx, actor uuid.UUID, action, t
 	return err
 }
 
+func waitingStatus(status string) bool {
+	switch status {
+	case "queued", "pending", "manual", "awaiting_approval", "waiting_lock":
+		return true
+	default:
+		return false
+	}
+}
+
+func jobWaitStarts(ctx context.Context, q queryer, runID uuid.UUID) (map[uuid.UUID]time.Time, error) {
+	rows, err := q.Query(ctx, `SELECT id, coalesce(queued_at, created_at) FROM job_runs WHERE pipeline_id=$1`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]time.Time{}
+	for rows.Next() {
+		var id uuid.UUID
+		var start time.Time
+		if err := rows.Scan(&id, &start); err != nil {
+			return nil, err
+		}
+		out[id] = start
+	}
+	return out, rows.Err()
+}
+
 func nullableUUID(id uuid.UUID) any {
 	if id == uuid.Nil {
 		return nil
@@ -2692,19 +2744,21 @@ func nonNil(values []string) []string {
 	return values
 }
 
-// executionAllowed revalidates the initiator before issuing an attempt.
-// An already running attempt continues under its separate execution lease.
+// executionAllowed revalidates the initiator and any later Play/Retry operator
+// before issuing an attempt. An already running attempt continues under its
+// separate execution lease until cancel, revoke, or expiry.
 func executionAllowed(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (bool, error) {
-	var p identity.Project
+	var initiator, operator identity.Project
 	var protected bool
-	var trigger string
-	err := tx.QueryRow(ctx, `SELECT j.protected,pr.trigger_source,
+	var trigger, action string
+	var operatorID *uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT j.protected,pr.trigger_source,j.operator_id,j.operator_action,
  CASE WHEN m.role IN ('owner','admin') THEN m.role ELSE coalesce(pm.role,'') END,pm.permissions
  FROM job_runs j JOIN pipeline_runs pr ON pr.id=j.pipeline_id JOIN projects p ON p.id=pr.project_id
  JOIN users u ON u.id=pr.created_by AND u.status='active'
  LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=u.id
  LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=u.id
- WHERE j.id=$1`, jobID).Scan(&protected, &trigger, &p.Role, &p.Permissions)
+ WHERE j.id=$1`, jobID).Scan(&protected, &trigger, &operatorID, &action, &initiator.Role, &initiator.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -2715,5 +2769,27 @@ func executionAllowed(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (bool, er
 	if trigger == "rerun" {
 		permission = identity.PermPipelineRetry
 	}
-	return p.Allows(permission) && (!protected || p.Allows(identity.PermPipelineRunProtected)), nil
+	if !initiator.Allows(permission) || (protected && !initiator.Allows(identity.PermPipelineRunProtected)) {
+		return false, nil
+	}
+	if operatorID == nil {
+		return true, nil
+	}
+	err = tx.QueryRow(ctx, `SELECT CASE WHEN m.role IN ('owner','admin') THEN m.role ELSE coalesce(pm.role,'') END,pm.permissions
+ FROM job_runs j JOIN pipeline_runs pr ON pr.id=j.pipeline_id JOIN projects p ON p.id=pr.project_id
+ JOIN users u ON u.id=j.operator_id AND u.status='active'
+ LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=u.id
+ LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=u.id
+ WHERE j.id=$1`, jobID).Scan(&operator.Role, &operator.Permissions)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	needed := identity.PermPlay
+	if action == "retry" {
+		needed = identity.PermPipelineRetry
+	}
+	return operator.Allows(needed) && (!protected || operator.Allows(identity.PermPipelineRunProtected)), nil
 }

@@ -279,7 +279,7 @@ func (s *Store) ConnectManual(ctx context.Context, actor, orgID, projectID uuid.
 	if err != nil {
 		return ManualResult{}, err
 	}
-	if project.OrganizationID != orgID || !identity.CanWriteProject(project.Role, project.Role) {
+	if project.OrganizationID != orgID || !project.Allows(identity.PermPipelineWrite) {
 		if project.OrganizationID != orgID {
 			return ManualResult{}, ErrNotFound
 		}

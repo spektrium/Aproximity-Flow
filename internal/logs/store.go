@@ -214,8 +214,12 @@ func (s *Store) Job(ctx context.Context, actor, jobID uuid.UUID) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	if _, err := s.Accounts.GetProject(ctx, actor, job.ProjectID); err != nil {
+	project, err := s.Accounts.GetProject(ctx, actor, job.ProjectID)
+	if err != nil {
 		return Job{}, err
+	}
+	if !project.Allows(identity.PermLogsRead) {
+		return Job{}, ErrNotFound
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT id, number, status, result FROM job_attempts WHERE job_id = $1 ORDER BY number`, jobID)
 	if err != nil {
@@ -246,8 +250,14 @@ func (s *Store) visible(ctx context.Context, actor, attemptID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.Accounts.GetProject(ctx, actor, projectID)
-	return err
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
+		return err
+	}
+	if !project.Allows(identity.PermLogsRead) {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) ack(ctx context.Context, tx pgx.Tx, attemptID uuid.UUID) (int64, error) {

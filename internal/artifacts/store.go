@@ -432,8 +432,12 @@ func containsName(values []string, want string) bool {
 
 // List returns unexpired artifacts in a visible project.
 func (s *Store) List(ctx context.Context, actor, projectID uuid.UUID) ([]File, error) {
-	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
 		return nil, err
+	}
+	if !project.Allows(identity.PermArtifactRead) {
+		return nil, ErrNotFound
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id, project_id, job_id, attempt_id, path, bytes, sha256, expires_at
@@ -459,8 +463,12 @@ func (s *Store) Open(ctx context.Context, actor, id uuid.UUID) (File, io.ReadClo
 	if err != nil {
 		return File{}, nil, err
 	}
-	if _, err := s.Accounts.GetProject(ctx, actor, item.ProjectID); err != nil {
+	project, err := s.Accounts.GetProject(ctx, actor, item.ProjectID)
+	if err != nil {
 		return File{}, nil, err
+	}
+	if !project.Allows(identity.PermArtifactRead) {
+		return File{}, nil, ErrNotFound
 	}
 	file, err := s.openObject(ctx, item)
 	if err != nil {
@@ -483,7 +491,7 @@ func (s *Store) Delete(ctx context.Context, actor, id uuid.UUID, requestID strin
 	if err != nil {
 		return err
 	}
-	if !identity.CanWriteProject(project.Role, project.Role) {
+	if !project.Allows(identity.PermPipelineWrite) {
 		return identity.ErrForbidden
 	}
 	tx, err := s.Pool.Begin(ctx)

@@ -82,7 +82,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, actor, projectID uuid.U
 	if err != nil {
 		return Environment{}, err
 	}
-	if !identity.RoleAllows(project.Role, identity.PermEnvironmentManage) {
+	if !project.Allows(identity.PermEnvironmentManage) {
 		return Environment{}, ErrForbidden
 	}
 	in = normalizeEnvironment(in)
@@ -142,7 +142,7 @@ func (s *Service) UpdateEnvironment(ctx context.Context, actor, id uuid.UUID, in
 	if err != nil {
 		return Environment{}, err
 	}
-	if !identity.RoleAllows(current.role, identity.PermEnvironmentManage) {
+	if !current.allows(identity.PermEnvironmentManage) {
 		return Environment{}, ErrForbidden
 	}
 	in = normalizeEnvironment(in)
@@ -182,7 +182,7 @@ func (s *Service) ArchiveEnvironment(ctx context.Context, actor, id uuid.UUID, r
 	if err != nil {
 		return err
 	}
-	if !identity.RoleAllows(current.role, identity.PermEnvironmentManage) {
+	if !current.allows(identity.PermEnvironmentManage) {
 		return ErrForbidden
 	}
 	now := s.now()
@@ -200,7 +200,12 @@ func (s *Service) ArchiveEnvironment(ctx context.Context, actor, id uuid.UUID, r
 
 type visibleEnv struct {
 	Environment
-	role string
+	role        string
+	permissions []string
+}
+
+func (e visibleEnv) allows(permission string) bool {
+	return identity.ActorAllows(e.role, e.permissions, permission)
 }
 
 func (s *Service) visibleEnvironment(ctx context.Context, actor, id uuid.UUID) (visibleEnv, error) {
@@ -219,7 +224,7 @@ func (s *Service) visibleEnvironment(ctx context.Context, actor, id uuid.UUID) (
 	if err != nil {
 		return visibleEnv{}, err
 	}
-	return visibleEnv{Environment: env, role: project.Role}, nil
+	return visibleEnv{Environment: env, role: project.Role, permissions: project.Permissions}, nil
 }
 
 func (s *Service) environmentByIDPool(ctx context.Context, id uuid.UUID) (Environment, error) {
@@ -232,7 +237,7 @@ func (s *Service) SetAccess(ctx context.Context, actor, id uuid.UUID, grants []A
 	if err != nil {
 		return err
 	}
-	if !identity.RoleAllows(current.role, identity.PermEnvironmentManage) {
+	if !current.allows(identity.PermEnvironmentManage) {
 		return ErrForbidden
 	}
 	for _, grant := range grants {
@@ -289,7 +294,7 @@ func (s *Service) PutVariable(ctx context.Context, actor, id uuid.UUID, name, va
 	if err != nil {
 		return err
 	}
-	if !identity.RoleAllows(current.role, identity.PermSecretManage) && !identity.RoleAllows(current.role, identity.PermEnvironmentManage) {
+	if !current.allows(identity.PermSecretManage) && !current.allows(identity.PermEnvironmentManage) {
 		return ErrForbidden
 	}
 	if !secretName(name) || strings.ContainsAny(value, "\x00\r\n") || len(value) == 0 || len(value) > 4096 || (protected && len(value) < 8) {
@@ -605,10 +610,10 @@ func (s *Service) ForceRelease(ctx context.Context, actor, id uuid.UUID, request
 		return err
 	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		if envID != nil && !s.can(ctx, tx, *envID, actor, project.Role, "manage") && !identity.RoleAllows(project.Role, identity.PermEnvironmentManage) {
+		if envID != nil && !s.can(ctx, tx, *envID, actor, project.Role, "manage") && !project.Allows(identity.PermEnvironmentManage) {
 			return ErrForbidden
 		}
-		if envID == nil && !identity.RoleAllows(project.Role, identity.PermEnvironmentManage) {
+		if envID == nil && !project.Allows(identity.PermEnvironmentManage) {
 			return ErrForbidden
 		}
 		now := s.now()

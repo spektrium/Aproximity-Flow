@@ -141,6 +141,7 @@ func (s *Store) PreviewTrust(ctx context.Context, actor, projectID uuid.UUID, me
 		return false, "", err
 	}
 	meta.ActorRole = project.Role
+	meta.ActorPermissions = project.Permissions
 	meta.Trigger = "manual"
 	meta.serverTrust = true
 	var protected bool

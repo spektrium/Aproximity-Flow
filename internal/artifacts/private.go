@@ -424,7 +424,7 @@ func (s *Store) ListPrivate(ctx context.Context, actor, job uuid.UUID) ([]Privat
 	if err != nil {
 		return nil, err
 	}
-	if !identity.RoleAllows(project.Role, identity.PermPrivateDataInspect) {
+	if !project.Allows(identity.PermPrivateDataInspect) {
 		return nil, identity.ErrForbidden
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT o.id,o.name,o.producer_attempt_id,o.bytes,o.sha256,o.published_at,o.expires_at
