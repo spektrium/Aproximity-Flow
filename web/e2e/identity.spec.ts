@@ -107,7 +107,7 @@ test('first run, access screens, and both themes', async ({ page }) => {
   const { cookies } = await page.context().storageState()
   await writeFile(authState, JSON.stringify({ cookies, origins: [] }), { mode: 0o600 })
   await page.goto('/schedules')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Not in this build')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedules')
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
 })

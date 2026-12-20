@@ -155,6 +155,7 @@ async function submit() {
   } catch { message.value = t('access.error') } finally { pending.value = false }
 }
 function impactName(key:string) {
+  if (key.includes(' / ')) return key
   const [p,u] = key.split('/')
   return [projects.value.find(x => x.id === p)?.name ?? p, members.value.find(x => x.user_id === u)?.username ?? u].join(' / ')
 }

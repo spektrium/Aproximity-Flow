@@ -666,6 +666,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List schedules saved from pipeline documents */
+        get: operations["listProjectSchedules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pauseSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resumeSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["runSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/pipelines": {
         parameters: {
             query?: never;
@@ -1785,6 +1850,13 @@ export interface components {
              * @enum {string}
              */
             play_blocked?: "forbidden" | "unavailable" | "superseded";
+            /** @description All current blocking categories. The first item matches queue_reason. */
+            queue_reasons?: string[];
+            /**
+             * Format: int64
+             * @description Milliseconds the job has waited in its current non-running state.
+             */
+            queue_wait_ms?: number;
             /** @description Server category for a job that is not running. Known values include dependencies, no_matching_runner, runner_tags_mismatch, runner_capability_required, protected_runner_required, runners_offline, runners_paused, runners_draining, executor_unavailable, runners_busy, manual_action, approval, concurrency_lock, environment_lock, resource_lock, and lock_unknown. The value names a category. It does not include runner names, endpoints, or other projects. */
             queue_reason?: string;
             /** @enum {string} */
@@ -1876,7 +1948,19 @@ export interface components {
         SchemaCheck: {
             /** @enum {string} */
             status: "up" | "down";
+            /** @description Legacy platform_meta phase. This is not the Goose schema version. */
             phase?: string;
+            /** @description Applied Goose migration version. */
+            version?: number;
+            /** @description Goose version required by this server. */
+            required?: number;
+            /** @enum {string} */
+            migration?: "current" | "behind";
+            revision?: string;
+            channel?: string;
+            runner_protocol?: number;
+            module_abi_min?: number;
+            module_abi_max?: number;
         };
         FeatureList: {
             items: components["schemas"]["Feature"][];
@@ -2308,6 +2392,10 @@ export interface operations {
                 result?: string;
                 from?: string;
                 to?: string;
+                limit?: number;
+                cursor?: string;
+                /** @description Platform administrator CSV export of the same filters */
+                export?: "csv";
             };
             header?: never;
             path?: never;
@@ -2315,7 +2403,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Latest 100 matching events */
+            /** @description Matching events */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3528,6 +3616,135 @@ export interface operations {
             };
             /** @description Invalid page or status. */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listProjectSchedules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Project schedules and recent schedule starts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Project unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    pauseSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Schedule paused */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description schedule.manage required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Schedule unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resumeSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Schedule resumed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description schedule.manage required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Schedule unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    runSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Manual run created from the schedule snapshot */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description pipeline.run required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Schedule unavailable */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

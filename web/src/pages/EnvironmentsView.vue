@@ -20,7 +20,7 @@ import {
   archiveEnvironment, createEnvironment, decideApproval, listApprovals, listDeployments, listEnvironments, listLocks, releaseLock, rollbackDeployment,
   type ApprovalRecord, type DeploymentRecord, type Environment, type LockRecord,
 } from '../api/deployments'
-import { apiCode, canManage, listProjects, type Project } from '../api/identity'
+import { allows, apiCode, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 import { useToasts } from '../stores/toasts'
@@ -83,7 +83,8 @@ function closeForm() {
   error.value = ''
 }
 const project = computed(() => projects.value.find(item => item.id === projectID.value))
-const manager = computed(() => project.value ? canManage(project.value.role) : false)
+const manager = computed(() => allows(project.value, 'environment.manage'))
+const deployer = computed(() => allows(project.value, 'environment.deploy'))
 const kinds = ['development', 'testing', 'staging', 'production', 'custom']
 
 onMounted(() => { void load() })
@@ -602,7 +603,7 @@ async function rollback(deploymentID: string) {
                 </td>
                 <td>
                   <AppButton
-                    v-if="manager && item.result === 'succeeded'"
+                    v-if="deployer && item.result === 'succeeded'"
                     type="button"
                     :disabled="pending !== ''"
                     @click="target = item"

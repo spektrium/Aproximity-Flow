@@ -7,7 +7,7 @@ import AppButton from '../components/AppButton.vue'
 import SourceNotice from '../components/SourceNotice.vue'
 import { useSystemStore } from '../stores/system'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const documentationURL = (() => {
   const value = import.meta.env.VITE_AFLOW_DOCS_URL?.trim()
   if (!value) return undefined
@@ -42,6 +42,18 @@ function featureLabel(id: string) {
   const key = `features.${id}`
   const translated = t(key)
   return translated === key ? id : translated
+}
+
+function labeled(group: string, value: string | undefined) {
+  if (!value) return t('status.none')
+  const key = `${group}.${value}`
+  const translated = t(key)
+  return translated === key ? value : translated
+}
+
+function formatTime(value: string) {
+  const stamp = new Date(value)
+  return Number.isNaN(stamp.getTime()) ? value : stamp.toLocaleString(locale.value)
 }
 
 function dependencyLabel(ids: string[]) {
@@ -142,7 +154,7 @@ function dependencyLabel(ids: string[]) {
                 class="mono"
                 :datetime="liveness.time"
                 :title="liveness.time"
-              >{{ liveness.time }}</time>
+              >{{ formatTime(liveness.time) }}</time>
             </dd>
           </div>
         </dl>
@@ -180,9 +192,51 @@ function dependencyLabel(ids: string[]) {
         </p>
         <dl>
           <div class="metric">
+            <dt>{{ t('status.schemaVersion') }}</dt>
+            <dd class="mono">
+              {{ readiness.checks.schema.version ?? t('status.none') }}
+            </dd>
+          </div>
+          <div class="metric">
+            <dt>{{ t('status.requiredSchema') }}</dt>
+            <dd class="mono">
+              {{ readiness.checks.schema.required ?? t('status.none') }}
+            </dd>
+          </div>
+          <div class="metric">
+            <dt>{{ t('status.migration') }}</dt>
+            <dd class="mono">
+              {{ labeled('migrationState', readiness.checks.schema.migration) }}
+            </dd>
+          </div>
+          <div class="metric">
             <dt>{{ t('status.phase') }}</dt>
             <dd class="mono">
               {{ readiness.checks.schema.phase || t('status.none') }}
+            </dd>
+          </div>
+          <div class="metric">
+            <dt>{{ t('status.revision') }}</dt>
+            <dd class="mono">
+              {{ readiness.checks.schema.revision || t('status.none') }}
+            </dd>
+          </div>
+          <div class="metric">
+            <dt>{{ t('status.channel') }}</dt>
+            <dd class="mono">
+              {{ labeled('channelName', readiness.checks.schema.channel) }}
+            </dd>
+          </div>
+          <div class="metric">
+            <dt>{{ t('status.runnerProtocol') }}</dt>
+            <dd class="mono">
+              {{ readiness.checks.schema.runner_protocol ?? t('status.none') }}
+            </dd>
+          </div>
+          <div class="metric">
+            <dt>{{ t('status.moduleAbi') }}</dt>
+            <dd class="mono">
+              {{ readiness.checks.schema.module_abi_min ?? t('status.none') }}–{{ readiness.checks.schema.module_abi_max ?? t('status.none') }}
             </dd>
           </div>
         </dl>

@@ -70,6 +70,17 @@ export function canManage(role: string) {
   return role === 'owner' || role === 'admin'
 }
 
+export function allows(project: Pick<Project, 'role' | 'permissions'> | undefined, permission: string) {
+  if (!project) return false
+  if (Array.isArray(project.permissions)) return project.permissions.includes(permission)
+  if ([
+    'project.members.manage', 'pipeline.run_protected', 'secret.manage', 'environment.manage',
+    'environment.deploy', 'environment.approve', 'storage.project.manage', 'storage.private_data.inspect',
+    'state.read', 'state.write', 'state.manage', 'state.force_unlock', 'audit.read', 'group.manage',
+  ].includes(permission)) return canManage(project.role)
+  return canManage(project.role) || project.role === 'write'
+}
+
 export async function login(csrf: string, username: string, password: string, remember: boolean) {
   return sendJSON<{ user: User }>('/api/v1/auth/login', 'POST', { username, password, remember }, csrf)
 }

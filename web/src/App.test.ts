@@ -35,7 +35,7 @@ function healthy() {
         time: '2026-12-02T09:00:00Z',
         checks: {
           database: { status: 'up', latency_ms: 4 },
-          schema: { status: 'up', phase: '00' },
+          schema: { status: 'up', phase: '00', version: 32, required: 32, migration: 'current', runner_protocol: 2, module_abi_min: 1, module_abi_max: 3 },
         },
       })
     }
@@ -66,7 +66,7 @@ describe('system status', () => {
     const wrapper = await mountApp()
     expect(wrapper.get('h1').text()).toBe('System status')
     expect(wrapper.get('[data-testid="check-database"]').text()).toContain('Up')
-    expect(wrapper.get('[data-testid="check-schema"]').text()).toContain('00')
+    expect(wrapper.get('[data-testid="check-schema"]').text()).toContain('32')
     expect(wrapper.text()).toContain('Projects')
     expect(wrapper.text()).toContain('Not in this build')
     expect(wrapper.findAll('button').map((button) => button.text())).not.toContain('Import project')
@@ -109,11 +109,20 @@ describe('system status', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps a direct product URL unavailable', async () => {
+  it('opens the schedules screen and asks for a project', async () => {
     vi.stubGlobal('fetch', healthy())
     const wrapper = await mountApp('/schedules')
+    expect(wrapper.get('h1').text()).toBe('Schedules')
+    expect(wrapper.text()).toContain('Select a project')
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps a direct product URL unavailable', async () => {
+    vi.stubGlobal('fetch', healthy())
+    const wrapper = await mountApp('/analytics')
     expect(wrapper.get('h1').text()).toBe('Not in this build')
-    expect(wrapper.text()).toContain('schedules')
+    expect(wrapper.text()).toContain('analytics')
     expect(wrapper.find('button.button').exists()).toBe(false)
     await wrapper.get('a.back').trigger('click')
     await flushPromises()

@@ -13,6 +13,8 @@ describe('production routes', () => {
       '/organizations/:id/access/:group?',
       '/projects/:id/access',
       '/projects/:id',
+      '/projects/:id/schedules',
+      '/schedules',
       '/login',
       '/setup',
       '/profile',
@@ -55,7 +57,7 @@ describe('production routes', () => {
       '/admin/runners/:id',
       '/:pathMatch(.*)*',
     ])
-    expect(routes.map((route) => route.path)).not.toContain('/schedules')
+    expect(routes.map((route) => route.path)).toContain('/schedules')
   })
 })
 

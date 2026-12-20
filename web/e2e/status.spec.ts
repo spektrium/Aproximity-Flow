@@ -22,7 +22,7 @@ test('system status light and dark', async ({ page }) => {
   await page.goto('/system')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('System status')
   await expect(page.getByTestId('check-database')).toContainText('Up')
-  await expect(page.getByTestId('check-schema')).toContainText('00')
+  await expect(page.getByTestId('check-schema')).toContainText('32')
 
   await preference(page, 'Dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')

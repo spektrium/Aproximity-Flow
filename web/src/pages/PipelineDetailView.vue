@@ -16,7 +16,7 @@ import StatusBadge from '../components/StatusBadge.vue'
 import StatusIcon from '../components/StatusIcon.vue'
 import { listArtifacts, type ArtifactFile } from '../api/artifacts'
 import { cancelRun, getRun, playJob, rerunPipeline, retryJob, type JobRun, type PipelineRun } from '../api/engine'
-import { apiCode, canManage, getProject, type Project } from '../api/identity'
+import { allows, apiCode, getProject, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { elapsedSeconds, formatDuration, formatStamp, runningDuration } from '../composables/runTime'
 import { shellProject } from '../composables/shell'
@@ -72,7 +72,7 @@ const runArtifacts = computed(() => {
   const jobIDs = new Set(run.value?.jobs.map(job => job.id))
   return artifacts.value.filter(artifact => jobIDs.has(artifact.job_id))
 })
-const writable = computed(() => Boolean(project.value && (canManage(project.value.role) || project.value.role === 'write')))
+const writable = computed(() => allows(project.value, 'pipeline.write'))
 const granted = (key: string) => project.value?.permissions?.includes(key) ?? writable.value
 const retry = computed(() => granted('pipeline.retry'))
 const play = computed(() => granted('job.manual.run'))

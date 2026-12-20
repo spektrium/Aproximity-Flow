@@ -34,7 +34,7 @@ function readExpanded() {
   return { ...defaults }
 }
 const expanded = ref(readExpanded())
-const projectRoute = computed(() => ['project', 'project-access', 'project-settings', 'project-variables', 'project-secrets'].includes(String(route.name)))
+const projectRoute = computed(() => ['project', 'project-access', 'project-settings', 'project-variables', 'project-secrets', 'project-schedules'].includes(String(route.name)))
 const contextual = ['pipelines','configuration','environments','artifacts','infrastructure-states','project-storage']
 const projectID = computed(() => {
   if (route.path.startsWith('/admin')) return ''
@@ -142,6 +142,7 @@ const groups = computed(() => {
         path('runs', t('polish.projectSections.runs'), 'list', base + '#runs', pipeline && route.hash !== '#configurations'),
         path('configurations', t('polish.projectSections.configurations'), 'layers', base + '#configurations', pipeline && route.hash === '#configurations'),
         yaml,
+        path('schedules', t('shell.items.schedules'), 'clock', settings + '/schedules', route.name === 'project-schedules'),
         path('variables', t('variables.title'), 'file', settings + '/pipelines/variables'),
         path('secrets', t('variables.secrets'), 'key', settings + '/pipelines/secrets'),
       ], t('shell.groups.cicd')),
@@ -156,6 +157,7 @@ const groups = computed(() => {
     items('workspace', [
       path('dashboard',t('dashboard.title'),'dashboard','/'),
       path('projects',t('nav.projects'),'folder','/projects'),
+      ...(org && session.can('hierarchy.enabled') ? [path('groups', t('access.groups'), 'layers', '/organizations/' + org.id + '/access', route.name === 'access')] : []),
       ...(workspace.organizations.some(org => canManage(org.role)) ? [path('import',t('git.importTitle'),'plus','/projects/import')] : []),
     ]),
     items('cicd', [...pipelines,yaml,path('modules',t('polish.modules.title'),'layers','/modules')]),

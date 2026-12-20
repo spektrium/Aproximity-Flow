@@ -12,7 +12,7 @@ import { discoverDefinitions, listDefinitions, setDefinitionEnabled, type Pipeli
 import { getJSON } from '../api/client'
 import { type PipelineRun } from '../api/engine'
 import LaunchDialog from '../components/LaunchDialog.vue'
-import { apiCode, canManage, listProjects, type Project } from '../api/identity'
+import { allows, apiCode, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
@@ -42,7 +42,7 @@ const options = ['running', 'failed', 'manual'] as const
 const project = computed(() => allProjects.value.find(project => project.id === route.query.project))
 const projects = computed(() => allProjects.value.filter(item => item.organization_id === (project.value?.organization_id ?? workspace.selected)))
 const canRun = computed(() => project.value?.permissions?.includes('pipeline.run') ?? writable.value)
-const writable = computed(() => Boolean(project.value && (canManage(project.value.role) || project.value.role === 'write')))
+const writable = computed(() => allows(project.value, 'pipeline.write'))
 const showConfigurations = computed(() => route.hash === '#configurations')
 const showRuns = computed(() => route.hash !== '#configurations')
 const status = computed(() => options.find(item => item === route.query.status) ?? '')
