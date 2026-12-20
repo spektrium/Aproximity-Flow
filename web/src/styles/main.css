@@ -1234,7 +1234,23 @@ button.nav-link { width: 100%; border: 0; background: transparent; color: var(--
 
 
 /* Shared controls retain the browser's form and keyboard semantics. */
-select { max-width: 100%; color: var(--af-text); }
+select, input[type="datetime-local"], input[type="date"] {
+  max-width: 100%;
+  min-height: var(--af-control-md);
+  color: var(--af-text);
+  border: 1px solid var(--af-border);
+  border-radius: var(--af-radius-control);
+  background-color: var(--af-subtle);
+}
+select:not([multiple], [size]) {
+  appearance: none;
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--af-muted) 50%), linear-gradient(135deg, var(--af-muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) calc(50% - 2px), calc(100% - 11px) calc(50% - 2px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+input[type="datetime-local"], input[type="date"] { color-scheme: inherit; }
 select:not(:disabled) { cursor: pointer; }
 select:disabled { opacity: .65; }
 select[aria-invalid="true"], select:user-invalid { border-color: var(--af-error); }
@@ -1242,8 +1258,17 @@ select:not(:disabled):hover { border-color: var(--af-muted); }
 
 @supports (appearance: base-select) {
   select:not([multiple], [size]), select:not([multiple], [size])::picker(select) { appearance: base-select; }
-  select:not([multiple], [size]) { align-items: center; gap: 7px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  select::picker-icon { color: var(--af-muted); transition: transform var(--af-fast) ease; }
+  select:not([multiple], [size]) { align-items: center; gap: 7px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background-image: none; }
+  select::picker-icon {
+    content: "";
+    width: 0;
+    height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid var(--af-muted);
+    color: transparent;
+    transition: transform var(--af-fast) ease;
+  }
   select:open::picker-icon { transform: rotate(180deg); }
   .workspace-picker select::picker-icon { display: none; }
   select::picker(select) {

@@ -176,6 +176,9 @@ func (s *Service) ChangeAccess(ctx context.Context, actor, org uuid.UUID, c Acce
 	if err = insertAudit(ctx, tx, &actor, "access."+c.Action, org.String()+"/"+c.ID.String(), "ok", request, s.now()); err != nil {
 		return nil, err
 	}
+	if err = revokeOrphanEnvironmentAccess(ctx, tx, org); err != nil {
+		return nil, err
+	}
 	if err = tx.Commit(ctx); err != nil {
 		return nil, accessError(err)
 	}
@@ -275,5 +278,25 @@ func (c AccessChange) apply(ctx context.Context, tx pgx.Tx, org uuid.UUID) error
 	if err == nil && tag.RowsAffected() != 1 {
 		return ErrNotFound
 	}
+	return err
+}
+
+// revokeOrphanEnvironmentAccess drops user environment grants that no longer
+// have a project source. Organization owners and admins keep theirs.
+func revokeOrphanEnvironmentAccess(ctx context.Context, tx pgx.Tx, org uuid.UUID) error {
+	_, err := tx.Exec(ctx, `
+		DELETE FROM environment_access ea
+		USING environments e, projects p
+		WHERE ea.environment_id = e.id AND e.project_id = p.id AND p.organization_id = $1
+		  AND ea.subject_kind = 'user'
+		  AND NOT EXISTS (
+			SELECT 1 FROM effective_project_memberships pm
+			WHERE pm.project_id = p.id AND pm.user_id::text = ea.subject_id
+		  )
+		  AND NOT EXISTS (
+			SELECT 1 FROM memberships m
+			WHERE m.organization_id = p.organization_id AND m.user_id::text = ea.subject_id
+			  AND m.role IN ('owner', 'admin')
+		  )`, org)
 	return err
 }

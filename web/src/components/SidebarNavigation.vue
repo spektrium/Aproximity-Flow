@@ -34,7 +34,7 @@ function readExpanded() {
   return { ...defaults }
 }
 const expanded = ref(readExpanded())
-const projectRoute = computed(() => ['project', 'project-access', 'project-settings', 'project-variables', 'project-secrets', 'project-schedules'].includes(String(route.name)))
+const projectRoute = computed(() => ['project', 'project-access', 'project-audit', 'project-settings', 'project-variables', 'project-secrets', 'project-schedules'].includes(String(route.name)))
 const contextual = ['pipelines','configuration','environments','artifacts','infrastructure-states','project-storage']
 const projectID = computed(() => {
   if (route.path.startsWith('/admin')) return ''
@@ -47,14 +47,14 @@ const project = computed(() => {
   if (!projectID.value) return undefined
   return choices.value.find(item => item.id === projectID.value) ?? (props.project?.id === projectID.value ? props.project : undefined)
 })
-watch([() => !!projectID.value, () => session.user?.id], async ([active, userID], _, onCleanup) => {
+watch(() => session.user?.id, async (userID, _, onCleanup) => {
   choices.value = []
-  if (!active || !userID) return
+  if (!userID) return
   let current = true
   onCleanup(() => { current = false })
   try {
     const response = await listProjects()
-    if (current && response.status === 200) {
+    if (current && response.status === 200 && Array.isArray(response.body?.items)) {
       choices.value = response.body.items
       const org = project.value?.organization_id
       if (org && workspace.ready && !workspace.organizations.some(item => item.id === org)) await workspace.load()
@@ -125,30 +125,40 @@ const groups = computed(() => {
   }
   const resource = (key: string, label: string, icon: string, url = '/' + key) =>
     path(key, t(label), icon, url + (id ? '?project=' + encodeURIComponent(id) : ''), route.name === key)
+  const granted = (permission: string) => {
+    if (id) return project.value?.permissions?.includes(permission) === true
+    return Array.isArray(choices.value) && choices.value.some(item => item.permissions?.includes(permission) === true)
+  }
   const deployment = [
-    resource('environments','shell.items.environments','rocket'),
-    resource('infrastructure-states','states.title','graph','/infrastructure/states'),
+    ...(granted('project.read') ? [resource('environments','shell.items.environments','rocket')] : []),
+    ...(granted('state.read') ? [resource('infrastructure-states','states.title','graph','/infrastructure/states')] : []),
   ]
-  if (id && !project.value?.permissions?.includes('state.read')) deployment.pop()
-  const storage = [resource('artifacts','shell.items.artifacts','box'),resource('project-storage','projectStorage.title','database')]
+  const storage = [
+    ...(granted('artifact.read') ? [resource('artifacts','shell.items.artifacts','box')] : []),
+    ...(granted('storage.project.read') ? [resource('project-storage','projectStorage.title','database')] : []),
+  ]
   const yaml = resource('configuration','polish.pipelineYaml','code')
   const pipeline = ['pipelines','pipeline','job'].includes(String(route.name))
   if (id) {
     const base = '/pipelines?project=' + encodeURIComponent(id)
     const settings = '/projects/' + encodeURIComponent(id)
+    const cicd = [
+      path('overview', t('shell.items.overview'), 'dashboard', settings, route.name === 'project'),
+      path('runs', t('polish.projectSections.runs'), 'list', base + '#runs', pipeline && route.hash !== '#configurations'),
+      path('configurations', t('polish.projectSections.configurations'), 'layers', base + '#configurations', pipeline && route.hash === '#configurations'),
+      ...(granted('pipeline.read') ? [yaml, path('schedules', t('shell.items.schedules'), 'clock', settings + '/schedules', route.name === 'project-schedules'), path('variables', t('variables.title'), 'file', settings + '/pipelines/variables')] : []),
+      ...(granted('secret.metadata') || granted('secret.manage') ? [path('secrets', t('variables.secrets'), 'key', settings + '/pipelines/secrets')] : []),
+    ]
+    const admin = [
+      path('access', t('access.effective'), 'users', settings + '/access'),
+      ...(granted('audit.read') ? [path('audit', t('access.audit'), 'list', settings + '/audit', route.name === 'project-audit')] : []),
+      path('settings', t('polish.projectSettings'), 'settings', settings + '/settings'),
+    ]
     return [
-      items('projectCI', [
-        path('overview', t('shell.items.overview'), 'dashboard', settings, route.name === 'project'),
-        path('runs', t('polish.projectSections.runs'), 'list', base + '#runs', pipeline && route.hash !== '#configurations'),
-        path('configurations', t('polish.projectSections.configurations'), 'layers', base + '#configurations', pipeline && route.hash === '#configurations'),
-        yaml,
-        path('schedules', t('shell.items.schedules'), 'clock', settings + '/schedules', route.name === 'project-schedules'),
-        path('variables', t('variables.title'), 'file', settings + '/pipelines/variables'),
-        path('secrets', t('variables.secrets'), 'key', settings + '/pipelines/secrets'),
-      ], t('shell.groups.cicd')),
-      items('deployment', deployment, t('shell.groups.deployment')),
-      items('storage', storage, t('shell.groups.storage')),
-      items('projectAdmin', [path('access', t('access.effective'), 'users', settings + '/access'), path('settings', t('polish.projectSettings'), 'settings',settings + '/settings')],t('access.project')),
+      items('projectCI', cicd, t('shell.groups.cicd')),
+      ...(deployment.length ? [items('deployment', deployment, t('shell.groups.deployment'))] : []),
+      ...(storage.length ? [items('storage', storage, t('shell.groups.storage'))] : []),
+      items('projectAdmin', admin, t('access.project')),
     ]
   }
   const pipelines = (['all','running','failed','manual'] as const).map((filter,index) =>
@@ -166,7 +176,6 @@ const groups = computed(() => {
     ]),
     items('administration', [
       path('organizations',t('nav.organizations'),'workspace','/organizations',route.path.startsWith('/organizations')),
-      ...(org ? access(org.id) : []),
       ...(org && canManage(org.role) ? [git] : []),
     ], t('nav.organizations')),
   ]

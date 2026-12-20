@@ -127,8 +127,16 @@ if [[ $1 == inspect && $2 == --raw ]]; then
         exit 0
     fi
     ref=${target#docker://}
-    if [[ -z ${REGISTRY_AUTH_FILE:-} && ${AFLOW_ANON:-allow} == deny ]]; then
+    anon=0
+    if [[ -z ${REGISTRY_AUTH_FILE:-} ]]; then anon=1
+    elif [[ -f ${REGISTRY_AUTH_FILE} ]] && grep -qx '{}' "$REGISTRY_AUTH_FILE"; then anon=1
+    fi
+    if [[ $anon == 1 && ${AFLOW_ANON:-allow} == deny ]]; then
         echo "unauthorized" >&2
+        exit 1
+    fi
+    if [[ $anon == 1 && ${AFLOW_BLOB:-ok} == missing && $ref == *@sha256:* ]]; then
+        echo "blob unknown" >&2
         exit 1
     fi
     if [[ ${AFLOW_GHCR:-ok} == down ]]; then
@@ -144,10 +152,30 @@ if [[ $1 == inspect && $2 == --raw ]]; then
     exit 1
 fi
 if [[ $1 == copy ]]; then
-    printf 'WRITE skopeo %s\n' "$*" >> "$AFLOW_FAKE_LOG"
     args=("$@")
     src=${args[${#args[@]}-2]}
     dst=${args[${#args[@]}-1]}
+    if [[ $dst == dir:* ]]; then
+        printf 'READ skopeo %s\n' "$*" >> "$AFLOW_FAKE_LOG"
+        anon=0
+        if [[ -z ${REGISTRY_AUTH_FILE:-} ]]; then anon=1
+        elif [[ -f ${REGISTRY_AUTH_FILE} ]] && grep -qx '{}' "$REGISTRY_AUTH_FILE"; then anon=1
+        fi
+        if [[ $anon == 1 && ${AFLOW_ANON:-allow} == deny ]]; then
+            echo "unauthorized" >&2
+            exit 1
+        fi
+        if [[ ${AFLOW_BLOB:-ok} == missing ]]; then
+            echo "blob unknown" >&2
+            exit 1
+        fi
+        dest=${dst#dir:}
+        mkdir -p "$dest"
+        printf '{"layers":[{"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}\n' > "$dest/manifest.json"
+        printf 'layer\n' > "$dest/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        exit 0
+    fi
+    printf 'WRITE skopeo %s\n' "$*" >> "$AFLOW_FAKE_LOG"
     ref=${dst#docker://}
     part=server
     [[ $ref == *"/runner:"* || $ref == *"/runner/"* ]] && part=runner
@@ -183,7 +211,7 @@ if [[ $1 == api && $* == *"/tags"* ]]; then
     exit 0
 fi
 if [[ $1 == api && $* == *"/releases"* ]]; then
-    jq -n --argjson page "$(jq -c '[.releases[] | {tag_name,name,draft:(.draft//false),prerelease:(.prerelease//false)}]' "$AFLOW_STATE/gh.json")" '[$page]'
+    jq -n --argjson page "$(jq -c '[.releases[] | {tag_name,name,draft:(.draft//false),prerelease:(.prerelease//false),assets:(.assets//[])}]' "$AFLOW_STATE/gh.json")" '[$page]'
     exit 0
 fi
 if [[ $1 == release && $2 == view ]]; then
@@ -237,7 +265,7 @@ if [[ $1 == release && $2 == edit ]]; then
     [[ ${AFLOW_EDIT_FAIL:-0} == 1 && $* == *"--draft=false"* ]] && exit 1
     latest=false
     [[ $* == *"--latest=true"* ]] && latest=true
-    jq --argjson latest "$latest" '.view.isDraft=false | .view.isLatest=$latest | .releases |= map(.draft=false)' "$AFLOW_STATE/gh.json" > "$AFLOW_STATE/gh.next"
+    jq --argjson latest "$latest" '.view.isDraft=false | .view.isLatest=$latest | .releases |= map(.draft=false | .assets=(.assets // [{"name":"release-manifest.json"}]))' "$AFLOW_STATE/gh.json" > "$AFLOW_STATE/gh.next"
     mv "$AFLOW_STATE/gh.next" "$AFLOW_STATE/gh.json"
     exit 0
 fi
@@ -262,9 +290,9 @@ prepare() {
     mkdir -p "$work/dist/ci" "$work/dist/public" "$work/scripts/github"
     cp "$root/scripts/github/version.sh" "$root/scripts/github/publish.sh" \
         "$root/scripts/github/plan.sh" "$root/scripts/github/inventory.py" "$work/scripts/github/"
-    printf '%s\n' "$server_body" > "$work/dist/ci/server.oci.tar"
-    printf '%s\n' "$runner_body" > "$work/dist/ci/runner.oci.tar"
-    printf '%s\n' "$docs_body" > "$work/dist/ci/docs.oci.tar"
+    printf '{"manifests":[{"digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","platform":{"os":"linux","architecture":"amd64"}}],"note":"%s"}\n' "$server_body" > "$work/dist/ci/server.oci.tar"
+    printf '{"manifests":[{"digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","platform":{"os":"linux","architecture":"amd64"}}],"note":"%s"}\n' "$runner_body" > "$work/dist/ci/runner.oci.tar"
+    printf '{"manifests":[{"digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","platform":{"os":"linux","architecture":"amd64"}}],"note":"%s"}\n' "$docs_body" > "$work/dist/ci/docs.oci.tar"
     local sha server runner docs
     sha=$(git -C "$work" rev-parse HEAD)
     server=$(sha256sum "$work/dist/ci/server.oci.tar" | awk '{print "sha256:" $1}')
@@ -325,7 +353,7 @@ test "$(grep -c '^WRITE gh release create' "$plog")" = 1
 older=$(new_repo)
 prepare "$older" stable server-c runner-c docs-c
 publish_env "$older" "$bin" "$plog"
-jq -n '{releases:[{tag_name:"v9.9.9",name:"Aproximity Flow v9.9.9",draft:false,prerelease:false}],view:{isDraft:false,isPrerelease:false,targetCommitish:"",name:"",isLatest:false,assets:[]}}' \
+jq -n '{releases:[{tag_name:"v9.9.9",name:"Aproximity Flow v9.9.9",draft:false,prerelease:false,assets:[{name:"release-manifest.json"}]}],view:{isDraft:false,isPrerelease:false,targetCommitish:"",name:"",isLatest:false,assets:[]}}' \
     > "$older/gh.json"
 : > "$plog"
 (cd "$older" && bash scripts/github/publish.sh)
@@ -463,9 +491,9 @@ publish_env "$shared" "$bin" "$plog" testing
 export VERSION="$rcver" GITHUB_REF="refs/tags/v$rcver" RELEASE_CHANNEL=testing AFLOW_TAGS="v$rcver" AFLOW_REQUIRE_ATTESTATIONS=0
 : > "$plog"
 (cd "$shared" && bash scripts/github/publish.sh)
-printf '%s\n' stable-server > "$shared/dist/ci/server.oci.tar"
-printf '%s\n' stable-runner > "$shared/dist/ci/runner.oci.tar"
-printf '%s\n' stable-docs > "$shared/dist/ci/docs.oci.tar"
+printf '{"manifests":[{"digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}],"note":"stable-server"}\n' > "$shared/dist/ci/server.oci.tar"
+printf '{"manifests":[{"digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],"note":"stable-runner"}\n' > "$shared/dist/ci/runner.oci.tar"
+printf '{"manifests":[{"digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}],"note":"stable-docs"}\n' > "$shared/dist/ci/docs.oci.tar"
 sha=$(git -C "$shared" rev-parse HEAD)
 server=$(sha256sum "$shared/dist/ci/server.oci.tar" | awk '{print "sha256:" $1}')
 runner=$(sha256sum "$shared/dist/ci/runner.oci.tar" | awk '{print "sha256:" $1}')
@@ -510,5 +538,53 @@ if (
 ); then
     fail "rehearsal accepted a tag push"
 fi
+
+newer=$(new_repo)
+prepare "$newer" stable server-r runner-r docs-r
+publish_env "$newer" "$bin" "$plog"
+jq -n '{releases:[{tag_name:"v0.0.1",name:"Aproximity Flow v0.0.1",draft:false,prerelease:false,assets:[{name:"release-manifest.json"}]}],view:{isDraft:false,isPrerelease:false,targetCommitish:"",name:"",isLatest:true,assets:[{name:"release-manifest.json"}]}}' \
+    > "$newer/gh.json"
+: > "$plog"
+(cd "$newer" && bash scripts/github/publish.sh)
+grep -q -- '--latest=true' "$plog" || fail "new stable after a previous release was not marked latest"
+
+source_only=$(new_repo)
+prepare "$source_only" stable server-s runner-s docs-s
+publish_env "$source_only" "$bin" "$plog"
+jq -n '{releases:[{tag_name:"v9.9.9",name:"Aproximity Flow v9.9.9",draft:false,prerelease:false,assets:[]}],view:{isDraft:false,isPrerelease:false,targetCommitish:"",name:"",isLatest:true,assets:[]}}' \
+    > "$source_only/gh.json"
+: > "$plog"
+(cd "$source_only" && bash scripts/github/publish.sh)
+grep -q -- '--latest=true' "$plog" || fail "source-only release blocked latest"
+grep -E 'docker://[^ ]+:latest( |$)' "$plog" >/dev/null || fail "source-only release blocked latest alias"
+
+blob=$(new_repo)
+prepare "$blob" stable server-t runner-t docs-t
+publish_env "$blob" "$bin" "$plog"
+export AFLOW_BLOB=missing
+: > "$plog"
+assert_fail "unavailable blob" bash -c "cd '$blob' && bash scripts/github/publish.sh"
+if grep -E 'docker://[^ ]+:latest( |$)' "$plog"; then
+    fail "missing blob still promoted latest"
+fi
+export AFLOW_BLOB=ok
+
+retry=$(new_repo)
+prepare "$retry" stable server-u runner-u docs-u
+publish_env "$retry" "$bin" "$plog"
+: > "$plog"
+(cd "$retry" && bash scripts/github/publish.sh)
+(cd "$retry" && bash scripts/github/publish.sh)
+test "$(grep -c '^WRITE gh release create' "$plog")" = 1
+
+interrupt=$(new_repo)
+prepare "$interrupt" stable server-v runner-v docs-v
+publish_env "$interrupt" "$bin" "$plog"
+export AFLOW_COPY_DOCS=fail
+: > "$plog"
+assert_fail "interrupted publication" bash -c "cd '$interrupt' && bash scripts/github/publish.sh"
+export AFLOW_COPY_DOCS=ok
+(cd "$interrupt" && bash scripts/github/publish.sh)
+grep -q -- '--latest=true' "$plog" || fail "recovered publication did not finish latest"
 
 printf '%s\n' "Release policy checks passed"

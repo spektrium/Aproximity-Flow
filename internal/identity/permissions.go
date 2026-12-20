@@ -53,10 +53,8 @@ func RoleAllows(role, permission string) bool {
 		return role == "owner" || role == "admin"
 	case PermEnvironmentDeploy, PermEnvironmentApprove:
 		return role == "owner" || role == "admin"
-	case PermGroupManage:
-		return role == "owner" || role == "admin"
-	case PermMembersManage:
-		return role == "owner" || role == "admin"
+	case PermGroupManage, PermMembersManage:
+		return role == "owner"
 	default:
 		return false
 	}
@@ -77,7 +75,7 @@ var delegated = []string{
 var projectCatalog = []string{
 	PermMembersManage, PermProjectRead, PermPipelineRead, PermPipelineWrite, PermArtifactRead, PermLogsRead,
 	PermPipelineRun, PermPipelineRetry, PermCancel, PermPlay, PermPipelineRunProtected,
-	PermScheduleManage, PermVariableManage, PermSecretMetadata, PermEnvironmentManage, PermSecretManage,
+	PermScheduleManage, PermVariableManage, PermSecretMetadata, PermEnvironmentManage, PermEnvironmentDeploy, PermEnvironmentApprove, PermSecretManage,
 	PermProjectStorageRead, PermProjectStorageWrite, PermProjectStorageManage, PermPrivateDataInspect,
 	PermStateRead, PermStateWrite, PermStateManage, PermStateForceUnlock, PermAuditRead, PermGroupManage,
 }
@@ -106,4 +104,13 @@ func (p *Project) resolve() {
 		}
 	}
 	p.Permissions = allowed
+}
+
+func appendOrgManage(permissions []string) []string {
+	for _, key := range []string{PermMembersManage, PermGroupManage} {
+		if !slices.Contains(permissions, key) {
+			permissions = append(permissions, key)
+		}
+	}
+	return permissions
 }

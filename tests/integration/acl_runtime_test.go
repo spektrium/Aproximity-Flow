@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"aproximity.dev/flow/internal/blobstore"
+	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/deploy"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
@@ -419,5 +420,262 @@ func TestForeignOrganizationProjectIsHidden(t *testing.T) {
 	}
 	if _, err = q.Accounts.GetProject(ctx, outsider.ID, project); err == nil {
 		t.Fatal("foreign member read the first organization project")
+	}
+}
+
+func TestResolvedCatalogKeepsEnvironmentAndAuditGrants(t *testing.T) {
+	ctx := context.Background()
+	dsn := disposableDatabase(t)
+	fs, err := db.MigrationFS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Up(ctx, dsn, fs); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.OpenPool(ctx, dsn+"&aflow.hierarchy=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	s := identity.Service{Pool: pool}
+	org, owner, user, project, role, binding := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	run := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("INSERT INTO organizations(id,name,slug,created_at) VALUES($1,'A','a',now())", org)
+	run("INSERT INTO users(id,username,email,display_name,password_hash,platform_role,status,created_at,updated_at) VALUES($1,'owner','owner@example.test','Owner','unused','member','active',now(),now()),($2,'dev','dev@example.test','Dev','unused','member','active',now(),now())", owner, user)
+	run("INSERT INTO memberships VALUES($1,$2,'owner',now()),($1,$3,'member',now())", org, owner, user)
+	run("INSERT INTO projects(id,organization_id,name,slug,created_at) VALUES($1,$2,'P','p',now())", project, org)
+	change := func(c identity.AccessChange) {
+		t.Helper()
+		preview, err := s.ChangeAccess(ctx, owner, org, c, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Confirm = preview["confirm"].(string)
+		if _, err = s.ChangeAccess(ctx, owner, org, c, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(identity.AccessChange{Action: "role.create", ID: &role, Scope: "project", Name: "Ship", Permissions: []string{"environment.deploy", "environment.approve", "audit.read"}})
+	change(identity.AccessChange{Action: "grant", ID: &binding, User: &user, Project: &project, Role: &role})
+	p, err := s.GetProject(ctx, user, project)
+	if err != nil || !p.Allows(identity.PermEnvironmentDeploy) || !p.Allows(identity.PermEnvironmentApprove) || !p.Allows(identity.PermAuditRead) {
+		t.Fatalf("resolved grants %+v %v", p, err)
+	}
+	if !containsPermission(p.Permissions, identity.PermEnvironmentDeploy) || !containsPermission(p.Permissions, identity.PermAuditRead) {
+		t.Fatalf("API permissions dropped grants: %v", p.Permissions)
+	}
+}
+
+func containsPermission(items []string, want string) bool {
+	for _, item := range items {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestProjectAuditStaysScoped(t *testing.T) {
+	ctx := t.Context()
+	q, owner, project, _ := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	reader, _, err := q.Accounts.CreateUser(ctx, owner, "auditor", "auditor@example.test", "Auditor", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	details, err := q.Accounts.GetProject(ctx, owner, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.AddMember(ctx, owner, details.OrganizationID, "auditor", "member", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.GrantProject(ctx, owner, project, "auditor", "read", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = q.Pool.Exec(ctx, `INSERT INTO audit_events (id,actor_id,action,target,result,request_id,created_at) VALUES (gen_random_uuid(),$1,'engine.run',$2,'ok','test',now()), (gen_random_uuid(),$1,'platform.user','platform','ok','test',now())`, owner, project.String()); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := server.NewHandler(server.Options{Logger: log, Engine: &engine.Handler{Store: q, Log: log}, Identity: &identity.Handler{Service: q.Accounts, Log: log}})
+	csrf, csrfCookie := csrfToken(t, handler)
+	token := uuid.NewString()
+	if _, err = q.Pool.Exec(ctx, "INSERT INTO sessions (id,user_id,token_hash,expires_at,created_at) VALUES(gen_random_uuid(),$1,$2,now()+interval '1 hour',now())", reader.ID, identity.TokenHash(token)); err != nil {
+		t.Fatal(err)
+	}
+	session := []http.Cookie{csrfCookie, {Name: "aflow_session", Value: token}}
+	_ = csrf
+	denied := call(t, handler, http.MethodGet, "/api/v1/projects/"+project.String()+"/audit", nil, session)
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("viewer audit %d %s", denied.Code, denied.Body.String())
+	}
+	system := call(t, handler, http.MethodGet, "/api/v1/admin/audit", nil, session)
+	if system.Code != http.StatusForbidden {
+		t.Fatalf("viewer system audit %d", system.Code)
+	}
+	if err = q.Accounts.GrantProject(ctx, owner, project, "auditor", "admin", "test"); err != nil {
+		t.Fatal(err)
+	}
+	ok := call(t, handler, http.MethodGet, "/api/v1/projects/"+project.String()+"/audit", nil, session)
+	if ok.Code != http.StatusOK || !bytes.Contains(ok.Body.Bytes(), []byte(project.String())) || bytes.Contains(ok.Body.Bytes(), []byte(`"target":"platform"`)) {
+		t.Fatalf("scoped audit %d %s", ok.Code, ok.Body.String())
+	}
+}
+
+func TestRetryUsesTheNewOperatorForDeploy(t *testing.T) {
+	ctx := t.Context()
+	source := "version: 3\njobs:\n  ship:\n    image: alpine:3.22\n    manual: true\n    environment: staging\n    steps: [{run: echo ship}]\n"
+	q, owner, project, _ := engineFixture(t, source)
+	q.Deploy = &deploy.Service{Pool: q.Pool, Accounts: q.Accounts}
+	if _, err := q.Deploy.CreateEnvironment(ctx, owner, project, deploy.Environment{Name: "staging", Kind: "testing"}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := q.Accounts.CreateUser(ctx, owner, "first", "first@example.test", "First", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := q.Accounts.CreateUser(ctx, owner, "second", "second@example.test", "Second", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	details, err := q.Accounts.GetProject(ctx, owner, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"first", "second"} {
+		if err = q.Accounts.AddMember(ctx, owner, details.OrganizationID, name, "member", "test"); err != nil {
+			t.Fatal(err)
+		}
+		if err = q.Accounts.GrantProject(ctx, owner, project, name, "admin", "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run, _, err := q.CreateRun(ctx, owner, project, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var job uuid.UUID
+	if err = q.Pool.QueryRow(ctx, `SELECT id FROM job_runs WHERE pipeline_id=$1`, run.ID).Scan(&job); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Play(ctx, first.ID, job, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = q.Pool.Exec(ctx, `UPDATE job_runs SET status='failed', finished_at=now() WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.GrantProject(ctx, owner, project, "first", "write", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Retry(ctx, second.ID, job, "test"); err != nil {
+		t.Fatal(err)
+	}
+	var operator uuid.UUID
+	var status string
+	if err = q.Pool.QueryRow(ctx, `SELECT operator_id, status FROM job_runs WHERE id=$1`, job).Scan(&operator, &status); err != nil {
+		t.Fatal(err)
+	}
+	if operator != second.ID {
+		t.Fatalf("retry kept operator %s", operator)
+	}
+	if status != "queued" {
+		t.Fatalf("retry by a current deployer stayed %s", status)
+	}
+}
+
+func TestPauseBetweenReadAndReserveDoesNotStart(t *testing.T) {
+	ctx := t.Context()
+	q, owner, project, _ := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	id := uuid.New()
+	if _, err := q.Pool.Exec(ctx, `INSERT INTO pipeline_schedules (id, project_id, snapshot_id, schedule_key, actor_id, cron, timezone, git_ref, active, paused, version, misfire, trust_authorized)
+		SELECT $1, $2, id, 'race', $3, '* * * * *', 'UTC', '', true, false, 1, 'skip', false FROM pipeline_snapshots WHERE project_id=$2 ORDER BY created_at DESC LIMIT 1`, id, project, owner); err != nil {
+		t.Fatal(err)
+	}
+	q.Now = func() time.Time { return time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC) }
+	q.ScheduleBeforeReserve = func(ctx context.Context, scheduleID uuid.UUID) {
+		if err := q.SetSchedulePaused(ctx, owner, scheduleID, true, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q.TickSchedules(ctx, nil)
+	var runs int
+	if err := q.Pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id=$1 AND trigger_source='schedule'`, project).Scan(&runs); err != nil || runs != 0 {
+		t.Fatalf("pause during reservation started %d %v", runs, err)
+	}
+}
+
+func TestManualGitScheduleResolvesCurrentRef(t *testing.T) {
+	ctx := t.Context()
+	source := "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n"
+	q, owner, project, _ := engineFixture(t, source)
+	q.Documents = &compiler.Store{Pool: q.Pool, Accounts: q.Accounts}
+	sha := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	q.Resolve = func(context.Context, uuid.UUID, string) (string, string, error) {
+		return sha, "https://git.example.test/flow.git", nil
+	}
+	q.ReadFile = func(_ context.Context, _ uuid.UUID, _ string, path string) (string, error) {
+		if path != ".flow.yaml" {
+			return "", engine.ErrNotFound
+		}
+		return source, nil
+	}
+	def := uuid.New()
+	var snapshot uuid.UUID
+	if err := q.Pool.QueryRow(ctx, `SELECT id FROM pipeline_snapshots WHERE project_id=$1 ORDER BY created_at DESC LIMIT 1`, project).Scan(&snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Pool.Exec(ctx, `INSERT INTO pipeline_definitions (id, project_id, path, name, source_kind, enabled, missing, snapshot_id, commit_sha, created_at, updated_at) VALUES ($1,$2,'.flow.yaml','ci','git',true,false,$3,$4,now(),now())`, def, project, snapshot, sha); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	if _, err := q.Pool.Exec(ctx, `INSERT INTO pipeline_schedules (id, project_id, snapshot_id, schedule_key, actor_id, cron, timezone, git_ref, active, paused, version, misfire, trust_authorized, definition_id)
+		VALUES ($1,$2,$3,'git-nightly',$4,'0 0 * * *','UTC','refs/heads/main',true,false,1,'skip',false,$5)`, id, project, snapshot, owner, def); err != nil {
+		t.Fatal(err)
+	}
+	run, err := q.RunSchedule(ctx, owner, id, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.SHA != sha || run.Ref != "refs/heads/main" {
+		t.Fatalf("manual git schedule %+v", run)
+	}
+}
+
+func TestProjectMembersStayWithOrganizationManagers(t *testing.T) {
+	ctx := t.Context()
+	q, owner, project, _ := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	admin, _, err := q.Accounts.CreateUser(ctx, owner, "maintainer", "maintainer@example.test", "Maintainer", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	details, err := q.Accounts.GetProject(ctx, owner, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.AddMember(ctx, owner, details.OrganizationID, "maintainer", "member", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.GrantProject(ctx, owner, project, "maintainer", "admin", "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, listed, err := q.Accounts.ProjectMembers(ctx, admin.ID, project)
+	if err != nil || len(listed) != 0 {
+		t.Fatalf("project admin listed members: %v %v", listed, err)
+	}
+	if err = q.Accounts.GrantProject(ctx, admin.ID, project, "maintainer", "write", "test"); err == nil {
+		t.Fatal("project admin granted a project role")
+	}
+	projectView, err := q.Accounts.GetProject(ctx, admin.ID, project)
+	if err != nil || containsPermission(projectView.Permissions, identity.PermMembersManage) {
+		t.Fatalf("project admin received members.manage: %+v %v", projectView.Permissions, err)
+	}
+	_, ownerListed, err := q.Accounts.ProjectMembers(ctx, owner, project)
+	if err != nil || len(ownerListed) == 0 {
+		t.Fatalf("organization owner lost the member list: %v %v", ownerListed, err)
 	}
 }

@@ -137,6 +137,7 @@ GET	/api/v1/users	identity	h.listUsers	human	platform	admin	platform.users	rejec
 POST	/api/v1/users/{id}/disable	identity	h.disableUser	human	platform	admin	platform.users	reject-non-admin
 POST	/api/v1/users/{id}/enable	identity	h.enableUser	human	platform	admin	platform.users	reject-non-admin
 POST	/api/v1/users/{id}/sessions/revoke	identity	h.revokeUserSessions	human	platform	admin	platform.users	reject-non-admin
+GET	/api/v1/projects/{id}/audit	identity	h.projectAudit	human	project	project-role	audit.read	verify-owner-and-revocation
 GET	/api/v1/projects/{id}/schedules	engine	h.listSchedules	human	project	project-role	pipeline.read	verify-owner-and-revocation
 POST	/api/v1/schedules/{id}/pause	engine	h.pauseSchedule	human	project	project-role	schedule.manage	verify-owner-and-revocation
 POST	/api/v1/schedules/{id}/resume	engine	h.resumeSchedule	human	project	project-role	schedule.manage	verify-owner-and-revocation

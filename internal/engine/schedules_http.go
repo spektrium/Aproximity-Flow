@@ -132,13 +132,20 @@ func (s *Store) SetSchedulePaused(ctx context.Context, actor, scheduleID uuid.UU
 }
 
 func (s *Store) RunSchedule(ctx context.Context, actor, scheduleID uuid.UUID, requestID string) (Run, error) {
-	var projectID, snapshotID uuid.UUID
-	var ref string
-	var authorized bool
-	if err := s.Pool.QueryRow(ctx, `SELECT project_id, snapshot_id, git_ref, trust_authorized FROM pipeline_schedules WHERE id=$1 AND active`, scheduleID).Scan(&projectID, &snapshotID, &ref, &authorized); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return Run{}, ErrNotFound
-		}
+	var projectID, snapshotID, definitionID uuid.UUID
+	var ref, source, path string
+	var authorized, enabled, missing bool
+	err := s.Pool.QueryRow(ctx, `
+		SELECT sch.project_id, sch.snapshot_id, sch.git_ref, sch.trust_authorized,
+		       coalesce(sch.definition_id, '00000000-0000-0000-0000-000000000000'::uuid),
+		       coalesce(d.source_kind, ''), coalesce(d.path, ''), coalesce(d.enabled, true), coalesce(d.missing, false)
+		FROM pipeline_schedules sch
+		LEFT JOIN pipeline_definitions d ON d.id = sch.definition_id
+		WHERE sch.id=$1 AND sch.active`, scheduleID).Scan(&projectID, &snapshotID, &ref, &authorized, &definitionID, &source, &path, &enabled, &missing)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Run{}, ErrNotFound
+	}
+	if err != nil {
 		return Run{}, err
 	}
 	project, err := s.Accounts.GetProject(ctx, actor, projectID)
@@ -148,8 +155,28 @@ func (s *Store) RunSchedule(ctx context.Context, actor, scheduleID uuid.UUID, re
 	if !project.Allows(identity.PermPipelineRun) {
 		return Run{}, identity.ErrForbidden
 	}
-	run, _, err := s.CreateRun(ctx, actor, projectID, "schedule-manual:"+scheduleID.String()+":"+uuid.NewString(), requestID, RunMeta{
-		Trigger: "manual", SnapshotID: snapshotID, Ref: ref, ScheduleAuthorized: authorized,
-	})
+	if missing || !enabled {
+		return Run{}, ErrConflict
+	}
+	meta := RunMeta{Trigger: "manual", SnapshotID: snapshotID, Ref: ref, ScheduleAuthorized: authorized, DefinitionID: definitionID}
+	if ref != "" {
+		if s.Resolve == nil {
+			return Run{}, ErrRefUnresolved
+		}
+		sha, repository, resolveErr := s.Resolve(ctx, projectID, ref)
+		if resolveErr != nil || !exactSHA(sha) || repository == "" {
+			return Run{}, ErrRefUnresolved
+		}
+		meta.SHA = sha
+		meta.Repository = repository
+		meta.Verified = true
+	}
+	if err := s.bindScheduleSource(ctx, actor, projectID, definitionID, source, path, &meta); err != nil {
+		if errors.Is(err, errScheduleFile) {
+			return Run{}, ErrRefUnresolved
+		}
+		return Run{}, err
+	}
+	run, _, err := s.CreateRun(ctx, actor, projectID, "schedule-manual:"+scheduleID.String()+":"+uuid.NewString(), requestID, meta)
 	return run, err
 }

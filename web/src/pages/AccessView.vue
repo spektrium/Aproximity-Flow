@@ -203,7 +203,7 @@ function impactName(key:string) {
           {{ t('access.edit') }}
         </AppButton>
         <AppButton
-          v-if="(directory.manage || current?.can_edit) && ['groups','members','roles'].includes(tab)"
+          v-if="tab === 'groups' ? (directory.manage || current?.can_edit) : directory.manage && ['members','roles'].includes(tab)"
           @click="open(tab === 'groups' ? 'group.create' : tab === 'roles' ? 'role.create' : 'grant')"
         >
           {{ t(tab === 'members' ? 'access.grant' : 'access.create') }}

@@ -281,7 +281,7 @@ func (s *Service) ListProjects(ctx context.Context, actor uuid.UUID) ([]Project,
 		}
 		item.resolve()
 		if CanManageOrgMembers(orgRole) {
-			item.Permissions = append(item.Permissions, "project.members.manage")
+			item.Permissions = appendOrgManage(item.Permissions)
 		}
 		items = append(items, item)
 	}
@@ -325,7 +325,7 @@ func (s *Service) visibleProject(ctx context.Context, actor, projectID uuid.UUID
 	project.Role = ProjectRole(org, grant)
 	project.resolve()
 	if CanManageOrgMembers(org) {
-		project.Permissions = append(project.Permissions, "project.members.manage")
+		project.Permissions = appendOrgManage(project.Permissions)
 	}
 	return project, org, nil
 }
@@ -342,7 +342,7 @@ func (s *Service) ProjectMembers(ctx context.Context, actor, projectID uuid.UUID
 	if err != nil {
 		return Project{}, nil, err
 	}
-	if !CanManageOrgMembers(orgRole) && project.Role != "admin" {
+	if !CanManageOrgMembers(orgRole) {
 		return project, []ProjectMember{}, nil
 	}
 	rows, err := s.Pool.Query(ctx, `

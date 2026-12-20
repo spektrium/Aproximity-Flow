@@ -98,27 +98,22 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 			s.recordScheduleSkip(ctx, item.id, "definition_unavailable")
 			continue
 		}
-		if item.source == "git" && item.path != "" && meta.Verified && s.ReadFile != nil && s.Documents != nil {
-			source, err := s.ReadFile(ctx, item.project, meta.SHA, item.path)
-			if err != nil {
-				s.recordScheduleSkip(ctx, item.id, "pipeline_file_unavailable")
-				if log != nil && ctx.Err() == nil {
-					log.Error("schedule", "project_id", item.project.String(), "schedule_id", item.id.String(), "error", "pipeline file unavailable")
-				}
-				continue
+		if err := s.bindScheduleSource(ctx, item.actor, item.project, item.definition, item.source, item.path, &meta); err != nil {
+			reason := "start_failed"
+			if errors.Is(err, errScheduleFile) {
+				reason = "pipeline_file_unavailable"
 			}
-			saved, record, err := s.Documents.SaveGitSource(ctx, item.actor, item.project, item.path, source, meta.SHA, "schedule")
-			if err != nil {
-				if log != nil && ctx.Err() == nil {
-					log.Error("schedule", "project_id", item.project.String(), "schedule_id", item.id.String(), "error", err.Error())
-				}
-				continue
+			s.recordScheduleSkip(ctx, item.id, reason)
+			if log != nil && ctx.Err() == nil {
+				log.Error("schedule", "project_id", item.project.String(), "schedule_id", item.id.String(), "error", err.Error())
 			}
-			meta.SnapshotID = record.ID
-			meta.DefinitionID = saved.ID
-			meta.occurrence.snapshot = record.ID
-		} else if item.definition != uuid.Nil {
-			meta.DefinitionID = item.definition
+			continue
+		}
+		if meta.occurrence != nil {
+			meta.occurrence.snapshot = meta.SnapshotID
+		}
+		if s.ScheduleBeforeReserve != nil {
+			s.ScheduleBeforeReserve(ctx, item.id)
 		}
 		_, _, err = s.CreateRun(ctx, item.actor, item.project, occurrenceKey(item.id, minute), "schedule", meta)
 		if errors.Is(err, errOccurrenceHeld) || err == nil {
@@ -145,6 +140,33 @@ func occurrenceKey(id uuid.UUID, minute time.Time) string {
 
 func (s *Store) recordScheduleSkip(ctx context.Context, id uuid.UUID, reason string) {
 	_, _ = s.Pool.Exec(ctx, `UPDATE pipeline_schedules SET last_skip_reason=$2, last_skip_at=$3 WHERE id=$1`, id, reason, s.now())
+}
+
+var errScheduleFile = errors.New("pipeline file unavailable")
+
+// bindScheduleSource resolves a Git-backed definition at the already verified
+// commit and stores that source through the existing launch contract.
+func (s *Store) bindScheduleSource(ctx context.Context, actor, project, definition uuid.UUID, source, path string, meta *RunMeta) error {
+	if source == "git" && path != "" {
+		if !meta.Verified || s.ReadFile == nil || s.Documents == nil {
+			return errScheduleFile
+		}
+		body, err := s.ReadFile(ctx, project, meta.SHA, path)
+		if err != nil {
+			return errScheduleFile
+		}
+		saved, record, err := s.Documents.SaveGitSource(ctx, actor, project, path, body, meta.SHA, meta.Trigger)
+		if err != nil {
+			return err
+		}
+		meta.SnapshotID = record.ID
+		meta.DefinitionID = saved.ID
+		return nil
+	}
+	if definition != uuid.Nil {
+		meta.DefinitionID = definition
+	}
+	return nil
 }
 
 func nextCron(expr, timezone string, after time.Time) (time.Time, error) {

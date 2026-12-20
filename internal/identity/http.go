@@ -60,6 +60,7 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Get("/users", h.listUsers)
 		protected.Get("/organizations/{id}/access", h.access)
 		protected.Get("/projects/{id}/access", h.effective)
+		protected.Get("/projects/{id}/audit", h.projectAudit)
 		protected.Get("/admin/audit", h.audit)
 		protected.Get("/organizations", h.listOrganizations)
 		protected.Get("/organizations/{id}", h.getOrganization)

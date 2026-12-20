@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import { getJSON } from '../api/client'
 
 const { t, locale } = useI18n()
+const route = useRoute()
+const projectID = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
+const auditPath = computed(() => projectID.value ? '/api/v1/projects/' + projectID.value + '/audit' : '/api/v1/admin/audit')
 const fields = ['actor', 'action', 'scope', 'result', 'from', 'to']
 const filters = reactive<Record<string, string>>({})
 const items = ref<Record<string, string>[]>([])
 const pending = ref(false)
 const failed = ref(false)
+const denied = ref(false)
 const loaded = ref(false)
 const cursor = ref('')
 const nextCursor = ref('')
@@ -24,17 +29,19 @@ async function load(append = false) {
   if (pending.value) return
   pending.value = true
   failed.value = false
+  denied.value = false
   try {
     const query = new URLSearchParams()
     for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value)
     for (const key of ['from', 'to']) if (filters[key]) query.set(key, new Date(filters[key]).toISOString())
     if (append && cursor.value) query.set('cursor', cursor.value)
-    const res = await getJSON<{ items: Record<string, string>[]; next_cursor?: string }>('/api/v1/admin/audit?' + query)
+    const res = await getJSON<{ items: Record<string, string>[]; next_cursor?: string }>(auditPath.value + '?' + query)
     if (res.status === 200 && Array.isArray(res.body?.items)) {
       items.value = append ? items.value.concat(res.body.items) : res.body.items
       nextCursor.value = res.body.next_cursor || ''
       cursor.value = nextCursor.value
-    } else failed.value = true
+    } else if (res.status === 403) denied.value = true
+    else failed.value = true
   } catch {
     failed.value = true
   } finally {
@@ -48,7 +55,7 @@ async function exportCSV() {
   for (const key of ['from', 'to']) if (filters[key]) query.set(key, new Date(filters[key]).toISOString())
   query.set('export', 'csv')
   query.set('limit', '1000')
-  const response = await fetch('/api/v1/admin/audit?' + query, { credentials: 'same-origin' })
+  const response = await fetch(auditPath.value + '?' + query, { credentials: 'same-origin' })
   if (!response.ok) {
     failed.value = true
     return
@@ -72,11 +79,19 @@ onMounted(load)
       <div>
         <h1>{{ t('access.audit') }}</h1>
         <p class="summary">
-          {{ t('access.auditSummary') }}
+          {{ projectID ? t('access.projectAuditSummary') : t('access.auditSummary') }}
         </p>
       </div>
     </header>
+    <p
+      v-if="denied"
+      class="alert"
+      role="alert"
+    >
+      {{ t('access.denied') }}
+    </p>
     <form
+      v-else
       class="form-row"
       @submit.prevent="() => load()"
     >
@@ -106,7 +121,7 @@ onMounted(load)
       </AppButton>
     </form>
     <p
-      v-if="failed"
+      v-if="failed && !denied"
       class="alert"
       role="alert"
     >
@@ -122,13 +137,13 @@ onMounted(load)
     </p>
     <SkeletonBlock v-else-if="pending && !loaded" />
     <p
-      v-else-if="!items.length"
+      v-else-if="!denied && !items.length"
       class="summary"
     >
       {{ t('access.empty') }}
     </p>
     <div
-      v-else
+      v-else-if="!denied"
       class="card table-wrap"
     >
       <table class="recent-table">

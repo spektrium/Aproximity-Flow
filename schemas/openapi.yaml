@@ -110,6 +110,23 @@ paths:
         "200": {description: Project permissions and grant sources before runtime policies}
         "403": {description: Manager required to inspect other accounts}
         "404": {description: No visible grant}
+  /api/v1/projects/{id}/audit:
+    get:
+      operationId: projectAuditEvents
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+        - {name: actor, in: query, schema: {type: string}}
+        - {name: action, in: query, schema: {type: string}}
+        - {name: result, in: query, schema: {type: string}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: cursor, in: query, schema: {type: string}}
+        - {name: export, in: query, schema: {type: string, enum: [csv]}, description: Scoped CSV export of this project, at most 1000 rows}
+      responses:
+        "200": {description: Project events only, newest first, with an optional next_cursor}
+        "403": {description: audit.read is required}
+        "404": {description: Project unavailable}
   /api/v1/admin/audit:
     get:
       operationId: auditEvents

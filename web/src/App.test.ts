@@ -146,4 +146,64 @@ describe('platform boundary', () => {
     wrapper.unmount()
     vi.unstubAllGlobals()
   })
+
+  it('hides infrastructure states when no visible project grants state.read', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/me')) {
+        return json(200, { user: { id: '2', username: 'reader', platform_role: 'member', capabilities: [] } })
+      }
+      if (url.endsWith('/api/v1/organizations')) {
+        return json(200, { items: [{ id: 'org-1', name: 'Atlas', slug: 'atlas', role: 'member', created_at: '2026-12-20T00:00:00Z' }] })
+      }
+      if (url.endsWith('/api/v1/projects')) {
+        return json(200, { items: [{
+          id: 'proj-1', organization_id: 'org-1', organization_name: 'Atlas', name: 'Atlas API', slug: 'atlas-api',
+          role: 'read', created_at: '2026-12-20T00:00:00Z',
+          permissions: ['project.read', 'pipeline.read', 'artifact.read'],
+        }] })
+      }
+      if (url.includes('/pipelines')) return json(200, { items: [], activity: [] })
+      return healthy()(input)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = await mountApp('/')
+    expect(wrapper.get('h1').text()).toBe('Dashboard')
+    expect(wrapper.text()).toContain('Artifacts')
+    expect(wrapper.text()).not.toContain('Infrastructure states')
+    expect(wrapper.text()).not.toContain('Admin Area')
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows a forbidden project audit page without filters or export', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/me')) {
+        return json(200, { user: { id: '2', username: 'reader', platform_role: 'member', capabilities: [] } })
+      }
+      if (url.includes('/api/v1/projects/proj-1/audit')) {
+        return json(403, { code: 'forbidden', message: 'Access denied', request_id: 'req-audit' })
+      }
+      if (url.endsWith('/api/v1/organizations')) {
+        return json(200, { items: [{ id: 'org-1', name: 'Atlas', slug: 'atlas', role: 'member', created_at: '2026-12-20T00:00:00Z' }] })
+      }
+      if (url.endsWith('/api/v1/projects')) {
+        return json(200, { items: [{
+          id: 'proj-1', organization_id: 'org-1', organization_name: 'Atlas', name: 'Atlas API', slug: 'atlas-api',
+          role: 'read', created_at: '2026-12-20T00:00:00Z',
+          permissions: ['project.read', 'pipeline.read'],
+        }] })
+      }
+      return healthy()(input)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = await mountApp('/projects/proj-1/audit')
+    expect(wrapper.get('h1').text()).toBe('Audit log')
+    expect(wrapper.text()).toContain('Access denied')
+    expect(wrapper.text()).not.toContain('Export CSV')
+    expect(wrapper.find('form').exists()).toBe(false)
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
 })

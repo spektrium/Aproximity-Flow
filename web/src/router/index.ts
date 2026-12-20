@@ -21,6 +21,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/admin/audit', name: 'audit', component: () => import('../pages/AuditView.vue') },
   { path: '/organizations/:id/access/:group?', name: 'access', component: () => import('../pages/AccessView.vue'), meta: { permission: 'hierarchy.enabled' } },
   { path: '/projects/:id/access', name: 'project-access', component: () => import('../pages/EffectiveView.vue') },
+  { path: '/projects/:id/audit', name: 'project-audit', component: () => import('../pages/AuditView.vue') },
   { path: '/projects/:id', name: 'project', component: () => import('../pages/ProjectOverviewView.vue') },
   { path: '/projects/:id/schedules', name: 'project-schedules', component: SchedulesView },
   { path: '/schedules', name: 'schedules', component: SchedulesView },

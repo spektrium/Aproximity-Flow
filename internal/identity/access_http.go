@@ -85,10 +85,31 @@ func (h *Handler) effective(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, 200, map[string]any{"organization_id": p.OrganizationID, "permissions": p.Permissions, "catalog": projectCatalog, "organization_role": orgRole, "sources": sources})
 }
 
+func (h *Handler) projectAudit(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	project, _, err := h.Service.visibleProject(r.Context(), current(r).User.ID, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if !project.Allows(PermAuditRead) {
+		h.fail(w, r, ErrForbidden)
+		return
+	}
+	h.writeAudit(w, r, &id)
+}
+
 func (h *Handler) audit(w http.ResponseWriter, r *http.Request) {
 	if !h.admin(w, r) {
 		return
 	}
+	h.writeAudit(w, r, nil)
+}
+
+func (h *Handler) writeAudit(w http.ResponseWriter, r *http.Request, projectID *uuid.UUID) {
 	q := r.URL.Query()
 	export := q.Get("export") == "csv"
 	limit := 50
@@ -124,7 +145,8 @@ func (h *Handler) audit(w http.ResponseWriter, r *http.Request) {
  AND created_at>=coalesce(nullif($5,'')::timestamptz,'-infinity')
  AND created_at<coalesce(nullif($6,'')::timestamptz,'infinity')
  AND ($7::timestamptz IS NULL OR (created_at, id) < ($7::timestamptz, $8::uuid))
- ORDER BY created_at DESC, id DESC LIMIT $9`, q.Get("actor"), q.Get("action"), q.Get("result"), q.Get("scope"), q.Get("from"), q.Get("to"), cursorTime, cursorID, limit+1)
+ AND ($10::uuid IS NULL OR `+projectAuditMatch+`)
+ ORDER BY created_at DESC, id DESC LIMIT $9`, q.Get("actor"), q.Get("action"), q.Get("result"), q.Get("scope"), q.Get("from"), q.Get("to"), cursorTime, cursorID, limit+1, projectID)
 	if err != nil {
 		h.fail(w, r, &Invalid{})
 		return
@@ -183,6 +205,18 @@ func (h *Handler) audit(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, 200, map[string]any{"items": items, "next_cursor": next})
 }
+
+// projectAuditMatch keeps a project reader inside that project's events.
+// Platform, organization, and foreign-project targets stay hidden.
+const projectAuditMatch = `(
+ target=$10::text OR target LIKE $10::text || ':%' OR target LIKE $10::text || '/%'
+ OR split_part(target,'/',1)=$10::text
+ OR EXISTS (SELECT 1 FROM pipeline_runs r WHERE r.project_id=$10 AND (r.id::text=audit_events.target OR audit_events.target LIKE r.id::text || '%'))
+ OR EXISTS (SELECT 1 FROM job_runs j JOIN pipeline_runs r ON r.id=j.pipeline_id WHERE r.project_id=$10 AND (j.id::text=audit_events.target OR audit_events.target LIKE j.id::text || '%'))
+ OR EXISTS (SELECT 1 FROM pipeline_schedules s WHERE s.project_id=$10 AND s.id::text=audit_events.target)
+ OR EXISTS (SELECT 1 FROM environments e WHERE e.project_id=$10 AND (e.id::text=audit_events.target OR audit_events.target LIKE e.id::text || '%'))
+ OR EXISTS (SELECT 1 FROM pipeline_definitions d WHERE d.project_id=$10 AND d.id::text=audit_events.target)
+)`
 
 func splitCursor(raw string) (time.Time, uuid.UUID, bool) {
 	stamp, id, ok := cutLast(raw, '/')

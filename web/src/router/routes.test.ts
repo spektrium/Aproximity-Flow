@@ -12,6 +12,7 @@ describe('production routes', () => {
       '/admin/audit',
       '/organizations/:id/access/:group?',
       '/projects/:id/access',
+      '/projects/:id/audit',
       '/projects/:id',
       '/projects/:id/schedules',
       '/schedules',

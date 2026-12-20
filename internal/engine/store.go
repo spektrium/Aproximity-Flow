@@ -50,6 +50,8 @@ type Store struct {
 	// Deploy applies environment, approval, and lock policy inside the queue transaction.
 	Deploy   *deploy.Service
 	ReadFile func(ctx context.Context, projectID uuid.UUID, sha, path string) (string, error)
+	// ScheduleBeforeReserve runs after a due schedule is selected and before the occurrence is reserved.
+	ScheduleBeforeReserve func(context.Context, uuid.UUID)
 	// ScheduleFault runs inside the schedule transaction after the occurrence is reserved
 	// and before the run is inserted. A returned error rolls the reservation back.
 	ScheduleFault func(context.Context) error
@@ -434,7 +436,7 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			tag, err := tx.Exec(ctx, `
 				UPDATE pipeline_schedules
 				SET last_occurrence = $2, next_occurrence = $3
-				WHERE id = $1 AND active AND snapshot_id = $4
+				WHERE id = $1 AND active AND NOT paused AND snapshot_id = $4
 				AND (last_occurrence IS NULL OR last_occurrence < $2)`,
 				meta.occurrence.id, meta.occurrence.minute, meta.occurrence.next, meta.occurrence.snapshot)
 			if err != nil {
@@ -977,6 +979,10 @@ func (s *Store) Play(ctx context.Context, actor, jobID uuid.UUID, requestID stri
 		if err := s.authorizeJobAction(ctx, tx, actor, job.ID, false); err != nil {
 			return err
 		}
+		now := s.now()
+		if _, err := tx.Exec(ctx, `UPDATE job_runs SET operator_id = $2, operator_action = 'play', queued_at = $3 WHERE id = $1 AND version = $4 AND status = 'manual'`, job.ID, actor, now, job.Version); err != nil {
+			return err
+		}
 		next := "queued"
 		if s.Deploy != nil {
 			decided, err := s.Deploy.Place(ctx, tx, job.ID, "queued")
@@ -985,7 +991,6 @@ func (s *Store) Play(ctx context.Context, actor, jobID uuid.UUID, requestID stri
 			}
 			next = decided
 		}
-		now := s.now()
 		var finished *time.Time
 		if deploy.TerminalStatus(next) {
 			finished = &now
@@ -1023,6 +1028,10 @@ func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID 
 		if err := s.authorizeJobAction(ctx, tx, actor, job.ID, true); err != nil {
 			return err
 		}
+		now := s.now()
+		if _, err := tx.Exec(ctx, `UPDATE job_runs SET operator_id = $2, operator_action = 'retry', queued_at = $3 WHERE id = $1 AND version = $4`, job.ID, actor, now, job.Version); err != nil {
+			return err
+		}
 		next := "queued"
 		if s.Deploy != nil {
 			decided, err := s.Deploy.Retry(ctx, tx, job.ID)
@@ -1031,7 +1040,6 @@ func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID 
 			}
 			next = decided
 		}
-		now := s.now()
 		var finished *time.Time
 		if deploy.TerminalStatus(next) {
 			finished = &now

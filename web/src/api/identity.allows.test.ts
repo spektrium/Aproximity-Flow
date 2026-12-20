@@ -15,5 +15,7 @@ describe('project permission checks', () => {
     expect(allows({ role: 'write', permissions: ['pipeline.write'] }, 'secret.manage')).toBe(false)
     expect(allows({ role: 'admin', permissions: ['secret.manage', 'state.manage'] }, 'state.manage')).toBe(true)
     expect(allows({ role: 'read', permissions: ['project.read'] }, 'pipeline.write')).toBe(false)
+    expect(allows({ role: 'read', permissions: ['environment.deploy', 'environment.approve'] }, 'environment.deploy')).toBe(true)
+    expect(allows({ role: 'admin', permissions: ['environment.deploy', 'audit.read'] }, 'audit.read')).toBe(true)
   })
 })
