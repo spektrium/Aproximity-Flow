@@ -7,7 +7,7 @@ Statuses: COMPLETE, PARTIAL, BROKEN, COMPILE_ONLY, EXPERIMENTAL, NOT_IMPLEMENTED
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Identity, sessions, CSRF | yes | yes | yes | yes | session | identity integration, Playwright identity | yes | COMPLETE |
 | Organizations and direct project roles | yes | yes | yes | yes | deny-by-default | identity and ACL tests | yes | COMPLETE |
-| Hierarchical groups | yes, gated | yes, gated | schema 31/32 | yes, gated | manager is write + group.manage | hierarchy tests | yes | EXPERIMENTAL |
+| Hierarchical groups | yes, gated | yes, gated | schema 31/32 | yes, gated | manager is write + group.manage | `TestHierarchyActorOperationScopeMatrix`, restore test | yes | COMPLETE, default off |
 | Custom roles | yes | yes | schema 32 catalog | yes | delegated catalog | ACL tests | yes | PARTIAL |
 | Effective permissions | yes | yes | views | yes | sources | hierarchy tests | yes | COMPLETE |
 | Platform admin isolation | yes | yes | membership required | admin nav | no project bypass | `TestForeignOrganizationProjectIsHidden` | yes | COMPLETE |
@@ -27,7 +27,7 @@ Statuses: COMPLETE, PARTIAL, BROKEN, COMPILE_ONLY, EXPERIMENTAL, NOT_IMPLEMENTED
 | Pull request trigger | warning only | no delivery | no | warning | untrusted PR rules exist | compiler warning | yes | COMPILE_ONLY |
 | Runners, pause, drain, revoke | yes | yes | yes | admin UI | platform + org | runner tests | yes | COMPLETE |
 | System status | yes | readyz | Goose version | yes | signed-in | readiness tests | yes | COMPLETE |
-| Audit | yes | cursor, filters, CSV | audit_events | yes | platform admin | audit tests | yes | PARTIAL |
+| Audit | yes | cursor, filters, CSV, project scope | audit_events | yes | platform admin for system audit; `audit.read` for project audit | audit tests | yes | PARTIAL |
 | Analytics | no | no | no | unavailable | n/a | route test | yes | NOT_IMPLEMENTED |
 | External secret providers / Infisical | no | no | no | no | n/a | none | plan only | NOT_IMPLEMENTED |
 | Registries catalog | planned | no | no | no | n/a | feature catalog | yes | DEFERRED |

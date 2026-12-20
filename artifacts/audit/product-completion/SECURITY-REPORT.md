@@ -13,7 +13,10 @@ Baseline: `d04c4ac894fb63200940c959c15a4727966e2d25`.
 - Log reads stop after project revoke. `TestLogsStopAfterProjectRevoke`. SSE rechecks on each poll through `logs.Store.Read`.
 - Queued initiator revocation remains covered by `TestQueuedAccessRevocation` and `TestStartRechecksRevokedInitiator`.
 - Last organization owner and last platform admin protections remain in existing hierarchy tests.
-- Secret values are not a permission. Audit export omits secret material and requires platform admin.
+- Secret values are not a permission. System audit export omits secret material and requires platform admin. Project audit requires `audit.read` and stays inside that project. `TestProjectAuditStaysScoped`.
+- Delegated environment and audit grants survive resolve. `TestResolvedCatalogKeepsEnvironmentAndAuditGrants`.
+- Retry uses the current operator. `TestRetryUsesTheNewOperatorForDeploy`.
+- The last hierarchical source revoke clears leftover environment grants. `TestHierarchyActorOperationScopeMatrix`.
 - Pull request runs stay untrusted if a caller creates one through the API. Automatic PR delivery is still absent.
 
 ## Runtime authorization model
@@ -29,12 +32,12 @@ Rights are rechecked at queue, Play/Retry, approval, lease, Start, credential is
 ## Remaining security gaps
 
 - Custom roles still include implicit Viewer read.
-- Hierarchy stays experimental and off by default.
-- A full Actor × Operation × Resource × Runtime stage matrix for two organizations was not executed as one automated suite.
+- Hierarchy stays off by default after the acceptance matrix passed.
+- Live GHCR publication and a long-lived browser SSE revoke were not executed.
 - Live SSE after revoke was checked at the store Read boundary, not as a long-lived browser stream.
 - Temporary state and storage credentials after revoke rely on existing credential expiry and revalidation tests; a dedicated two-organization credential theft suite was not added.
 - Infisical is not implemented.
 
 ## Verdict input
 
-Security readiness is PARTIAL until the remaining matrix and live publication checks are accepted.
+Security readiness is PARTIAL until live publication checks are accepted and the owner reviews the hierarchy matrix.

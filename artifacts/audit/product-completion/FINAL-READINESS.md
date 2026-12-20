@@ -1,4 +1,4 @@
-Checked commit: `e6744617dfd4d4d9bd5cd3089316890c53a75a5b`.
+Checked commit: `4b75950a012c4d865c35f8ed07018c28fea56675`.
 
 # Final readiness
 
@@ -8,46 +8,45 @@ This change does not assign a version, create a tag, publish a release, or merge
 
 | Area | Verdict | Why |
 | --- | --- | --- |
-| ACL readiness | PARTIAL | Catalog, runtime recheck, and revoke fixes landed. Hierarchy stays experimental and off. Custom roles still include implicit Viewer read. |
-| Feature completeness | PARTIAL | Schedules UI, queue reasons, and status fields work. Pull request delivery, analytics, and Infisical remain unimplemented. |
-| UI readiness | PARTIAL | Changed screens work in EN/RU and light/dark. Native selects and browser date placeholders remain. |
-| Runtime readiness | PARTIAL | Full integration and Playwright passed. Live backup restore, systemd, and independent install were not accepted here. |
-| Security readiness | PARTIAL | Targeted HTTP and integration checks passed, including two organizations. A generated Actor × Operation matrix and live GHCR checks were not run. |
-| Release build readiness | PARTIAL | Validation diagnostics and policy tests passed. Image rehearsal, SBOM scanners, and DEB acceptance were not run in this turn. |
+| ACL readiness | PARTIAL | Delegated `environment.deploy`, `environment.approve`, and `audit.read` survive resolve. Project audit is scoped. System audit stays platform-admin only. Custom roles still include implicit Viewer read. |
+| Feature completeness | PARTIAL | Schedules, queue reasons, and status fields work. Pull request delivery, analytics, and Infisical remain unimplemented. |
+| UI readiness | PARTIAL | Shared selects and date fields use the app control styles. Reader navigation hides inapplicable sections. Native `datetime-local` still uses the browser calendar. |
+| Runtime readiness | PARTIAL | Full local integration and Playwright passed. GitHub Actions on `b68d87a` passed rehearsal, Trivy, SBOM, and amd64 systemd. This new SHA has not yet completed GitHub Actions. |
+| Security readiness | PARTIAL | The two-organization Actor × Operation × Scope matrix, last hierarchical revoke, and scoped audit passed. Live GHCR publication was not executed. |
+| Release build readiness | PARTIAL | Policy tests cover Latest, source-only releases, missing blobs, reruns, and partial publication. Live image publication was not executed. GitHub rehearsal on `b68d87a` built `0.3.5-rc.1` without publishing. |
 | Live publication readiness | NOT READY | No tag, no publication, and `v0.3.6` remains unpublished by design. |
-| Public installation readiness | NOT READY | Public GHCR, native arm64, systemd, and an independent install remain owner acceptance. |
+| Public installation readiness | NOT READY | Public GHCR, native arm64, and an independent install remain owner acceptance. amd64 systemd passed in the `b68d87a` rehearsal only. |
 
 No overall READY is claimed.
 
 ## What was broken or unfinished
 
-- Play/Retry authorized the operator, then lease and Start used only the run initiator.
-- Revoking a project role left `environment_access` rows that returned after re-grant.
-- Custom roles accepted four CI permissions, and several services ignored delegated grants.
-- Group manager received project maintainer rights.
-- Audit returned at most 100 rows. Impact preview stopped at 10 000 pairs.
-- System status showed legacy phase `00` instead of the Goose version.
-- Schedules ran in the engine with no product API or screen.
-- Queue diagnostics reported one reason.
-- `v0.3.6` failed because CHANGELOG still started at 0.3.5 and the check printed no expected or actual version.
-- Publication undrafted a release before anonymous GHCR pull.
+- `environment.deploy` and `environment.approve` were delegable, then dropped by `projectCatalog` during resolve.
+- `audit.read` had no project-scoped HTTP API. System audit must stay unavailable to ordinary users.
+- `project.members.manage` and `group.manage` did not match the HTTP handlers.
+- Revoking the last hierarchical source left `environment_access` rows.
+- Retry could keep the previous `operator_id` when the deployment gate ran.
+- Workspace navigation showed sections the signed-in user could not use.
+- Schedule reservation ignored a pause that arrived after the due row was read.
+- Manual Git schedule runs did not resolve the current ref through the existing launch contract.
+- Publication treated a source-only Release as a finished distribution, marked Latest incorrectly, and checked only the anonymous manifest.
+- Shared selects and date fields still used browser chrome. Groups could appear twice.
 
 ## What now works end to end
 
-- Schema 32 stores operator attribution and rechecks initiator and operator at lease and Start.
-- Environment grants are removed with project revoke and organization member removal.
-- Delegated custom-role permissions are enforced by the services and the UI.
-- Group manager is project write plus `group.manage`.
-- Audit supports cursor pagination, filters, and admin CSV export.
-- System status shows Goose version 32, required schema, migration state, revision, channel, runner protocol, and Module ABI.
-- Project schedules can be listed, paused, resumed, and run. YAML remains the source of cron, timezone, and ref.
-- Queue inspector shows every current blocking reason and wait duration.
-- Release validation prints expected and actual values. Publication stays draft until anonymous pull succeeds.
+- Resolve keeps delegated environment and audit grants. Organization managers still receive member and group management after resolve.
+- `GET /api/v1/projects/{id}/audit` requires a visible project and `audit.read`. `GET /api/v1/admin/audit` stays platform-admin only.
+- Revoking the last hierarchical source removes leftover user environment grants.
+- Play and Retry write the current operator before the deployment gate.
+- Ordinary users see only applicable workspace and project sections. A denied project audit page shows Access denied without filters or export.
+- Occurrence reservation requires `active AND NOT paused`. Manual Git schedules resolve the ref, bind the definition, and call `CreateRun`.
+- Publication chooses Latest from published Releases that have assets, pulls anonymous layers with an empty authfile, and recovers from a partial write.
+- Hierarchy stays off unless `AFLOW_HIERARCHY=on` or `aflow.hierarchy=on`. The acceptance matrix passed with the switch on in tests.
 
 ## Migrations
 
-`migrations/00032_acl_runtime.sql`. The server requires schema 32. Down refuses a populated hierarchy, expanded custom roles, or operator rows.
+`migrations/00032_acl_runtime.sql`. The server requires schema 32. Down refuses a populated hierarchy, expanded custom roles, or operator rows. `TestSchema31UpgradeAndHierarchyRestore` keeps direct assignments across 31→32 and restores effective hierarchy rights from `pg_dump`.
 
 ## Owner instructions
 
-Follow `OWNER-CHECKLIST.md`. Keep hierarchy off until the security matrix is accepted on an isolated copy. Choose the next version, update CHANGELOG, merge, then create a new tag. Do not move `v0.3.3`, `v0.3.5`, or `v0.3.6`.
+Follow `OWNER-CHECKLIST.md`. Keep hierarchy off until the owner accepts the matrix on an isolated copy. Choose the next version, update CHANGELOG, merge, then create a new tag. Do not move `v0.3.3`, `v0.3.5`, or `v0.3.6`.

@@ -30,4 +30,4 @@ Hierarchy remains off unless the DSN contains `aflow.hierarchy=on` or the proces
 
 ## Backup
 
-Upgrade and restore still require a coordinated copy of PostgreSQL, artifact files, and encryption keys. This environment ran schema upgrade tests. A full production backup/restore rehearsal of a live installation was not performed here.
+Upgrade and restore still require a coordinated copy of PostgreSQL, artifact files, and encryption keys. `TestSchema31UpgradeAndHierarchyRestore` migrates 31→32, keeps direct assignments, enables hierarchy, and restores effective rights from `pg_dump`. A full production backup/restore rehearsal of a live installation was not performed here.

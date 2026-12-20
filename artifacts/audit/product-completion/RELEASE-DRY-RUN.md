@@ -4,7 +4,7 @@ No tag was created. No image was pushed. No GitHub Release was published.
 
 ## Local checks
 
-- `bash scripts/github/policy_test.sh` passed, including version diagnostics, conflict refusal, idempotent republish, anonymous-pull failure before undraft, and alias promotion rules.
+- `bash scripts/github/policy_test.sh` passed, including version diagnostics, conflict refusal, idempotent republish, anonymous-pull failure before undraft, alias promotion, a newer stable after a previous Release, a source-only Release, a missing blob, a rerun, and recovery after a partial image copy.
 - `bash scripts/github/test.sh` passed.
 - `shellcheck -S warning scripts/github/*.sh` passed.
 - `actionlint` passed.
@@ -12,9 +12,9 @@ No tag was created. No image was pushed. No GitHub Release was published.
 
 ## Not run
 
-- Multi-arch OCI image build. Docker is available in this environment after setup, but a full release image rehearsal was not executed in this turn.
+- Multi-arch OCI image build in this local environment. GitHub `rehearsal / build` on `b68d87a` built `0.3.5-rc.1`, ran Trivy and Syft, and passed amd64 systemd acceptance without publishing.
 - Native arm64 execution.
 - Anonymous GHCR pull of a published package.
-- DEB install on a clean VM and systemd acceptance.
+- Independent DEB install outside that rehearsal.
 
 The next real release must use a new tag after the owner decides the version and merges the changelog change.

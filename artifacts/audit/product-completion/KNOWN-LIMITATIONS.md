@@ -1,6 +1,6 @@
 # Known limitations
 
-- Hierarchy remains experimental and off unless `AFLOW_HIERARCHY=on` or `aflow.hierarchy=on`.
+- Hierarchy remains off unless `AFLOW_HIERARCHY=on` or `aflow.hierarchy=on`. The acceptance matrix passed; default-on still waits for the owner.
 - Custom roles still include implicit Viewer read. Removing that requires a compatibility migration.
 - `on.pull_request` compiles with a warning and does not start a pipeline.
 - Analytics is not in this build.

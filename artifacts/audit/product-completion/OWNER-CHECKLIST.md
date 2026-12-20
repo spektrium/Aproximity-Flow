@@ -5,7 +5,7 @@ This pull request does not change repository settings, create tags, or publish i
 ## Before merge
 
 1. Review schema 32, the manager-to-developer compatibility change, and the expanded custom-role catalog.
-2. Keep hierarchy off until the security matrix is accepted on an isolated copy.
+2. Keep hierarchy off until the owner accepts `TestHierarchyActorOperationScopeMatrix` on an isolated copy. The automated matrix passed; default remains off.
 3. Do not merge this branch into protected `main` without the owner's decision.
 
 ## Repository settings

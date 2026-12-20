@@ -10,7 +10,11 @@ The existing workspace identity is unchanged. Administration stays a separate co
 | Projects | `/projects` | signed in |
 | Groups | `/organizations/:id/access` | hierarchy enabled and an organization is selected |
 | All pipelines | `/pipelines` | signed in; no automatic first-project selection |
-| YAML, artifacts, storage, environments, states | existing resource routes | signed in; project query preserved when a project is open |
+| Environments | `/environments` | a visible project grants `project.read` |
+| Infrastructure states | `/infrastructure/states` | a visible project grants `state.read` |
+| Artifacts | `/artifacts` | a visible project grants `artifact.read` |
+| Project storage | `/project-storage` | a visible project grants `storage.project.read` |
+| YAML | `/configuration` | signed in; project query preserved when a project is open |
 | Import | `/projects/import` | organization manager |
 
 ## Organization
@@ -34,6 +38,7 @@ The existing workspace identity is unchanged. Administration stays a separate co
 | Environments and states | resource routes with `project` |
 | Artifacts and project storage | resource routes with `project` |
 | Effective permissions | `/projects/:id/access` |
+| Project audit | `/projects/:id/audit` when the project grants `audit.read` |
 | Settings and members | `/projects/:id/settings` |
 
 ## Administration

@@ -1,7 +1,7 @@
 # Findings
 
 Baseline SHA: `d04c4ac894fb63200940c959c15a4727966e2d25`.
-Checks in this change ran on the working tree of `cursor/product-completion-acl-release-3919`. Checked commit: `e6744617dfd4d4d9bd5cd3089316890c53a75a5b`.
+Checks in this change ran on the working tree of `cursor/product-completion-acl-release-3919`. Checked commit: `4b75950a012c4d865c35f8ed07018c28fea56675`.
 
 Each item was rechecked against current code. Status is the state after this change.
 
@@ -53,7 +53,7 @@ Each item was rechecked against current code. Status is the state after this cha
 - root cause: experimental rollout used a DSN parameter.
 - fix: keep the DSN parameter and apply `AFLOW_HIERARCHY=on` on every pool connection. Hierarchy stays off by default.
 - regression: hierarchy integration tests open the pool with `aflow.hierarchy=on`. Default pools stay off.
-- status: fixed as a managed switch. Default-on remains blocked until the security matrix is accepted.
+- status: fixed as a managed switch. The acceptance matrix passed. Default remains off until the owner enables it.
 
 ## F-06 Audit API returns at most 100 rows and has no cursor
 
@@ -207,3 +207,73 @@ Each item was rechecked against current code. Status is the state after this cha
 - evidence: events remain until an operator deletes them outside the product.
 - fix: export and pagination exist. No destructive retention job was added.
 - status: open limitation
+
+## F-22 Resolved catalog dropped delegated environment and audit grants
+
+- severity: high
+- component: `internal/identity/permissions.go` `projectCatalog`
+- evidence: `environment.deploy` and `environment.approve` were in `delegated` and absent from `projectCatalog`. Resolve rebuilt `Permissions` from the catalog only.
+- root cause: the catalog used by API and UI lagged the delegated list.
+- fix: add the missing permissions to `projectCatalog`. Keep `project.members.manage` and `group.manage` off the folded project-admin role, then append them for organization managers.
+- regression: `TestResolvedCatalogKeepsEnvironmentAndAuditGrants`, `TestProjectMembersStayWithOrganizationManagers`
+- status: fixed
+
+## F-23 Project audit.read had no scoped API
+
+- severity: high
+- component: `internal/identity/access_http.go`, `AuditView.vue`
+- evidence: only `GET /api/v1/admin/audit` existed. Ordinary users must not receive system audit.
+- root cause: audit was implemented as a platform screen.
+- fix: add `GET /api/v1/projects/{id}/audit` for a visible project with `audit.read`. Keep system audit on the admin route.
+- regression: `TestProjectAuditStaysScoped`
+- status: fixed
+
+## F-24 Last hierarchical source left environment grants
+
+- severity: high
+- component: `internal/identity/hierarchy.go`
+- evidence: revoke of a direct project role already cleared `environment_access`. Revoke of the last group binding did not.
+- root cause: cleanup ran on membership tables, not on effective membership after hierarchy changes.
+- fix: after an access change, delete user environment grants that have no remaining effective membership. Organization owners and admins keep theirs.
+- regression: `TestHierarchyActorOperationScopeMatrix`
+- status: fixed
+
+## F-25 Retry reused the previous operator for the deployment gate
+
+- severity: high
+- component: `internal/engine/store.go` `RetryJob`
+- evidence: the gate could still see the old `operator_id`.
+- root cause: operator attribution was written after placement.
+- fix: write the current operator before `Deploy.Retry`.
+- regression: `TestRetryUsesTheNewOperatorForDeploy`
+- status: fixed
+
+## F-26 Pause between schedule read and reserve still started a run
+
+- severity: medium
+- component: `internal/engine/store.go` occurrence reservation
+- evidence: the due row was selected with `active AND NOT paused`, then reserved without rechecking pause.
+- root cause: reservation used snapshot identity only.
+- fix: reservation requires `active AND NOT paused`.
+- regression: `TestPauseBetweenReadAndReserveDoesNotStart`
+- status: fixed
+
+## F-27 Manual Git schedule did not resolve the current ref
+
+- severity: medium
+- component: `internal/engine/schedules_http.go`
+- evidence: run-now reused stored schedule metadata without resolving the Git ref or binding the definition file.
+- root cause: manual start skipped the launch contract used by other Git runs.
+- fix: resolve the ref, bind the definition through `bindScheduleSource`, then call `CreateRun`.
+- regression: `TestManualGitScheduleResolvesCurrentRef`
+- status: fixed
+
+## F-28 Publication treated incomplete Releases as finished distributions
+
+- severity: high
+- component: `scripts/github/publish.sh`
+- evidence: Latest ignored the current version, a published Release without assets counted as stable, and anonymous verification stopped at the manifest. Saved registry credentials could satisfy the anonymous check.
+- root cause: publication success was inferred from tags and manifests.
+- fix: require assets, include the current version when choosing Latest, pull anonymous layers with an empty authfile, and keep aliases behind a complete set.
+- regression: `scripts/github/policy_test.sh` cases for a newer stable, source-only Release, missing blob, rerun, and partial publication
+- status: fixed in scripts. Live GHCR publication was not executed.

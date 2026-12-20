@@ -14,7 +14,8 @@ Source map: `docs/audit/access.tsv`. This table records the checks added or rech
 | Logs and SSE | 401 | 404 | 200 | 200 | 200 | 200 | job.logs.read or Viewer | 200 | 404 | deny after revoke | runner append uses lease |
 | Secrets values | never returned by management APIs | | | | | | | | | | issued only to a trusted attempt |
 | State | 401 | 404 | 403 | 403 | 200 | 403 | only with state permission | 200 | 404 | deny | attempt credential |
-| Audit list/export | 401 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 200 | deny | n/a |
+| System audit list/export | 401 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 200 | deny | n/a |
+| Project audit | 401 | 404 | 403 | 403 | 200 | 403 | only with audit.read | 200 | 404 | deny | n/a |
 | Hierarchy access API | 401 | 404 if hierarchy off | 404 if hierarchy off | same | same | directory if manager | no role admin | 200 if hierarchy on | 404 without membership | deny | n/a |
 
-Cross-organization reads are covered by `TestForeignOrganizationProjectIsHidden` and `TestIdentityBootstrapSessionAndScope`. Direct HTTP checks for every cell of two organizations were not all executed as a single generated matrix in this environment.
+Cross-organization reads are covered by `TestForeignOrganizationProjectIsHidden`, `TestIdentityBootstrapSessionAndScope`, and `TestHierarchyActorOperationScopeMatrix`. The last test walks two independent organizations across project, pipeline, artifact, variable, environment, schedule, state, audit, log, and write operations.
