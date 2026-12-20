@@ -10,6 +10,7 @@ const widths = [
   { width: 1440, height: 900, name: '1440' },
   { width: 1366, height: 768, name: '1366' },
   { width: 1024, height: 768, name: '1024' },
+  { width: 768, height: 1024, name: '768' },
   { width: 390, height: 844, name: '390' },
 ]
 

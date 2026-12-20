@@ -1971,7 +1971,7 @@ export interface components {
             /** @description Goose version required by this server. */
             required?: number;
             /** @enum {string} */
-            migration?: "current" | "behind";
+            migration?: "current" | "behind" | "ahead";
             revision?: string;
             channel?: string;
             runner_protocol?: number;

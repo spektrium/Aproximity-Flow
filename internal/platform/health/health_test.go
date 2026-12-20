@@ -160,3 +160,27 @@ func assertAllowlist(t *testing.T, raw []byte) {
 	}
 	walk(decoded)
 }
+
+type versionStore struct {
+	fakeStore
+	version int64
+	err     error
+}
+
+func (v versionStore) SchemaVersion(context.Context) (int64, error) { return v.version, v.err }
+
+func TestReadyRequiresExactReadableSchema(t *testing.T) {
+	for _, tc := range []struct {
+		version   int64
+		err       error
+		migration string
+	}{
+		{32, nil, "behind"}, {33, nil, "current"}, {34, nil, "ahead"}, {0, errors.New("unavailable"), ""},
+	} {
+		svc := Service{Store: versionStore{fakeStore{phase: "00"}, tc.version, tc.err}, RequiredSchema: 33}
+		r := svc.Ready(t.Context())
+		if r.Ready != (tc.migration == "current") || r.Checks.Schema.Migration != tc.migration {
+			t.Fatalf("%v: %+v", tc, r)
+		}
+	}
+}

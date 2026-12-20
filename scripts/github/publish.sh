@@ -43,11 +43,13 @@ fi
 if [[ ${GITHUB_EVENT_NAME:-} != push || ${GITHUB_REF_TYPE:-} != tag ]]; then
     refuse "Refusing to publish from event ${GITHUB_EVENT_NAME:-unset} ref type ${GITHUB_REF_TYPE:-unset}"
 fi
-sh scripts/github/version.sh "$tag"
+case "$step" in stage|complete|all) ;; *) refuse "Unknown publish step $step" ;; esac
+validated=$(sh scripts/github/version.sh "$tag")
+grep -Fxq "RELEASE_CHANNEL=$RELEASE_CHANNEL" <<< "$validated" || refuse "Channel does not match tag"
 python3 scripts/github/inventory.py check dist/public
 (cd dist/public && sha256sum --quiet --strict -c SHA256SUMS)
 jq -e --arg sha "$GITHUB_SHA" --arg v "$VERSION" --arg c "$RELEASE_CHANNEL" \
-    '.manifest_schema==2 and .commit==$sha and .version==$v and .channel==$c and .server==$v and .runner==$v and .cli==$v and .provenance.checksums_authenticate_publisher==false and .provenance.slsa_level==null' \
+    '.manifest_schema==2 and .tag==("v"+$v) and .repository=="spektrium/Aproximity-Flow" and .commit==$sha and .version==$v and .channel==$c and .server==$v and .runner==$v and .cli==$v and .provenance.checksums_authenticate_publisher==false and .provenance.slsa_level==null' \
     dist/public/release-manifest.json >/dev/null
 jq -e '.results.validate=="success" and .results.checks=="success" and .results.docs=="success" and .results.build=="success"' \
     dist/quality-gate.json >/dev/null
@@ -104,11 +106,12 @@ anon_digest() {
 
 anon_layers() {
     local image=$1 digest saved=${REGISTRY_AUTH_FILE:-} layer
-    if ! jq -e '.manifests | arrays' "$tmp/raw" >/dev/null 2>&1; then
+    if ! jq -e '(.manifests | length > 0) and all(.manifests[]; .digest | test("^sha256:[0-9a-f]{64}$"))' "$tmp/raw" >/dev/null 2>&1; then
         refuse "Anonymous pull requires an OCI index for $image"
     fi
     export REGISTRY_AUTH_FILE
     REGISTRY_AUTH_FILE=$(anon_auth)
+    jq -er '.manifests[].digest' "$tmp/raw" > "$tmp/digests"
     while read -r digest; do
         [[ -n $digest ]] || continue
         rm -rf "$tmp/pull"
@@ -121,14 +124,17 @@ anon_layers() {
             if [[ -n $saved ]]; then export REGISTRY_AUTH_FILE=$saved; else unset REGISTRY_AUTH_FILE; fi
             refuse "Anonymous platform pull wrote no manifest for $image@$digest"
         fi
+        jq -er 'if (.layers | type) == "array" then (.config.digest, .layers[].digest)
+                | if test("^sha256:[0-9a-f]{64}$") then . else error("invalid blob digest") end
+                else error("invalid manifest") end' "$tmp/pull/manifest.json" > "$tmp/blobs"
         while read -r layer; do
             [[ -n $layer ]] || continue
             if [[ ! -f $tmp/pull/$layer && ! -f $tmp/pull/${layer#sha256:} ]]; then
                 if [[ -n $saved ]]; then export REGISTRY_AUTH_FILE=$saved; else unset REGISTRY_AUTH_FILE; fi
                 refuse "Anonymous layer pull failed for $image@$digest $layer"
             fi
-        done < <(jq -r '.layers[]?.digest // empty' "$tmp/pull/manifest.json")
-    done < <(jq -r '.manifests[].digest' "$tmp/raw")
+        done < "$tmp/blobs"
+    done < "$tmp/digests"
     if [[ -n $saved ]]; then export REGISTRY_AUTH_FILE=$saved; else unset REGISTRY_AUTH_FILE; fi
 }
 
@@ -151,22 +157,28 @@ done
 
 title="Aproximity Flow $tag"
 assert_tag
-gh api --paginate "repos/$repo/releases?per_page=100" --slurp | jq 'add // []' > "$tmp/releases"
+read_releases() {
+    gh api --paginate "repos/$repo/releases?per_page=100" --slurp > "$tmp/pages"
+    python3 scripts/github/inventory.py stable < "$tmp/pages" > "$tmp/stable"
+}
+read_releases
+jq -e 'add' "$tmp/pages" > "$tmp/releases"
 jq -e --arg t "$tag" --arg n "$title" 'all(.[]; .name!=$n or .tag_name==$t)' "$tmp/releases" >/dev/null
 pre=false
 if [[ $RELEASE_CHANNEL != stable ]]; then pre=true; fi
-if ! jq -e --arg t "$tag" 'any(.[]; .tag_name==$t)' "$tmp/releases" >/dev/null; then
+found=$(jq -r --arg t "$tag" 'any(.[]; .tag_name==$t)' "$tmp/releases")
+if [[ $found == false ]]; then
     assert_tag
     wrote=1
     gh release create "$tag" --verify-tag --draft --target "$GITHUB_SHA" --title "$title" \
         --notes-file dist/public/release-notes.md --prerelease="$pre" --latest=false
 fi
 load_release() {
-    gh release view "$tag" --json isDraft,isPrerelease,targetCommitish,name,assets,isLatest > "$tmp/release"
+    gh release view "$tag" --json isDraft,isPrerelease,targetCommitish,name,assets > "$tmp/release"
 }
 load_release
 jq -e --arg sha "$GITHUB_SHA" --arg n "$title" --argjson pre "$pre" \
-    '.targetCommitish==$sha and .name==$n and .isPrerelease==$pre' "$tmp/release" >/dev/null
+    '(.isDraft|type)=="boolean" and (.assets|type)=="array" and .targetCommitish==$sha and .name==$n and .isPrerelease==$pre' "$tmp/release" >/dev/null
 draft=$(jq -r .isDraft "$tmp/release")
 if [[ $draft != true ]]; then
     missing=0
@@ -230,7 +242,7 @@ subjects = []
 for part in ("server", "runner", "docs"):
     ref = f"ghcr.io/spektrium/aproximity-flow/{part}:{version}"
     image = ref.rsplit(":", 1)[0]
-    subjects.append({"image": image, "digest": manifest["images"][ref], "sbom": f"dist/public/sbom-{part}-linux-amd64.spdx.json"})
+    subjects.append({"image": image, "digest": manifest["images"][ref], "sbom": ""})
     for platform, digest in sorted(manifest.get("image_platforms", {}).get(ref, {}).items()):
         arch = platform.split("/")[1]
         subjects.append({"image": image, "digest": digest, "sbom": f"dist/public/sbom-{part}-linux-{arch}.spdx.json"})
@@ -240,11 +252,6 @@ if [[ -n ${GITHUB_OUTPUT:-} ]]; then
     printf 'subjects=%s\n' "$(cat dist/attest-subjects.json)" >> "$GITHUB_OUTPUT"
 fi
 
-stable_versions() {
-    gh api --paginate "repos/$repo/releases?per_page=100" --slurp |
-        jq -r 'add // [] | .[] | select(.draft==false and (.prerelease==false or .prerelease==null) and ((.assets // []) | length) > 0) | .tag_name' |
-        grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sed 's/^v//' | sort -V || true
-}
 version_gt() {
     [[ $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1) == "$1" && $1 != "$2" ]]
 }
@@ -266,11 +273,13 @@ promote_alias() {
         newer=0
         while read -r candidate; do
             [[ -n $candidate ]] || continue
-            if [[ $(read_digest "$prefix/$part:$candidate") == "$existing" ]]; then
+            local candidate_digest
+            candidate_digest=$(read_digest "$prefix/$part:$candidate")
+            if [[ $candidate_digest == "$existing" ]]; then
                 known=1
                 if version_gt "$candidate" "$VERSION"; then newer=1; fi
             fi
-        done < <(stable_versions)
+        done < "$tmp/stable"
         if [[ $newer == 1 ]]; then
             note "$image:$ref stays on a newer release"
             return 0
@@ -294,11 +303,10 @@ finish() {
         test "$(jq -r --arg part "$part" '.digests[$part]' dist/publication-state.json)" = "${digest[$part]}"
         test "$(read_digest "$prefix/$part:$VERSION")" = "${digest[$part]}"
     done
-    if [[ ${AFLOW_REQUIRE_ATTESTATIONS:-} == 1 ]]; then
-        for part in "${parts[@]}"; do
-            gh attestation verify "oci://$prefix/$part:$VERSION" --repo "$repo" >/dev/null
-        done
-    fi
+    jq -er '.[] | .image + "@" + .digest' dist/attest-subjects.json > "$tmp/subjects"
+    while read -r subject; do
+        gh attestation verify "oci://$subject" --repo "$repo" --source-digest "$GITHUB_SHA" >/dev/null
+    done < "$tmp/subjects"
     load_release
     draft=$(jq -r .isDraft "$tmp/release")
     verify_assets "$tmp/published"
@@ -308,10 +316,11 @@ finish() {
         anon_layers "$prefix/$part:$VERSION"
     done
     if [[ $RELEASE_CHANNEL == stable ]]; then
-        newest_all=$({ stable_versions; printf '%s\n' "$VERSION"; } | awk 'NF' | sort -V | tail -1)
+        read_releases
+        newest_all=$({ cat "$tmp/stable"; printf '%s\n' "$VERSION"; } | awk 'NF' | sort -V | tail -1)
         if [[ $newest_all == "$VERSION" ]]; then latest_flag=true; fi
     fi
-    if [[ $draft == true || $(jq -r .isLatest "$tmp/release") != "$latest_flag" ]]; then
+    if [[ $draft == true ]]; then
         assert_tag
         wrote=1
         gh release edit "$tag" --draft=false --latest="$latest_flag"
@@ -319,9 +328,11 @@ finish() {
     if [[ $RELEASE_CHANNEL == stable ]]; then
         major=${VERSION%%.*}
         minor=${VERSION%.*}
-        newest_all=$(stable_versions | tail -1)
-        newest_major=$(stable_versions | awk -F. -v major="$major" '$1==major { print }' | tail -1)
-        newest_minor=$(stable_versions | awk -F. -v major="${minor%%.*}" -v minor="${minor#*.}" '$1==major && $2==minor { print }' | tail -1)
+        read_releases
+        grep -Fxq "$VERSION" "$tmp/stable" || refuse "Published inventory not yet confirmed for $tag"
+        newest_all=$(tail -1 "$tmp/stable")
+        newest_major=$(awk -F. -v major="$major" '$1==major { print }' "$tmp/stable" | tail -1)
+        newest_minor=$(awk -F. -v major="${minor%%.*}" -v minor="${minor#*.}" '$1==major && $2==minor { print }' "$tmp/stable" | tail -1)
         if owns "$newest_all"; then
             for part in "${parts[@]}"; do promote_alias "$part" latest; done
         fi

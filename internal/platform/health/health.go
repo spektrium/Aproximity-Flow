@@ -146,20 +146,26 @@ func (s Service) Ready(ctx context.Context) Readiness {
 	out.Checks.Schema.Status = CheckUp
 	out.Checks.Schema.Phase = phase
 	if reporter, ok := s.Store.(SchemaReporter); ok {
-		if version, err := reporter.SchemaVersion(ctx); err == nil {
-			out.Checks.Schema.Version = &version
-			required := s.RequiredSchema
-			if required == 0 {
-				required = version
+		version, err := reporter.SchemaVersion(ctx)
+		if err != nil {
+			out.Checks.Schema.Status = CheckDown
+			s.log().Warn("schema version unavailable")
+			return out
+		}
+		out.Checks.Schema.Version = &version
+		required := s.RequiredSchema
+		if required == 0 {
+			required = version
+		}
+		out.Checks.Schema.Required = &required
+		out.Checks.Schema.Migration = "current"
+		if version != required {
+			out.Checks.Schema.Migration = "behind"
+			if version > required {
+				out.Checks.Schema.Migration = "ahead"
 			}
-			out.Checks.Schema.Required = &required
-			if version >= required {
-				out.Checks.Schema.Migration = "current"
-			} else {
-				out.Checks.Schema.Migration = "behind"
-				out.Checks.Schema.Status = CheckDown
-				return out
-			}
+			out.Checks.Schema.Status = CheckDown
+			return out
 		}
 	}
 	if s.Revision != "" {

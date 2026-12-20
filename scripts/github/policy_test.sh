@@ -171,7 +171,10 @@ if [[ $1 == copy ]]; then
         fi
         dest=${dst#dir:}
         mkdir -p "$dest"
-        printf '{"layers":[{"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}\n' > "$dest/manifest.json"
+        printf '{"config":{"digest":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},"layers":[{"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}\n' > "$dest/manifest.json"
+        if [[ ${AFLOW_BLOB:-ok} != config ]]; then
+            printf 'config\n' > "$dest/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        fi
         printf 'layer\n' > "$dest/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         exit 0
     fi
@@ -211,7 +214,12 @@ if [[ $1 == api && $* == *"/tags"* ]]; then
     exit 0
 fi
 if [[ $1 == api && $* == *"/releases"* ]]; then
-    jq -n --argjson page "$(jq -c '[.releases[] | {tag_name,name,draft:(.draft//false),prerelease:(.prerelease//false),assets:(.assets//[])}]' "$AFLOW_STATE/gh.json")" '[$page]'
+    if [[ -f $AFLOW_STATE/queried ]]; then
+        if [[ ${AFLOW_METADATA:-ok} == fail ]]; then exit 1; fi
+        if [[ ${AFLOW_METADATA:-ok} == malformed ]]; then echo '{'; exit 0; fi
+    fi
+    touch "$AFLOW_STATE/queried"
+    jq '[.releases | map({draft:false,prerelease:false,assets:[]} + .)]' "$AFLOW_STATE/gh.json"
     exit 0
 fi
 if [[ $1 == release && $2 == view ]]; then
@@ -265,7 +273,9 @@ if [[ $1 == release && $2 == edit ]]; then
     [[ ${AFLOW_EDIT_FAIL:-0} == 1 && $* == *"--draft=false"* ]] && exit 1
     latest=false
     [[ $* == *"--latest=true"* ]] && latest=true
-    jq --argjson latest "$latest" '.view.isDraft=false | .view.isLatest=$latest | .releases |= map(.draft=false | .assets=(.assets // [{"name":"release-manifest.json"}]))' "$AFLOW_STATE/gh.json" > "$AFLOW_STATE/gh.next"
+    jq --argjson latest "$latest" '.view.isDraft=false | .view.isLatest=$latest | .view as $v |
+        .releases |= map(if .name==$v.name then .draft=false | .target_commitish=$v.targetCommitish |
+        .assets=($v.assets | map(. + {state:"uploaded",size:12,digest:("sha256:"+("a"*64))})) else . end)' "$AFLOW_STATE/gh.json" > "$AFLOW_STATE/gh.next"
     mv "$AFLOW_STATE/gh.next" "$AFLOW_STATE/gh.json"
     exit 0
 fi
@@ -353,8 +363,13 @@ test "$(grep -c '^WRITE gh release create' "$plog")" = 1
 older=$(new_repo)
 prepare "$older" stable server-c runner-c docs-c
 publish_env "$older" "$bin" "$plog"
-jq -n '{releases:[{tag_name:"v9.9.9",name:"Aproximity Flow v9.9.9",draft:false,prerelease:false,assets:[{name:"release-manifest.json"}]}],view:{isDraft:false,isPrerelease:false,targetCommitish:"",name:"",isLatest:false,assets:[]}}' \
-    > "$older/gh.json"
+python3 - "$root" > "$older/gh.json" <<'PYTEST'
+import sys, json
+sys.path.insert(0, sys.argv[1] + "/scripts/github")
+from inventory import required_names
+assets = [dict(name=name, size=42, state="uploaded", digest="sha256:"+"a"*64) for name in required_names("9.9.9")]
+print(json.dumps({"releases":[dict(tag_name="v9.9.9", name="Aproximity Flow v9.9.9", target_commitish="b"*40, assets=assets)]}))
+PYTEST
 : > "$plog"
 (cd "$older" && bash scripts/github/publish.sh)
 if grep -E 'docker://[^ ]+:latest( |$)' "$plog"; then
@@ -395,8 +410,9 @@ if grep -E 'docker://[^ ]+:latest( |$)' "$plog"; then
 fi
 
 candidate=$(new_repo)
-prepare "$candidate" testing server-g runner-g docs-g
-publish_env "$candidate" "$bin" "$plog" testing
+prepare "$candidate" beta server-g runner-g docs-g "$version-beta.1"
+publish_env "$candidate" "$bin" "$plog" beta
+export VERSION="$version-beta.1" GITHUB_REF="refs/tags/v$version-beta.1" RELEASE_CHANNEL=beta
 export AFLOW_EDIT_FAIL=0
 : > "$plog"
 (cd "$candidate" && bash scripts/github/publish.sh)
@@ -557,6 +573,25 @@ jq -n '{releases:[{tag_name:"v9.9.9",name:"Aproximity Flow v9.9.9",draft:false,p
 (cd "$source_only" && bash scripts/github/publish.sh)
 grep -q -- '--latest=true' "$plog" || fail "source-only release blocked latest"
 grep -E 'docker://[^ ]+:latest( |$)' "$plog" >/dev/null || fail "source-only release blocked latest alias"
+
+for problem in malformed fail config partial; do
+    trial=$(new_repo)
+    prepare "$trial" stable server-t runner-t docs-t
+    publish_env "$trial" "$bin" "$plog"
+    : > "$plog"
+    if [[ $problem == partial ]]; then
+        jq '.releases += [{tag_name:"v9.9.9",assets:[{name:"release-manifest.json"}]}]' "$trial/gh.json" > "$trial/next"
+        mv "$trial/next" "$trial/gh.json"
+        (cd "$trial" && bash scripts/github/publish.sh)
+        grep -q -- '--latest=true' "$plog" || fail "single asset blocked latest"
+    else
+        export AFLOW_METADATA=$problem AFLOW_BLOB=$problem
+        assert_fail "$problem during completion" bash -c "cd '$trial' && bash scripts/github/publish.sh"
+        jq -e '.view.isDraft' "$trial/gh.json" >/dev/null || fail "failure undrafted release"
+        if grep -Eq 'WRITE .*(:latest|--draft=false)' "$plog"; then fail "premature promotion"; fi
+        unset AFLOW_METADATA AFLOW_BLOB
+    fi
+done
 
 blob=$(new_repo)
 prepare "$blob" stable server-t runner-t docs-t

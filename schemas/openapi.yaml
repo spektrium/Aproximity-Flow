@@ -2593,7 +2593,7 @@ components:
           description: Goose version required by this server.
         migration:
           type: string
-          enum: [current, behind]
+          enum: [current, behind, ahead]
         revision:
           type: string
         channel:

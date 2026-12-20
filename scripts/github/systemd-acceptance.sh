@@ -1,13 +1,18 @@
 #!/bin/sh
-# Install the built amd64 package on a host that is running systemd.
+# Install the matching native package on a host that is running systemd.
 # Native arm64 systemd acceptance needs an arm64 machine. This script does not claim that result.
 set -eu
-package=${1:?Pass the amd64 .deb}
+package=${1:?Pass the native runner .deb}
 previous=${AFLOW_PREVIOUS_DEB:-}
 result=${AFLOW_SYSTEMD_RESULT:-dist/systemd-acceptance.txt}
 : > "$result"
 record() { printf '%s\n' "$1" | tee -a "$result"; }
-if [ "$(dpkg --print-architecture)" != amd64 ]; then
+arch=$(dpkg --print-architecture)
+case "$(uname -m):$arch" in
+    x86_64:amd64|aarch64:arm64) ;;
+    *) record "install=BLOCKED unsupported host $arch"; exit 78 ;;
+esac
+if [ "$(dpkg-deb -f "$package" Architecture)" != "$arch" ]; then
     record "install=BLOCKED host architecture is $(dpkg --print-architecture)"
     exit 78
 fi
@@ -17,6 +22,10 @@ if [ ! -d /run/systemd/system ]; then
 fi
 if [ "$(id -u)" != 0 ]; then
     record "install=BLOCKED root is required"
+    exit 78
+fi
+if [ -e /etc/aflow ] || [ -e /var/lib/aflow ] || dpkg-query -W aproximity-runner >/dev/null 2>&1; then
+    record "install=BLOCKED use a disposable clean VM"
     exit 78
 fi
 cleanup() {
