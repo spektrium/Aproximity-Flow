@@ -181,7 +181,7 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, propose
 			facts.ProtectedEnv = env.Protected
 			facts.RefsConfigured = len(env.AllowedRefs) > 0
 			facts.RefAllowed = refAllowed(env.AllowedRefs, ref)
-			facts.CanDeploy = s.can(ctx, tx, env.ID, actor, membership, "deploy")
+			facts.CanDeploy = s.can(ctx, tx, env.ID, actor, membership, "deploy") && s.operatorCanDeploy(ctx, tx, jobID, env.ID)
 			envID = env.ID
 			policyRev = PolicyRevision(env.Protected, mustJSON(env.AllowedRefs), env.NetworkProfile, env.ApprovalPolicy, env.DeploymentPolicy)
 			var policy approvalPolicy
@@ -392,7 +392,7 @@ func (s *Service) Credentials(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (
 		WHERE p.id = $1`, projectID, actor).Scan(&membership); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Credential{}, err
 	}
-	if !s.can(ctx, tx, env.ID, actor, membership, "deploy") {
+	if !s.can(ctx, tx, env.ID, actor, membership, "deploy") || !s.operatorCanDeploy(ctx, tx, jobID, env.ID) {
 		return Credential{}, ErrRevoked
 	}
 	if row.ApprovalRequired {
@@ -715,12 +715,12 @@ func (s *Service) actorGroups(ctx context.Context, tx rowQuery, projectID, actor
 
 // ManualBlocks returns presentation hints for the run detail view in one
 // query. Authorization and freshness are always checked again on Play.
-func (s *Service) ManualBlocks(ctx context.Context, runID, actor uuid.UUID, role string) (map[uuid.UUID]string, error) {
+func (s *Service) ManualBlocks(ctx context.Context, runID, actor uuid.UUID, project identity.Project) (map[uuid.UUID]string, error) {
 	var projectID uuid.UUID
 	if err := s.Pool.QueryRow(ctx, `SELECT project_id FROM pipeline_runs WHERE id = $1`, runID).Scan(&projectID); err != nil {
 		return nil, err
 	}
-	groups := s.actorGroups(ctx, s.Pool, projectID, actor, role)
+	groups := s.actorGroups(ctx, s.Pool, projectID, actor, project.Role)
 	rows, err := s.Pool.Query(ctx, `
 		SELECT j.id, CASE
 			WHEN j.protected AND NOT $3 THEN 'forbidden'
@@ -740,7 +740,7 @@ func (s *Service) ManualBlocks(ctx context.Context, runID, actor uuid.UUID, role
 		LEFT JOIN job_gates g ON g.job_id=j.id
 		LEFT JOIN environments e ON e.id=g.environment_id AND e.project_id=pr.project_id
 		WHERE j.pipeline_id=$1 AND j.status='manual'`, runID, actor.String(),
-		identity.RoleAllows(role, identity.PermPipelineRunProtected), identity.RoleAllows(role, identity.PermEnvironmentDeploy), groups)
+		project.Allows(identity.PermPipelineRunProtected), project.Allows(identity.PermEnvironmentDeploy), groups)
 	if err != nil {
 		return nil, err
 	}
@@ -757,18 +757,42 @@ func (s *Service) ManualBlocks(ctx context.Context, runID, actor uuid.UUID, role
 	return out, rows.Err()
 }
 
+func (s *Service) operatorCanDeploy(ctx context.Context, tx rowQuery, jobID, envID uuid.UUID) bool {
+	var operatorID *uuid.UUID
+	var projectID uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT j.operator_id, pr.project_id FROM job_runs j JOIN pipeline_runs pr ON pr.id=j.pipeline_id WHERE j.id=$1`, jobID).Scan(&operatorID, &projectID); err != nil || operatorID == nil {
+		return err == nil
+	}
+	var membership string
+	if err := tx.QueryRow(ctx, `
+		SELECT CASE WHEN m.role IN ('owner', 'admin') THEN m.role ELSE coalesce(pm.role, '') END
+		FROM projects p
+		JOIN users u ON u.id=$2 AND u.status='active'
+		LEFT JOIN memberships m ON m.organization_id = p.organization_id AND m.user_id = $2
+		LEFT JOIN effective_project_memberships pm ON pm.project_id = p.id AND pm.user_id = $2
+		WHERE p.id = $1`, projectID, *operatorID).Scan(&membership); err != nil {
+		return false
+	}
+	return s.can(ctx, tx, envID, *operatorID, membership, "deploy")
+}
+
 func (s *Service) can(ctx context.Context, tx rowQuery, envID, actor uuid.UUID, role, permission string) bool {
+	project := identity.Project{Role: role}
+	var permissions []string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(pm.permissions, ARRAY[]::text[]) FROM environments e LEFT JOIN effective_project_memberships pm ON pm.project_id=e.project_id AND pm.user_id=$2 WHERE e.id=$1`, envID, actor).Scan(&permissions); err == nil {
+		project.Permissions = permissions
+	}
 	switch permission {
 	case "deploy":
-		if identity.RoleAllows(role, identity.PermEnvironmentDeploy) {
+		if project.Allows(identity.PermEnvironmentDeploy) {
 			return true
 		}
 	case "approve":
-		if identity.RoleAllows(role, identity.PermEnvironmentApprove) {
+		if project.Allows(identity.PermEnvironmentApprove) {
 			return true
 		}
 	case "manage":
-		if identity.RoleAllows(role, identity.PermEnvironmentManage) {
+		if project.Allows(identity.PermEnvironmentManage) {
 			return true
 		}
 	}

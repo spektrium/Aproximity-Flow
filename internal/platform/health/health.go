@@ -22,17 +22,26 @@ type Store interface {
 	SchemaPhase(ctx context.Context) (string, error)
 }
 
+// SchemaReporter is implemented by stores that can read the Goose version.
+type SchemaReporter interface {
+	SchemaVersion(ctx context.Context) (int64, error)
+}
+
 // Service evaluates probe results.
 type Service struct {
-	Store     Store
-	Version   string
-	Revision  string
-	Channel   string
-	SourceURL string
-	Now       func() time.Time
-	Timeout   time.Duration
-	Draining  func() bool
-	Log       *slog.Logger
+	Store          Store
+	Version        string
+	Revision       string
+	Channel        string
+	SourceURL      string
+	RequiredSchema int64
+	RunnerProtocol int
+	ModuleABIMin   int
+	ModuleABIMax   int
+	Now            func() time.Time
+	Timeout        time.Duration
+	Draining       func() bool
+	Log            *slog.Logger
 }
 
 // Liveness is the process probe.
@@ -48,9 +57,17 @@ type Liveness struct {
 
 // Check is one readiness dependency.
 type Check struct {
-	Status    string `json:"status"`
-	LatencyMS *int64 `json:"latency_ms,omitempty"`
-	Phase     string `json:"phase,omitempty"`
+	Status         string `json:"status"`
+	LatencyMS      *int64 `json:"latency_ms,omitempty"`
+	Phase          string `json:"phase,omitempty"`
+	Version        *int64 `json:"version,omitempty"`
+	Required       *int64 `json:"required,omitempty"`
+	Migration      string `json:"migration,omitempty"`
+	Revision       string `json:"revision,omitempty"`
+	Channel        string `json:"channel,omitempty"`
+	RunnerProtocol *int   `json:"runner_protocol,omitempty"`
+	ModuleABIMin   *int   `json:"module_abi_min,omitempty"`
+	ModuleABIMax   *int   `json:"module_abi_max,omitempty"`
 }
 
 // Checks groups readiness dependencies.
@@ -128,6 +145,41 @@ func (s Service) Ready(ctx context.Context) Readiness {
 	}
 	out.Checks.Schema.Status = CheckUp
 	out.Checks.Schema.Phase = phase
+	if reporter, ok := s.Store.(SchemaReporter); ok {
+		if version, err := reporter.SchemaVersion(ctx); err == nil {
+			out.Checks.Schema.Version = &version
+			required := s.RequiredSchema
+			if required == 0 {
+				required = version
+			}
+			out.Checks.Schema.Required = &required
+			if version >= required {
+				out.Checks.Schema.Migration = "current"
+			} else {
+				out.Checks.Schema.Migration = "behind"
+				out.Checks.Schema.Status = CheckDown
+				return out
+			}
+		}
+	}
+	if s.Revision != "" {
+		out.Checks.Schema.Revision = s.Revision
+	}
+	if s.Channel != "" {
+		out.Checks.Schema.Channel = s.Channel
+	}
+	if s.RunnerProtocol > 0 {
+		protocol := s.RunnerProtocol
+		out.Checks.Schema.RunnerProtocol = &protocol
+	}
+	if s.ModuleABIMax > 0 {
+		minABI, maxABI := s.ModuleABIMin, s.ModuleABIMax
+		if minABI == 0 {
+			minABI = 1
+		}
+		out.Checks.Schema.ModuleABIMin = &minABI
+		out.Checks.Schema.ModuleABIMax = &maxABI
+	}
 	out.Status = StatusOK
 	out.Ready = true
 	return out

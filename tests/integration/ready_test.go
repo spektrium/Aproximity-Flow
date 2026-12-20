@@ -56,7 +56,7 @@ func TestMigrationReadinessRollback(t *testing.T) {
 		t.Fatalf("second up: %v", err)
 	}
 	applied := getReady(t, handler)
-	if !applied.Ready || applied.Checks.Schema.Phase != "00" {
+	if !applied.Ready || applied.Checks.Schema.Phase != "00" || applied.Checks.Schema.Version == nil || *applied.Checks.Schema.Version != 32 {
 		t.Fatalf("after up: %+v", applied)
 	}
 	if applied.Checks.Database.LatencyMS == nil {
@@ -67,10 +67,17 @@ func TestMigrationReadinessRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 31 || rows[30].Version != 31 || !rows[30].Applied || rows[0].Version != 1 || rows[12].Version != 13 || rows[13].Version != 14 || rows[14].Version != 15 || rows[15].Version != 16 || rows[16].Version != 17 || rows[17].Version != 18 || rows[18].Version != 19 || rows[19].Version != 20 || !rows[19].Applied || rows[20].Version != 21 || !rows[20].Applied || rows[21].Version != 22 || !rows[21].Applied || rows[22].Version != 23 || !rows[22].Applied || rows[23].Version != 24 || !rows[23].Applied || rows[24].Version != 25 || !rows[24].Applied || rows[25].Version != 26 || !rows[25].Applied || rows[26].Version != 27 || !rows[26].Applied || rows[27].Version != 28 || !rows[27].Applied || rows[28].Version != 29 || !rows[28].Applied || rows[29].Version != 30 || !rows[29].Applied {
+	if len(rows) != 32 || rows[31].Version != 32 || !rows[31].Applied || rows[0].Version != 1 || rows[12].Version != 13 || rows[13].Version != 14 || rows[14].Version != 15 || rows[15].Version != 16 || rows[16].Version != 17 || rows[17].Version != 18 || rows[18].Version != 19 || rows[19].Version != 20 || !rows[19].Applied || rows[20].Version != 21 || !rows[20].Applied || rows[21].Version != 22 || !rows[21].Applied || rows[22].Version != 23 || !rows[22].Applied || rows[23].Version != 24 || !rows[23].Applied || rows[24].Version != 25 || !rows[24].Applied || rows[25].Version != 26 || !rows[25].Applied || rows[26].Version != 27 || !rows[26].Applied || rows[27].Version != 28 || !rows[27].Applied || rows[28].Version != 29 || !rows[28].Applied || rows[29].Version != 30 || !rows[29].Applied || rows[30].Version != 31 || !rows[30].Applied {
 		t.Fatalf("status %+v", rows)
 	}
 
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	behind := getReady(t, handler)
+	if behind.Ready || behind.Checks.Schema.Migration != "behind" {
+		t.Fatalf("schema 31 stayed ready: %+v", behind)
+	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
@@ -105,63 +112,63 @@ func TestMigrationReadinessRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	afterDeployments := getReady(t, handler)
-	if !afterDeployments.Ready || afterDeployments.Checks.Schema.Phase != "00" {
+	if afterDeployments.Ready || afterDeployments.Checks.Schema.Phase != "00" {
 		t.Fatalf("after deployments rollback: %+v", afterDeployments)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterDescriptions := getReady(t, handler)
-	if !afterDescriptions.Ready || afterDescriptions.Checks.Schema.Phase != "00" {
+	if afterDescriptions.Ready || afterDescriptions.Checks.Schema.Phase != "00" {
 		t.Fatalf("after descriptions rollback: %+v", afterDescriptions)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterModules := getReady(t, handler)
-	if !afterModules.Ready || afterModules.Checks.Schema.Phase != "00" {
+	if afterModules.Ready || afterModules.Checks.Schema.Phase != "00" {
 		t.Fatalf("after module rollback: %+v", afterModules)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterDefinitions := getReady(t, handler)
-	if !afterDefinitions.Ready || afterDefinitions.Checks.Schema.Phase != "00" {
+	if afterDefinitions.Ready || afterDefinitions.Checks.Schema.Phase != "00" {
 		t.Fatalf("after definition rollback: %+v", afterDefinitions)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterTrustedLaunch := getReady(t, handler)
-	if !afterTrustedLaunch.Ready || afterTrustedLaunch.Checks.Schema.Phase != "00" {
+	if afterTrustedLaunch.Ready || afterTrustedLaunch.Checks.Schema.Phase != "00" {
 		t.Fatalf("after trusted launch rollback: %+v", afterTrustedLaunch)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterDistribution := getReady(t, handler)
-	if !afterDistribution.Ready || afterDistribution.Checks.Schema.Phase != "00" {
+	if afterDistribution.Ready || afterDistribution.Checks.Schema.Phase != "00" {
 		t.Fatalf("after distribution rollback: %+v", afterDistribution)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterGitProviders := getReady(t, handler)
-	if !afterGitProviders.Ready || afterGitProviders.Checks.Schema.Phase != "00" {
+	if afterGitProviders.Ready || afterGitProviders.Checks.Schema.Phase != "00" {
 		t.Fatalf("after git provider rollback: %+v", afterGitProviders)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterTrust := getReady(t, handler)
-	if !afterTrust.Ready || afterTrust.Checks.Schema.Phase != "00" {
+	if afterTrust.Ready || afterTrust.Checks.Schema.Phase != "00" {
 		t.Fatalf("after trust rollback: %+v", afterTrust)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterSchedule := getReady(t, handler)
-	if !afterSchedule.Ready || afterSchedule.Checks.Schema.Phase != "00" {
+	if afterSchedule.Ready || afterSchedule.Checks.Schema.Phase != "00" {
 		t.Fatalf("after schedule rollback: %+v", afterSchedule)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
@@ -174,7 +181,7 @@ func TestMigrationReadinessRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	afterContext := getReady(t, handler)
-	if !afterContext.Ready || afterContext.Checks.Schema.Phase != "00" {
+	if afterContext.Ready || afterContext.Checks.Schema.Phase != "00" {
 		t.Fatalf("after pipeline context rollback: %+v", afterContext)
 	}
 
@@ -182,56 +189,56 @@ func TestMigrationReadinessRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	afterArtifacts := getReady(t, handler)
-	if !afterArtifacts.Ready || afterArtifacts.Checks.Schema.Phase != "00" {
+	if afterArtifacts.Ready || afterArtifacts.Checks.Schema.Phase != "00" {
 		t.Fatalf("after artifacts rollback: %+v", afterArtifacts)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterVariables := getReady(t, handler)
-	if !afterVariables.Ready || afterVariables.Checks.Schema.Phase != "00" {
+	if afterVariables.Ready || afterVariables.Checks.Schema.Phase != "00" {
 		t.Fatalf("after variables rollback: %+v", afterVariables)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterGit := getReady(t, handler)
-	if !afterGit.Ready || afterGit.Checks.Schema.Phase != "00" {
+	if afterGit.Ready || afterGit.Checks.Schema.Phase != "00" {
 		t.Fatalf("after git rollback: %+v", afterGit)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterLogs := getReady(t, handler)
-	if !afterLogs.Ready || afterLogs.Checks.Schema.Phase != "00" {
+	if afterLogs.Ready || afterLogs.Checks.Schema.Phase != "00" {
 		t.Fatalf("after log rollback: %+v", afterLogs)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterRunner := getReady(t, handler)
-	if !afterRunner.Ready || afterRunner.Checks.Schema.Phase != "00" {
+	if afterRunner.Ready || afterRunner.Checks.Schema.Phase != "00" {
 		t.Fatalf("after runner rollback: %+v", afterRunner)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterEngine := getReady(t, handler)
-	if !afterEngine.Ready || afterEngine.Checks.Schema.Phase != "00" {
+	if afterEngine.Ready || afterEngine.Checks.Schema.Phase != "00" {
 		t.Fatalf("after engine rollback: %+v", afterEngine)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterCompiler := getReady(t, handler)
-	if !afterCompiler.Ready || afterCompiler.Checks.Schema.Phase != "00" {
+	if afterCompiler.Ready || afterCompiler.Checks.Schema.Phase != "00" {
 		t.Fatalf("after compiler rollback: %+v", afterCompiler)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
 	afterIdentity := getReady(t, handler)
-	if !afterIdentity.Ready || afterIdentity.Checks.Schema.Phase != "00" {
+	if afterIdentity.Ready || afterIdentity.Checks.Schema.Phase != "00" {
 		t.Fatalf("after identity rollback: %+v", afterIdentity)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {

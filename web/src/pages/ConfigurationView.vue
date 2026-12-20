@@ -15,7 +15,7 @@ import {
   savePipeline,
   type PipelineSnapshot,
 } from '../api/compiler'
-import { canManage, listProjects, type Project } from '../api/identity'
+import { allows, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
@@ -50,8 +50,13 @@ const confirm = ref(false)
 const saved = ref(false)
 const writable = computed(() => {
   const project = projects.value.find((item) => item.id === projectID.value)
-  return project ? canManage(project.role) || project.role === 'write' : false
+  return allows(project, 'pipeline.write')
 })
+function warningText(warning: { code: string; message: string }) {
+  const key = `compiler.warnings.${warning.code}`
+  const translated = t(key)
+  return translated === key ? warning.message : translated
+}
 
 onMounted(() => {
   void loadProjects()
@@ -193,6 +198,7 @@ function jobsFor(stage: string) {
             <span>{{ t('compiler.project') }}</span>
             <select
               id="pipeline-project"
+              class="app-control"
               :value="projectID"
               :disabled="pending !== ''"
               @change="selectProject"
@@ -283,7 +289,7 @@ function jobsFor(stage: string) {
                 v-for="warning in snapshot.warnings"
                 :key="warning.code + warning.job"
               >
-                {{ t('compiler.warning') }} {{ warning.job }}: {{ warning.message }}
+                {{ warning.job ? `${t('compiler.warning')} ${warning.job}` : t('compiler.warning') }}: {{ warningText(warning) }}
               </li>
             </ul>
             <div class="stage-board">

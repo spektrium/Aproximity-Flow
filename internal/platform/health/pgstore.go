@@ -43,3 +43,15 @@ func (s *PGStore) SchemaPhase(ctx context.Context) (string, error) {
 	}
 	return row.SchemaPhase, nil
 }
+
+// SchemaVersion returns the highest applied Goose migration.
+func (s *PGStore) SchemaVersion(ctx context.Context) (int64, error) {
+	if s == nil || s.pool == nil {
+		return 0, errors.New("database pool is not configured")
+	}
+	var version int64
+	err := s.pool.QueryRow(ctx, `SELECT coalesce(max(version_id), 0) FROM (
+		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
+	) latest WHERE is_applied`).Scan(&version)
+	return version, err
+}

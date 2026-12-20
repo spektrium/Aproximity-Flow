@@ -29,8 +29,23 @@ func TestHierarchyUpgrade(t *testing.T) {
 	if err = db.Up(ctx, dsn, fs); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Down(ctx, dsn, fs); err != nil {
-		t.Fatal(err)
+	for {
+		rows, err := db.List(ctx, dsn, fs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var current int64
+		for _, row := range rows {
+			if row.Applied && row.Version > current {
+				current = row.Version
+			}
+		}
+		if current <= 30 {
+			break
+		}
+		if err = db.Down(ctx, dsn, fs); err != nil {
+			t.Fatal(err)
+		}
 	}
 	pool, err := db.OpenPool(ctx, dsn)
 	if err != nil {

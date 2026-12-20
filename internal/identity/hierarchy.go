@@ -133,7 +133,7 @@ func (s *Service) ChangeAccess(ctx context.Context, actor, org uuid.UUID, c Acce
 	if err != nil {
 		return nil, err
 	}
-	var before map[string]string
+	var before snapshotResult
 	// Only managers may see a tenant-wide impact comparison.
 	if CanManageOrgMembers(role) {
 		before, err = snapshot(ctx, tx, org)
@@ -144,7 +144,7 @@ func (s *Service) ChangeAccess(ctx context.Context, actor, org uuid.UUID, c Acce
 	if err = c.apply(ctx, tx, org); err != nil {
 		return nil, accessError(err)
 	}
-	var after map[string]string
+	var after snapshotResult
 	if CanManageOrgMembers(role) {
 		after, err = snapshot(ctx, tx, org)
 	}
@@ -152,28 +152,31 @@ func (s *Service) ChangeAccess(ctx context.Context, actor, org uuid.UUID, c Acce
 		return nil, err
 	}
 	diff := map[string]any{}
-	for key, v := range before {
-		if after[key] != v {
-			diff[key] = [2]string{v, after[key]}
+	for key, v := range before.sample {
+		if after.sample[key] != v {
+			diff[key] = [2]string{v, after.sample[key]}
 		}
 	}
-	for key, v := range after {
-		if before[key] == "" {
+	for key, v := range after.sample {
+		if before.sample[key] == "" {
 			diff[key] = [2]string{"", v}
 		}
 	}
-	payload, err := json.Marshal([]any{actor, org, c, state, before, after})
+	payload, err := json.Marshal([]any{actor, org, c, state, before.digest, after.digest, before.pairs, after.pairs})
 	if err != nil {
 		return nil, err
 	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(payload))
 	if confirm == "" {
-		return map[string]any{"confirm": fingerprint, "impact": diff}, nil
+		return map[string]any{"confirm": fingerprint, "impact": diff, "impact_pairs": after.pairs, "impact_truncated": before.truncated || after.truncated}, nil
 	}
 	if confirm != fingerprint {
 		return nil, ErrConflict
 	}
 	if err = insertAudit(ctx, tx, &actor, "access."+c.Action, org.String()+"/"+c.ID.String(), "ok", request, s.now()); err != nil {
+		return nil, err
+	}
+	if err = revokeOrphanEnvironmentAccess(ctx, tx, org); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -195,28 +198,45 @@ func accessError(err error) error {
 	return err
 }
 
-func snapshot(ctx context.Context, tx pgx.Tx, org uuid.UUID) (map[string]string, error) {
-	rows, err := tx.Query(ctx, `SELECT p.id,u.id,pm.role,pm.permissions
+type snapshotResult struct {
+	digest    string
+	pairs     int
+	truncated bool
+	sample    map[string]string
+}
+
+func snapshot(ctx context.Context, tx pgx.Tx, org uuid.UUID) (snapshotResult, error) {
+	rows, err := tx.Query(ctx, `SELECT p.id,p.name,u.id,u.username,pm.role,pm.permissions
  FROM effective_project_memberships pm JOIN projects p ON p.id=pm.project_id JOIN users u ON u.id=pm.user_id
  JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=u.id
- WHERE p.organization_id=$1 AND m.role='member' LIMIT 10001`, org)
+ WHERE p.organization_id=$1 AND m.role='member'
+ ORDER BY p.id,u.id`, org)
 	if err != nil {
-		return nil, err
+		return snapshotResult{}, err
 	}
 	defer rows.Close()
-	out := map[string]string{}
+	hash := sha256.New()
+	out := snapshotResult{sample: map[string]string{}}
 	for rows.Next() {
 		var p, u uuid.UUID
+		var projectName, username string
 		var item Project
-		if err = rows.Scan(&p, &u, &item.Role, &item.Permissions); err != nil {
-			return nil, err
+		if err = rows.Scan(&p, &projectName, &u, &username, &item.Role, &item.Permissions); err != nil {
+			return snapshotResult{}, err
 		}
 		item.resolve()
-		out[p.String()+"/"+u.String()] = item.Role + " " + strings.Join(item.Permissions, ", ")
-		if len(out) > 10000 {
-			return nil, ErrConflict
+		line := p.String() + "/" + u.String() + " " + item.Role + " " + strings.Join(item.Permissions, ", ")
+		if _, err = hash.Write([]byte(line + "\n")); err != nil {
+			return snapshotResult{}, err
+		}
+		out.pairs++
+		if len(out.sample) < 200 {
+			out.sample[projectName+" / "+username] = item.Role + " " + strings.Join(item.Permissions, ", ")
+		} else {
+			out.truncated = true
 		}
 	}
+	out.digest = fmt.Sprintf("%x", hash.Sum(nil))
 	return out, rows.Err()
 }
 
@@ -258,5 +278,25 @@ func (c AccessChange) apply(ctx context.Context, tx pgx.Tx, org uuid.UUID) error
 	if err == nil && tag.RowsAffected() != 1 {
 		return ErrNotFound
 	}
+	return err
+}
+
+// revokeOrphanEnvironmentAccess drops user environment grants that no longer
+// have a project source. Organization owners and admins keep theirs.
+func revokeOrphanEnvironmentAccess(ctx context.Context, tx pgx.Tx, org uuid.UUID) error {
+	_, err := tx.Exec(ctx, `
+		DELETE FROM environment_access ea
+		USING environments e, projects p
+		WHERE ea.environment_id = e.id AND e.project_id = p.id AND p.organization_id = $1
+		  AND ea.subject_kind = 'user'
+		  AND NOT EXISTS (
+			SELECT 1 FROM effective_project_memberships pm
+			WHERE pm.project_id = p.id AND pm.user_id::text = ea.subject_id
+		  )
+		  AND NOT EXISTS (
+			SELECT 1 FROM memberships m
+			WHERE m.organization_id = p.organization_id AND m.user_id::text = ea.subject_id
+			  AND m.role IN ('owner', 'admin')
+		  )`, org)
 	return err
 }

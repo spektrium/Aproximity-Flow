@@ -337,7 +337,7 @@ func (s *Store) Import(ctx context.Context, actor, id, projectID uuid.UUID, exte
 	if err != nil {
 		return err
 	}
-	if project.OrganizationID != conn.OrganizationID || !identity.CanWriteProject(project.Role, project.Role) {
+	if project.OrganizationID != conn.OrganizationID || !project.Allows(identity.PermPipelineWrite) {
 		if project.OrganizationID != conn.OrganizationID {
 			return ErrNotFound
 		}

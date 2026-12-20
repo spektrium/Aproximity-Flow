@@ -45,20 +45,21 @@ func (s *Store) GetRunnerMetrics(ctx context.Context, actor, org uuid.UUID) (Run
 // It reports a category, never a runner name, endpoint, or another project's work.
 // An unsupported runner protocol is rejected at enrollment and does not become a queued row.
 // Module, service, private-data, and secret capability failures stay runner_capability_required.
-func (s *Store) queueReasons(ctx context.Context, q queryer, runID uuid.UUID) (map[uuid.UUID]string, error) {
+func (s *Store) queueReasons(ctx context.Context, q queryer, runID uuid.UUID) (map[uuid.UUID][]string, error) {
 	now := s.now()
 	rows, err := q.Query(ctx, `SELECT j.id,
-		CASE WHEN count(r.id) = 0 THEN 'no_matching_runner'
-			WHEN NOT coalesce(bool_or(r.tags_match),false) THEN 'runner_tags_mismatch'
-			WHEN j.protected AND NOT bool_or(r.protected) AND NOT bool_or(r.is_eligible) THEN 'protected_runner_required'
-			WHEN NOT coalesce(bool_or(r.is_eligible),false) THEN 'no_matching_runner'
-			WHEN NOT coalesce(bool_or(r.is_matching),false) THEN 'runner_capability_required'
-			WHEN NOT coalesce(bool_or(r.is_matching AND r.is_online),false) THEN 'runners_offline'
-			WHEN NOT coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online'),false) THEN 'runners_paused'
-			WHEN NOT coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online' AND NOT r.is_draining),false) THEN 'runners_draining'
-			WHEN NOT coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online' AND NOT r.is_draining AND r.is_healthy),false) THEN 'executor_unavailable'
-			WHEN NOT coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online' AND NOT r.is_draining AND r.is_healthy AND r.has_slot),false) THEN 'runners_busy'
-			ELSE '' END
+		array_remove(ARRAY[
+			CASE WHEN count(r.id) = 0 THEN 'no_matching_runner' END,
+			CASE WHEN count(r.id) > 0 AND NOT coalesce(bool_or(r.tags_match),false) THEN 'runner_tags_mismatch' END,
+			CASE WHEN j.protected AND NOT coalesce(bool_or(r.protected),false) AND NOT coalesce(bool_or(r.is_eligible),false) THEN 'protected_runner_required' END,
+			CASE WHEN count(r.id) > 0 AND NOT coalesce(bool_or(r.is_eligible),false) THEN 'no_matching_runner' END,
+			CASE WHEN coalesce(bool_or(r.is_eligible),false) AND NOT coalesce(bool_or(r.is_matching),false) THEN 'runner_capability_required' END,
+			CASE WHEN coalesce(bool_or(r.is_matching),false) AND NOT coalesce(bool_or(r.is_matching AND r.is_online),false) THEN 'runners_offline' END,
+			CASE WHEN coalesce(bool_or(r.is_matching AND r.is_online),false) AND NOT coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online'),false) THEN 'runners_paused' END,
+			CASE WHEN coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online'),false) AND NOT coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online' AND NOT r.is_draining),false) THEN 'runners_draining' END,
+			CASE WHEN coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online' AND NOT r.is_draining),false) AND NOT coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online' AND NOT r.is_draining AND r.is_healthy),false) THEN 'executor_unavailable' END,
+			CASE WHEN coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online' AND NOT r.is_draining AND r.is_healthy),false) AND NOT coalesce(bool_or(r.is_matching AND r.is_online AND r.status = 'online' AND NOT r.is_draining AND r.is_healthy AND r.has_slot),false) THEN 'runners_busy' END
+		], NULL)
 	FROM job_runs j JOIN pipeline_runs pr ON pr.id = j.pipeline_id JOIN projects project ON project.id = pr.project_id
 	LEFT JOIN LATERAL (
 		SELECT worker.id, worker.protected, worker.status, eligible.match AS is_eligible,
@@ -82,14 +83,14 @@ func (s *Store) queueReasons(ctx context.Context, q queryer, runID uuid.UUID) (m
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[uuid.UUID]string{}
+	out := map[uuid.UUID][]string{}
 	for rows.Next() {
 		var id uuid.UUID
-		var reason string
-		if err := rows.Scan(&id, &reason); err != nil {
+		var reasons []string
+		if err := rows.Scan(&id, &reasons); err != nil {
 			return nil, err
 		}
-		out[id] = reason
+		out[id] = reasons
 	}
 	return out, rows.Err()
 }

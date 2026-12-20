@@ -105,7 +105,7 @@ func (s *Store) project(ctx context.Context, actor, project uuid.UUID, permissio
 	if err != nil {
 		return err
 	}
-	if !identity.RoleAllows(p.Role, permission) {
+	if !p.Allows(permission) {
 		return identity.ErrForbidden
 	}
 	return nil
@@ -261,7 +261,7 @@ func (s *Store) Authenticate(ctx context.Context, project uuid.UUID, name, token
 }
 
 const liveCredential = `SELECT c.id,c.state_id,c.actor_id,c.writable,
-	coalesce(m.role,''),coalesce(pm.role,'')
+	coalesce(m.role,''),coalesce(pm.role,''),coalesce(pm.permissions, ARRAY[]::text[])
 	FROM infrastructure_state_credentials c
 	JOIN infrastructure_states s ON s.id=c.state_id
 	JOIN projects p ON p.id=s.project_id JOIN users u ON u.id=c.actor_id
@@ -274,7 +274,8 @@ const liveCredential = `SELECT c.id,c.state_id,c.actor_id,c.writable,
 func scanCredential(row pgx.Row, permission string) (Credential, error) {
 	var c Credential
 	var orgRole, projectRole string
-	err := row.Scan(&c.ID, &c.State, &c.Actor, &c.Writable, &orgRole, &projectRole)
+	var permissions []string
+	err := row.Scan(&c.ID, &c.State, &c.Actor, &c.Writable, &orgRole, &projectRole, &permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Credential{}, ErrUnauthorized
 	}
@@ -282,10 +283,10 @@ func scanCredential(row pgx.Row, permission string) (Credential, error) {
 		return Credential{}, err
 	}
 	role := identity.ProjectRole(orgRole, projectRole)
-	if !identity.RoleAllows(role, permission) {
+	if !identity.ActorAllows(role, permissions, permission) {
 		return Credential{}, ErrUnauthorized
 	}
-	c.Writable = c.Writable && identity.RoleAllows(role, identity.PermStateWrite)
+	c.Writable = c.Writable && identity.ActorAllows(role, permissions, identity.PermStateWrite)
 	return c, nil
 }
 

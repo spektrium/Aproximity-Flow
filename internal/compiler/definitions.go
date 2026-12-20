@@ -89,7 +89,7 @@ func (s *Store) SetDefinitionEnabled(ctx context.Context, actor, projectID, id u
 	if err != nil {
 		return Definition{}, err
 	}
-	if !canMaintain(project.Role) {
+	if !canMaintainProject(project) {
 		return Definition{}, identity.ErrForbidden
 	}
 	now := s.now()
@@ -118,7 +118,7 @@ func (s *Store) SetDefinitionEnabled(ctx context.Context, actor, projectID, id u
 				return Definition{}, err
 			}
 			claim := item.Source == "managed" && item.Path == ".flow.yaml"
-			if err := s.syncSchedules(ctx, actor, projectID, *item.SnapshotID, snapshot, canProtect(project.Role), item.ID, claim); err != nil {
+			if err := s.syncSchedules(ctx, actor, projectID, *item.SnapshotID, snapshot, canProtect(project), item.ID, claim); err != nil {
 				return Definition{}, err
 			}
 		}

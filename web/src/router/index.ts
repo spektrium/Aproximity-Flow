@@ -8,6 +8,7 @@ import OrganizationsView from '../pages/OrganizationsView.vue'
 import ProfileView from '../pages/ProfileView.vue'
 import ProjectSettingsView from '../pages/ProjectSettingsView.vue'
 import ProjectsView from '../pages/ProjectsView.vue'
+import SchedulesView from '../pages/SchedulesView.vue'
 import SetupView from '../pages/SetupView.vue'
 import SystemStatus from '../pages/SystemStatus.vue'
 import UnavailableView from '../pages/UnavailableView.vue'
@@ -20,7 +21,10 @@ export const routes: RouteRecordRaw[] = [
   { path: '/admin/audit', name: 'audit', component: () => import('../pages/AuditView.vue') },
   { path: '/organizations/:id/access/:group?', name: 'access', component: () => import('../pages/AccessView.vue'), meta: { permission: 'hierarchy.enabled' } },
   { path: '/projects/:id/access', name: 'project-access', component: () => import('../pages/EffectiveView.vue') },
+  { path: '/projects/:id/audit', name: 'project-audit', component: () => import('../pages/AuditView.vue') },
   { path: '/projects/:id', name: 'project', component: () => import('../pages/ProjectOverviewView.vue') },
+  { path: '/projects/:id/schedules', name: 'project-schedules', component: SchedulesView },
+  { path: '/schedules', name: 'schedules', component: SchedulesView },
   { path: '/login', name: 'login', component: LoginView },
   { path: '/setup', name: 'setup', component: SetupView },
   { path: '/profile', name: 'profile', component: ProfileView },

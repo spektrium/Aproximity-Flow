@@ -155,6 +155,7 @@ async function submit() {
   } catch { message.value = t('access.error') } finally { pending.value = false }
 }
 function impactName(key:string) {
+  if (key.includes(' / ')) return key
   const [p,u] = key.split('/')
   return [projects.value.find(x => x.id === p)?.name ?? p, members.value.find(x => x.user_id === u)?.username ?? u].join(' / ')
 }
@@ -202,7 +203,7 @@ function impactName(key:string) {
           {{ t('access.edit') }}
         </AppButton>
         <AppButton
-          v-if="(directory.manage || current?.can_edit) && ['groups','members','roles'].includes(tab)"
+          v-if="tab === 'groups' ? (directory.manage || current?.can_edit) : directory.manage && ['members','roles'].includes(tab)"
           @click="open(tab === 'groups' ? 'group.create' : tab === 'roles' ? 'role.create' : 'grant')"
         >
           {{ t(tab === 'members' ? 'access.grant' : 'access.create') }}

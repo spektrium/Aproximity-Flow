@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +19,9 @@ import (
 )
 
 const applicationName = "aproximity-flow"
+
+// RequiredSchema is the Goose version this server requires.
+const RequiredSchema int64 = 32
 
 // OpenPool creates a UTC connection pool. The pool does not connect until used.
 func OpenPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
@@ -35,6 +39,9 @@ func OpenPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	}
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
 	cfg.ConnConfig.RuntimeParams["application_name"] = applicationName
+	if os.Getenv("AFLOW_HIERARCHY") == "on" {
+		cfg.ConnConfig.RuntimeParams["aflow.hierarchy"] = "on"
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, errors.New("database pool could not be created")

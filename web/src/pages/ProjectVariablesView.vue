@@ -7,7 +7,7 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import ErrorState from '../components/ErrorState.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import VariableList from '../components/VariableList.vue'
-import { apiCode, canManage, getProject, type Project } from '../api/identity'
+import { allows, apiCode, getProject, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
@@ -20,7 +20,7 @@ const error = ref('')
 const retry = ref(0)
 const secret = computed(() => route.name === 'project-secrets')
 const title = computed(() => t(secret.value ? 'variables.secrets' : 'variables.title'))
-const writable = computed(() => canManage(project.value?.role ?? '') || (!secret.value && project.value?.role === 'write'))
+const writable = computed(() => allows(project.value, secret.value ? 'secret.manage' : 'variable.manage'))
 
 watch([() => route.params.id, () => session.user?.id, retry], async ([id, userID], _, onCleanup) => {
   project.value = undefined

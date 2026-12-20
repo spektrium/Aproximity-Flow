@@ -23,6 +23,7 @@ import (
 	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/buildinfo"
 	"aproximity.dev/flow/internal/platform/config"
+	"aproximity.dev/flow/internal/platform/db"
 	"aproximity.dev/flow/internal/platform/features"
 	"aproximity.dev/flow/internal/platform/health"
 	"aproximity.dev/flow/internal/platform/httpx"
@@ -70,15 +71,19 @@ func NewHandler(opts Options) http.Handler {
 		source = buildinfo.Offer()
 	}
 	probes := health.Handler{Service: health.Service{
-		Store:     opts.Store,
-		Version:   opts.Version,
-		Revision:  buildinfo.Revision,
-		Channel:   buildinfo.Channel,
-		SourceURL: source,
-		Now:       opts.Now,
-		Timeout:   opts.Config.ReadyTimeout,
-		Draining:  draining.Load,
-		Log:       opts.Logger,
+		Store:          opts.Store,
+		Version:        opts.Version,
+		Revision:       buildinfo.Revision,
+		Channel:        buildinfo.Channel,
+		SourceURL:      source,
+		RequiredSchema: db.RequiredSchema,
+		RunnerProtocol: engine.CurrentProtocolVersion,
+		ModuleABIMin:   1,
+		ModuleABIMax:   engine.ModuleABIMax,
+		Now:            opts.Now,
+		Timeout:        opts.Config.ReadyTimeout,
+		Draining:       draining.Load,
+		Log:            opts.Logger,
 	}}
 	catalog := features.Handler{PrivateJobDataEnabled: opts.Artifacts.PrivateEnabled()}
 	if opts.States != nil {

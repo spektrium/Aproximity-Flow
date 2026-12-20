@@ -10,7 +10,7 @@ import AuthGate from '../components/AuthGate.vue'
 import ErrorState from '../components/ErrorState.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import { getJSON, isFeatureList } from '../api/client'
-import { apiCode, canManage, listProjects, type Project } from '../api/identity'
+import { allows, apiCode, listProjects, type Project } from '../api/identity'
 import {
   archiveState, createState, forceUnlockState, issueStateCredential, listStates, listStateVersions, restoreState,
   revokeStateCredential, statePath, type InfrastructureState, type StateCredential, type StateVersion,
@@ -39,6 +39,10 @@ const selected = ref('')
 const state = computed(() => states.value.find(item => item.name === selected.value))
 const credential = ref<StateCredential>()
 const writable = ref(false)
+const current = computed(() => projects.value.find(item => item.id === project.value))
+const canManageState = computed(() => allows(current.value, 'state.manage'))
+const canWriteState = computed(() => allows(current.value, 'state.write'))
+const canUnlockState = computed(() => allows(current.value, 'state.force_unlock'))
 const minutes = ref(60)
 const confirmation = ref<{ kind: 'restore' | 'unlock' | 'archive'; id: string }>()
 const confirmTitle = computed(() => {
@@ -84,7 +88,7 @@ async function setup() {
       error.value = describe(response.status, response.body)
       return
     }
-    projects.value = response.body.items.filter(item => canManage(item.role))
+    projects.value = response.body.items.filter(item => allows(item, 'state.read'))
     project.value = projects.value.find(item => item.id === route.query.project)?.id ?? ''
     if (project.value) await refresh()
   } catch {
@@ -271,6 +275,7 @@ onMounted(() => { void setup() })
             {{ t('status.refresh') }}
           </AppButton>
           <form
+            v-if="canManageState"
             class="state-tools"
             @submit.prevent="perform('create')"
           >
@@ -345,7 +350,7 @@ onMounted(() => { void setup() })
           <div class="state-tools">
             <h2>{{ state.name }} · {{ t('states.history') }}</h2>
             <AppButton
-              v-if="!state.locked"
+              v-if="canManageState && !state.locked"
               variant="secondary"
               :disabled="pending"
               @click="confirmation = { kind: 'archive', id: state.id }"
@@ -353,7 +358,7 @@ onMounted(() => { void setup() })
               {{ t(state.archived_at ? 'states.unarchive' : 'states.archive') }}
             </AppButton>
             <AppButton
-              v-if="state.lock_id"
+              v-if="canUnlockState && state.lock_id"
               variant="secondary"
               :disabled="pending"
               @click="confirmation = { kind: 'unlock', id: state.lock_id }"
@@ -392,7 +397,7 @@ onMounted(() => { void setup() })
                   <td><code :title="version.sha256">{{ version.sha256.slice(0, 12) }}</code></td>
                   <td>
                     <AppButton
-                      v-if="version.id !== state.current_version && !state.locked && !state.archived_at"
+                      v-if="canManageState && version.id !== state.current_version && !state.locked && !state.archived_at"
                       variant="secondary"
                       :disabled="pending"
                       @click="confirmation = { kind: 'restore', id: version.id }"
@@ -423,7 +428,10 @@ onMounted(() => { void setup() })
                   :disabled="pending"
                 >
                   <option :value="false">{{ t('states.readOnly') }}</option>
-                  <option :value="true">{{ t('states.writable') }}</option>
+                  <option
+                    v-if="canWriteState"
+                    :value="true"
+                  >{{ t('states.writable') }}</option>
                 </select>
               </label>
               <label class="field">

@@ -19,7 +19,9 @@ const loading = ref(false)
 const trigger = ref<HTMLButtonElement>()
 const results = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase()
-  const items = [...props.pages, ...projects.value.map(project => ({
+  const granted = (permission: string) => projects.value.some(project => project.permissions?.includes(permission) === true)
+  const pages = props.pages.filter(page => page.to !== '/artifacts' || granted('artifact.read'))
+  const items = [...pages, ...projects.value.map(project => ({
     to: `/projects/${project.id}`,
     label: project.name,
     icon: 'folder',

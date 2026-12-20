@@ -22,7 +22,7 @@ import (
 
 // TestUpgradeFromV031TagKeepsHistory blocks a context downgrade and restores a dump.
 // Migrations 00001–00023 in this tree match the v0.3.1 tag. The rehearsal applies that
-// set, inserts history, then applies 00024–00031 from the candidate.
+// set, inserts history, then applies 00024–00032 from the candidate.
 func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	ctx := context.Background()
 	source := disposableDatabase(t)
@@ -100,7 +100,7 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 31 || rows[30].Version != 31 || !rows[30].Applied || !rows[29].Applied || rows[29].Version != 30 {
+	if len(rows) != 32 || rows[31].Version != 32 || !rows[31].Applied || !rows[30].Applied || rows[30].Version != 31 {
 		t.Fatalf("schema after upgrade: %+v", rows[len(rows)-1])
 	}
 	var gotSHA, gotRef, gotContext, gotLog, gotCache string
@@ -124,6 +124,9 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	if err := db.Down(ctx, source, current); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Down(ctx, source, current); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Down(ctx, source, current); err == nil || !strings.Contains(err.Error(), "schema 29 cannot represent a pinned CI context") {
 		t.Fatalf("downgrade of pinned context: %v", err)
 	}
@@ -132,6 +135,9 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 		t.Fatalf("pinned context after refused downgrade: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE pipeline_runs SET system_context='{}'::jsonb WHERE id=$1`, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Down(ctx, source, current); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Down(ctx, source, current); err != nil {

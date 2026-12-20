@@ -14,7 +14,7 @@ import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
 import ErrorState from '../components/ErrorState.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
-import { apiCode, canManage, listProjects, type Project } from '../api/identity'
+import { allows, apiCode, listProjects, type Project } from '../api/identity'
 import {
   createProjectObject, deleteProjectObject, listProjectStorage, listProjectVersions, projectDownload,
   restoreProjectObject, uploadProjectObject, type ProjectObject, type ProjectVersion,
@@ -60,8 +60,8 @@ const confirmation = ref<{ kind: 'delete' | 'restore'; version?: string }>()
 let revision = 0
 
 const activeProject = computed(() => projects.value.find(item => item.id === project.value))
-const admin = computed(() => canManage(activeProject.value?.role ?? ''))
-const write = computed(() => admin.value || activeProject.value?.role === 'write')
+const admin = computed(() => allows(activeProject.value, 'storage.project.manage'))
+const write = computed(() => allows(activeProject.value, 'storage.project.write'))
 const object = computed(() => objects.value.find(item => item.id === selected.value))
 const canEdit = computed(() => !!object.value && (object.value.protected ? admin.value : write.value))
 const date = (timestamp: string) => new Date(timestamp).toLocaleString(locale.value)

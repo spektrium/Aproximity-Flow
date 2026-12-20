@@ -50,7 +50,7 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 	if err != nil {
 		return Record{}, err
 	}
-	if !canMaintain(project.Role) {
+	if !canMaintainProject(project) {
 		return Record{}, identity.ErrForbidden
 	}
 	snapshot, err := s.compileSource(ctx, projectID, source)
@@ -85,7 +85,7 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 			}
 			existing.CreatedAt = now
 		}
-		if err := s.bindManaged(ctx, actor, projectID, existing.ID, existing.Snapshot, canProtect(project.Role)); err != nil {
+		if err := s.bindManaged(ctx, actor, projectID, existing.ID, existing.Snapshot, canProtect(project)); err != nil {
 			return Record{}, err
 		}
 		return existing, nil
@@ -99,7 +99,7 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 		uuid.New(), actor, record.ID.String(), requestID, record.CreatedAt); err != nil {
 		return Record{}, err
 	}
-	if err := s.bindManaged(ctx, actor, projectID, record.ID, snapshot, canProtect(project.Role)); err != nil {
+	if err := s.bindManaged(ctx, actor, projectID, record.ID, snapshot, canProtect(project)); err != nil {
 		return Record{}, err
 	}
 	return record, nil
@@ -191,8 +191,8 @@ func (s *Store) scan(row pgx.Row) (Record, error) {
 	return record, nil
 }
 
-func canProtect(role string) bool {
-	return role == "owner" || role == "admin"
+func canProtect(project identity.Project) bool {
+	return project.Allows(identity.PermPipelineRunProtected)
 }
 
 func canMaintain(role string) bool {
@@ -200,4 +200,8 @@ func canMaintain(role string) bool {
 		return identity.CanWriteProject(role, "")
 	}
 	return identity.CanWriteProject("member", role)
+}
+
+func canMaintainProject(project identity.Project) bool {
+	return canMaintain(project.Role) || project.Allows(identity.PermPipelineWrite)
 }

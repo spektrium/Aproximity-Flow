@@ -28,7 +28,7 @@ func (s *Store) maintainDefinitions(ctx context.Context, actor, projectID uuid.U
 	if err != nil {
 		return identity.Project{}, err
 	}
-	if !canMaintain(project.Role) {
+	if !canMaintainProject(project) {
 		return identity.Project{}, identity.ErrForbidden
 	}
 	return project, nil
@@ -56,7 +56,7 @@ func (s *Store) SaveGitSource(ctx context.Context, actor, projectID uuid.UUID, f
 	if err != nil {
 		return Definition{}, Record{}, err
 	}
-	if err := s.syncSchedules(ctx, actor, projectID, record.ID, snapshot, canProtect(project.Role), id, false); err != nil {
+	if err := s.syncSchedules(ctx, actor, projectID, record.ID, snapshot, canProtect(project), id, false); err != nil {
 		return Definition{}, Record{}, err
 	}
 	_, _ = s.Pool.Exec(ctx, `

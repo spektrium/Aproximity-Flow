@@ -16,9 +16,11 @@ const props = defineProps<{ job: JobRun; projectId: string; writable: boolean; p
 const emit = defineEmits<{ play: [id: string]; retry: [id: string] }>()
 const { t, te, locale } = useI18n()
 const waitingLabel = computed(() => {
-  if (!props.job.queue_reason) return ''
-  const key = `runners.waiting.${props.job.queue_reason}`
-  return te(key) ? t(key) : props.job.queue_reason
+  const reasons = props.job.queue_reasons?.length ? props.job.queue_reasons : props.job.queue_reason ? [props.job.queue_reason] : []
+  return reasons.map((reason) => {
+    const key = `runners.waiting.${reason}`
+    return te(key) ? t(key) : reason
+  }).join(' · ')
 })
 const tab = ref('logs')
 const attemptID = ref('')
@@ -227,8 +229,13 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           <div v-if="job.path_filter_reason">
             <dt>{{ t('engine.pathFilters.label') }}</dt><dd>{{ t(`engine.pathFilters.${job.path_filter_reason}`) }}</dd>
           </div>
-          <div v-if="job.queue_reason">
-            <dt>{{ t('runners.waitingReason') }}</dt><dd>{{ t(`runners.waiting.${job.queue_reason}`) }}</dd>
+          <div v-if="job.queue_reasons?.length || job.queue_reason">
+            <dt>{{ t('runners.waitingReason') }}</dt>
+            <dd>{{ (job.queue_reasons?.length ? job.queue_reasons : [job.queue_reason]).map((reason) => t(`runners.waiting.${reason}`)).join(' · ') }}</dd>
+          </div>
+          <div v-if="job.queue_wait_ms != null">
+            <dt>{{ t('runners.waitingFor') }}</dt>
+            <dd>{{ formatDuration(Math.round(job.queue_wait_ms / 1000), locale) }}</dd>
           </div>
           <div v-if="attempt">
             <dt>{{ t('logs.attempt') }}</dt><dd>#{{ attempt.number }} · {{ t(`engine.state.${attempt.status}`) }}</dd>

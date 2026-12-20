@@ -123,7 +123,8 @@ def main():
     concurrency = publish.get("concurrency") or {}
     if concurrency.get("cancel-in-progress") is not False:
         raise SystemExit("publish concurrency can cancel a queued release")
-    if "github.ref" not in str(concurrency.get("group")):
+    group = str(concurrency.get("group"))
+    if group != "release-alias-promotion" and "github.ref" not in group:
         raise SystemExit("publish jobs share one concurrency group and GitHub cancels the pending run")
     package = documents["package.yml"]
     retention = package["jobs"]["build"]["steps"][-1]["with"]["retention-days"]

@@ -81,17 +81,55 @@ read_digest() {
     done
 }
 
+anon_auth() {
+    if [[ ! -f $tmp/anon-auth.json ]]; then
+        printf '{}\n' > "$tmp/anon-auth.json"
+    fi
+    printf '%s\n' "$tmp/anon-auth.json"
+}
+
 anon_digest() {
     local saved=${REGISTRY_AUTH_FILE:-} status=0
-    unset REGISTRY_AUTH_FILE
+    export REGISTRY_AUTH_FILE
+    REGISTRY_AUTH_FILE=$(anon_auth)
     if skopeo inspect --raw "docker://$1" > "$tmp/raw" 2>"$tmp/error"; then
         printf 'sha256:%s\n' "$(sha256sum "$tmp/raw" | awk '{print $1}')"
     else
         cat "$tmp/error" >&2
         status=1
     fi
-    if [[ -n $saved ]]; then export REGISTRY_AUTH_FILE=$saved; fi
+    if [[ -n $saved ]]; then export REGISTRY_AUTH_FILE=$saved; else unset REGISTRY_AUTH_FILE; fi
     return "$status"
+}
+
+anon_layers() {
+    local image=$1 digest saved=${REGISTRY_AUTH_FILE:-} layer
+    if ! jq -e '.manifests | arrays' "$tmp/raw" >/dev/null 2>&1; then
+        refuse "Anonymous pull requires an OCI index for $image"
+    fi
+    export REGISTRY_AUTH_FILE
+    REGISTRY_AUTH_FILE=$(anon_auth)
+    while read -r digest; do
+        [[ -n $digest ]] || continue
+        rm -rf "$tmp/pull"
+        if ! skopeo copy --preserve-digests "docker://$image@$digest" "dir:$tmp/pull" >"$tmp/copy" 2>"$tmp/error"; then
+            cat "$tmp/error" >&2
+            if [[ -n $saved ]]; then export REGISTRY_AUTH_FILE=$saved; else unset REGISTRY_AUTH_FILE; fi
+            refuse "Anonymous platform pull failed for $image@$digest"
+        fi
+        if [[ ! -f $tmp/pull/manifest.json ]]; then
+            if [[ -n $saved ]]; then export REGISTRY_AUTH_FILE=$saved; else unset REGISTRY_AUTH_FILE; fi
+            refuse "Anonymous platform pull wrote no manifest for $image@$digest"
+        fi
+        while read -r layer; do
+            [[ -n $layer ]] || continue
+            if [[ ! -f $tmp/pull/$layer && ! -f $tmp/pull/${layer#sha256:} ]]; then
+                if [[ -n $saved ]]; then export REGISTRY_AUTH_FILE=$saved; else unset REGISTRY_AUTH_FILE; fi
+                refuse "Anonymous layer pull failed for $image@$digest $layer"
+            fi
+        done < <(jq -r '.layers[]?.digest // empty' "$tmp/pull/manifest.json")
+    done < <(jq -r '.manifests[].digest' "$tmp/raw")
+    if [[ -n $saved ]]; then export REGISTRY_AUTH_FILE=$saved; else unset REGISTRY_AUTH_FILE; fi
 }
 
 declare -A digest
@@ -203,8 +241,9 @@ if [[ -n ${GITHUB_OUTPUT:-} ]]; then
 fi
 
 stable_versions() {
-    gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' |
-        grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sed 's/^v//' | sort -V
+    gh api --paginate "repos/$repo/releases?per_page=100" --slurp |
+        jq -r 'add // [] | .[] | select(.draft==false and (.prerelease==false or .prerelease==null) and ((.assets // []) | length) > 0) | .tag_name' |
+        grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sed 's/^v//' | sort -V || true
 }
 version_gt() {
     [[ $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1) == "$1" && $1 != "$2" ]]
@@ -262,8 +301,14 @@ finish() {
     fi
     load_release
     draft=$(jq -r .isDraft "$tmp/release")
+    verify_assets "$tmp/published"
+    for part in "${parts[@]}"; do
+        got=$(anon_digest "$prefix/$part:$VERSION") || refuse "Anonymous pull failed for $prefix/$part:$VERSION"
+        test "$got" = "${digest[$part]}"
+        anon_layers "$prefix/$part:$VERSION"
+    done
     if [[ $RELEASE_CHANNEL == stable ]]; then
-        newest_all=$(stable_versions | tail -1)
+        newest_all=$({ stable_versions; printf '%s\n' "$VERSION"; } | awk 'NF' | sort -V | tail -1)
         if [[ $newest_all == "$VERSION" ]]; then latest_flag=true; fi
     fi
     if [[ $draft == true || $(jq -r .isLatest "$tmp/release") != "$latest_flag" ]]; then
@@ -271,11 +316,6 @@ finish() {
         wrote=1
         gh release edit "$tag" --draft=false --latest="$latest_flag"
     fi
-    verify_assets "$tmp/published"
-    for part in "${parts[@]}"; do
-        got=$(anon_digest "$prefix/$part:$VERSION") || refuse "Anonymous pull failed for $prefix/$part:$VERSION"
-        test "$got" = "${digest[$part]}"
-    done
     if [[ $RELEASE_CHANNEL == stable ]]; then
         major=${VERSION%%.*}
         minor=${VERSION%.*}

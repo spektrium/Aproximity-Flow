@@ -9,7 +9,7 @@ import AppButton from '../components/AppButton.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { deleteArtifact, listArtifacts, type ArtifactFile } from '../api/artifacts'
-import { apiCode, canManage, listProjects, type Project } from '../api/identity'
+import { allows, apiCode, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
@@ -30,7 +30,7 @@ const removeID = ref('')
 let request = 0
 const writable = () => {
   const project = projects.value.find((item) => item.id === projectID.value)
-  return project ? canManage(project.role) || project.role === 'write' : false
+  return allows(project, 'pipeline.write')
 }
 
 onMounted(() => {

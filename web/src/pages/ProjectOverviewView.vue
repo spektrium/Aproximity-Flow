@@ -311,6 +311,7 @@ async function loadGroup(item: Project, current: number) {
               <h2>{{ t('projectHome.actions') }}</h2>
               <div class="dashboard-actions">
                 <RouterLink
+                  v-if="project.permissions?.includes('pipeline.read')"
                   class="btn"
                   data-variant="secondary"
                   :to="`/configuration?project=${project.id}`"
@@ -318,6 +319,7 @@ async function loadGroup(item: Project, current: number) {
                   {{ t('projectHome.openYaml') }}
                 </RouterLink>
                 <RouterLink
+                  v-if="project.permissions?.includes('pipeline.read')"
                   class="btn"
                   data-variant="secondary"
                   :to="`${home}/pipelines/variables`"
@@ -325,6 +327,7 @@ async function loadGroup(item: Project, current: number) {
                   {{ t('projectHome.openVariables') }}
                 </RouterLink>
                 <RouterLink
+                  v-if="project.permissions?.includes('secret.metadata') || project.permissions?.includes('secret.manage')"
                   class="btn"
                   data-variant="secondary"
                   :to="`${home}/pipelines/secrets`"

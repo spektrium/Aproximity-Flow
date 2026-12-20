@@ -7,7 +7,7 @@
 | Defaults, stages, jobs, timeout, runner tags | Implemented | Implemented | Implemented | [v1/v2](specification.md), [v3](v3/specification.md), [compiler](../../internal/compiler/) |
 | Job shell | Один shell на задачу | Один shell на задачу | Новый процесс для каждого `run`, `set -e`, общий workspace, shell и workdir | [Runner v2](../../tests/integration/pipeline_v2_test.go), [runner v3](../../tests/integration/pipeline_v3_runner_test.go) |
 | Ручные задачи и блокировка | `when: manual`, `optional` | `manual.blocking` | Как v2 | [Queue and leases](../../tests/integration/engine_test.go) |
-| Git, manual, schedule | Push и manual | Branch/tag, manual, cron | Как v2 | [Git](../../tests/integration/git_test.go), [schedule](../../tests/integration/acceptance_schedule_test.go) |
+| Git, manual, schedule | Push и manual | Branch/tag, manual, cron. UI lists schedules, pause, resume, skip reason, and recent starts. YAML remains the source of cron, timezone, and ref. | Как v2 | [Git](../../tests/integration/git_test.go), [schedule](../../tests/integration/acceptance_schedule_test.go), [paused schedule](../../tests/integration/acl_runtime_test.go) |
 | Pull request | Deferred | Compile only | Compile only | [Триггеры](specification.md) |
 | Path Filters | Нет | `on.push.paths`, `changes` | Как v2 | [Path Filters](path-filters.md), [PostgreSQL](../../tests/integration/path_filters_test.go) |
 | Inputs и выражения | Нет | Типизированные параметры, условия задач | Как v2, плюс условия и bindings шагов | [Снимки inputs](../../tests/integration/acceptance_snapshot_test.go) |
