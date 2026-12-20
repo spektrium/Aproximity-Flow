@@ -734,3 +734,70 @@ func TestProjectMembersStayWithOrganizationManagers(t *testing.T) {
 		t.Fatalf("organization owner lost the member list: %v %v", ownerListed, err)
 	}
 }
+
+func TestProjectAuditExportLimitAndRevocation(t *testing.T) {
+	ctx := t.Context()
+	q, owner, project, _ := engineFixture(t, "version: 2\njobs:\n  check:\n    image: alpine:3.22\n    run: echo check\n")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := server.NewHandler(server.Options{Logger: log, Identity: &identity.Handler{Service: q.Accounts, Log: log}})
+	other, _, err := q.Accounts.CreateUser(ctx, owner, "platform", "platform@example.test", "Platform", "admin", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := uuid.NewString()
+	if _, err = q.Pool.Exec(ctx, "INSERT INTO sessions (id,user_id,token_hash,expires_at,created_at) VALUES(gen_random_uuid(),$1,$2,now()+interval '1 hour',now())", other.ID, identity.TokenHash(token)); err != nil {
+		t.Fatal(err)
+	}
+	session := []http.Cookie{{Name: "aflow_session", Value: token}}
+	path := "/api/v1/projects/" + project.String() + "/audit?export=csv&action=engine.run&result=ok&from=2026-02-01T00:00:00Z&to=2026-02-02T00:00:00Z"
+	if res := call(t, handler, http.MethodGet, path, nil, nil); res.Code != 401 {
+		t.Fatalf("anonymous %d", res.Code)
+	}
+	expectHidden := func() {
+		t.Helper()
+		res := call(t, handler, http.MethodGet, path, nil, session)
+		if res.Code != 404 || res.Header().Get("X-Next-Cursor") != "" || strings.Contains(res.Body.String(), "export-marker") {
+			t.Fatalf("foreign audit %d", res.Code)
+		}
+	}
+	if _, err = q.Pool.Exec(ctx, `INSERT INTO audit_events(id,actor_id,action,target,result,request_id,created_at)
+ SELECT gen_random_uuid(),$1,'engine.run',$2,'ok','export-marker','2026-02-01'::date AT TIME ZONE 'UTC' FROM generate_series(1,1001)`, owner, project.String()); err != nil {
+		t.Fatal(err)
+	}
+	expectHidden()
+	p, err := q.Accounts.GetProject(ctx, owner, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.AddMember(ctx, owner, p.OrganizationID, "platform", "member", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Accounts.GrantProject(ctx, owner, project, "platform", "admin", "test"); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for page, n := range []int{1000, 1} {
+		res := call(t, handler, http.MethodGet, path, nil, session)
+		rows, err := csv.NewReader(res.Body).ReadAll()
+		if err != nil || res.Code != 200 || len(rows) != n+1 {
+			t.Fatalf("page %d status %d rows %d err %v", page, res.Code, len(rows), err)
+		}
+		for _, row := range rows[1:] {
+			if seen[row[0]] || row[2] != owner.String() || row[4] != project.String() || row[7] != "export-marker" {
+				t.Fatal("incorrect or duplicate export row")
+			}
+			seen[row[0]] = true
+		}
+		next := res.Header().Get("X-Next-Cursor")
+		if (next != "") != (page == 0) {
+			t.Fatal("bad continuation")
+		}
+		if page == 0 {
+			path += "&cursor=" + next
+		}
+	}
+	if err = q.Accounts.RevokeProject(ctx, owner, project, other.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	expectHidden()
+}

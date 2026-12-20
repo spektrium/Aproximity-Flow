@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sync/atomic"
@@ -20,8 +21,10 @@ import (
 
 	"aproximity.dev/flow/internal/artifacts"
 	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/logs"
 	"aproximity.dev/flow/internal/platform/config"
+	"aproximity.dev/flow/internal/platform/db"
 	"aproximity.dev/flow/internal/server"
 )
 
@@ -48,6 +51,14 @@ jobs:
 `
 
 func TestPrivateDataBetweenIndependentRunners(t *testing.T) {
+	privateTransfer(t, false)
+}
+
+func TestRestorePrivateDataBeforeManualConsumer(t *testing.T) {
+	privateTransfer(t, true)
+}
+
+func privateTransfer(t *testing.T, restore bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	queue, actor, project, _ := engineFixture(t, privatePipeline)
@@ -126,6 +137,38 @@ func TestPrivateDataBetweenIndependentRunners(t *testing.T) {
 		t.Fatalf("private bytes were exposed at rest: %v", err)
 	}
 	// Recreate the gateway and leave the producer offline.
+	if restore {
+		// The manual gate gives a quiescent boundary. The consumer must only
+		// see the restored database, ciphertext and key.
+		target := disposableDatabase(t)
+		dump := filepath.Join(t.TempDir(), "private.dump")
+		if err := backupCommand(t, ctx, "pg_dump", queue.Pool.Config().ConnConfig.ConnString(), "-Fc", "--no-owner", "--no-acl", "--file", dump).Run(); err != nil {
+			t.Fatal(err)
+		}
+		if err := backupCommand(t, ctx, "pg_restore", target, "--exit-on-error", "--no-owner", "--no-acl", dump).Run(); err != nil {
+			t.Fatal(err)
+		}
+		pool, err := db.OpenPool(ctx, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		accounts, err := identity.NewService(pool, "", time.Hour, 2*time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dst := t.TempDir()
+		if err := os.CopyFS(dst, os.DirFS(filepath.Join(dir, "objects"))); err != nil {
+			t.Fatal(err)
+		}
+		restored, err := artifacts.OpenDir(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer restored.Close()
+		queue = &engine.Store{Pool: pool, Accounts: accounts, PrivateDataEnabled: true}
+		blobs = &artifacts.Store{Pool: pool, Accounts: accounts, Root: restored, PrivateKey: bytes.Clone(blobs.PrivateKey)}
+	}
 	handler = newHandler()
 	gateway.Store(&handler)
 	stopConsumer := launch("private-consumer")
@@ -156,7 +199,7 @@ func TestPrivateDataBetweenIndependentRunners(t *testing.T) {
 		return true
 	})
 	var reads int
-	if err := queue.Pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action='private_data.read' AND target=$1`, id.String()).Scan(&reads); err != nil || reads != 1 {
+	if err := queue.Pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action='private_data.read' AND target=$1 AND project_id=$2`, id.String(), project).Scan(&reads); err != nil || reads != 1 {
 		t.Fatalf("private data read audit count=%d: %v", reads, err)
 	}
 }
