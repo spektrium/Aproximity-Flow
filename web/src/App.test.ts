@@ -35,7 +35,7 @@ function healthy() {
         time: '2026-12-02T09:00:00Z',
         checks: {
           database: { status: 'up', latency_ms: 4 },
-          schema: { status: 'up', phase: '00', version: 32, required: 32, migration: 'current', runner_protocol: 2, module_abi_min: 1, module_abi_max: 3 },
+          schema: { status: 'up', phase: '00', version: 33, required: 33, migration: 'current', runner_protocol: 2, module_abi_min: 1, module_abi_max: 3 },
         },
       })
     }
@@ -66,7 +66,7 @@ describe('system status', () => {
     const wrapper = await mountApp()
     expect(wrapper.get('h1').text()).toBe('System status')
     expect(wrapper.get('[data-testid="check-database"]').text()).toContain('Up')
-    expect(wrapper.get('[data-testid="check-schema"]').text()).toContain('32')
+    expect(wrapper.get('[data-testid="check-schema"]').text()).toContain('33')
     expect(wrapper.text()).toContain('Projects')
     expect(wrapper.text()).toContain('Not in this build')
     expect(wrapper.findAll('button').map((button) => button.text())).not.toContain('Import project')

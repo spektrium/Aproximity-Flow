@@ -215,7 +215,7 @@ func TestSchema31UpgradeAndHierarchyRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Up(ctx, dsn, fs); err != nil {
+	if err = db.Up(ctx, dsn, migrationsThrough(t, fs, "00032")); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Down(ctx, dsn, fs); err != nil {

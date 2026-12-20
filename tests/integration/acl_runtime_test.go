@@ -5,10 +5,13 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -230,6 +233,24 @@ func TestExpandedCustomRoleAndRejectedSystemGrant(t *testing.T) {
 	if _, err = (&variables.Store{Pool: pool, Accounts: accounts, Key: key}).Create(ctx, viewer, project, "DENIED", "supersecret", true, "test"); err == nil {
 		t.Fatal("viewer created a secret")
 	}
+	// Schema 32 folds a custom binding into read plus explicit grants.
+	for _, grant := range identity.Delegated() {
+		change(identity.AccessChange{Action: "role.edit", ID: &role, Scope: "project", Name: "Single", Permissions: []string{grant}})
+		current, err := s.GetProject(ctx, user, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range append(identity.Delegated(), identity.PermRunnerManage, identity.PermMembersManage, identity.PermGroupManage) {
+			want := key == grant || identity.RoleAllows("read", key)
+			if current.Allows(key) != want {
+				t.Fatalf("grant %s, permission %s: want %t, got %+v", grant, key, want, current)
+			}
+		}
+	}
+	change(identity.AccessChange{Action: "revoke", ID: &binding})
+	if _, err = s.GetProject(ctx, user, project); err == nil {
+		t.Fatal("revoked custom role retained project visibility")
+	}
 	badID := uuid.New()
 	bad := identity.AccessChange{Action: "role.create", ID: &badID, Scope: "project", Name: "Bad", Permissions: []string{"runner.manage"}}
 	if _, err = s.ChangeAccess(ctx, owner, org, bad, "test"); err == nil {
@@ -341,9 +362,30 @@ func TestAuditCSVExportStaysAdminScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := []http.Cookie{{Name: "aflow_session", Value: token}}
-	exported := call(t, handler, http.MethodGet, "/api/v1/admin/audit?export=csv&limit=10", nil, session)
-	if exported.Code != 200 || exported.Header().Get("Content-Type") != "text/csv; charset=utf-8" || exported.Body.Len() == 0 {
-		t.Fatalf("export %d %s %s", exported.Code, exported.Header().Get("Content-Type"), exported.Body.String())
+	ids := []string{"ffffffff-ffff-4fff-8fff-ffffffffffff", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+	stamp := "2026-01-02T03:04:05.123456Z"
+	target := "=SUM(1,2)/quoted\n\"text\""
+	if _, err := q.Pool.Exec(ctx, `INSERT INTO audit_events (id,actor_id,action,target,result,request_id,created_at)
+ VALUES ($1,$2,'audit.csv',$3,'ok',' @ref',$4::text::timestamptz),($5,NULL,'audit.csv','safe/path','denied','test',$4::text::timestamptz)`, ids[0], owner, target, stamp, ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	header := []string{"id", "created_at", "actor_id", "action", "target", "scope", "result", "request_id"}
+	want := [][]string{
+		{ids[0], stamp, owner.String(), "audit.csv", "'" + target, "'=SUM(1,2)", "ok", "' @ref"},
+		{ids[1], stamp, "", "audit.csv", "safe/path", "safe", "denied", "test"},
+	}
+	path := "/api/v1/admin/audit?export=csv&action=audit.csv&limit=1"
+	for i, row := range want {
+		exported := call(t, handler, http.MethodGet, path, nil, session)
+		records, err := csv.NewReader(exported.Body).ReadAll()
+		if exported.Code != 200 || exported.Header().Get("Content-Type") != "text/csv; charset=utf-8" || err != nil || !reflect.DeepEqual(records, [][]string{header, row}) {
+			t.Fatalf("page %d: status %d rows %#v err %v", i, exported.Code, records, err)
+		}
+		next := exported.Header().Get("X-Next-Cursor")
+		if (next != "") != (i == 0) {
+			t.Fatalf("unexpected continuation %q", next)
+		}
+		path += "&cursor=" + next
 	}
 	member, _, err := q.Accounts.CreateUser(ctx, owner, "auditor", "auditor@example.test", "Auditor", "member", "test")
 	if err != nil {
@@ -521,7 +563,20 @@ func TestProjectAuditStaysScoped(t *testing.T) {
 	if err = q.Accounts.GrantProject(ctx, owner, project, "auditor", "admin", "test"); err != nil {
 		t.Fatal(err)
 	}
+	definition := uuid.New()
+	if _, err = q.Pool.Exec(ctx, `INSERT INTO pipeline_definitions(id,project_id,path,name,source_kind,created_at,updated_at) VALUES($1,$2,'audit.yml','audit','managed',now(),now())`, definition, project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = q.Pool.Exec(ctx, `INSERT INTO audit_events(id,action,target,result,request_id,created_at) VALUES(gen_random_uuid(),'compiler.definition',$1,'ok','deleted-resource',now()),(gen_random_uuid(),'identity.login',$2,'denied','system-only',now())`, definition.String(), project.String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = q.Pool.Exec(ctx, "DELETE FROM pipeline_definitions WHERE id=$1", definition); err != nil {
+		t.Fatal(err)
+	}
 	ok := call(t, handler, http.MethodGet, "/api/v1/projects/"+project.String()+"/audit", nil, session)
+	if !strings.Contains(ok.Body.String(), "deleted-resource") || strings.Contains(ok.Body.String(), "system-only") {
+		t.Fatalf("historical scope: %s", ok.Body.String())
+	}
 	if ok.Code != http.StatusOK || !bytes.Contains(ok.Body.Bytes(), []byte(project.String())) || bytes.Contains(ok.Body.Bytes(), []byte(`"target":"platform"`)) {
 		t.Fatalf("scoped audit %d %s", ok.Code, ok.Body.String())
 	}

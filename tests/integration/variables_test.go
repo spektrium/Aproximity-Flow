@@ -33,7 +33,7 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Up(ctx, dsn, files); err != nil {
+	if err := db.Up(ctx, dsn, migrationsThrough(t, files, "00032")); err != nil {
 		t.Fatal(err)
 	}
 	pool, err := db.OpenPool(ctx, dsn)
@@ -93,7 +93,7 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	if listed.Code != http.StatusOK || strings.Contains(listed.Body.String(), "supersecretvalue") || !strings.Contains(listed.Body.String(), "blue") {
 		t.Fatalf("list %d %s", listed.Code, listed.Body.String())
 	}
-	// Verify a schema-21 round trip preserves encrypted bytes and existing identities.
+	// Verify a 32 → 30 → current upgrade preserves encrypted bytes and existing identities.
 	plainID := decodeID(t, plain)
 	secretID := decodeID(t, secret)
 	var secretBefore, secretAfterMigration []byte

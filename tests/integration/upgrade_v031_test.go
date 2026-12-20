@@ -22,7 +22,7 @@ import (
 
 // TestUpgradeFromV031TagKeepsHistory blocks a context downgrade and restores a dump.
 // Migrations 00001–00023 in this tree match the v0.3.1 tag. The rehearsal applies that
-// set, inserts history, then applies 00024–00032 from the candidate.
+// set, inserts history, then applies 00024–00033 from the candidate.
 func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	ctx := context.Background()
 	source := disposableDatabase(t)
@@ -31,23 +31,7 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := fstest.MapFS{}
-	entries, err := fs.ReadDir(current, ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		version, _, ok := strings.Cut(name, "_")
-		if !ok || version > "00023" || !strings.HasSuffix(name, ".sql") {
-			continue
-		}
-		data, err := fs.ReadFile(current, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		legacy[name] = &fstest.MapFile{Data: data}
-	}
+	legacy := migrationsThrough(t, current, "00023")
 	if len(legacy) != 23 {
 		t.Fatalf("v0.3.1 migration count %d", len(legacy))
 	}
@@ -93,10 +77,11 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 			t.Fatalf("seed %d: %v", i, err)
 		}
 	}
-	if err := db.Up(ctx, source, current); err != nil {
+	previous := migrationsThrough(t, current, "00032")
+	if err := db.Up(ctx, source, previous); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := db.List(ctx, source, current)
+	rows, err := db.List(ctx, source, previous)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,13 +106,13 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE pipeline_runs SET system_context=$2::jsonb WHERE id=$1`, run, pinned); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Down(ctx, source, current); err != nil {
+	if err := db.Down(ctx, source, previous); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Down(ctx, source, current); err != nil {
+	if err := db.Down(ctx, source, previous); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Down(ctx, source, current); err == nil || !strings.Contains(err.Error(), "schema 29 cannot represent a pinned CI context") {
+	if err := db.Down(ctx, source, previous); err == nil || !strings.Contains(err.Error(), "schema 29 cannot represent a pinned CI context") {
 		t.Fatalf("downgrade of pinned context: %v", err)
 	}
 	var stillPinned bool
@@ -137,10 +122,10 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE pipeline_runs SET system_context='{}'::jsonb WHERE id=$1`, run); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Down(ctx, source, current); err != nil {
+	if err := db.Down(ctx, source, previous); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Down(ctx, source, current); err != nil {
+	if err := db.Down(ctx, source, previous); err != nil {
 		t.Fatal(err)
 	}
 	var column string
@@ -148,8 +133,15 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("system_context after empty downgrade: %q %v", column, err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO audit_events(id,action,target,result,request_id,created_at) VALUES(gen_random_uuid(),'engine.job.play',$1,'ok','legacy',now())`, job.String()); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Up(ctx, source, current); err != nil {
 		t.Fatal(err)
+	}
+	var scoped bool
+	if err := pool.QueryRow(ctx, `SELECT project_id=$1 AND organization_id=$2 FROM audit_events WHERE request_id='legacy'`, project, org).Scan(&scoped); err != nil || !scoped {
+		t.Fatalf("scope backfill: %v %v", scoped, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE pipeline_runs SET system_context=$2::jsonb WHERE id=$1`, run, pinned); err != nil {
 		t.Fatal(err)
@@ -203,4 +195,26 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	if info, err := os.Stat(dump); err != nil || info.Size() == 0 {
 		t.Fatalf("dump %v", err)
 	}
+}
+
+func migrationsThrough(t *testing.T, current fs.FS, maxVersion string) fstest.MapFS {
+	t.Helper()
+	legacy := fstest.MapFS{}
+	entries, err := fs.ReadDir(current, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		version, _, ok := strings.Cut(name, "_")
+		if !ok || version > maxVersion || !strings.HasSuffix(name, ".sql") {
+			continue
+		}
+		data, err := fs.ReadFile(current, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy[name] = &fstest.MapFile{Data: data}
+	}
+	return legacy
 }

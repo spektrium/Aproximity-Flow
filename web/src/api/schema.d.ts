@@ -2404,9 +2404,11 @@ export interface operations {
             query?: {
                 actor?: string;
                 action?: string;
+                scope?: string;
                 result?: string;
                 from?: string;
                 to?: string;
+                /** @description Maximum 100 for JSON or 1000 for CSV */
                 limit?: number;
                 cursor?: string;
                 /** @description Scoped CSV export of this project */
@@ -2420,8 +2422,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Project events only */
+            /** @description Matching events in descending time and ID order. JSON includes next_cursor and CSV uses the continuation header. */
             200: {
+                headers: {
+                    /** @description Pass as cursor with identical filters to download the next CSV page. Absent at the end. */
+                    "X-Next-Cursor"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in required */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2452,6 +2470,7 @@ export interface operations {
                 result?: string;
                 from?: string;
                 to?: string;
+                /** @description Maximum 100 for JSON or 1000 for CSV */
                 limit?: number;
                 cursor?: string;
                 /** @description Platform administrator CSV export of the same filters */
@@ -2463,8 +2482,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Matching events */
+            /** @description Matching events in descending time and ID order. JSON includes next_cursor and CSV uses the continuation header. */
             200: {
+                headers: {
+                    /** @description Pass as cursor with identical filters to download the next CSV page. Absent at the end. */
+                    "X-Next-Cursor"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in required */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
