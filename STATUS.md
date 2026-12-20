@@ -10,7 +10,7 @@
 - Резервирование occurrence требует `active AND NOT paused`. Ручной запуск Git-расписания разрешает ref, проверяет definition и вызывает существующий `CreateRun`.
 - Публикация выбирает Latest среди опубликованных Release с assets, не считает source-only Release готовым дистрибутивом и анонимно проверяет слои через пустой authfile.
 - Навигация обычного пользователя показывает только применимые разделы. Общие select и date controls используют стили приложения. Groups в боковом меню не дублируются.
-- На `b68d87a417b571335fd1da891acc38cafa378703` прошли все 8 GitHub Actions, включая rehearsal/build, Trivy, SBOM и amd64 systemd. Локально на дереве `4b75950a012c4d865c35f8ed07018c28fea56675` прошли `gofmt`, `go test ./...`, `go vet ./...`, race для изменённых пакетов, полный интеграционный набор за 326.785 с, typecheck, ESLint, 58 Vitest, production и preview build, 36 Playwright, документация, policy tests, shellcheck и actionlint.
+- На `cf01df5fa28b55ac5b581f0befb28c9cd08297fe` прошли все 8 GitHub Actions, включая rehearsal/build, Trivy, SBOM и amd64 systemd. Репетиция собрала `0.3.5-rc.1` без публикации. Локально на дереве `4b75950a012c4d865c35f8ed07018c28fea56675` прошли `gofmt`, `go test ./...`, `go vet ./...`, race для изменённых пакетов, полный интеграционный набор за 326.785 с, typecheck, ESLint, 58 Vitest, production и preview build, 36 Playwright, документация, policy tests, shellcheck и actionlint.
 - Следующий шаг владельца — ревью этой ветки и отдельный выбор следующей версии. Общий READY не заявляется. [Итог](artifacts/audit/product-completion/FINAL-READINESS.md)
 
 ## Поставка: production release pipeline

@@ -12,7 +12,7 @@ No tag was created. No image was pushed. No GitHub Release was published.
 
 ## Not run
 
-- Multi-arch OCI image build in this local environment. GitHub `rehearsal / build` on `b68d87a` built `0.3.5-rc.1`, ran Trivy and Syft, and passed amd64 systemd acceptance without publishing.
+- Multi-arch OCI image build in this local environment. GitHub `rehearsal / build` on `cf01df5` built `0.3.5-rc.1`, ran Trivy and Syft, and passed amd64 systemd acceptance without publishing.
 - Native arm64 execution.
 - Anonymous GHCR pull of a published package.
 - Independent DEB install outside that rehearsal.

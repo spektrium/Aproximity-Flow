@@ -1,4 +1,4 @@
-Checked commit: `4b75950a012c4d865c35f8ed07018c28fea56675`.
+Checked commit: `cf01df5fa28b55ac5b581f0befb28c9cd08297fe`. Implementation commit: `4b75950a012c4d865c35f8ed07018c28fea56675`.
 
 # Final readiness
 
@@ -11,11 +11,11 @@ This change does not assign a version, create a tag, publish a release, or merge
 | ACL readiness | PARTIAL | Delegated `environment.deploy`, `environment.approve`, and `audit.read` survive resolve. Project audit is scoped. System audit stays platform-admin only. Custom roles still include implicit Viewer read. |
 | Feature completeness | PARTIAL | Schedules, queue reasons, and status fields work. Pull request delivery, analytics, and Infisical remain unimplemented. |
 | UI readiness | PARTIAL | Shared selects and date fields use the app control styles. Reader navigation hides inapplicable sections. Native `datetime-local` still uses the browser calendar. |
-| Runtime readiness | PARTIAL | Full local integration and Playwright passed. GitHub Actions on `b68d87a` passed rehearsal, Trivy, SBOM, and amd64 systemd. This new SHA has not yet completed GitHub Actions. |
+| Runtime readiness | PARTIAL | Full local integration and Playwright passed. All 8 GitHub Actions on `cf01df5` succeeded, including rehearsal, Trivy, SBOM, and amd64 systemd. A live installation restore and native arm64 remain owner acceptance. |
 | Security readiness | PARTIAL | The two-organization Actor × Operation × Scope matrix, last hierarchical revoke, and scoped audit passed. Live GHCR publication was not executed. |
-| Release build readiness | PARTIAL | Policy tests cover Latest, source-only releases, missing blobs, reruns, and partial publication. Live image publication was not executed. GitHub rehearsal on `b68d87a` built `0.3.5-rc.1` without publishing. |
+| Release build readiness | PARTIAL | Policy tests cover Latest, source-only releases, missing blobs, reruns, and partial publication. GitHub rehearsal on `cf01df5` built `0.3.5-rc.1` without publishing. Live image publication was not executed. |
 | Live publication readiness | NOT READY | No tag, no publication, and `v0.3.6` remains unpublished by design. |
-| Public installation readiness | NOT READY | Public GHCR, native arm64, and an independent install remain owner acceptance. amd64 systemd passed in the `b68d87a` rehearsal only. |
+| Public installation readiness | NOT READY | Public GHCR, native arm64, and an independent install remain owner acceptance. amd64 systemd passed in the `cf01df5` rehearsal. |
 
 No overall READY is claimed.
 
