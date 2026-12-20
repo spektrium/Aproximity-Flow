@@ -211,6 +211,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor, orgID, memberID uuid.
 	if _, err := tx.Exec(ctx, `DELETE FROM project_memberships WHERE user_id = $1 AND project_id IN (SELECT id FROM projects WHERE organization_id = $2)`, memberID, orgID); err != nil {
 		return err
 	}
+	if err := revokeEnvironmentAccess(ctx, tx, memberID, orgID, uuid.Nil); err != nil {
+		return err
+	}
 	if err := insertAudit(ctx, tx, &actor, "identity.member.remove", orgID.String()+":"+memberID.String(), "ok", requestID, s.now()); err != nil {
 		return err
 	}
@@ -440,7 +443,30 @@ func (s *Service) RevokeProject(ctx context.Context, actor, projectID, memberID 
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	if err := revokeEnvironmentAccess(ctx, tx, memberID, uuid.Nil, projectID); err != nil {
+		return err
+	}
 	return s.commitMembership(ctx, tx, actor, "identity.project.revoke", projectID.String()+":"+memberID.String(), requestID)
+}
+
+func revokeEnvironmentAccess(ctx context.Context, tx pgx.Tx, userID, orgID, projectID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `
+		DELETE FROM environment_access
+		WHERE subject_kind = 'user' AND subject_id = $1
+		  AND environment_id IN (
+			SELECT e.id FROM environments e
+			JOIN projects p ON p.id = e.project_id
+			WHERE ($2::uuid IS NULL OR p.organization_id = $2)
+			  AND ($3::uuid IS NULL OR p.id = $3)
+		  )`, userID.String(), nullableUUID(orgID), nullableUUID(projectID))
+	return err
+}
+
+func nullableUUID(id uuid.UUID) any {
+	if id == uuid.Nil {
+		return nil
+	}
+	return id
 }
 
 func lockedMembership(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (string, string, error) {

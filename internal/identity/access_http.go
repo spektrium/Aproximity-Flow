@@ -1,11 +1,16 @@
 package identity
 
 import (
-	"aproximity.dev/flow/internal/platform/httpx"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
-	"github.com/google/uuid"
 	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"aproximity.dev/flow/internal/platform/httpx"
 )
 
 func (h *Handler) access(w http.ResponseWriter, r *http.Request) {
@@ -85,18 +90,124 @@ func (h *Handler) audit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	var rows json.RawMessage
-	err := h.Service.Pool.QueryRow(r.Context(), `SELECT coalesce(jsonb_agg(a),'[]') FROM
- (SELECT actor_id,action,split_part(target,'/',1) AS scope,result,request_id,created_at FROM audit_events
+	export := q.Get("export") == "csv"
+	limit := 50
+	if export {
+		limit = 1000
+	}
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		max := 100
+		if export {
+			max = 1000
+		}
+		if err != nil || n < 1 || n > max {
+			h.fail(w, r, &Invalid{})
+			return
+		}
+		limit = n
+	}
+	var cursorTime *time.Time
+	var cursorID *uuid.UUID
+	if raw := q.Get("cursor"); raw != "" {
+		stamp, id, ok := splitCursor(raw)
+		if !ok {
+			h.fail(w, r, &Invalid{})
+			return
+		}
+		cursorTime, cursorID = &stamp, &id
+	}
+	rows, err := h.Service.Pool.Query(r.Context(), `SELECT id,actor_id,action,target,split_part(target,'/',1) AS scope,result,request_id,created_at
+ FROM audit_events
  WHERE ($1='' OR actor_id::text=$1) AND ($2='' OR action=$2) AND ($3='' OR result=$3)
  AND ($4='' OR split_part(target,'/',1)=$4)
  AND created_at>=coalesce(nullif($5,'')::timestamptz,'-infinity')
  AND created_at<coalesce(nullif($6,'')::timestamptz,'infinity')
- ORDER BY created_at DESC,id LIMIT 100) a`, q.Get("actor"), q.Get("action"), q.Get("result"), q.Get("scope"), q.Get("from"), q.Get("to")).Scan(&rows)
+ AND ($7::timestamptz IS NULL OR (created_at, id) < ($7::timestamptz, $8::uuid))
+ ORDER BY created_at DESC, id DESC LIMIT $9`, q.Get("actor"), q.Get("action"), q.Get("result"), q.Get("scope"), q.Get("from"), q.Get("to"), cursorTime, cursorID, limit+1)
 	if err != nil {
 		h.fail(w, r, &Invalid{})
 		return
 	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id uuid.UUID
+		var actorID *uuid.UUID
+		var action, target, scope, result, requestID string
+		var created time.Time
+		if err := rows.Scan(&id, &actorID, &action, &target, &scope, &result, &requestID, &created); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		item := map[string]any{"id": id, "action": action, "target": target, "scope": scope, "result": result, "request_id": requestID, "created_at": created}
+		if actorID != nil {
+			item["actor_id"] = *actorID
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	next := ""
+	if len(items) > limit {
+		last := items[limit-1]
+		items = items[:limit]
+		next = last["created_at"].(time.Time).UTC().Format(time.RFC3339Nano) + "/" + last["id"].(uuid.UUID).String()
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, 200, map[string]any{"items": rows})
+	if export {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="audit.csv"`)
+		writer := csv.NewWriter(w)
+		_ = writer.Write([]string{"id", "created_at", "actor_id", "action", "target", "scope", "result", "request_id"})
+		for _, item := range items {
+			actorID := ""
+			if value, ok := item["actor_id"].(uuid.UUID); ok {
+				actorID = value.String()
+			}
+			_ = writer.Write([]string{
+				item["id"].(uuid.UUID).String(),
+				item["created_at"].(time.Time).UTC().Format(time.RFC3339Nano),
+				actorID,
+				item["action"].(string),
+				item["target"].(string),
+				item["scope"].(string),
+				item["result"].(string),
+				item["request_id"].(string),
+			})
+		}
+		writer.Flush()
+		return
+	}
+	httpx.WriteJSON(w, 200, map[string]any{"items": items, "next_cursor": next})
+}
+
+func splitCursor(raw string) (time.Time, uuid.UUID, bool) {
+	stamp, id, ok := cutLast(raw, '/')
+	if !ok {
+		return time.Time{}, uuid.Nil, false
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		parsed, err = time.Parse(time.RFC3339, stamp)
+	}
+	if err != nil {
+		return time.Time{}, uuid.Nil, false
+	}
+	uid, err := uuid.Parse(id)
+	if err != nil {
+		return time.Time{}, uuid.Nil, false
+	}
+	return parsed, uid, true
+}
+
+func cutLast(raw string, sep byte) (string, string, bool) {
+	for i := len(raw) - 1; i >= 0; i-- {
+		if raw[i] == sep {
+			return raw[:i], raw[i+1:], true
+		}
+	}
+	return "", "", false
 }
