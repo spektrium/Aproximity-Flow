@@ -59,11 +59,11 @@ jobs:
           QUALITY_GATE_OUT: quality-gate.json
         run: python3 scripts/github/quality_gate.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: success()
+        if: always()
         with:
           name: quality-gate
           retention-days: 30
-          if-no-files-found: error
+          if-no-files-found: warn
           path: quality-gate.json
   publish-stage:
     needs: [validate, gate]
@@ -104,7 +104,7 @@ jobs:
     needs: [validate, publish-stage]
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'spektrium/Aproximity-Flow'
     concurrency:
-      group: release-publish-${{ github.ref }}
+      group: release-attest-${{ github.ref }}-${{ matrix.subject.digest }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -137,7 +137,7 @@ jobs:
     needs: [validate, publish-stage, attest]
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'spektrium/Aproximity-Flow'
     concurrency:
-      group: release-publish-${{ github.ref }}
+      group: release-alias-promotion
       cancel-in-progress: false
     environment: release
     permissions:

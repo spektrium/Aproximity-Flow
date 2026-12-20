@@ -94,6 +94,17 @@ anon_digest() {
     return "$status"
 }
 
+anon_layers() {
+    local image=$1 digest
+    if ! jq -e '.manifests | arrays' "$tmp/raw" >/dev/null 2>&1; then
+        return 0
+    fi
+    while read -r digest; do
+        [[ -n $digest ]] || continue
+        anon_digest "$image@$digest" >/dev/null || refuse "Anonymous platform pull failed for $image@$digest"
+    done < <(jq -r '.manifests[].digest' "$tmp/raw")
+}
+
 declare -A digest
 for part in "${parts[@]}"; do
     image=$prefix/$part
@@ -203,8 +214,9 @@ if [[ -n ${GITHUB_OUTPUT:-} ]]; then
 fi
 
 stable_versions() {
-    gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' |
-        grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sed 's/^v//' | sort -V
+    gh api --paginate "repos/$repo/releases?per_page=100" --slurp |
+        jq -r 'add // [] | .[] | select(.draft==false and (.prerelease==false or .prerelease==null)) | .tag_name' |
+        grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sed 's/^v//' | sort -V || true
 }
 version_gt() {
     [[ $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1) == "$1" && $1 != "$2" ]]
@@ -262,20 +274,21 @@ finish() {
     fi
     load_release
     draft=$(jq -r .isDraft "$tmp/release")
+    verify_assets "$tmp/published"
+    for part in "${parts[@]}"; do
+        got=$(anon_digest "$prefix/$part:$VERSION") || refuse "Anonymous pull failed for $prefix/$part:$VERSION"
+        test "$got" = "${digest[$part]}"
+        anon_layers "$prefix/$part"
+    done
     if [[ $RELEASE_CHANNEL == stable ]]; then
         newest_all=$(stable_versions | tail -1)
-        if [[ $newest_all == "$VERSION" ]]; then latest_flag=true; fi
+        if [[ $newest_all == "$VERSION" || -z $newest_all ]]; then latest_flag=true; fi
     fi
     if [[ $draft == true || $(jq -r .isLatest "$tmp/release") != "$latest_flag" ]]; then
         assert_tag
         wrote=1
         gh release edit "$tag" --draft=false --latest="$latest_flag"
     fi
-    verify_assets "$tmp/published"
-    for part in "${parts[@]}"; do
-        got=$(anon_digest "$prefix/$part:$VERSION") || refuse "Anonymous pull failed for $prefix/$part:$VERSION"
-        test "$got" = "${digest[$part]}"
-    done
     if [[ $RELEASE_CHANNEL == stable ]]; then
         major=${VERSION%%.*}
         minor=${VERSION%.*}

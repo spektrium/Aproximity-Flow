@@ -183,7 +183,7 @@ if [[ $1 == api && $* == *"/tags"* ]]; then
     exit 0
 fi
 if [[ $1 == api && $* == *"/releases"* ]]; then
-    jq -n --argjson page "$(jq -c '.releases' "$AFLOW_STATE/gh.json")" '[$page]'
+    jq -n --argjson page "$(jq -c '[.releases[] | {tag_name,name,draft:(.draft//false),prerelease:(.prerelease//false)}]' "$AFLOW_STATE/gh.json")" '[$page]'
     exit 0
 fi
 if [[ $1 == release && $2 == view ]]; then
@@ -206,9 +206,16 @@ if [[ $1 == release && $2 == create ]]; then
     printf 'WRITE gh %s\n' "$*" >> "$AFLOW_FAKE_LOG"
     pre=false
     [[ $* == *"--prerelease=true"* ]] && pre=true
-    jq -n --arg sha "$GITHUB_SHA" --arg name "Aproximity Flow v$VERSION" --argjson pre "$pre" --arg tag "v$VERSION" \
-        '{releases:[{tag_name:$tag,name:$name}],view:{isDraft:true,isPrerelease:$pre,targetCommitish:$sha,name:$name,isLatest:false,assets:[]}}' \
-        > "$AFLOW_STATE/gh.json"
+    if [[ -f $AFLOW_STATE/gh.json ]]; then
+        jq --arg sha "$GITHUB_SHA" --arg name "Aproximity Flow v$VERSION" --argjson pre "$pre" --arg tag "v$VERSION" \
+            '.releases += [{tag_name:$tag,name:$name,draft:true,prerelease:$pre}] | .view={isDraft:true,isPrerelease:$pre,targetCommitish:$sha,name:$name,isLatest:false,assets:[]}' \
+            "$AFLOW_STATE/gh.json" > "$AFLOW_STATE/gh.next"
+        mv "$AFLOW_STATE/gh.next" "$AFLOW_STATE/gh.json"
+    else
+        jq -n --arg sha "$GITHUB_SHA" --arg name "Aproximity Flow v$VERSION" --argjson pre "$pre" --arg tag "v$VERSION" \
+            '{releases:[{tag_name:$tag,name:$name,draft:true,prerelease:$pre}],view:{isDraft:true,isPrerelease:$pre,targetCommitish:$sha,name:$name,isLatest:false,assets:[]}}' \
+            > "$AFLOW_STATE/gh.json"
+    fi
     mkdir -p "$AFLOW_STATE/assets"
     exit 0
 fi
@@ -230,7 +237,7 @@ if [[ $1 == release && $2 == edit ]]; then
     [[ ${AFLOW_EDIT_FAIL:-0} == 1 && $* == *"--draft=false"* ]] && exit 1
     latest=false
     [[ $* == *"--latest=true"* ]] && latest=true
-    jq --argjson latest "$latest" '.view.isDraft=false | .view.isLatest=$latest' "$AFLOW_STATE/gh.json" > "$AFLOW_STATE/gh.next"
+    jq --argjson latest "$latest" '.view.isDraft=false | .view.isLatest=$latest | .releases |= map(.draft=false)' "$AFLOW_STATE/gh.json" > "$AFLOW_STATE/gh.next"
     mv "$AFLOW_STATE/gh.next" "$AFLOW_STATE/gh.json"
     exit 0
 fi
@@ -312,13 +319,14 @@ export AFLOW_TAGS=$'v'"$version"$'\nv0.3.99\nv9.9.9'
 (cd "$same" && bash scripts/github/publish.sh)
 (cd "$same" && bash scripts/github/publish.sh)
 writes=$(grep -c '^WRITE skopeo copy' "$plog" || true)
-test "$writes" = 3
+test "$writes" = 12
 test "$(grep -c '^WRITE gh release create' "$plog")" = 1
 
 older=$(new_repo)
 prepare "$older" stable server-c runner-c docs-c
 publish_env "$older" "$bin" "$plog"
-export AFLOW_TAGS=$'v'"$version"$'\nv9.9.9'
+jq -n '{releases:[{tag_name:"v9.9.9",name:"Aproximity Flow v9.9.9",draft:false,prerelease:false}],view:{isDraft:false,isPrerelease:false,targetCommitish:"",name:"",isLatest:false,assets:[]}}' \
+    > "$older/gh.json"
 : > "$plog"
 (cd "$older" && bash scripts/github/publish.sh)
 if grep -E 'docker://[^ ]+:latest( |$)' "$plog"; then

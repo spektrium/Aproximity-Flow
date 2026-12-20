@@ -32,7 +32,9 @@ jobs:
         run: |
           if ! git diff --quiet "$BASE" HEAD -- scripts/github scripts/ci/build.sh scripts/ci/prepare-release.sh \
               .github/workflows/release.yml .github/workflows/package.yml .github/workflows/pages.yml .github/workflows/docs.yml \
-              deploy/server/Dockerfile deploy/runner/Dockerfile documentation/Dockerfile; then
+              deploy/server/Dockerfile deploy/runner/Dockerfile documentation/Dockerfile packaging/debian \
+              cmd/cli cmd/runner cmd/server internal/release CHANGELOG.md deploy/compose \
+              schemas/openapi.yaml docs/install.md docs/upgrades; then
             version=$(awk '/^## /{print $2;exit}' CHANGELOG.md)
             sh scripts/github/version.sh "v$version-rc.1" >> "$GITHUB_OUTPUT"
           fi
