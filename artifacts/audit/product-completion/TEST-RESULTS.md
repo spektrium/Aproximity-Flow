@@ -2,7 +2,7 @@
 
 Baseline: `d04c4ac894fb63200940c959c15a4727966e2d25`.
 Working branch: `cursor/product-completion-acl-release-3919`.
-Checked commit: . Checks below ran on the working tree that became those commits.
+Checked commit: `e6744617dfd4d4d9bd5cd3089316890c53a75a5b`. A later commit only writes this SHA into the reports.
 
 Environment: Go 1.27.5, Node 22.24.0, PostgreSQL 16.16, Docker 29.1.3, Chrome 157 at `/usr/local/bin/google-chrome`.
 

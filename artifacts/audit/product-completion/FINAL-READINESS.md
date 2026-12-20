@@ -1,4 +1,4 @@
-Checked commit: .
+Checked commit: `e6744617dfd4d4d9bd5cd3089316890c53a75a5b`.
 
 # Final readiness
 

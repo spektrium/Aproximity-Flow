@@ -1,7 +1,7 @@
 # Findings
 
 Baseline SHA: `d04c4ac894fb63200940c959c15a4727966e2d25`.
-Checks in this change ran on the working tree of `cursor/product-completion-acl-release-3919`. The exact commit SHA is recorded in `TEST-RESULTS.md` after the commits.
+Checks in this change ran on the working tree of `cursor/product-completion-acl-release-3919`. Checked commit: `e6744617dfd4d4d9bd5cd3089316890c53a75a5b`.
 
 Each item was rechecked against current code. Status is the state after this change.
 
