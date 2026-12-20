@@ -2,7 +2,7 @@
 
 Baseline: `d04c4ac894fb63200940c959c15a4727966e2d25`.
 Working branch: `cursor/product-completion-acl-release-3919`.
-The exact commit SHA is the tip of that branch after the logical commits. Checks below ran on the working tree that became those commits.
+Checked commit: . Checks below ran on the working tree that became those commits.
 
 Environment: Go 1.27.5, Node 22.24.0, PostgreSQL 16.16, Docker 29.1.3, Chrome 157 at `/usr/local/bin/google-chrome`.
 

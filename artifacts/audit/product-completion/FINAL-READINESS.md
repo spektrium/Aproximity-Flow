@@ -1,3 +1,5 @@
+Checked commit: .
+
 # Final readiness
 
 This change does not assign a version, create a tag, publish a release, or merge to `main`.
