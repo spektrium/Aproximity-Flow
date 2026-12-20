@@ -67,10 +67,10 @@ var catalog = []Feature{
 	{ID: "storage.private_job_data", Status: StatusImplemented, Enabled: true, Dependencies: []string{"jobs"}},
 	{ID: "infrastructure.states", Status: StatusImplemented, Enabled: true, Dependencies: []string{"projects"}},
 	{ID: "deployments", Status: StatusImplemented, Enabled: true, Dependencies: []string{"projects"}},
-	{ID: "schedules", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
-	{ID: "queue", Status: StatusPlanned, Enabled: false, Dependencies: []string{"jobs"}},
+	{ID: "schedules", Status: StatusImplemented, Enabled: true, Dependencies: []string{"projects"}},
+	{ID: "queue", Status: StatusImplemented, Enabled: true, Dependencies: []string{"jobs"}},
 	{ID: "configuration", Status: StatusImplemented, Enabled: true, Dependencies: []string{"projects"}},
 	{ID: "modules", Status: StatusImplemented, Enabled: true, Dependencies: []string{"pipelines"}},
-	{ID: "audit", Status: StatusPlanned, Enabled: false, Dependencies: []string{"identity"}},
+	{ID: "audit", Status: StatusImplemented, Enabled: true, Dependencies: []string{"identity"}},
 	{ID: "analytics", Status: StatusPlanned, Enabled: false, Dependencies: []string{"projects"}},
 }

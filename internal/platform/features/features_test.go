@@ -56,7 +56,10 @@ func TestCatalogInvariants(t *testing.T) {
 	if !Enabled("identity") || !Enabled("organizations") || !Enabled("projects") || !Enabled("configuration") || !Enabled("pipelines") || !Enabled("runners") || !Enabled("jobs") || !Enabled("logs") || !Enabled("integrations") || !Enabled("variables") || !Enabled("artifacts") {
 		t.Fatal("identity scope should be enabled")
 	}
-	if Enabled("schedules") || Enabled("missing") {
+	if !Enabled("schedules") || !Enabled("queue") || !Enabled("audit") {
+		t.Fatal("implemented schedule, queue, and audit capabilities should be enabled")
+	}
+	if Enabled("analytics") || Enabled("missing") {
 		t.Fatal("planned or unknown capability must stay disabled")
 	}
 }
@@ -75,7 +78,7 @@ func TestListHandler(t *testing.T) {
 		t.Fatalf("items %d", len(body.Items))
 	}
 	for _, feature := range body.Items {
-		if feature.ID == "schedules" && (feature.Enabled || feature.Status != StatusPlanned) {
+		if feature.ID == "schedules" && (!feature.Enabled || feature.Status != StatusImplemented) {
 			t.Fatalf("schedules gate %+v", feature)
 		}
 	}

@@ -36,6 +36,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Group(func(protected chi.Router) {
 		protected.Use(h.requireSession)
 		protected.Get("/projects/{id}/pipelines", h.list)
+		protected.Get("/projects/{id}/schedules", h.listSchedules)
 		protected.Get("/projects/{id}/runner-availability", h.runnerAvailability)
 		protected.Get("/organizations/{id}/pipelines", h.history)
 		protected.Get("/pipelines/{id}", h.get)
@@ -51,6 +52,9 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/pipelines/{id}/rerun", h.rerun)
 			write.Post("/jobs/{id}/retry", h.retry)
 			write.Post("/jobs/{id}/play", h.play)
+			write.Post("/schedules/{id}/pause", h.pauseSchedule)
+			write.Post("/schedules/{id}/resume", h.resumeSchedule)
+			write.Post("/schedules/{id}/run", h.runSchedule)
 			write.Post("/organizations/{id}/runners", h.createRunner)
 			write.Post("/runners/{id}/pause", h.pause)
 			write.Post("/runners/{id}/resume", h.resume)
@@ -303,6 +307,57 @@ func (h *Handler) play(w http.ResponseWriter, r *http.Request) {
 	h.mutate(w, r, func(actor, id uuid.UUID) error {
 		return h.Store.Play(r.Context(), actor, id, httpx.RequestID(r.Context()))
 	})
+}
+
+func (h *Handler) listSchedules(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	items, err := h.Store.ListSchedules(r.Context(), actor, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	history, err := h.Store.ListScheduleHistory(r.Context(), actor, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "history": history})
+}
+
+func (h *Handler) pauseSchedule(w http.ResponseWriter, r *http.Request) {
+	h.mutate(w, r, func(actor, id uuid.UUID) error {
+		return h.Store.SetSchedulePaused(r.Context(), actor, id, true, httpx.RequestID(r.Context()))
+	})
+}
+
+func (h *Handler) resumeSchedule(w http.ResponseWriter, r *http.Request) {
+	h.mutate(w, r, func(actor, id uuid.UUID) error {
+		return h.Store.SetSchedulePaused(r.Context(), actor, id, false, httpx.RequestID(r.Context()))
+	})
+}
+
+func (h *Handler) runSchedule(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	run, err := h.Store.RunSchedule(r.Context(), actor, id, httpx.RequestID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, run)
 }
 
 func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, fn func(uuid.UUID, uuid.UUID) error) {

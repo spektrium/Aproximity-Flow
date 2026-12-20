@@ -21,7 +21,7 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 		       coalesce(d.source_kind, ''), coalesce(d.path, ''), coalesce(d.enabled, true), coalesce(d.missing, false)
 		FROM pipeline_schedules sch
 		LEFT JOIN pipeline_definitions d ON d.id = sch.definition_id
-		WHERE sch.active`)
+		WHERE sch.active AND NOT sch.paused`)
 	if err != nil {
 		if log != nil && ctx.Err() == nil {
 			log.Error("schedule", "error", err.Error())
@@ -95,11 +95,13 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 			}
 		}
 		if item.missing || !item.enabled {
+			s.recordScheduleSkip(ctx, item.id, "definition_unavailable")
 			continue
 		}
 		if item.source == "git" && item.path != "" && meta.Verified && s.ReadFile != nil && s.Documents != nil {
 			source, err := s.ReadFile(ctx, item.project, meta.SHA, item.path)
 			if err != nil {
+				s.recordScheduleSkip(ctx, item.id, "pipeline_file_unavailable")
 				if log != nil && ctx.Err() == nil {
 					log.Error("schedule", "project_id", item.project.String(), "schedule_id", item.id.String(), "error", "pipeline file unavailable")
 				}
@@ -122,6 +124,7 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 		if errors.Is(err, errOccurrenceHeld) || err == nil {
 			continue
 		}
+		s.recordScheduleSkip(ctx, item.id, "start_failed")
 		if log != nil && ctx.Err() == nil {
 			log.Error("schedule", "project_id", item.project.String(), "schedule_id", item.id.String(), "error", err.Error())
 		}
@@ -138,6 +141,10 @@ type scheduleOccurrence struct {
 
 func occurrenceKey(id uuid.UUID, minute time.Time) string {
 	return "schedule:" + id.String() + ":" + minute.UTC().Format(time.RFC3339)
+}
+
+func (s *Store) recordScheduleSkip(ctx context.Context, id uuid.UUID, reason string) {
+	_, _ = s.Pool.Exec(ctx, `UPDATE pipeline_schedules SET last_skip_reason=$2, last_skip_at=$3 WHERE id=$1`, id, reason, s.now())
 }
 
 func nextCron(expr, timezone string, after time.Time) (time.Time, error) {

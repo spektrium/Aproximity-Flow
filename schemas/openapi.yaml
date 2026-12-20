@@ -120,8 +120,11 @@ paths:
         - {name: result, in: query, schema: {type: string}}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: cursor, in: query, schema: {type: string}}
+        - {name: export, in: query, schema: {type: string, enum: [csv]}, description: Platform administrator CSV export of the same filters, at most 1000 rows}
       responses:
-        "200": {description: Latest 100 matching events}
+        "200": {description: Matching events, newest first, with an optional next_cursor. export=csv returns a scoped CSV.}
         "403": {description: Platform administrator required}
   /healthz:
     get:
@@ -930,6 +933,42 @@ paths:
                             job_count: {type: integer}
         "400":
           description: Invalid page or status.
+  /api/v1/projects/{id}/schedules:
+    get:
+      operationId: listProjectSchedules
+      summary: List schedules saved from pipeline documents
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "200": {description: Project schedules and recent schedule starts}
+        "404": {description: Project unavailable}
+  /api/v1/schedules/{id}/pause:
+    post:
+      operationId: pauseSchedule
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "204": {description: Schedule paused}
+        "403": {description: schedule.manage required}
+        "404": {description: Schedule unavailable}
+  /api/v1/schedules/{id}/resume:
+    post:
+      operationId: resumeSchedule
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "204": {description: Schedule resumed}
+        "403": {description: schedule.manage required}
+        "404": {description: Schedule unavailable}
+  /api/v1/schedules/{id}/run:
+    post:
+      operationId: runSchedule
+      parameters:
+        - $ref: "#/components/parameters/UUID"
+      responses:
+        "201": {description: Manual run created from the schedule snapshot}
+        "403": {description: pipeline.run required}
+        "404": {description: Schedule unavailable}
   /api/v1/projects/{id}/pipelines:
     get:
       operationId: listPipelineRuns
@@ -2353,6 +2392,14 @@ components:
           type: string
           enum: [forbidden, unavailable, superseded]
           description: Actor-specific hint on GET pipeline detail. Absence does not authorize Play.
+        queue_reasons:
+          type: array
+          items: { type: string }
+          description: All current blocking categories. The first item matches queue_reason.
+        queue_wait_ms:
+          type: integer
+          format: int64
+          description: Milliseconds the job has waited in its current non-running state.
         queue_reason:
           type: string
           description: >
@@ -2505,6 +2552,26 @@ components:
           enum: [up, down]
         phase:
           type: string
+          description: Legacy platform_meta phase. This is not the Goose schema version.
+        version:
+          type: integer
+          description: Applied Goose migration version.
+        required:
+          type: integer
+          description: Goose version required by this server.
+        migration:
+          type: string
+          enum: [current, behind]
+        revision:
+          type: string
+        channel:
+          type: string
+        runner_protocol:
+          type: integer
+        module_abi_min:
+          type: integer
+        module_abi_max:
+          type: integer
     FeatureList:
       type: object
       required: [items]
