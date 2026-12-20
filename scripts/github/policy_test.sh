@@ -119,7 +119,7 @@ install_fakes() {
     cat > "$bin/skopeo" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >> "$AFLOW_FAKE_LOG"
-if [[ $1 == login ]]; then exit 0; fi
+if [[ $1 == login ]]; then cat >/dev/null; exit 0; fi
 if [[ $1 == inspect && $2 == --raw ]]; then
     target=$3
     if [[ $target == oci-archive:* ]]; then

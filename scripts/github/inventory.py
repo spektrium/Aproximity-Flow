@@ -59,15 +59,23 @@ def check(directory):
             f"missing={missing} unexpected={extra} empty={empty}"
         )
 
-
     manifest = json.loads((root / "release-manifest.json").read_text())
+    refs = {f"ghcr.io/spektrium/aproximity-flow/{part}:{version}" for part in ("server", "runner", "docs")}
+    if set(manifest["images"]) != refs or set(manifest["image_platforms"]) != refs:
+        raise SystemExit("incomplete image inventory")
+    for ref, index in manifest["images"].items():
+        platforms = manifest["image_platforms"][ref]
+        if set(platforms) != {"linux/amd64", "linux/arm64"} or not all(
+            re.fullmatch(r"sha256:[0-9a-f]{64}", d) for d in (index, *platforms.values())
+        ):
+            raise SystemExit(f"invalid platform inventory for {ref}")
     names = set(expected) - {"SHA256SUMS"}
     if any(path.is_symlink() or not path.is_file() for path in root.iterdir()):
         raise SystemExit("release inventory must contain regular files only")
     checksums = {}
     for line in (root / "SHA256SUMS").read_text().splitlines():
         digest, sep, name = line.partition("  ")
-        if not sep or name not in names or name in checksums:
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or not sep or name not in names or name in checksums:
             raise SystemExit("invalid or duplicate checksum entry")
         checksums[name] = digest
     if checksums.keys() != names:
@@ -174,6 +182,11 @@ def write_fixture(directory, version, commit, digests):
         "module_abi": [1, 2, 3],
         "license": "AGPL-3.0-only",
         "images": images,
+        "image_platforms": {
+            ref: {f"linux/{arch}": "sha256:" + hashlib.sha256((ref + arch).encode()).hexdigest()
+                  for arch in ("amd64", "arm64")}
+            for ref in images
+        },
         "provenance": {
             "statement": "build-statement.json",
             "instructions": "VERIFY.md",

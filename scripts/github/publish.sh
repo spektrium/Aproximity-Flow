@@ -147,7 +147,7 @@ for part in "${parts[@]}"; do
 done
 
 assert_tag
-echo "$GH_TOKEN" | skopeo login --authfile "$tmp/auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+skopeo login --authfile "$tmp/auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io <<< "$GH_TOKEN"
 export REGISTRY_AUTH_FILE="$tmp/auth"
 
 for part in "${parts[@]}"; do
@@ -184,7 +184,8 @@ if [[ $draft != true ]]; then
     missing=0
     for path in dist/public/*; do
         file=${path##*/}
-        if ! jq -e --arg f "$file" 'any(.assets[]; .name==$f)' "$tmp/release" >/dev/null; then
+        present=$(jq -r --arg f "$file" 'any(.assets[]; .name==$f)' "$tmp/release")
+        if [[ $present == false ]]; then
             missing=1
         fi
     done
@@ -194,7 +195,8 @@ if [[ $draft != true ]]; then
 fi
 for path in dist/public/*; do
     file=${path##*/}
-    if ! jq -e --arg f "$file" 'any(.assets[]; .name==$f)' "$tmp/release" >/dev/null; then
+    present=$(jq -r --arg f "$file" 'any(.assets[]; .name==$f)' "$tmp/release")
+    if [[ $present == false ]]; then
         test "$draft" = true
         assert_tag
         wrote=1
@@ -307,6 +309,11 @@ finish() {
     while read -r subject; do
         gh attestation verify "oci://$subject" --repo "$repo" --source-digest "$GITHUB_SHA" >/dev/null
     done < "$tmp/subjects"
+    jq -er '.[] | select(.sbom!="") | .image + "@" + .digest' dist/attest-subjects.json > "$tmp/sboms"
+    while read -r subject; do
+        gh attestation verify "oci://$subject" --repo "$repo" --source-digest "$GITHUB_SHA" \
+            --predicate-type https://spdx.dev/Document >/dev/null
+    done < "$tmp/sboms"
     load_release
     draft=$(jq -r .isDraft "$tmp/release")
     verify_assets "$tmp/published"

@@ -7,7 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os/exec"
+
 	"testing"
 	"time"
 
@@ -286,12 +286,12 @@ func TestSchema31UpgradeAndHierarchyRestore(t *testing.T) {
 	change(identity.AccessChange{Action: "grant", ID: &binding, User: &user, Group: &group, Builtin: &write})
 
 	dump := t.TempDir() + "/hierarchy.dump"
-	out, err := exec.Command("pg_dump", "--format=custom", "--no-owner", "--no-acl", "--dbname", dsn, "--file", dump).CombinedOutput()
+	out, err := backupCommand(t, t.Context(), "pg_dump", dsn, "--format=custom", "--no-owner", "--no-acl", "--file", dump).CombinedOutput()
 	if err != nil {
 		t.Fatalf("pg_dump: %v\n%s", err, out)
 	}
 	restored := disposableDatabase(t)
-	out, err = exec.Command("pg_restore", "--no-owner", "--no-acl", "--dbname", restored, dump).CombinedOutput()
+	out, err = backupCommand(t, t.Context(), "pg_restore", restored, "--exit-on-error", "--no-owner", "--no-acl", dump).CombinedOutput()
 	if err != nil {
 		t.Fatalf("pg_restore: %v\n%s", err, out)
 	}

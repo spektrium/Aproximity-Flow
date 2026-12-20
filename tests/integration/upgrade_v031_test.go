@@ -8,7 +8,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
+
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -165,11 +165,11 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	}
 
 	dump := t.TempDir() + "/flow.dump"
-	out, err := exec.Command("pg_dump", "--format=custom", "--no-owner", "--no-acl", "--dbname", source, "--file", dump).CombinedOutput()
+	out, err := backupCommand(t, t.Context(), "pg_dump", source, "--format=custom", "--no-owner", "--no-acl", "--file", dump).CombinedOutput()
 	if err != nil {
 		t.Fatalf("pg_dump: %v\n%s", err, out)
 	}
-	out, err = exec.Command("pg_restore", "--no-owner", "--no-acl", "--dbname", restored, dump).CombinedOutput()
+	out, err = backupCommand(t, t.Context(), "pg_restore", restored, "--exit-on-error", "--no-owner", "--no-acl", dump).CombinedOutput()
 	if err != nil {
 		t.Fatalf("pg_restore: %v\n%s", err, out)
 	}

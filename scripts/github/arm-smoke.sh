@@ -23,8 +23,8 @@ inspect_config server amd64 | jq -e '.config.User=="flow" or .config.User=="flow
 inspect_config docs amd64 | jq -e '.config.User=="101:101"' >/dev/null
 test "$(docker run --platform linux/arm64 --rm smoke/server:arm64 --version)" = "$VERSION"
 test "$(docker run --platform linux/arm64 --rm smoke/runner:arm64 version)" = "$VERSION"
-docker run --platform linux/arm64 --rm --user 65532:65532 --entrypoint /usr/bin/test smoke/server:arm64 -r /etc/ssl/certs/ca-certificates.crt
-docker run --platform linux/arm64 --rm --user 65532:65532 --entrypoint /usr/bin/test smoke/server:arm64 -s /app/web/index.html
+docker run --platform linux/arm64 --rm --user 65532:65532 --entrypoint /bin/sh smoke/server:arm64 -ec 'test -r /etc/ssl/certs/ca-certificates.crt && test -s /usr/share/zoneinfo/Europe/Berlin'
+docker run --platform linux/arm64 --rm --user 65532:65532 --entrypoint /bin/sh smoke/server:arm64 -ec 'test -s /app/web/index.html && test -w /app/data/artifacts'
 docker run --platform linux/arm64 --rm --entrypoint /bin/sh smoke/runner:arm64 -c 'test -s /etc/ssl/certs/ca-certificates.crt'
 container=$(docker run -d --platform linux/arm64 --read-only \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 smoke/docs:arm64)
