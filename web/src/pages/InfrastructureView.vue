@@ -109,6 +109,7 @@ async function toggle(profile: NetworkProfile) {
   if (pending.value || !manager()) return
   const target = orgs.value.find(item => item.id === orgID.value)?.name
   if (!window.confirm([target, profile.name, t(profile.enabled ? 'ux.disable' : 'ux.enable') + '?'].join(' · '))) return
+  saved.value = false
   pending.value = profile.name
   error.value = ''
   try {
@@ -126,6 +127,14 @@ async function saveTrust() {
   if (pending.value || !admin()) return
   if (!dirty.value || !available.value) return
   saved.value = false
+  for (const value of [trust.value.http_proxy,trust.value.https_proxy]) {
+    if (!value?.trim()) continue
+    const parsed = URL.canParse(value) ? new URL(value) : null
+    if (!parsed || parsed.username || parsed.password || !['http:', 'https:'].includes(parsed.protocol)) {
+      error.value = t('ux.proxy')
+      return
+    }
+  }
   pending.value = 'trust'
   error.value = ''
   try {
@@ -210,7 +219,7 @@ async function previewMigration() {
           {{ t('access.empty') }}
         </p>
         <form
-          v-if="orgs.length" 
+          v-if="orgs.length"
           class="page-head"
           @submit.prevent="profilesFor"
         >
@@ -227,7 +236,7 @@ async function previewMigration() {
                 disabled
               >{{ t('ux.choose') }}</option>
               <option
-                v-for="item in orgs" 
+                v-for="item in orgs"
                 :key="item.id"
                 :value="item.id"
               >{{ item.name }}</option>
@@ -273,10 +282,7 @@ async function previewMigration() {
       >
         <h2>{{ t('ux.storage') }}</h2>
         <p>{{ backend || t('deployments.empty') }}</p>
-        <dl
-
-          class="facts"
-        >
+        <dl class="facts">
           <div
             v-for="item in storageClasses"
             :key="item.class"
@@ -300,7 +306,7 @@ async function previewMigration() {
       </section>
       <form
         v-if="available && section === 'trust' && admin()"
-        class="panel trust-form" 
+        class="panel trust-form"
         @submit.prevent="saveTrust"
       >
         <h2>{{ t('deployments.trust') }}</h2>
@@ -329,7 +335,7 @@ async function previewMigration() {
         <span v-if="dirty">{{ t('ux.dirty') }}</span>
         <AppButton
           type="submit"
-          :disabled="!!pending || !dirty" 
+          :disabled="!!pending || !dirty"
         >
           {{ pending === 'trust' ? t('deployments.pending') : t('deployments.save') }}
         </AppButton>

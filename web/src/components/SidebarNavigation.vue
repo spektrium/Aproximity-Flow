@@ -71,10 +71,20 @@ function switchProject(event: Event) {
   const id = select.value
   select.value = projectID.value
   if (!id || id === projectID.value) return
+  const requirements: Record<string,string[]> = {
+    'project-audit':['audit.read'], 'project-secrets':['secret.metadata','secret.manage'],
+    'project-variables':['pipeline.read'], 'project-schedules':['pipeline.read'],
+    configuration:['pipeline.read'], artifacts:['artifact.read'], 'project-storage':['storage.project.read'],
+    'infrastructure-states':['state.read'], environments:['project.read'],
+  }
+  const required = requirements[String(route.name)]
+  const destination = choices.value.find(item => item.id === id)
+  if (!destination || (required && !required.some(key => destination.permissions?.includes(key)))) {
+    void router.push({name:'project',params:{id}})
+    return
+  }
   if (projectRoute.value) {
-    const query = { ...route.query }
-    delete query.user
-    void router.push({ name: route.name!, params: { id }, query, hash: route.hash })
+    void router.push({ name: route.name!, params: { id } })
     return
   }
   if (route.name === 'pipeline' || route.name === 'job') {
@@ -86,7 +96,7 @@ function switchProject(event: Event) {
     const value = route.query[key]
     if (typeof value === 'string' && value) query[key] = value
   }
-  void router.push({ path: route.path, hash: route.hash, query })
+  void router.push({ path: route.path, hash: route.name === 'pipelines' ? route.hash : '', query })
 }
 type NavLink = { id: string; label: string; icon: string; to: RouteLocationRaw; active: boolean }
 function path(id: string, label: string, icon: string, to: string, active = route.path === to): NavLink {
@@ -143,12 +153,12 @@ const groups = computed(() => {
     const base = '/pipelines?project=' + encodeURIComponent(id)
     const settings = '/projects/' + encodeURIComponent(id)
     const cicd = [
-      path('modules',t('polish.modules.title'),'layers','/modules?project=' + encodeURIComponent(id),route.name === 'modules'),
       path('overview', t('shell.items.overview'), 'dashboard', settings, route.name === 'project'),
       path('runs', t('polish.projectSections.runs'), 'list', base + '#runs', pipeline && route.hash !== '#configurations'),
       path('configurations', t('polish.projectSections.configurations'), 'layers', base + '#configurations', pipeline && route.hash === '#configurations'),
       ...(granted('pipeline.read') ? [yaml, path('schedules', t('shell.items.schedules'), 'clock', settings + '/schedules', route.name === 'project-schedules'), path('variables', t('variables.title'), 'file', settings + '/pipelines/variables')] : []),
       ...(granted('secret.metadata') || granted('secret.manage') ? [path('secrets', t('variables.secrets'), 'key', settings + '/pipelines/secrets')] : []),
+      path('modules',t('polish.modules.title'),'layers','/modules?project=' + encodeURIComponent(id),route.name === 'modules'),
     ]
     const admin = [
       path('access', t('access.effective'), 'users', settings + '/access'),

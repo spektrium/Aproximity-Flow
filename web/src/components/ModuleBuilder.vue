@@ -13,7 +13,7 @@ import { stageStep, clearStep } from '../features/stepTransfer'
 import AppButton from './AppButton.vue'
 import ModuleFields from './ModuleFields.vue'
 
-const props = defineProps<{item:ModuleDescriptor}>()
+const props = defineProps<{item:ModuleDescriptor;catalog:ModuleDescriptor[]}>()
 const { t } = useI18n()
 const { errorText } = useIdentityText()
 const route = useRoute()
@@ -21,7 +21,16 @@ const router = useRouter()
 const session = useSessionStore()
 const workspace = useWorkspaceStore()
 const values = ref<Draft>({})
-const result = computed(() => moduleDraft(props.item,values.value))
+const nestedName = ref('')
+const nestedValues = ref<Draft>({})
+const remote = computed(() => props.catalog.filter(entry => entry.namespace !== 'ssh' && entry.contexts?.includes('ssh')))
+const nested = computed(() => remote.value.find(entry => entry.namespace+'.'+entry.name === nestedName.value))
+watch(nestedName,()=>{ nestedValues.value = {} },{flush:'sync'})
+const result = computed(() => moduleDraft(props.item,values.value,nested.value ? {item:nested.value,draft:nestedValues.value} : undefined))
+const highlighted = computed(() => result.value.snippet.split('\n').map(line => {
+  const key = line.match(/^[ -]*[\w.-]+:/)?.[0] ?? ''
+  return {key, text:line.slice(key.length)}
+}))
 const defaults = computed(() => props.item.inputs.filter(f => !f.required))
 const copyStatus = ref('')
 const projects = ref<Project[]>([])
@@ -140,10 +149,34 @@ async function copy() {
             :fields="defaults"
           />
         </details>
+        <section v-if="item.namespace === 'ssh' && item.name === 'session'">
+          <label>{{ t('ux.child') }}
+            <select
+              v-model="nestedName"
+              class="app-control"
+            >
+              <option value="">—</option>
+              <option
+                v-for="entry in remote"
+                :key="entry.namespace+'.'+entry.name"
+                :value="entry.namespace+'.'+entry.name"
+              >{{ entry.namespace }}.{{ entry.name }}</option>
+            </select>
+          </label>
+          <ModuleFields
+            v-if="nested"
+            v-model="nestedValues"
+            prefix=""
+            :fields="nested.inputs"
+          />
+        </section>
       </section>
       <section>
         <h3>YAML</h3>
-        <pre>{{ result.snippet }}</pre>
+        <pre><template
+v-for="(line,i) in highlighted"
+                       :key="i"
+        ><strong>{{ line.key }}</strong>{{ line.text }}{{ i + 1 === highlighted.length ? '' : '\n' }}</template></pre>
         <p v-if="result.issues.length">
           {{ t('ux.incomplete') }} · {{ result.issues.join(', ') }}
         </p>
@@ -159,7 +192,7 @@ async function copy() {
           </AppButton>
           <AppButton
             variant="ghost"
-            @click="values={}"
+            @click="values={}; nestedName=''; nestedValues={}"
           >
             {{ t('ux.reset') }}
           </AppButton>
@@ -168,7 +201,7 @@ async function copy() {
             :disabled="!!result.issues.length"
             @click="choose"
           >
-            {{ t('ux.editor') }}
+            {{ t('ux.targetMode') }}
           </AppButton>
         </div>
         <p
@@ -237,11 +270,14 @@ async function copy() {
 .module-details h2 { margin:0; }
 details { border-top:1px solid var(--af-border); padding:10px 0; }
 summary { cursor:pointer; font-weight:600; }
+pre strong { color:var(--af-primary); }
+.builder h3 { font-weight:650; margin:12px 0 4px; }
 pre { white-space:pre-wrap; padding:12px; border-radius:6px; background:var(--af-subtle); }
 .builder { display:grid; gap:16px; border-top:1px solid var(--af-border); }
 .builder section { min-width:0; }
 .ux-tools { margin-top:12px; }
 @container (min-width: 600px) {
+  .builder > section:last-child { position:sticky; top:64px; align-self:start; }
   .builder { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
 }
 </style>

@@ -18,7 +18,12 @@ const items = ref<ModuleDescriptor[]>([])
 const query = ref('')
 const category = ref('all')
 const selected = computed(() => route.query.module)
-watch(selected, () => { query.value = ''; category.value = 'all' })
+watch(selected, name => {
+  if (!visible.value.some(item => item.namespace+'.'+item.name === name)) {
+    query.value = ''
+    category.value = 'all'
+  }
+})
 function select(name:string) {
   void router.push({query:{...route.query,module:name}})
 }
@@ -158,6 +163,7 @@ async function load() {
           v-if="current"
           :key="current.namespace+'.'+current.name"
           :item="current"
+          :catalog="items"
         />
       </div>
     </section>
@@ -193,6 +199,8 @@ async function load() {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+.module-list button[aria-current="true"] { background:var(--af-tint); color:var(--af-primary); }
+.module-list button:hover { background:var(--af-subtle); }
 @media (max-width: 900px) {
   .module-list { max-height: 10rem; }
   .modules { grid-template-columns: minmax(0, 1fr); }

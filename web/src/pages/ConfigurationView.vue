@@ -41,7 +41,7 @@ const savedSource = ref('')
 const validatedSource = ref('')
 const loading = ref(false)
 const dirty = computed(() => source.value !== savedSource.value)
-const version = computed(() => source.value.match(/^version:\s*([123])\s*(?:#.*)?$/m)?.[1])
+const version = computed(() => source.value.match(/^version:[ \t]*([123])[ \t]*(?:#.*)?$/m)?.[1])
 const stale = computed(() => !!snapshot.value && validatedSource.value !== source.value)
 const lineNumbers = computed(() => source.value.split('\n').map((_,i)=>i+1).join('\n'))
 function syncLine() {
@@ -55,7 +55,7 @@ function find() {
   if (!input || !search.value) return
   let pos = input.value.indexOf(search.value,input.selectionEnd)
   if (pos < 0) pos = input.value.indexOf(search.value)
-  if (pos < 0) return
+  if (pos < 0) { input.focus(); return }
   input.focus()
   input.setSelectionRange(pos,pos+search.value.length)
   syncLine()
@@ -64,7 +64,9 @@ function find() {
 function insert() {
   const input = editor.value
   if (!input || !snippet.value || !writable.value || loading.value || pending.value) return
-  const next = insertStep(source.value,input.value.slice(0,input.selectionStart).length,snippet.value)
+  const prefix = input.value.slice(0,input.selectionStart)
+  const offset = source.value.includes('\r\n') ? prefix.replaceAll('\n','\r\n').length : prefix.length
+  const next = insertStep(source.value,offset,snippet.value)
   if (next === undefined || input.selectionStart !== input.selectionEnd) { insertionError.value = true; return }
   source.value = next
   snippet.value = undefined
@@ -272,6 +274,7 @@ function jobsFor(stage: string) {
           @submit.prevent="validate"
         >
           <label
+            v-if="!projectID"
             class="field"
             for="pipeline-project"
           >
@@ -484,13 +487,11 @@ function jobsFor(stage: string) {
 
 <style scoped>
 .compiler .split { grid-template-columns: minmax(0, 1.85fr) minmax(18rem, 1fr); align-items:start; }
-.compiler .panel { min-width:0; overflow-wrap:anywhere; }
-.editor-area { display:flex; margin-top:12px; border:1px solid var(--af-border); border-radius:6px; background:var(--af-subtle); }
+.compiler .panel { padding:16px; min-width:0; overflow-wrap:anywhere; }
+.editor-area { position:relative; display:flex; margin-top:12px; border:1px solid var(--af-border); border-radius:6px; background:var(--af-subtle); }
 .editor-area pre, .editor-area textarea { font: 14px/21px var(--af-mono); padding:12px; margin:0; border:0; color:var(--af-text); background:transparent; }
 .editor-area textarea { flex:1; min-width:0; height:clamp(360px,calc(100dvh - 370px),1100px); resize:vertical; tab-size:2; }
-.editor-area pre { text-align:right; color:var(--af-muted); border-right:1px solid var(--af-border); overflow:hidden; height:0; min-height:100%; box-sizing:border-box; }
-.editor-area { position:relative; }
-.editor-area pre { position:absolute; inset-block:0; width:5em; height:100%; }
+.editor-area pre { text-align:right; color:var(--af-muted); border-right:1px solid var(--af-border); overflow:hidden; box-sizing:border-box; position:absolute; inset-block:0; width:5em; height:100%; }
 .editor-area textarea { margin-left:5em; }
 .step-preview { white-space:pre-wrap; padding:8px; background:var(--af-subtle); }
 @media (max-width: 1000px) {

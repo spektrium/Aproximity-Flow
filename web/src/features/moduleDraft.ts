@@ -35,7 +35,12 @@ function parse(field: ModuleField, raw:string):unknown {
   return raw
 }
 
-export function moduleDraft(item:ModuleDescriptor, draft:Draft) {
+interface NestedStep { item:ModuleDescriptor; draft:Draft }
+
+export function moduleDraft(item:ModuleDescriptor, draft:Draft, nested?:NestedStep): { step:Record<string,unknown>; issues:string[]; snippet:string; document:string } {
+  const session = item.namespace === 'ssh' && item.name === 'session'
+  const child = session && nested && nested.item.namespace !== 'ssh' && nested.item.contexts.includes('ssh')
+    ? moduleDraft(nested.item,nested.draft) : undefined
   const issues = new Set<string>()
   function decode(fields:ModuleField[], prefix='') {
     const record:Record<string,unknown> = Object.create(null)
@@ -62,13 +67,15 @@ export function moduleDraft(item:ModuleDescriptor, draft:Draft) {
     if (!inputs.known_hosts && !inputs.pinned_host_key) issues.add('known_hosts / pinned_host_key')
     const auth = inputs.auth as Record<string,unknown> | undefined
     if (!auth?.private_key && (item.name === 'setup' || !auth?.password)) issues.add(item.name === 'setup' ? 'auth.private_key' : 'auth.private_key / auth.password')
-    if (item.name === 'session') issues.add('steps')
+    if (session && !child) issues.add('steps')
+    if (child) for (const issue of child.issues) issues.add('steps[0].'+issue)
   }
   if (item.namespace === 'docker' && item.name === 'build' && inputs.load !== false && Array.isArray(inputs.platforms) && inputs.platforms.length > 1) issues.add('platforms × load')
   const uses = item.namespace + '.' + item.name + '@' + item.version
-  const step = {uses, ...(Object.keys(inputs).length ? {with:inputs} : {})}
+  const step:Record<string,unknown> = {uses, ...(Object.keys(inputs).length ? {with:inputs} : {})}
+  if (child) step.steps = [child.step]
   return {
-    issues:[...issues],
+    step, issues:[...issues],
     snippet: dump([step], serializer).trimEnd(),
     document: dump({version:3,name:'Module',jobs:{example:{image:'alpine:3.22',steps:[step]}}},serializer),
   }

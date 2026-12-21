@@ -16,7 +16,7 @@ describe('module drafts',()=>{
     expect(moduleDraft(item,{}).snippet).not.toContain('with:')
     const {snippet,issues} = moduleDraft(item,{flag:'false',n:'0',label:''})
     expect(issues).toEqual([])
-    for (const part of ['fs.check@2.4.1','flag: false','n: 0','label: ""']) expect(snippet).toContain(part)
+    for (const part of ['fs.check@2.4.1','flag: false','"n": 0','label: ""']) expect(snippet).toContain(part)
     expect(moduleDraft(item,{n:'-1'}).issues).toEqual(['n'])
   })
   it('quotes multiline and YAML-like strings, preserves maps and arrays',()=>{
@@ -64,4 +64,14 @@ it('preserves all grants including unfamiliar families',()=>{
 })
 it('keeps both interface dictionaries aligned',()=>{
   expect(Object.keys(messages.en.ux).sort()).toEqual(Object.keys(messages.ru.ux).sort())
+})
+
+it('only embeds a remote-capable child inside ssh.session',()=>{
+  const item = {...descriptor([]),namespace:'ssh',name:'session'}
+  const child = {...descriptor([]),name:'remote'}
+  expect(moduleDraft(item,{}, {item:child,draft:{}}).issues).toContain('steps')
+  const nested = moduleDraft(item,{}, {item:{...child,contexts:['ssh']},draft:{}})
+  expect(nested.snippet).toContain('steps:')
+  expect(nested.snippet).toContain('fs.remote@2.4.1')
+  expect(nested.issues).not.toContain('steps')
 })

@@ -63,6 +63,7 @@ watch([ready, () => workspace.selected, () => route.fullPath], () => {
   revision++
   runs.value = []
   more.value = false
+  error.value = definitionError.value = ''
   if (!ready.value || (!project.value && !workspace.selected)) return
   loading.value = true
   timer = setTimeout(refresh, search.value || route.query.ref ? 180 : 0)
@@ -108,7 +109,10 @@ async function refresh() {
       more.value = result.value.body.has_more
     } else if (showRuns.value) error.value = errorText(result.status === 'fulfilled' ? apiCode(result.value?.body) || 'unknown' : 'network')
     if (documents.status === 'fulfilled' && documents.value?.status === 200) definitions.value = documents.value.body.items
-    else if (id) definitionError.value = errorText(documents.status === 'fulfilled' ? apiCode(documents.value?.body) || 'unknown' : 'network')
+    else if (id) {
+      definitions.value = []
+      definitionError.value = errorText(documents.status === 'fulfilled' ? apiCode(documents.value?.body) || 'unknown' : 'network')
+    }
   } finally {
     if (current === revision) loading.value = false
   }
@@ -128,7 +132,7 @@ function startRun() {
 }
 
 async function discover() {
-  if (pending.value || !project.value || !discoverName.value.trim()) return
+  if (pending.value || loading.value || !writable.value || !project.value || !discoverName.value.trim()) return
   const id = project.value.id
   pending.value = true
   definitionError.value = ''
@@ -150,7 +154,7 @@ async function discover() {
 }
 
 async function toggleDefinition(item: PipelineDefinition) {
-  if (pending.value || !project.value) return
+  if (pending.value || loading.value || !writable.value || !project.value || item.missing) return
   const id = project.value.id
   pending.value = true
   definitionError.value = ''
@@ -327,11 +331,13 @@ async function started(id: string) {
                 type="submit"
                 variant="secondary"
                 :pending="pending"
+                :disabled="loading || !discoverName.trim()"
               >
                 {{ t('engine.launch.discover') }}
               </AppButton>
             </form>
           </header>
+          <SkeletonBlock v-if="loading" />
           <p
             v-if="definitionError"
             class="alert"

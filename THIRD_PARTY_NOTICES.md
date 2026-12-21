@@ -1289,6 +1289,12 @@ License identifiers below are taken from the upstream license file or the packag
   - Copyright (c) Pooya Parsa <pooya@pi0.io>
 - License text: [THIRD_PARTY_LICENSES/npm/jiti/LICENSE](THIRD_PARTY_LICENSES/npm/jiti/LICENSE)
 
+### js-yaml 4.3.2
+
+- Declared license: `MIT`
+- Copyright (C) 2011-2015 by Vitaly Puzrin
+- License text: [THIRD_PARTY_LICENSES/npm/js-yaml/LICENSE](THIRD_PARTY_LICENSES/npm/js-yaml/LICENSE)
+
 ### lightningcss 1.33.0
 
 - Declared license: `MPL-2.0`

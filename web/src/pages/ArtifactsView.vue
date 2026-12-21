@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ResourceProject from '../components/ResourceProject.vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 
 import { onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -19,7 +19,6 @@ const { errorText } = useIdentityText()
 const session = useSessionStore()
 const { csrf } = storeToRefs(session)
 const route = useRoute()
-const router = useRouter()
 const projects = ref<Project[]>([])
 const projectID = ref('')
 const items = ref<ArtifactFile[]>([])
@@ -124,27 +123,12 @@ async function remove() {
       >
         {{ errorText('forbidden') }}
       </p>
-      <label
-        v-if="projectID"
-        class="field admin-filter"
-        for="artifact-project"
+      <p
+        v-else-if="ready && !projects.length && !error"
+        class="summary"
       >
-        <span>{{ t('engine.project') }}</span>
-        <select
-          id="artifact-project"
-          v-model="projectID"
-          :disabled="pending !== ''"
-          @change="router.push({ query: { project: projectID } })"
-        >
-          <option
-            v-for="project in projects"
-            :key="project.id"
-            :value="project.id"
-          >
-            {{ project.organization_name }} / {{ project.name }}
-          </option>
-        </select>
-      </label>
+        {{ t('identity.noProjects') }}
+      </p>
       <p
         v-if="!ready"
         class="summary"

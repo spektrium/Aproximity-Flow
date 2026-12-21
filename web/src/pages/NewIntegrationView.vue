@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
@@ -11,6 +11,7 @@ import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
 const { t } = useI18n()
+const route = useRoute()
 const { errorText } = useIdentityText()
 const session = useSessionStore()
 const { csrf } = storeToRefs(session)
@@ -46,7 +47,7 @@ onMounted(async () => {
       return
     }
     organizations.value = listed.body.items.filter(item => item.role === 'owner' || item.role === 'admin')
-    organizationID.value = organizations.value[0]?.id ?? ''
+    organizationID.value = (route.query.organization ? organizations.value.find(item => item.id === route.query.organization) : organizations.value[0])?.id ?? ''
     if (found.status === 200 && Array.isArray(found.body?.items)) projects.value = found.body.items
   } catch {
     error.value = errorText('network')
@@ -56,7 +57,7 @@ onMounted(async () => {
 })
 
 async function probe() {
-  if (pending.value) return
+  if (pending.value || !organizationID.value) return
   pending.value = 'probe'
   error.value = ''
   try {
@@ -75,7 +76,7 @@ async function probe() {
 }
 
 async function save() {
-  if (pending.value) return
+  if (pending.value || !organizationID.value) return
   pending.value = 'save'
   error.value = ''
   try {
@@ -163,6 +164,10 @@ async function attach(repo: GitRepo) {
             v-model="organizationID"
             :disabled="pending !== ''"
           >
+            <option
+              value=""
+              disabled
+            >{{ t('ux.choose') }}</option>
             <option
               v-for="organization in organizations"
               :key="organization.id"
@@ -255,7 +260,7 @@ async function attach(repo: GitRepo) {
             type="button"
             variant="secondary"
             :pending="pending === 'probe'"
-            :disabled="pending !== ''"
+            :disabled="!!pending || !organizationID"
             @click="probe"
           >
             {{ t('git.test') }}
@@ -263,7 +268,7 @@ async function attach(repo: GitRepo) {
           <AppButton
             type="submit"
             :pending="pending === 'save'"
-            :disabled="pending !== ''"
+            :disabled="!!pending || !organizationID"
           >
             {{ t('git.save') }}
           </AppButton>

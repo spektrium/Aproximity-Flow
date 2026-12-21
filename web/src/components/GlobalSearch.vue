@@ -20,7 +20,11 @@ const trigger = ref<HTMLButtonElement>()
 const results = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase()
   const granted = (permission: string) => projects.value.some(project => project.permissions?.includes(permission) === true)
-  const pages = props.pages.filter(page => page.to !== '/artifacts' || granted('artifact.read'))
+  const pages = props.pages.filter(page => {
+    if (page.to === '/artifacts') return granted('artifact.read')
+    if (page.to === '/configuration') return granted('pipeline.read')
+    return true
+  })
   const items = [...pages, ...projects.value.map(project => ({
     to: `/projects/${project.id}`,
     label: project.name,
@@ -145,7 +149,7 @@ onUnmounted(() => { revision++; window.removeEventListener('keydown', shortcut) 
         <RouterLink
           :to="item.to"
           @keydown.up.prevent="move($event,index)"
-          @keydown.down.prevent="move($event,index)" 
+          @keydown.down.prevent="move($event,index)"
           @click="open = false"
         >
           <AppIcon :name="item.icon" /><span>{{ item.label }}</span><AppIcon

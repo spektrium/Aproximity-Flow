@@ -173,7 +173,7 @@ async function loadGroup(item: Project, current: number) {
             </RouterLink>
           </div>
         </header>
-        <div class="dashboard-kpis">
+        <div class="dashboard-kpis overview-kpis">
           <article class="card dashboard-metric">
             <span class="metric-icon"><AppIcon
               name="pipeline"
@@ -417,6 +417,7 @@ async function loadGroup(item: Project, current: number) {
 </template>
 
 <style scoped>
+@media (min-width:641px) { .overview-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .overview-stack { display: grid; gap: 12px; min-width: 0; }
 .overview-stack .card { min-width: 0; }
 .metric dd { overflow-wrap: anywhere; }

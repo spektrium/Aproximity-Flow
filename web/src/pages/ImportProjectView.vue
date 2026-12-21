@@ -15,6 +15,7 @@ const { t } = useI18n()
 const { errorText } = useIdentityText()
 const workspace = useWorkspaceStore()
 const manual = ref(false)
+const discovering = ref(false)
 const outcomes = ref<{name:string;status:string}[]>([])
 const route = useRoute()
 const session = useSessionStore()
@@ -63,6 +64,9 @@ onMounted(async () => {
   }
 })
 
+watch(() => workspace.selected, id => {
+  if (!writing.value && !route.query.organization) organizationID.value = organizations.value.find(org=>org.id === id)?.id ?? ''
+})
 watch(organizationID, async (id, _, onCleanup) => {
   error.value = ''
   notice.value = ''
@@ -73,6 +77,7 @@ watch(organizationID, async (id, _, onCleanup) => {
   integrations.value = []
   integrationID.value = ''
   projectID.value = ''
+  discovering.value = !!id
   if (!id) return
   let current = true
   onCleanup(() => { current = false })
@@ -85,6 +90,8 @@ watch(organizationID, async (id, _, onCleanup) => {
     } else error.value = errorText(apiCode(result.body) || 'unknown')
   } catch {
     if (current) error.value = errorText('network')
+  } finally {
+    if (current) discovering.value = false
   }
 })
 
@@ -255,7 +262,7 @@ async function connect() {
               </select>
             </label>
             <label
-              v-if="!manual"
+              v-if="!manual && integrations.length"
               class="field"
               for="import-integration"
             ><span>{{ t('git.connection') }}</span>
@@ -271,7 +278,21 @@ async function connect() {
                 >{{ integration.name }} · {{ integration.provider }}</option>
               </select>
             </label>
+            <p
+              v-if="!manual && discovering"
+              role="status"
+            >
+              {{ t('git.loading') }}
+            </p>
+            <p
+              v-else-if="!manual && manageable && !integrations.length && !error"
+              class="summary"
+            >
+              {{ t('ux.noConnections') }}
+              <RouterLink :to="{name:'integration-new',query:{organization:organizationID}}">{{ t('git.title') }}</RouterLink>
+            </p>
             <label
+              v-if="manageable && (manual || integrations.length)"
               class="field"
               for="import-project"
             ><span>{{ t('git.project') }}</span>
@@ -436,7 +457,7 @@ async function connect() {
               {{ t('ux.reset') }}
             </AppButton>
             <AppButton
-              :pending="pending === 'import'" 
+              :pending="pending === 'import'"
               :disabled="pending !== '' || !selected.length"
               @click="importSelected"
             >
@@ -457,7 +478,7 @@ async function connect() {
         </template>
         <form
           v-else-if="manual && manageable"
-          class="card manual-form" 
+          class="card manual-form"
           @submit.prevent="connect"
         >
           <h2>{{ t('git.manualTitle') }}</h2>

@@ -538,7 +538,7 @@ function impactName(key:string) {
                 <h3>{{ t(family.label) }}</h3>
                 <label
                   v-for="key in family.items"
-                  :key="key" 
+                  :key="key"
                   style="display:block"
                 ><input
                   v-model="permissions"

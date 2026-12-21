@@ -193,7 +193,7 @@ async function confirmRevoke() {
               <RouterLink :to="{name:'project-access',params:{id:project.id}}">{{ t('access.effective') }}</RouterLink>
             </p>
             <form
-              v-if="manage" 
+              v-if="manage"
               class="form-row"
               @submit.prevent="grant"
             >
@@ -262,7 +262,7 @@ async function confirmRevoke() {
       <AppModal
         :open="removeID !== ''"
         :title="t('identity.revokeTitle')"
-        :description="[members.find(item => item.user_id === removeID)?.username, t('identity.revokeGrantBody'),t('ux.direct')].join(' · ')" 
+        :description="[members.find(item => item.user_id === removeID)?.username, t('identity.revokeGrantBody'),t('ux.direct')].join(' · ')"
         @update:open="removeID = $event ? removeID : ''"
       >
         <div class="modal-actions">

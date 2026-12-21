@@ -1,6 +1,11 @@
 export const messages = {
   en: {
     ux: {
+      noConnections: "No active Git connection in this organization.",
+      child: "Step on the remote host",
+      pathHint: "Use the same indentation as other steps.",
+      targetMode: "Choose a project",
+      workdir: "Workspace directory",
       defaultValue: "Default",
       refOnly: "Secret reference only",
       conflicts: "Incompatible with",
@@ -963,6 +968,11 @@ export const messages = {
   },
   ru: {
     ux: {
+      noConnections: "В этой организации нет активных Git-подключений.",
+      child: "Шаг на удалённом хосте",
+      pathHint: "Используйте отступ соседних шагов.",
+      targetMode: "Выбрать проект",
+      workdir: "Рабочий каталог",
       defaultValue: "По умолчанию",
       refOnly: "Только ссылка на секрет",
       conflicts: "Несовместимо с",
