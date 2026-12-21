@@ -8,9 +8,23 @@ test.beforeEach(async ({page})=>{
 test('catalog validates a v3 step and requires explicit insertion before the graph changes',async ({page})=>{
   const projects = await (await page.request.get('/api/v1/projects')).json()
   const project = projects.items.find((item:{name:string})=> item.name==='flow')
-  await page.goto('/modules?module=fs.mkdir&project='+project.id)
-  await page.locator('.parameter input').fill('output')
-  await page.getByRole('button',{name:'Choose a project'}).click()
+  // Keep the real organization request pending until the module form is usable.
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v1/organizations', async route => {
+    await gate
+    await route.continue()
+  }, { times: 1 })
+  const choose = page.getByRole('button', { name: 'Choose a project' })
+  try {
+    await page.goto('/modules?module=fs.mkdir&project='+project.id)
+    await page.locator('.parameter input').fill('output')
+    await expect(choose).toBeDisabled()
+  } finally {
+    release()
+  }
+  await choose.click()
+  await expect(page.getByRole('combobox', { name: 'Select a project for validation or insertion' })).toHaveValue(project.id)
   await page.getByRole('button',{name:'Check in a sample v3 job'}).click()
   await expect(page.getByText('Sample job passed compiler validation')).toBeVisible()
   await page.getByRole('button',{name:'Open in editor'}).click()

@@ -49,20 +49,34 @@ const facts = computed(() => ({
 const showTargets = ref(false)
 let revision = 0
 watch([result,target],()=>{ revision++; feedback.value = copyStatus.value = ''; checking.value = false },{flush:'sync'})
-watch(() => workspace.selected,()=>{ target.value=''; projects.value=[]; showTargets.value=false; revision++ })
+let projectRequest = 0
+watch(() => workspace.selected, () => {
+  // A project deep link may finish resolving its organization after the picker opens.
+  const reopen = showTargets.value && !!route.query.project
+  projectRequest++
+  target.value = ''
+  projects.value = []
+  loadError.value = ''
+  showTargets.value = false
+  revision++
+  if (reopen) void choose()
+})
 async function choose() {
-  if (showTargets.value) return
+  if (showTargets.value || !workspace.ready) return
+  const request = ++projectRequest
   showTargets.value = true
   loadError.value = ''
   const scope = workspace.selected
   try {
     const response = await listProjects()
-    if (scope !== workspace.selected) return
+    if (request !== projectRequest || scope !== workspace.selected) return
     if (response.status !== 200) { loadError.value = errorText(apiCode(response.body)||'unknown'); return }
     projects.value = response.body.items.filter(p => p.organization_id === scope && p.permissions?.includes('pipeline.write'))
     target.value = projects.value.find(p => p.id === route.query.project)?.id ?? ''
     if (!projects.value.length) loadError.value = t('compiler.readOnly')
-  } catch { loadError.value = errorText('network') }
+  } catch {
+    if (request === projectRequest && scope === workspace.selected) loadError.value = errorText('network')
+  }
 }
 async function validate() {
   if (!target.value || checking.value || result.value.issues.length) return
@@ -198,7 +212,7 @@ v-for="(line,i) in highlighted"
           </AppButton>
           <AppButton
             v-if="!showTargets"
-            :disabled="!!result.issues.length"
+            :disabled="!workspace.ready || !!result.issues.length"
             @click="choose"
           >
             {{ t('ux.targetMode') }}
