@@ -27,7 +27,7 @@ Flow может получать секрет из Infisical в момент в�
 
 ```sh
 # файловый секрет SSH_PRIVATE_KEY
-ssh -i "$SSH_PRIVATE_KEY" deploy@example.internal
+ssh -i "$SSH_PRIVATE_KEY" deploy@example.com
 ```
 
 ```sh
