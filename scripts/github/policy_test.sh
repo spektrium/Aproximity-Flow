@@ -156,6 +156,11 @@ if [[ $1 == copy ]]; then
     src=${args[${#args[@]}-2]}
     dst=${args[${#args[@]}-1]}
     if [[ $dst == dir:* ]]; then
+        # Match real Skopeo's digest-only platform pull contract.
+        if [[ ! $src =~ ^docker://ghcr\.io/spektrium/aproximity-flow/(server|runner|docs)@sha256:[0-9a-f]{64}$ ]]; then
+            echo "invalid platform pull reference: $src" >&2
+            exit 1
+        fi
         printf 'READ skopeo %s\n' "$*" >> "$AFLOW_FAKE_LOG"
         anon=0
         if [[ -z ${REGISTRY_AUTH_FILE:-} ]]; then anon=1

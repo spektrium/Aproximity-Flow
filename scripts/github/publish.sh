@@ -320,7 +320,8 @@ finish() {
     for part in "${parts[@]}"; do
         got=$(anon_digest "$prefix/$part:$VERSION") || refuse "Anonymous pull failed for $prefix/$part:$VERSION"
         test "$got" = "${digest[$part]}"
-        anon_layers "$prefix/$part:$VERSION"
+        # Skopeo accepts a digest reference without a tag for the platform pull.
+        anon_layers "$prefix/$part"
     done
     if [[ $RELEASE_CHANNEL == stable ]]; then
         read_releases
