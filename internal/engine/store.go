@@ -1345,6 +1345,12 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		}
 		return nil, err
 	}
+	if err := s.confirmGrant(ctx, grant); err != nil {
+		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
+			return nil, errors.Join(err, cleanErr)
+		}
+		return nil, err
+	}
 	s.attachCheckout(ctx, grant)
 	return grant, nil
 }
@@ -1373,6 +1379,12 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 		return grant, err
 	}
 	if err := s.attachEnv(ctx, grant); err != nil {
+		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
+			return nil, errors.Join(err, cleanErr)
+		}
+		return nil, err
+	}
+	if err := s.confirmGrant(ctx, grant); err != nil {
 		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
 			return nil, errors.Join(err, cleanErr)
 		}
@@ -1734,6 +1746,28 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 	}
 	grant.RunnerID = runnerID
 	return &grant, nil
+}
+
+func (s *Store) confirmGrant(ctx context.Context, grant *Grant) error {
+	if grant == nil || grant.AttemptID == uuid.Nil {
+		return nil
+	}
+	var live bool
+	err := s.Pool.QueryRow(ctx, `
+		SELECT true
+		FROM job_attempts a
+		JOIN leases l ON l.attempt_id = a.id AND l.released_at IS NULL
+		JOIN runners r ON r.id = l.runner_id
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		WHERE a.id = $1 AND l.id = $2 AND a.fencing_epoch = $3 AND l.runner_id = $4
+		AND a.status IN ('leased', 'running') AND l.expires_at > $5 AND r.status <> 'revoked'
+		AND (a.status <> 'leased' OR (NOT j.cancel_requested AND NOT pr.cancel_requested))`,
+		grant.AttemptID, grant.LeaseID, grant.FencingEpoch, grant.RunnerID, s.now()).Scan(&live)
+	if err != nil {
+		return ErrStale
+	}
+	return nil
 }
 
 func (s *Store) abandonGrant(grant *Grant) error {

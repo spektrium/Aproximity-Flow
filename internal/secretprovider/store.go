@@ -455,7 +455,11 @@ func (s *Store) StageRotation(ctx context.Context, actor, id uuid.UUID, cfg *Pub
 			next.ClientID = current.ClientID
 		}
 	}
+	endpointChanged := !sameEndpoint(current.BaseURL, next.BaseURL) || current.CAPEM != next.CAPEM
 	if strings.TrimSpace(creds.ClientSecret) == "" {
+		if endpointChanged {
+			return Provider{}, fail(CategoryInvalidConfig, false)
+		}
 		opened, err := s.openCreds(blob)
 		if err != nil {
 			return Provider{}, err

@@ -45,6 +45,7 @@ type ExternalResolver interface {
 	CheckDelivery(ctx context.Context, attemptID uuid.UUID, name, value string) error
 	RememberMasks(attemptID uuid.UUID, values []string)
 	AttemptMasks(attemptID uuid.UUID) []string
+	DeliveryMasks(ctx context.Context, attemptID uuid.UUID) ([]string, error)
 }
 
 // Store keeps project variables and seals secrets before storing them.
@@ -471,7 +472,10 @@ func (s *Store) recheckAttempt(ctx context.Context, attemptID uuid.UUID) error {
 		FROM job_attempts a
 		JOIN leases l ON l.attempt_id = a.id AND l.released_at IS NULL
 		JOIN runners r ON r.id = l.runner_id
-		WHERE a.id = $1 AND a.status IN ('leased', 'running') AND l.expires_at > $2 AND r.status <> 'revoked'`
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		WHERE a.id = $1 AND a.status IN ('leased', 'running') AND l.expires_at > $2 AND r.status <> 'revoked'
+		AND (a.status <> 'leased' OR (NOT j.cancel_requested AND NOT pr.cancel_requested))`
 	args := []any{attemptID, s.now()}
 	if scope.LeaseID != uuid.Nil {
 		query += ` AND l.id = $3 AND a.fencing_epoch = $4 AND l.runner_id = $5`
@@ -496,7 +500,11 @@ func (s *Store) Redact(ctx context.Context, attemptID uuid.UUID, payload []byte)
 		secrets = append(secrets, masks...)
 	}
 	if s.External != nil {
-		secrets = append(secrets, s.External.AttemptMasks(attemptID)...)
+		masks, err := s.External.DeliveryMasks(ctx, attemptID)
+		if err != nil {
+			return nil, err
+		}
+		secrets = append(secrets, masks...)
 	}
 	if len(secrets) == 0 {
 		return payload, nil
@@ -627,6 +635,9 @@ func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access job
 		if _, _, _, err := s.encodeValue(plain, true, item.delivery); err != nil {
 			return Resolved{}, err
 		}
+		if err := s.recheckBinding(ctx, projectID, item); err != nil {
+			return Resolved{}, err
+		}
 		if attemptID != uuid.Nil {
 			if err := s.External.CheckDelivery(ctx, attemptID, item.name, plain); err != nil {
 				return Resolved{}, err
@@ -645,6 +656,23 @@ func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access job
 		s.External.RememberMasks(attemptID, masks)
 	}
 	return out, nil
+}
+
+func (s *Store) recheckBinding(ctx context.Context, projectID uuid.UUID, item pendingExternal) error {
+	var providerID, mappingID uuid.UUID
+	var environment, pathValue, key, delivery string
+	err := s.Pool.QueryRow(ctx, `
+		SELECT provider_id, mapping_id, external_environment, external_path, external_key, delivery
+		FROM variables
+		WHERE project_id = $1 AND name = $2 AND source_type = 'external' AND is_secret`, projectID, item.name).
+		Scan(&providerID, &mappingID, &environment, &pathValue, &key, &delivery)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if providerID != item.binding.ProviderID || mappingID != item.binding.MappingID || environment != item.binding.Environment || pathValue != item.binding.Path || key != item.binding.Key || delivery != item.delivery {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 func (s *Store) secrets(ctx context.Context, q maskQuery, projectID uuid.UUID) ([]string, error) {

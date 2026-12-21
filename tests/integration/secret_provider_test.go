@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,4 +136,112 @@ func TestExternalSecretProviderLifecycle(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT coalesce(value, '') FROM variables WHERE name = 'SSH_PRIVATE_KEY'`).Scan(&stored); err != nil || stored != "" {
 		t.Fatalf("stored value %q %v", stored, err)
 	}
+}
+
+func TestStageRotationRefusesStoredSecretOnNewOrigin(t *testing.T) {
+	dsn := disposableDatabase(t)
+	ctx := context.Background()
+	files, err := db.MigrationFS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Up(ctx, dsn, files); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.OpenPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	var leaked atomicSeen
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/universal-auth/login":
+			_ = json.NewEncoder(w).Encode(map[string]any{"accessToken": "issued-token", "expiresIn": 3600, "accessTokenMaxTTL": 3600, "tokenType": "Bearer"})
+		case "/api/v1/identities/details":
+			_ = json.NewEncoder(w).Encode(map[string]any{"identity": map[string]any{"id": "machine"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(origin.Close)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/universal-auth/login" {
+			var body struct {
+				ClientSecret string `json:"clientSecret"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.ClientSecret == "client-secret-value" {
+				leaked.hit()
+			}
+		}
+		http.Error(w, "no", http.StatusUnauthorized)
+	}))
+	t.Cleanup(other.Close)
+	key := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}
+	accounts, err := identity.NewService(pool, "local-bootstrap-token-1", time.Hour, 2*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	providers := &secretprovider.Store{Pool: pool, Accounts: accounts, Key: key, Metrics: &secretprovider.Metrics{}}
+	handler := server.NewHandler(server.Options{
+		Config: config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second},
+		Logger: log, Store: health.NewPGStore(pool),
+		Identity:  &identity.Handler{Service: accounts, Log: log},
+		Providers: &secretprovider.Handler{Store: providers, Log: log},
+	})
+	csrf, csrfCookie := csrfToken(t, handler)
+	session := bootstrapAdmin(t, handler, csrf, csrfCookie)
+	cookies := []http.Cookie{session, csrfCookie}
+	org := decodeID(t, call(t, handler, http.MethodPost, "/api/v1/organizations", map[string]string{"name": "Lab"}, cookies, csrf))
+	policy := call(t, handler, http.MethodPut, "/api/v1/admin/secret-provider-network-policy", map[string]any{
+		"allow_private": false, "allow_http": true, "allow_loopback": true, "allowed_hosts": []string{},
+	}, cookies, csrf)
+	if policy.Code != http.StatusOK {
+		t.Fatalf("policy %d %s", policy.Code, policy.Body.String())
+	}
+	created := call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/secret-providers", map[string]any{
+		"name": "Homelab Infisical", "provider_type": "infisical", "client_secret": "client-secret-value",
+		"public_config": map[string]string{"deployment": "self_hosted", "base_url": origin.URL, "auth_method": "universal_auth", "client_id": "client"},
+	}, cookies, csrf)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create %d %s", created.Code, created.Body.String())
+	}
+	var provider struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &provider); err != nil {
+		t.Fatal(err)
+	}
+	rotated := call(t, handler, http.MethodPost, "/api/v1/secret-providers/"+provider.ID+"/rotate", map[string]any{
+		"public_config": map[string]string{"deployment": "self_hosted", "base_url": other.URL, "auth_method": "universal_auth", "client_id": "client"},
+	}, cookies, csrf)
+	if rotated.Code == http.StatusOK {
+		t.Fatalf("rotation reused the stored secret for a new origin: %s", rotated.Body.String())
+	}
+	activated := call(t, handler, http.MethodPost, "/api/v1/secret-providers/"+provider.ID+"/rotate/activate", map[string]any{}, cookies, csrf)
+	if activated.Code == http.StatusOK {
+		t.Fatal("activation contacted a new origin with the stored secret")
+	}
+	if leaked.seen() {
+		t.Fatal("stored client secret was sent to the new origin")
+	}
+}
+
+type atomicSeen struct {
+	mu sync.Mutex
+	ok bool
+}
+
+func (a *atomicSeen) hit() {
+	a.mu.Lock()
+	a.ok = true
+	a.mu.Unlock()
+}
+
+func (a *atomicSeen) seen() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ok
 }

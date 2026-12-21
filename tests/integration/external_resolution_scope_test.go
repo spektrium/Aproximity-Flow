@@ -48,6 +48,9 @@ func (r *recordingResolver) CheckDelivery(context.Context, uuid.UUID, string, st
 }
 func (r *recordingResolver) RememberMasks(uuid.UUID, []string) {}
 func (r *recordingResolver) AttemptMasks(uuid.UUID) []string   { return nil }
+func (r *recordingResolver) DeliveryMasks(context.Context, uuid.UUID) ([]string, error) {
+	return nil, nil
+}
 
 func TestV3ResolvesOnlyRequestedExternalAlias(t *testing.T) {
 	ctx := t.Context()

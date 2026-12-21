@@ -59,3 +59,7 @@ func (r Resolver) RememberMasks(attemptID uuid.UUID, values []string) {
 func (r Resolver) AttemptMasks(attemptID uuid.UUID) []string {
 	return r.Store.AttemptMasks(attemptID)
 }
+
+func (r Resolver) DeliveryMasks(ctx context.Context, attemptID uuid.UUID) ([]string, error) {
+	return r.Store.DeliveryMasks(ctx, attemptID)
+}

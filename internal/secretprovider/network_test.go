@@ -33,7 +33,7 @@ func TestAuthorizeHostHonorsLoopbackPolicy(t *testing.T) {
 }
 
 func TestAddressClassDeniesMetadataAndLinkLocal(t *testing.T) {
-	for _, raw := range []string{"169.254.169.254", "169.254.170.2", "100.100.100.200", "fd00:ec2::254", "::ffff:169.254.169.254", "169.254.1.1", "0.0.0.0", "224.0.0.1", "192.0.2.1"} {
+	for _, raw := range []string{"169.254.169.254", "169.254.170.2", "100.100.100.200", "fd00:ec2::254", "::ffff:169.254.169.254", "169.254.1.1", "0.0.0.0", "224.0.0.1", "192.0.2.1", "2001:db8::1", "100::1"} {
 		if addressClass(net.ParseIP(raw)) != "metadata" && addressClass(net.ParseIP(raw)) != "special" {
 			t.Fatalf("%s class %s", raw, addressClass(net.ParseIP(raw)))
 		}

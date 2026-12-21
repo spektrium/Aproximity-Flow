@@ -151,6 +151,12 @@ func carrierGradeNAT(ip net.IP) bool {
 func specialUse(ip net.IP) bool {
 	v4 := ip.To4()
 	if v4 == nil {
+		for _, prefix := range []string{"2001:db8::/32", "100::/64"} {
+			_, network, err := net.ParseCIDR(prefix)
+			if err == nil && network.Contains(ip) {
+				return true
+			}
+		}
 		return false
 	}
 	for _, prefix := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "198.18.0.0/15", "192.0.0.0/24", "240.0.0.0/4"} {
