@@ -40,7 +40,8 @@ const projectError = ref('')
 const error = ref('')
 const options = ['running', 'failed', 'manual'] as const
 const project = computed(() => allProjects.value.find(project => project.id === route.query.project))
-const projects = computed(() => allProjects.value.filter(item => item.organization_id === (project.value?.organization_id ?? workspace.selected)))
+const organizationID = computed(() => project.value?.organization_id ?? workspace.selected)
+const projects = computed(() => allProjects.value.filter(item => item.organization_id === organizationID.value))
 const canRun = computed(() => project.value?.permissions?.includes('pipeline.run') ?? writable.value)
 const writable = computed(() => allows(project.value, 'pipeline.write'))
 const showConfigurations = computed(() => route.hash === '#configurations')
@@ -58,7 +59,7 @@ watch(() => project.value?.id, () => {
   discoveryFailures.value = []
   definitions.value = []
 })
-watch([ready, () => workspace.selected, () => route.fullPath], () => {
+watch([ready, organizationID, () => route.fullPath], () => {
   clearTimeout(timer)
   revision++
   runs.value = []
@@ -98,7 +99,7 @@ async function refresh() {
       error.value = errorText('forbidden')
       return
     }
-    const org = project.value?.organization_id ?? workspace.selected
+    const org = organizationID.value
     const [result, documents] = await Promise.allSettled([
       showRuns.value ? getJSON<{ items: typeof runs.value; has_more: boolean }>(`/api/v1/organizations/${org}/pipelines?${params}`) : null,
       id ? listDefinitions(id) : null,
@@ -197,7 +198,7 @@ async function started(id: string) {
           class="row-actions"
         >
           <AppButton
-            :disabled="loading || pending"
+            :disabled="!ready || !workspace.ready || loading || pending"
             @click="startRun"
           >
             <AppIcon name="play" />{{ t('engine.run') }}

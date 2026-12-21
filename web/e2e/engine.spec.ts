@@ -96,8 +96,20 @@ jobs:
     steps: [{run: echo verified}]
 `
   expect((await page.request.post(`/api/v1/projects/${project.id}/pipeline`, { headers, data: { source } })).status()).toBe(201)
-  await page.goto(`/pipelines?project=${project.id}`)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v1/organizations', async route => {
+    await gate
+    await route.continue()
+  }, { times: 1 })
   const open = page.getByRole('button', { name: 'Run', exact: true })
+  try {
+    await page.goto(`/pipelines?project=${project.id}`)
+    await expect(page.locator(".pipeline-list-page")).toHaveAttribute("aria-busy", "false")
+    await expect(open).toBeDisabled()
+  } finally {
+    release()
+  }
   await open.click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'Resolve' }).click()
