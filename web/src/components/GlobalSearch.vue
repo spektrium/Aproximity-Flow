@@ -57,6 +57,13 @@ watch(open, async (show, wasOpen) => {
     if (current === revision) loading.value = false
   }
 })
+watch(() => workspace.selected, () => { open.value = false; projects.value = [] })
+function move(event: KeyboardEvent, index: number) {
+  const links = document.querySelectorAll<HTMLElement>('.global-search-results a')
+  const next = index + (event.key === 'ArrowDown' ? 1 : -1)
+  if (next < 0) document.querySelector<HTMLInputElement>('.global-search-input input')?.focus()
+  else links[next % links.length]?.focus()
+}
 watch(() => route.fullPath, () => { open.value = false })
 
 function shortcut(event: KeyboardEvent) {
@@ -132,11 +139,13 @@ onUnmounted(() => { revision++; window.removeEventListener('keydown', shortcut) 
     </p>
     <ul class="global-search-results">
       <li
-        v-for="item in results"
+        v-for="(item,index) in results"
         :key="item.to"
       >
         <RouterLink
           :to="item.to"
+          @keydown.up.prevent="move($event,index)"
+          @keydown.down.prevent="move($event,index)" 
           @click="open = false"
         >
           <AppIcon :name="item.icon" /><span>{{ item.label }}</span><AppIcon

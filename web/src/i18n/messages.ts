@@ -1,5 +1,18 @@
 export const messages = {
   en: {
+    ux: {
+      reset: "Reset",
+      none: "No matches",
+      scope: "Organization",
+      period: "Runs by day · UTC",
+      rate: "Succeeded / (succeeded + failed)",
+      projectSearch: "Name or slug",
+      selection: "Selected: {n}. Changing filters or page clears selection.",
+      confirmImport: "Import {n} into {target}? This will not start a pipeline.",
+      choose: "Select an organization",
+      all: "All",
+      discovery: "From integration",
+    },
     access: {
       runnerOnline: 'A standard runner is online in this organization. Job tags and policies still apply.',
       runnerOffline: 'No standard runner is online in this organization.',
@@ -891,6 +904,19 @@ export const messages = {
     },
   },
   ru: {
+    ux: {
+      reset: "Сбросить",
+      none: "Нет совпадений",
+      scope: "Организация",
+      period: "Запуски по дням · UTC",
+      rate: "Успешные / (успешные + неуспешные)",
+      projectSearch: "Название или идентификатор",
+      selection: "Выбрано: {n}. При смене фильтров или страницы выбор сбрасывается.",
+      confirmImport: "Импортировать {n} в «{target}»? Пайплайн не запустится.",
+      choose: "Выберите организацию",
+      all: "Все",
+      discovery: "Из интеграции",
+    },
     access: {
       "admin": "Администрирование",
       "return": "В рабочую область",

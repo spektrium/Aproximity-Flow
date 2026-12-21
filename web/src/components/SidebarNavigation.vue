@@ -111,7 +111,7 @@ const groups = computed(() => {
     items('infrastructure', [
       path('runners', t('nav.runners'), 'runners', '/admin/runners', route.path.startsWith('/admin/runners')),
       path('distribution', t('distribution.title'), 'box', '/admin/distribution'),
-      path('infrastructure', t('deployments.network'), 'settings', '/admin/infrastructure'),
+      path('infrastructure', t('access.infrastructure'), 'settings', '/admin/infrastructure'),
     ], t('access.infrastructure')),
   ]
   if (route.name === 'organization' || route.name === 'access') {
@@ -143,6 +143,7 @@ const groups = computed(() => {
     const base = '/pipelines?project=' + encodeURIComponent(id)
     const settings = '/projects/' + encodeURIComponent(id)
     const cicd = [
+      path('modules',t('polish.modules.title'),'layers','/modules?project=' + encodeURIComponent(id),route.name === 'modules'),
       path('overview', t('shell.items.overview'), 'dashboard', settings, route.name === 'project'),
       path('runs', t('polish.projectSections.runs'), 'list', base + '#runs', pipeline && route.hash !== '#configurations'),
       path('configurations', t('polish.projectSections.configurations'), 'layers', base + '#configurations', pipeline && route.hash === '#configurations'),
