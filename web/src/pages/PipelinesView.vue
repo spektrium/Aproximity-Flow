@@ -40,7 +40,8 @@ const projectError = ref('')
 const error = ref('')
 const options = ['running', 'failed', 'manual'] as const
 const project = computed(() => allProjects.value.find(project => project.id === route.query.project))
-const projects = computed(() => allProjects.value.filter(item => item.organization_id === (project.value?.organization_id ?? workspace.selected)))
+const organizationID = computed(() => project.value?.organization_id ?? workspace.selected)
+const projects = computed(() => allProjects.value.filter(item => item.organization_id === organizationID.value))
 const canRun = computed(() => project.value?.permissions?.includes('pipeline.run') ?? writable.value)
 const writable = computed(() => allows(project.value, 'pipeline.write'))
 const showConfigurations = computed(() => route.hash === '#configurations')
@@ -58,11 +59,12 @@ watch(() => project.value?.id, () => {
   discoveryFailures.value = []
   definitions.value = []
 })
-watch([ready, () => workspace.selected, () => route.fullPath], () => {
+watch([ready, organizationID, () => route.fullPath], () => {
   clearTimeout(timer)
   revision++
   runs.value = []
   more.value = false
+  error.value = definitionError.value = ''
   if (!ready.value || (!project.value && !workspace.selected)) return
   loading.value = true
   timer = setTimeout(refresh, search.value || route.query.ref ? 180 : 0)
@@ -97,7 +99,7 @@ async function refresh() {
       error.value = errorText('forbidden')
       return
     }
-    const org = project.value?.organization_id ?? workspace.selected
+    const org = organizationID.value
     const [result, documents] = await Promise.allSettled([
       showRuns.value ? getJSON<{ items: typeof runs.value; has_more: boolean }>(`/api/v1/organizations/${org}/pipelines?${params}`) : null,
       id ? listDefinitions(id) : null,
@@ -108,7 +110,10 @@ async function refresh() {
       more.value = result.value.body.has_more
     } else if (showRuns.value) error.value = errorText(result.status === 'fulfilled' ? apiCode(result.value?.body) || 'unknown' : 'network')
     if (documents.status === 'fulfilled' && documents.value?.status === 200) definitions.value = documents.value.body.items
-    else if (id) definitionError.value = errorText(documents.status === 'fulfilled' ? apiCode(documents.value?.body) || 'unknown' : 'network')
+    else if (id) {
+      definitions.value = []
+      definitionError.value = errorText(documents.status === 'fulfilled' ? apiCode(documents.value?.body) || 'unknown' : 'network')
+    }
   } finally {
     if (current === revision) loading.value = false
   }
@@ -128,7 +133,7 @@ function startRun() {
 }
 
 async function discover() {
-  if (pending.value || !project.value || !discoverName.value.trim()) return
+  if (pending.value || loading.value || !writable.value || !project.value || !discoverName.value.trim()) return
   const id = project.value.id
   pending.value = true
   definitionError.value = ''
@@ -150,7 +155,7 @@ async function discover() {
 }
 
 async function toggleDefinition(item: PipelineDefinition) {
-  if (pending.value || !project.value) return
+  if (pending.value || loading.value || !writable.value || !project.value || item.missing) return
   const id = project.value.id
   pending.value = true
   definitionError.value = ''
@@ -193,7 +198,7 @@ async function started(id: string) {
           class="row-actions"
         >
           <AppButton
-            :disabled="loading || pending"
+            :disabled="!ready || !workspace.ready || loading || pending"
             @click="startRun"
           >
             <AppIcon name="play" />{{ t('engine.run') }}
@@ -327,11 +332,13 @@ async function started(id: string) {
                 type="submit"
                 variant="secondary"
                 :pending="pending"
+                :disabled="loading || !discoverName.trim()"
               >
                 {{ t('engine.launch.discover') }}
               </AppButton>
             </form>
           </header>
+          <SkeletonBlock v-if="loading" />
           <p
             v-if="definitionError"
             class="alert"

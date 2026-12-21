@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import AppIcon from '../components/AppIcon.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
-import StatusIcon from '../components/StatusIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { getJSON } from '../api/client'
 import { type PipelineRun } from '../api/engine'
 import { canManage, listProjects, type Project } from '../api/identity'
@@ -17,11 +17,13 @@ const workspace = useWorkspaceStore()
 const { organization, selected } = storeToRefs(workspace)
 const days = ref(7)
 const loading = ref(false)
+const retry = ref(0)
+const projectsFailed = ref(false)
 const failed = ref(false)
 const projects = ref<Project[]>([])
 type DailyRuns = { date: string; succeeded: number; failed: number; other: number; seconds: number; finished: number }
 const totals = ref<DailyRuns[]>([])
-const runs = ref<PipelineRun[]>([])
+const runs = ref<(PipelineRun & {project_name?:string})[]>([])
 const day = 86_400_000
 const periodEnd = ref(new Date())
 const projectByID = computed(() => new Map(projects.value.map(project => [project.id, project])))
@@ -51,12 +53,13 @@ const activity = computed(() => {
 const activityMax = computed(() => Math.max(1, ...activity.value.map(item => item.succeeded + item.failed + item.other)))
 
 let generation = 0
-watch([selected, days], async ([id]) => {
+watch([selected, days, retry], async ([id]) => {
   const current = ++generation
   projects.value = []
   runs.value = []
   totals.value = []
   failed.value = false
+  projectsFailed.value = false
   if (!id) {
     loading.value = false
     return
@@ -66,13 +69,17 @@ watch([selected, days], async ([id]) => {
   const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
   periodEnd.value = date
   try {
-    const listed = await listProjects()
+    const [listed, history] = await Promise.allSettled([
+      listProjects(),
+      getJSON<{ items: PipelineRun[]; activity?: DailyRuns[] }>(`/api/v1/organizations/${id}/pipelines?days=${days.value}`),
+    ])
     if (current !== generation) return
-    if (listed.status !== 200) throw new Error('projects')
-    projects.value = listed.body.items.filter(project => project.organization_id === id)
-    const result = await getJSON<{ items: PipelineRun[]; activity?: DailyRuns[] }>(`/api/v1/organizations/${id}/pipelines?days=${days.value}`)
-    if (current !== generation) return
-    if (result.status !== 200) throw new Error('runs')
+    if (listed.status === 'fulfilled' && listed.value.status === 200 && Array.isArray(listed.value.body.items)) {
+      projects.value = listed.value.body.items.filter(project => project.organization_id === id)
+    } else projectsFailed.value = true
+    if (history.status === 'rejected' || history.value.status !== 200) throw new Error('runs')
+    const result = history.value
+    if (!Array.isArray(result.body.items) || (result.body.items.length && !result.body.activity?.length)) throw new Error('activity')
     runs.value = result.body.items
     totals.value = result.body.activity ?? []
   } catch {
@@ -89,6 +96,10 @@ function number(value: number) {
 function dayLabel(date: Date, short = false) {
   return new Intl.DateTimeFormat(locale.value, { timeZone: 'UTC', ...(short ? { weekday: 'short' } : { month: 'short', day: 'numeric' }) }).format(date)
 }
+function barLabel(item: typeof activity.value[number]) {
+  return [dayLabel(item.date), ...(['succeeded','failed','other'] as const).map(state =>
+    t(state === 'other' ? 'dashboard.other' : 'engine.state.' + state) + ' ' + item[state])].join(' · ')
+}
 </script>
 
 <template>
@@ -96,35 +107,30 @@ function dayLabel(date: Date, short = false) {
     class="dashboard"
     :aria-busy="loading || !workspace.ready"
   >
-    <header class="page-head">
-      <div>
-        <h1>{{ t('dashboard.title') }}</h1>
-        <p class="summary">
-          {{ t('dashboard.summary') }}
-        </p>
-      </div>
-      <div class="dashboard-actions">
-        <label class="period-control">
-          <AppIcon name="calendar" />
-          <select
-            v-model.number="days"
-            class="app-control"
-            :aria-label="t('dashboard.range')"
-          >
-            <option :value="7">{{ t('dashboard.period', { days: 7 }) }}</option>
-            <option :value="30">{{ t('dashboard.period', { days: 30 }) }}</option>
-          </select>
-        </label>
-        <RouterLink
-          v-if="canManage(organization?.role ?? '')"
-          class="btn"
-          data-variant="primary"
-          :to="{ name: 'organization', params: { id: organization?.id }, hash: '#project-name' }"
+    <PageHeader
+      :title="t('dashboard.title')"
+      :summary="organization?.name || t('dashboard.summary')"
+    >
+      <label class="period-control">
+        <AppIcon name="calendar" />
+        <select
+          v-model.number="days"
+          class="app-control"
+          :aria-label="t('dashboard.range')"
         >
-          <AppIcon name="plus" />{{ t('dashboard.newProject') }}
-        </RouterLink>
-      </div>
-    </header>
+          <option :value="7">{{ t('dashboard.period', { days: 7 }) }}</option>
+          <option :value="30">{{ t('dashboard.period', { days: 30 }) }}</option>
+        </select>
+      </label>
+      <RouterLink
+        v-if="canManage(organization?.role ?? '')"
+        class="btn"
+        data-variant="primary"
+        :to="{ name: 'organization', params: { id: organization?.id }, hash: '#project-name' }"
+      >
+        <AppIcon name="plus" />{{ t('dashboard.newProject') }}
+      </RouterLink>
+    </PageHeader>
     <div
       v-if="workspace.failed"
       class="alert"
@@ -154,11 +160,18 @@ function dayLabel(date: Date, short = false) {
     </div>
     <template v-else>
       <div
-        v-if="failed"
+        v-if="failed || projectsFailed"
         class="alert"
         role="alert"
       >
         {{ t('dashboard.workspaceError') }}
+        <button
+          type="button"
+          class="btn"
+          @click="retry++"
+        >
+          {{ t('status.refresh') }}
+        </button>
       </div>
       <div class="dashboard-kpis">
         <article
@@ -176,10 +189,55 @@ function dayLabel(date: Date, short = false) {
           <div>
             <h2>{{ metric.label }}</h2>
             <strong>{{ metric.value }}</strong>
+            <small
+              v-if="metric.icon === 'check'"
+              class="caption"
+            >{{ t('ux.rate') }}</small>
           </div>
         </article>
       </div>
       <div class="dashboard-grid">
+        <section class="dashboard-panel dashboard-chart">
+          <header><h2>{{ t('dashboard.activity') }}</h2><span class="caption">{{ t('ux.period') }} · {{ dayLabel(activity[0]!.date) }} – {{ dayLabel(periodEnd) }}</span></header>
+          <p
+            v-if="failed || !totals.length"
+            class="dashboard-empty"
+          >
+            {{ t(failed ? 'dashboard.unavailable' : 'dashboard.noActivity') }}
+          </p>
+          <template v-else>
+            <div class="chart-legend">
+              <span
+                v-for="state in ['succeeded', 'failed', 'other']"
+                :key="state"
+                :data-state="state"
+              >{{ t(state === 'other' ? 'dashboard.other' : `engine.state.${state}`) }}</span>
+            </div>
+            <ul class="activity-bars">
+              <li
+                v-for="item in activity"
+                :key="item.date.toISOString()"
+              >
+                <strong>{{ item.succeeded + item.failed + item.other }}</strong>
+                <div
+                  class="bar-stack"
+                  tabindex="0"
+                  role="img"
+                  :aria-label="barLabel(item)"
+                  :title="barLabel(item)"
+                >
+                  <span
+                    v-for="state in (['succeeded', 'failed', 'other'] as const)"
+                    :key="state"
+                    :data-state="state"
+                    :style="{ height: `${item[state] / activityMax * 100}%` }"
+                  />
+                </div>
+                <span>{{ days === 7 ? dayLabel(item.date, true) : item.date.getUTCDate() }}</span>
+              </li>
+            </ul>
+          </template>
+        </section>
         <section class="dashboard-panel">
           <header>
             <h2>{{ t('dashboard.recent') }}</h2><RouterLink to="/pipelines">{{ t('dashboard.viewAll') }} <AppIcon
@@ -228,8 +286,8 @@ function dayLabel(date: Date, short = false) {
                   v-for="run in recent"
                   :key="run.id"
                 >
-                  <td><RouterLink :to="{ name: 'pipeline', params: { id: run.id } }">#{{ run.number }}</RouterLink></td>
-                  <td>{{ projectByID.get(run.project_id)?.name }}</td>
+                  <td><RouterLink :to="{ name: 'pipeline', params: { id: run.id } }">#{{ run.number }} {{ run.name }}</RouterLink><small v-if="run.ref || run.sha">{{ run.ref }} {{ run.sha?.slice(0,8) }}</small></td>
+                  <td>{{ projectByID.get(run.project_id)?.name || run.project_name || '—' }}</td>
                   <td><StatusBadge :status="run.status" /></td>
                   <td>{{ formatDuration(elapsedSeconds(run.created_at, run.finished_at), locale) }}</td>
                   <td>{{ formatStamp(run.finished_at, locale) }}</td>
@@ -240,7 +298,7 @@ function dayLabel(date: Date, short = false) {
         </section>
         <section class="dashboard-panel">
           <header>
-            <h2>{{ t('nav.projects') }} ({{ projects.length }})</h2><RouterLink to="/projects">{{ t('dashboard.viewAll') }} <AppIcon
+            <h2>{{ t('nav.projects') }} ({{ projectsFailed ? '—' : projects.length }})</h2><RouterLink to="/projects">{{ t('dashboard.viewAll') }} <AppIcon
               name="arrow"
               :size="13"
             /></RouterLink>
@@ -249,7 +307,7 @@ function dayLabel(date: Date, short = false) {
             v-if="!projects.length"
             class="dashboard-empty"
           >
-            {{ t('identity.noProjects') }}
+            {{ t(projectsFailed ? 'dashboard.unavailable' : 'identity.noProjects') }}
           </p>
           <ul
             v-else
@@ -262,55 +320,13 @@ function dayLabel(date: Date, short = false) {
               <RouterLink :to="{ name: 'project', params: { id: project.id } }">
                 <span class="metric-icon"><AppIcon name="folder" /></span>
                 <span><strong>{{ project.name }}</strong><small>{{ project.organization_name }}</small></span>
-                <StatusIcon
-                  v-if="recent.find(run => run.project_id === project.id)"
-                  :status="recent.find(run => run.project_id === project.id)?.status ?? ''"
-                />
                 <AppIcon
-                  v-else
                   name="chevron"
                   :size="14"
                 />
               </RouterLink>
             </li>
           </ul>
-        </section>
-        <section class="dashboard-panel">
-          <header><h2>{{ t('dashboard.activity') }}</h2></header>
-          <p
-            v-if="failed || !runs.length"
-            class="dashboard-empty"
-          >
-            {{ t(failed ? 'dashboard.unavailable' : 'dashboard.noActivity') }}
-          </p>
-          <template v-else>
-            <div class="chart-legend">
-              <span
-                v-for="state in ['succeeded', 'failed', 'other']"
-                :key="state"
-                :data-state="state"
-              >{{ t(state === 'other' ? 'dashboard.other' : `engine.state.${state}`) }}</span>
-            </div>
-            <ul class="activity-bars">
-              <li
-                v-for="item in activity"
-                :key="item.date.toISOString()"
-              >
-                <div
-                  class="bar-stack"
-                  :title="`${dayLabel(item.date)} · ${item.succeeded} / ${item.failed} / ${item.other}`"
-                >
-                  <span
-                    v-for="state in (['succeeded', 'failed', 'other'] as const)"
-                    :key="state"
-                    :data-state="state"
-                    :style="{ height: `${item[state] / activityMax * 100}%` }"
-                  />
-                </div>
-                <span v-if="days === 7">{{ dayLabel(item.date, true) }}</span>
-              </li>
-            </ul>
-          </template>
         </section>
       </div>
     </template>

@@ -66,6 +66,7 @@ const searchPages = computed(() => [
   { to: '/', label: t('dashboard.title'), icon: 'dashboard' },
   { to: '/projects', label: t('nav.projects'), icon: 'folder' },
   { to: '/pipelines', label: t('nav.pipelines'), icon: 'pipeline' },
+  { to: '/modules', label: t('polish.modules.title'), icon: 'layers' },
   { to: '/configuration', label: t('nav.configuration'), icon: 'code' },
   ...links.value,
 ])

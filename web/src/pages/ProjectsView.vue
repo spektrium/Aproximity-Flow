@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../components/AppIcon.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import AuthGate from '../components/AuthGate.vue'
-import DataTable from '../components/DataTable.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { apiCode, canManage, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 
@@ -14,7 +14,15 @@ const { t } = useI18n()
 const { errorText } = useIdentityText()
 const items = ref<Project[]>([])
 const workspace = useWorkspaceStore()
-const visible = computed(() => items.value.filter(item => item.organization_id === workspace.selected))
+const scoped = computed(() => items.value.filter(item => item.organization_id === workspace.selected))
+const search = ref('')
+const role = ref('')
+const roles = computed(() => [...new Set(scoped.value.map(p => p.role))])
+const visible = computed(() => scoped.value.filter(p =>
+  (!role.value || p.role === role.value) &&
+  (p.name + ' ' + p.slug).toLowerCase().includes(search.value.trim().toLowerCase())))
+function clear() { search.value = ''; role.value = '' }
+watch(() => workspace.selected, clear)
 const loading = ref(true)
 const error = ref('')
 
@@ -23,6 +31,7 @@ onMounted(() => {
 })
 
 async function refresh() {
+  loading.value = true
   error.value = ''
   try {
     const result = await listProjects()
@@ -42,13 +51,16 @@ async function refresh() {
 <template>
   <AuthGate>
     <section>
-      <header class="page-head">
-        <div>
-          <h1>{{ t('identity.projectsTitle') }}</h1>
-          <p class="summary">
-            {{ t('identity.projectsSummary') }}
-          </p>
-        </div>
+      <PageHeader
+        :title="t('identity.projectsTitle')"
+        :summary="workspace.organization?.name"
+      >
+        <RouterLink
+          v-if="canManage(workspace.organization?.role ?? '')"
+          class="btn"
+          data-variant="secondary"
+          :to="{ name: 'project-import', query: { organization: workspace.selected } }"
+        >{{ t('git.importTitle') }}</RouterLink>
         <RouterLink
           v-if="canManage(workspace.organization?.role ?? '')"
           class="btn"
@@ -57,39 +69,95 @@ async function refresh() {
         >
           <AppIcon name="plus" />{{ t('dashboard.newProject') }}
         </RouterLink>
-      </header>
+      </PageHeader>
+      <div
+        v-if="scoped.length"
+        class="ux-tools"
+      >
+        <input
+          v-model="search"
+          class="app-control"
+          type="search"
+          :placeholder="t('ux.projectSearch')"
+          :aria-label="t('ux.projectSearch')"
+        >
+        <select
+          v-model="role"
+          class="app-control"
+          :aria-label="t('identity.role')"
+        >
+          <option value="">
+            {{ t('identity.role') }} · {{ t('ux.all') }}
+          </option>
+          <option
+            v-for="item in roles"
+            :key="item"
+            :value="item"
+          >
+            {{ t('identity.roles.' + item) }}
+          </option>
+        </select>
+        <span role="status">{{ visible.length }} / {{ scoped.length }}</span>
+        <button
+          v-if="search || role"
+          class="btn"
+          type="button"
+          @click="clear"
+        >
+          {{ t('ux.reset') }}
+        </button>
+      </div>
       <p
         v-if="error"
         class="alert"
         role="alert"
       >
-        {{ error }}
+        {{ error }} <button
+          class="btn"
+          type="button"
+          @click="refresh"
+        >
+          {{ t('status.refresh') }}
+        </button>
       </p>
       <SkeletonBlock v-if="loading || !workspace.ready" />
       <p
         v-else-if="visible.length === 0 && !error"
         class="summary"
       >
-        {{ t('identity.noProjects') }}
+        {{ t(scoped.length ? 'ux.none' : 'identity.noProjects') }}
       </p>
-      <DataTable
+      <ul
         v-else-if="visible.length"
-        link-key="name"
-        :columns="[
-          { key: 'name', label: t('identity.projectName') },
-          { key: 'organization', label: t('identity.organization') },
-          { key: 'role', label: t('identity.role') },
-        ]"
-        :rows="visible.map((item) => ({
-          id: item.id,
-          href: `/projects/${item.id}`,
-          cells: {
-            name: item.name,
-            organization: item.organization_name,
-            role: t(`identity.roles.${item.role}`),
-          },
-        }))"
-      />
+        class="panel projects-list"
+      >
+        <li
+          v-for="item in visible"
+          :key="item.id"
+        >
+          <RouterLink :to="{name:'project', params:{id:item.id}}">
+            <AppIcon name="folder" />
+            <span><strong>{{ item.name }}</strong><small>{{ item.organization_name }} / {{ item.slug }}</small></span>
+          </RouterLink>
+          <span>{{ t('identity.roles.' + item.role) }}</span>
+          <RouterLink
+            :to="{name:'project-settings', params:{id:item.id}}"
+            :aria-label="item.name + ' · ' + t('identity.settings')"
+          >{{ t('identity.settings') }}</RouterLink>
+        </li>
+      </ul>
     </section>
   </AuthGate>
 </template>
+
+<style scoped>
+.projects-list { list-style: none; margin-top: 12px; padding: 0 16px; }
+.projects-list li { display: grid; grid-template-columns: minmax(0,1fr) minmax(6em,15%) auto; align-items: center; gap: 12px; padding: 12px 0; overflow-wrap: anywhere; }
+.projects-list li + li { border-top: 1px solid var(--af-border); }
+.projects-list a { display: flex; align-items: center; gap: 12px; color: var(--af-primary); }
+.projects-list small { display:block; color:var(--af-muted); }
+@media (max-width: 600px) {
+  .projects-list li { grid-template-columns: 1fr auto; }
+  .projects-list a:first-child { grid-column: 1/-1; }
+}
+</style>

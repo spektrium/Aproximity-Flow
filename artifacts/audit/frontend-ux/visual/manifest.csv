@@ -1,0 +1,366 @@
+filename,route,path,phase,code,actor,locale,theme,width,height,overflow_px,state,heading,review
+after-admin-dark-1440.jpg,admin,/admin,after,6502208,admin,ru,dark,1440,900,0,default,Состояние системы,captured
+after-admin-light-1440.jpg,admin,/admin,after,6502208,admin,en,light,1440,900,0,default,System status,overview
+after-admin-light-2560.jpg,admin,/admin,after,6502208,admin,en,light,2560,1440,0,default,System status,captured
+after-admin-light-390.jpg,admin,/admin,after,6502208,admin,en,light,390,844,0,default,System status,captured
+after-admin-light-768.jpg,admin,/admin,after,6502208,admin,en,light,768,1024,0,default,System status,captured
+after-artifacts-dark-1440.jpg,artifacts,/artifacts,after,6502208,admin,ru,dark,1440,900,0,default,Артефакты,captured
+after-artifacts-light-1440.jpg,artifacts,/artifacts,after,6502208,admin,en,light,1440,900,0,default,Artifacts,overview
+after-artifacts-light-2560.jpg,artifacts,/artifacts,after,6502208,admin,en,light,2560,1440,0,default,Artifacts,captured
+after-artifacts-light-390.jpg,artifacts,/artifacts,after,6502208,admin,en,light,390,844,0,default,Artifacts,captured
+after-artifacts-light-768.jpg,artifacts,/artifacts,after,6502208,admin,en,light,768,1024,0,default,Artifacts,captured
+after-audit-dark-1440.jpg,audit,/admin/audit,after,6502208,admin,ru,dark,1440,900,0,default,Журнал аудита,captured
+after-audit-light-1440.jpg,audit,/admin/audit,after,6502208,admin,en,light,1440,900,0,default,Audit log,overview
+after-audit-light-2560.jpg,audit,/admin/audit,after,6502208,admin,en,light,2560,1440,0,default,Audit log,captured
+after-audit-light-390.jpg,audit,/admin/audit,after,6502208,admin,en,light,390,844,0,default,Audit log,captured
+after-audit-light-768.jpg,audit,/admin/audit,after,6502208,admin,en,light,768,1024,0,default,Audit log,captured
+after-definitions-dark-1440.jpg,pipelines,/pipelines,after,6502208,admin,ru,dark,1440,900,0,Git documents,Конфигурации,captured
+after-definitions-light-1440.jpg,pipelines,/pipelines,after,6502208,admin,en,light,1440,900,0,Git documents,Configurations,overview
+after-definitions-light-2560.jpg,pipelines,/pipelines,after,6502208,admin,en,light,2560,1440,0,Git documents,Configurations,captured
+after-definitions-light-390.jpg,pipelines,/pipelines,after,6502208,admin,en,light,390,844,0,Git documents,Configurations,captured
+after-definitions-light-768.jpg,pipelines,/pipelines,after,6502208,admin,en,light,768,1024,0,Git documents,Configurations,captured
+after-definitions-system-1024.jpg,pipelines,/pipelines,after,6502208,admin,ru,system,1024,768,0,Git documents,Конфигурации,captured
+after-definitions-system-1280.jpg,pipelines,/pipelines,after,6502208,admin,ru,system,1280,800,0,Git documents,Конфигурации,captured
+after-definitions-system-1920.jpg,pipelines,/pipelines,after,6502208,admin,ru,system,1920,1080,0,Git documents,Конфигурации,captured
+after-definitions-system-360.jpg,pipelines,/pipelines,after,6502208,admin,ru,system,360,800,0,Git documents,Конфигурации,captured
+after-delivery-dark-1440.jpg,deliveries,/integrations/:id/deliveries,after,6502208,admin,ru,dark,1440,900,0,missing integration,Доставки вебхуков,captured
+after-delivery-light-1440.jpg,deliveries,/integrations/:id/deliveries,after,6502208,admin,en,light,1440,900,0,missing integration,Webhook deliveries,overview
+after-delivery-light-2560.jpg,deliveries,/integrations/:id/deliveries,after,6502208,admin,en,light,2560,1440,0,missing integration,Webhook deliveries,captured
+after-delivery-light-390.jpg,deliveries,/integrations/:id/deliveries,after,6502208,admin,en,light,390,844,0,missing integration,Webhook deliveries,captured
+after-delivery-light-768.jpg,deliveries,/integrations/:id/deliveries,after,6502208,admin,en,light,768,1024,0,missing integration,Webhook deliveries,captured
+after-direct-system-1024.jpg,project-settings,/projects/:id/settings,after,6502208,admin,ru,system,1024,768,0,direct grants,flow,captured
+after-direct-system-1280.jpg,project-settings,/projects/:id/settings,after,6502208,admin,ru,system,1280,800,0,direct grants,flow,captured
+after-direct-system-1920.jpg,project-settings,/projects/:id/settings,after,6502208,admin,ru,system,1920,1080,0,direct grants,flow,captured
+after-direct-system-360.jpg,project-settings,/projects/:id/settings,after,6502208,admin,ru,system,360,800,0,direct grants,flow,inspected
+after-distribution-dark-1440.jpg,distribution,/admin/distribution,after,6502208,admin,ru,dark,1440,900,0,default,Дистрибуция раннеров,captured
+after-distribution-light-1440.jpg,distribution,/admin/distribution,after,6502208,admin,en,light,1440,900,0,default,Runner distribution,overview
+after-distribution-light-2560.jpg,distribution,/admin/distribution,after,6502208,admin,en,light,2560,1440,0,default,Runner distribution,captured
+after-distribution-light-390.jpg,distribution,/admin/distribution,after,6502208,admin,en,light,390,844,0,default,Runner distribution,captured
+after-distribution-light-768.jpg,distribution,/admin/distribution,after,6502208,admin,en,light,768,1024,0,default,Runner distribution,captured
+after-editor-dark-1440.jpg,configuration,/configuration,after,6502208,admin,ru,dark,1440,900,0,stored v1,Конфигурация,captured
+after-editor-light-1440.jpg,configuration,/configuration,after,6502208,admin,en,light,1440,900,0,stored v1,Configuration,overview
+after-editor-light-2560.jpg,configuration,/configuration,after,6502208,admin,en,light,2560,1440,0,stored v1,Configuration,captured
+after-editor-light-390.jpg,configuration,/configuration,after,6502208,admin,en,light,390,844,0,stored v1,Configuration,inspected
+after-editor-light-768.jpg,configuration,/configuration,after,6502208,admin,en,light,768,1024,0,stored v1,Configuration,captured
+after-editor-system-1024.jpg,configuration,/configuration,after,6502208,admin,ru,system,1024,768,0,stored v1,Конфигурация,captured
+after-editor-system-1280.jpg,configuration,/configuration,after,6502208,admin,ru,system,1280,800,0,stored v1,Конфигурация,captured
+after-editor-system-1920.jpg,configuration,/configuration,after,6502208,admin,ru,system,1920,1080,0,stored v1,Конфигурация,captured
+after-editor-system-360.jpg,configuration,/configuration,after,6502208,admin,ru,system,360,800,0,stored v1,Конфигурация,captured
+after-effective-dark-1440.jpg,project-access,/projects/:id/access,after,6502208,admin,ru,dark,1440,900,0,owner,Действующие права,captured
+after-effective-light-1440.jpg,project-access,/projects/:id/access,after,6502208,admin,en,light,1440,900,0,owner,Effective access,overview
+after-effective-light-2560.jpg,project-access,/projects/:id/access,after,6502208,admin,en,light,2560,1440,0,owner,Effective access,captured
+after-effective-light-390.jpg,project-access,/projects/:id/access,after,6502208,admin,en,light,390,844,0,owner,Effective access,inspected
+after-effective-light-768.jpg,project-access,/projects/:id/access,after,6502208,admin,en,light,768,1024,0,owner,Effective access,captured
+after-effective-system-1024.jpg,project-access,/projects/:id/access,after,6502208,admin,ru,system,1024,768,0,owner,Действующие права,captured
+after-effective-system-1280.jpg,project-access,/projects/:id/access,after,6502208,admin,ru,system,1280,800,0,owner,Действующие права,captured
+after-effective-system-1920.jpg,project-access,/projects/:id/access,after,6502208,admin,ru,system,1920,1080,0,owner,Действующие права,captured
+after-effective-system-360.jpg,project-access,/projects/:id/access,after,6502208,admin,ru,system,360,800,0,owner,Действующие права,captured
+after-environments-dark-1440.jpg,environments,/environments,after,6502208,admin,ru,dark,1440,900,0,default,Окружения,captured
+after-environments-light-1440.jpg,environments,/environments,after,6502208,admin,en,light,1440,900,0,default,Environments,overview
+after-environments-light-2560.jpg,environments,/environments,after,6502208,admin,en,light,2560,1440,0,default,Environments,captured
+after-environments-light-390.jpg,environments,/environments,after,6502208,admin,en,light,390,844,0,default,Environments,captured
+after-environments-light-768.jpg,environments,/environments,after,6502208,admin,en,light,768,1024,0,default,Environments,captured
+after-files-dark-1440.jpg,project-storage,/project-storage,after,6502208,admin,ru,dark,1440,900,0,default,Хранилище проекта,captured
+after-files-light-1440.jpg,project-storage,/project-storage,after,6502208,admin,en,light,1440,900,0,default,Project storage,overview
+after-files-light-2560.jpg,project-storage,/project-storage,after,6502208,admin,en,light,2560,1440,0,default,Project storage,captured
+after-files-light-390.jpg,project-storage,/project-storage,after,6502208,admin,en,light,390,844,0,default,Project storage,captured
+after-files-light-768.jpg,project-storage,/project-storage,after,6502208,admin,en,light,768,1024,0,default,Project storage,captured
+after-groups-dark-1440.jpg,access,/organizations/:id/access/:group?,after,6502208,admin,ru,dark,1440,900,0,organization access,Группы и доступ,captured
+after-groups-light-1440.jpg,access,/organizations/:id/access/:group?,after,6502208,admin,en,light,1440,900,0,organization access,Groups & access,overview
+after-groups-light-2560.jpg,access,/organizations/:id/access/:group?,after,6502208,admin,en,light,2560,1440,0,organization access,Groups & access,captured
+after-groups-light-390.jpg,access,/organizations/:id/access/:group?,after,6502208,admin,en,light,390,844,0,organization access,Groups & access,captured
+after-groups-light-768.jpg,access,/organizations/:id/access/:group?,after,6502208,admin,en,light,768,1024,0,organization access,Groups & access,captured
+after-home-dark-1440.jpg,home,/,after,6502208,admin,ru,dark,1440,900,0,4 cancelled,Обзор,captured
+after-home-light-1440.jpg,home,/,after,6502208,admin,en,light,1440,900,0,4 cancelled,Dashboard,overview
+after-home-light-2560.jpg,home,/,after,6502208,admin,en,light,2560,1440,0,4 cancelled,Dashboard,captured
+after-home-light-390.jpg,home,/,after,6502208,admin,en,light,390,844,0,4 cancelled,Dashboard,inspected
+after-home-light-768.jpg,home,/,after,6502208,admin,en,light,768,1024,0,4 cancelled,Dashboard,captured
+after-home-system-1024.jpg,home,/,after,6502208,admin,ru,system,1024,768,0,4 cancelled,Обзор,captured
+after-home-system-1280.jpg,home,/,after,6502208,admin,ru,system,1280,800,0,4 cancelled,Обзор,captured
+after-home-system-1920.jpg,home,/,after,6502208,admin,ru,system,1920,1080,0,4 cancelled,Обзор,captured
+after-home-system-360.jpg,home,/,after,6502208,admin,ru,system,360,800,0,4 cancelled,Обзор,captured
+after-import-dark-1440.jpg,project-import,/projects/import,after,6502208,admin,ru,dark,1440,900,0,empty integrations,Импорт проекта,captured
+after-import-light-1440.jpg,project-import,/projects/import,after,6502208,admin,en,light,1440,900,0,empty integrations,Import project,overview
+after-import-light-2560.jpg,project-import,/projects/import,after,6502208,admin,en,light,2560,1440,0,empty integrations,Import project,captured
+after-import-light-390.jpg,project-import,/projects/import,after,6502208,admin,en,light,390,844,0,empty integrations,Import project,inspected
+after-import-light-768.jpg,project-import,/projects/import,after,6502208,admin,en,light,768,1024,0,empty integrations,Import project,captured
+after-import-system-1024.jpg,project-import,/projects/import,after,6502208,admin,ru,system,1024,768,0,empty integrations,Импорт проекта,captured
+after-import-system-1280.jpg,project-import,/projects/import,after,6502208,admin,ru,system,1280,800,0,empty integrations,Импорт проекта,captured
+after-import-system-1920.jpg,project-import,/projects/import,after,6502208,admin,ru,system,1920,1080,0,empty integrations,Импорт проекта,captured
+after-import-system-360.jpg,project-import,/projects/import,after,6502208,admin,ru,system,360,800,0,empty integrations,Импорт проекта,captured
+after-infrastructure-dark-1440.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,dark,1440,900,0,default,Инфраструктура,captured
+after-infrastructure-light-1440.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,1440,900,0,default,Infrastructure,overview
+after-infrastructure-light-2560.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,2560,1440,0,default,Infrastructure,captured
+after-infrastructure-light-390.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,390,844,0,default,Infrastructure,inspected
+after-infrastructure-light-768.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,768,1024,0,default,Infrastructure,captured
+after-infrastructure-system-1024.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,1024,768,0,default,Инфраструктура,captured
+after-infrastructure-system-1280.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,1280,800,0,default,Инфраструктура,captured
+after-infrastructure-system-1920.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,1920,1080,0,default,Инфраструктура,captured
+after-infrastructure-system-360.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,360,800,0,default,Инфраструктура,captured
+after-integration-dark-1440.jpg,integration-detail,/integrations/:id,after,6502208,admin,ru,dark,1440,900,0,unavailable,Git-подключения,captured
+after-integration-light-1440.jpg,integration-detail,/integrations/:id,after,6502208,admin,en,light,1440,900,0,unavailable,Git integrations,overview
+after-integration-light-2560.jpg,integration-detail,/integrations/:id,after,6502208,admin,en,light,2560,1440,0,unavailable,Git integrations,captured
+after-integration-light-390.jpg,integration-detail,/integrations/:id,after,6502208,admin,en,light,390,844,0,unavailable,Git integrations,captured
+after-integration-light-768.jpg,integration-detail,/integrations/:id,after,6502208,admin,en,light,768,1024,0,unavailable,Git integrations,captured
+after-integrations-dark-1440.jpg,integrations,/integrations,after,6502208,admin,ru,dark,1440,900,0,default,Git-подключения,captured
+after-integrations-light-1440.jpg,integrations,/integrations,after,6502208,admin,en,light,1440,900,0,default,Git integrations,overview
+after-integrations-light-2560.jpg,integrations,/integrations,after,6502208,admin,en,light,2560,1440,0,default,Git integrations,captured
+after-integrations-light-390.jpg,integrations,/integrations,after,6502208,admin,en,light,390,844,0,default,Git integrations,captured
+after-integrations-light-768.jpg,integrations,/integrations,after,6502208,admin,en,light,768,1024,0,default,Git integrations,captured
+after-job-dark-1440.jpg,job,/jobs/:id,after,6502208,admin,ru,dark,1440,900,0,cancelled,test,captured
+after-job-light-1440.jpg,job,/jobs/:id,after,6502208,admin,en,light,1440,900,0,cancelled,test,overview
+after-job-light-2560.jpg,job,/jobs/:id,after,6502208,admin,en,light,2560,1440,0,cancelled,test,captured
+after-job-light-390.jpg,job,/jobs/:id,after,6502208,admin,en,light,390,844,0,cancelled,test,captured
+after-job-light-768.jpg,job,/jobs/:id,after,6502208,admin,en,light,768,1024,0,cancelled,test,captured
+after-job-system-1024.jpg,job,/jobs/:id,after,6502208,admin,ru,system,1024,768,0,cancelled,test,captured
+after-job-system-1280.jpg,job,/jobs/:id,after,6502208,admin,ru,system,1280,800,0,cancelled,test,captured
+after-job-system-1920.jpg,job,/jobs/:id,after,6502208,admin,ru,system,1920,1080,0,cancelled,test,captured
+after-job-system-360.jpg,job,/jobs/:id,after,6502208,admin,ru,system,360,800,0,cancelled,test,captured
+after-login-dark-1440.jpg,login,/login,after,6502208,guest,ru,dark,1440,900,0,guest,Вход в Aproximity Flow,captured
+after-login-light-1440.jpg,login,/login,after,6502208,guest,en,light,1440,900,0,guest,Sign in to Aproximity Flow,overview
+after-login-light-2560.jpg,login,/login,after,6502208,guest,en,light,2560,1440,0,guest,Sign in to Aproximity Flow,captured
+after-login-light-390.jpg,login,/login,after,6502208,guest,en,light,390,844,0,guest,Sign in to Aproximity Flow,captured
+after-login-light-768.jpg,login,/login,after,6502208,guest,en,light,768,1024,0,guest,Sign in to Aproximity Flow,captured
+after-login-system-1024.jpg,login,/login,after,6502208,guest,ru,system,1024,768,0,guest,Вход в Aproximity Flow,captured
+after-login-system-1280.jpg,login,/login,after,6502208,guest,ru,system,1280,800,0,guest,Вход в Aproximity Flow,captured
+after-login-system-1920.jpg,login,/login,after,6502208,guest,ru,system,1920,1080,0,guest,Вход в Aproximity Flow,captured
+after-login-system-360.jpg,login,/login,after,6502208,guest,ru,system,360,800,0,guest,Вход в Aproximity Flow,captured
+after-manual-system-1024.jpg,project-import,/projects/import,after,6502208,admin,ru,system,1024,768,0,connect URL,Импорт проекта,captured
+after-manual-system-1280.jpg,project-import,/projects/import,after,6502208,admin,ru,system,1280,800,0,connect URL,Импорт проекта,captured
+after-manual-system-1920.jpg,project-import,/projects/import,after,6502208,admin,ru,system,1920,1080,0,connect URL,Импорт проекта,captured
+after-manual-system-360.jpg,project-import,/projects/import,after,6502208,admin,ru,system,360,800,0,connect URL,Импорт проекта,inspected
+after-modules-dark-1440.jpg,modules,/modules,after,6502208,admin,ru,dark,1440,900,0,ssh.setup,Модули,captured
+after-modules-light-1440.jpg,modules,/modules,after,6502208,admin,en,light,1440,900,0,ssh.setup,Modules,overview
+after-modules-light-2560.jpg,modules,/modules,after,6502208,admin,en,light,2560,1440,0,ssh.setup,Modules,captured
+after-modules-light-390.jpg,modules,/modules,after,6502208,admin,en,light,390,844,0,ssh.setup,Modules,inspected
+after-modules-light-768.jpg,modules,/modules,after,6502208,admin,en,light,768,1024,0,ssh.setup,Modules,captured
+after-modules-system-1024.jpg,modules,/modules,after,6502208,admin,ru,system,1024,768,0,ssh.setup,Модули,captured
+after-modules-system-1280.jpg,modules,/modules,after,6502208,admin,ru,system,1280,800,0,ssh.setup,Модули,captured
+after-modules-system-1920.jpg,modules,/modules,after,6502208,admin,ru,system,1920,1080,0,ssh.setup,Модули,captured
+after-modules-system-360.jpg,modules,/modules,after,6502208,admin,ru,system,360,800,0,ssh.setup,Модули,captured
+after-newIntegration-dark-1440.jpg,integration-new,/integrations/new,after,6502208,admin,ru,dark,1440,900,0,default,Новое Git-подключение,captured
+after-newIntegration-light-1440.jpg,integration-new,/integrations/new,after,6502208,admin,en,light,1440,900,0,default,Add a Git connection,overview
+after-newIntegration-light-2560.jpg,integration-new,/integrations/new,after,6502208,admin,en,light,2560,1440,0,default,Add a Git connection,captured
+after-newIntegration-light-390.jpg,integration-new,/integrations/new,after,6502208,admin,en,light,390,844,0,default,Add a Git connection,captured
+after-newIntegration-light-768.jpg,integration-new,/integrations/new,after,6502208,admin,en,light,768,1024,0,default,Add a Git connection,captured
+after-newRunner-dark-1440.jpg,runner-new,/admin/runners/new,after,6502208,admin,ru,dark,1440,900,0,default,Раннеры,captured
+after-newRunner-light-1440.jpg,runner-new,/admin/runners/new,after,6502208,admin,en,light,1440,900,0,default,Runners,overview
+after-newRunner-light-2560.jpg,runner-new,/admin/runners/new,after,6502208,admin,en,light,2560,1440,0,default,Runners,captured
+after-newRunner-light-390.jpg,runner-new,/admin/runners/new,after,6502208,admin,en,light,390,844,0,default,Runners,captured
+after-newRunner-light-768.jpg,runner-new,/admin/runners/new,after,6502208,admin,en,light,768,1024,0,default,Runners,captured
+after-organization-dark-1440.jpg,organization,/organizations/:id,after,6502208,admin,ru,dark,1440,900,0,default,Platform,captured
+after-organization-light-1440.jpg,organization,/organizations/:id,after,6502208,admin,en,light,1440,900,0,default,Platform,overview
+after-organization-light-2560.jpg,organization,/organizations/:id,after,6502208,admin,en,light,2560,1440,0,default,Platform,captured
+after-organization-light-390.jpg,organization,/organizations/:id,after,6502208,admin,en,light,390,844,0,default,Platform,captured
+after-organization-light-768.jpg,organization,/organizations/:id,after,6502208,admin,en,light,768,1024,0,default,Platform,captured
+after-organizations-dark-1440.jpg,organizations,/organizations,after,6502208,admin,ru,dark,1440,900,0,default,Организации,captured
+after-organizations-light-1440.jpg,organizations,/organizations,after,6502208,admin,en,light,1440,900,0,default,Organizations,overview
+after-organizations-light-2560.jpg,organizations,/organizations,after,6502208,admin,en,light,2560,1440,0,default,Organizations,captured
+after-organizations-light-390.jpg,organizations,/organizations,after,6502208,admin,en,light,390,844,0,default,Organizations,captured
+after-organizations-light-768.jpg,organizations,/organizations,after,6502208,admin,en,light,768,1024,0,default,Organizations,captured
+after-overview-dark-1440.jpg,project,/projects/:id,after,6502208,admin,ru,dark,1440,900,0,default,flow,captured
+after-overview-light-1440.jpg,project,/projects/:id,after,6502208,admin,en,light,1440,900,0,default,flow,overview
+after-overview-light-2560.jpg,project,/projects/:id,after,6502208,admin,en,light,2560,1440,0,default,flow,captured
+after-overview-light-390.jpg,project,/projects/:id,after,6502208,admin,en,light,390,844,0,default,flow,captured
+after-overview-light-768.jpg,project,/projects/:id,after,6502208,admin,en,light,768,1024,0,default,flow,captured
+after-overview-system-1024.jpg,project,/projects/:id,after,6502208,admin,ru,system,1024,768,0,default,flow,captured
+after-overview-system-1280.jpg,project,/projects/:id,after,6502208,admin,ru,system,1280,800,0,default,flow,captured
+after-overview-system-1920.jpg,project,/projects/:id,after,6502208,admin,ru,system,1920,1080,0,default,flow,captured
+after-overview-system-360.jpg,project,/projects/:id,after,6502208,admin,ru,system,360,800,0,default,flow,captured
+after-pipeline-dark-1440.jpg,pipeline,/pipelines/:id,after,6502208,admin,ru,dark,1440,900,0,cancelled,Запуск #1 Verify,captured
+after-pipeline-light-1440.jpg,pipeline,/pipelines/:id,after,6502208,admin,en,light,1440,900,0,cancelled,Run #1 Verify,overview
+after-pipeline-light-2560.jpg,pipeline,/pipelines/:id,after,6502208,admin,en,light,2560,1440,0,cancelled,Run #1 Verify,captured
+after-pipeline-light-390.jpg,pipeline,/pipelines/:id,after,6502208,admin,en,light,390,844,0,cancelled,Run #1 Verify,captured
+after-pipeline-light-768.jpg,pipeline,/pipelines/:id,after,6502208,admin,en,light,768,1024,0,cancelled,Run #1 Verify,captured
+after-pipeline-system-1024.jpg,pipeline,/pipelines/:id,after,6502208,admin,ru,system,1024,768,0,cancelled,Запуск #1 Verify,captured
+after-pipeline-system-1280.jpg,pipeline,/pipelines/:id,after,6502208,admin,ru,system,1280,800,0,cancelled,Запуск #1 Verify,captured
+after-pipeline-system-1920.jpg,pipeline,/pipelines/:id,after,6502208,admin,ru,system,1920,1080,0,cancelled,Запуск #1 Verify,captured
+after-pipeline-system-360.jpg,pipeline,/pipelines/:id,after,6502208,admin,ru,system,360,800,0,cancelled,Запуск #1 Verify,captured
+after-pipelines-dark-1440.jpg,pipelines,/pipelines,after,6502208,admin,ru,dark,1440,900,0,default,Пайплайны,captured
+after-pipelines-light-1440.jpg,pipelines,/pipelines,after,6502208,admin,en,light,1440,900,0,default,Pipelines,overview
+after-pipelines-light-2560.jpg,pipelines,/pipelines,after,6502208,admin,en,light,2560,1440,0,default,Pipelines,captured
+after-pipelines-light-390.jpg,pipelines,/pipelines,after,6502208,admin,en,light,390,844,0,default,Pipelines,captured
+after-pipelines-light-768.jpg,pipelines,/pipelines,after,6502208,admin,en,light,768,1024,0,default,Pipelines,captured
+after-profile-dark-1440.jpg,profile,/profile,after,6502208,admin,ru,dark,1440,900,0,default,Профиль,captured
+after-profile-light-1440.jpg,profile,/profile,after,6502208,admin,en,light,1440,900,0,default,Profile,overview
+after-profile-light-2560.jpg,profile,/profile,after,6502208,admin,en,light,2560,1440,0,default,Profile,captured
+after-profile-light-390.jpg,profile,/profile,after,6502208,admin,en,light,390,844,0,default,Profile,captured
+after-profile-light-768.jpg,profile,/profile,after,6502208,admin,en,light,768,1024,0,default,Profile,captured
+after-projectAudit-dark-1440.jpg,project-audit,/projects/:id/audit,after,6502208,admin,ru,dark,1440,900,0,default,Журнал аудита,captured
+after-projectAudit-light-1440.jpg,project-audit,/projects/:id/audit,after,6502208,admin,en,light,1440,900,0,default,Audit log,overview
+after-projectAudit-light-2560.jpg,project-audit,/projects/:id/audit,after,6502208,admin,en,light,2560,1440,0,default,Audit log,captured
+after-projectAudit-light-390.jpg,project-audit,/projects/:id/audit,after,6502208,admin,en,light,390,844,0,default,Audit log,captured
+after-projectAudit-light-768.jpg,project-audit,/projects/:id/audit,after,6502208,admin,en,light,768,1024,0,default,Audit log,captured
+after-projectSchedules-dark-1440.jpg,project-schedules,/projects/:id/schedules,after,6502208,admin,ru,dark,1440,900,0,default,Расписания,captured
+after-projectSchedules-light-1440.jpg,project-schedules,/projects/:id/schedules,after,6502208,admin,en,light,1440,900,0,default,Schedules,overview
+after-projectSchedules-light-2560.jpg,project-schedules,/projects/:id/schedules,after,6502208,admin,en,light,2560,1440,0,default,Schedules,captured
+after-projectSchedules-light-390.jpg,project-schedules,/projects/:id/schedules,after,6502208,admin,en,light,390,844,0,default,Schedules,captured
+after-projectSchedules-light-768.jpg,project-schedules,/projects/:id/schedules,after,6502208,admin,en,light,768,1024,0,default,Schedules,captured
+after-projects-dark-1440.jpg,projects,/projects,after,6502208,admin,ru,dark,1440,900,0,default,Проекты,captured
+after-projects-light-1440.jpg,projects,/projects,after,6502208,admin,en,light,1440,900,0,default,Projects,overview
+after-projects-light-2560.jpg,projects,/projects,after,6502208,admin,en,light,2560,1440,0,default,Projects,captured
+after-projects-light-390.jpg,projects,/projects,after,6502208,admin,en,light,390,844,0,default,Projects,captured
+after-projects-light-768.jpg,projects,/projects,after,6502208,admin,en,light,768,1024,0,default,Projects,captured
+after-projects-system-1024.jpg,projects,/projects,after,6502208,admin,ru,system,1024,768,0,default,Проекты,captured
+after-projects-system-1280.jpg,projects,/projects,after,6502208,admin,ru,system,1280,800,0,default,Проекты,captured
+after-projects-system-1920.jpg,projects,/projects,after,6502208,admin,ru,system,1920,1080,0,default,Проекты,captured
+after-projects-system-360.jpg,projects,/projects,after,6502208,admin,ru,system,360,800,0,default,Проекты,captured
+after-runner-dark-1440.jpg,runner-detail,/admin/runners/:id,after,6502208,admin,ru,dark,1440,900,0,default,Раннеры,captured
+after-runner-light-1440.jpg,runner-detail,/admin/runners/:id,after,6502208,admin,en,light,1440,900,0,default,Runners,overview
+after-runner-light-2560.jpg,runner-detail,/admin/runners/:id,after,6502208,admin,en,light,2560,1440,0,default,Runners,captured
+after-runner-light-390.jpg,runner-detail,/admin/runners/:id,after,6502208,admin,en,light,390,844,0,default,Runners,captured
+after-runner-light-768.jpg,runner-detail,/admin/runners/:id,after,6502208,admin,en,light,768,1024,0,default,Runners,captured
+after-runners-dark-1440.jpg,runners,/admin/runners,after,6502208,admin,ru,dark,1440,900,0,default,Раннеры,captured
+after-runners-light-1440.jpg,runners,/admin/runners,after,6502208,admin,en,light,1440,900,0,default,Runners,overview
+after-runners-light-2560.jpg,runners,/admin/runners,after,6502208,admin,en,light,2560,1440,0,default,Runners,captured
+after-runners-light-390.jpg,runners,/admin/runners,after,6502208,admin,en,light,390,844,0,default,Runners,captured
+after-runners-light-768.jpg,runners,/admin/runners,after,6502208,admin,en,light,768,1024,0,default,Runners,captured
+after-schedules-dark-1440.jpg,schedules,/schedules,after,6502208,admin,ru,dark,1440,900,0,default,Расписания,captured
+after-schedules-light-1440.jpg,schedules,/schedules,after,6502208,admin,en,light,1440,900,0,default,Schedules,overview
+after-schedules-light-2560.jpg,schedules,/schedules,after,6502208,admin,en,light,2560,1440,0,default,Schedules,captured
+after-schedules-light-390.jpg,schedules,/schedules,after,6502208,admin,en,light,390,844,0,default,Schedules,captured
+after-schedules-light-768.jpg,schedules,/schedules,after,6502208,admin,en,light,768,1024,0,default,Schedules,captured
+after-secrets-dark-1440.jpg,project-secrets,/projects/:id/pipelines/secrets,after,6502208,admin,ru,dark,1440,900,0,default,Секреты,captured
+after-secrets-light-1440.jpg,project-secrets,/projects/:id/pipelines/secrets,after,6502208,admin,en,light,1440,900,0,default,Secrets,overview
+after-secrets-light-2560.jpg,project-secrets,/projects/:id/pipelines/secrets,after,6502208,admin,en,light,2560,1440,0,default,Secrets,captured
+after-secrets-light-390.jpg,project-secrets,/projects/:id/pipelines/secrets,after,6502208,admin,en,light,390,844,0,default,Secrets,captured
+after-secrets-light-768.jpg,project-secrets,/projects/:id/pipelines/secrets,after,6502208,admin,en,light,768,1024,0,default,Secrets,captured
+after-settings-dark-1440.jpg,project-settings,/projects/:id/settings,after,6502208,admin,ru,dark,1440,900,0,default,flow,captured
+after-settings-light-1440.jpg,project-settings,/projects/:id/settings,after,6502208,admin,en,light,1440,900,0,default,flow,overview
+after-settings-light-2560.jpg,project-settings,/projects/:id/settings,after,6502208,admin,en,light,2560,1440,0,default,flow,captured
+after-settings-light-390.jpg,project-settings,/projects/:id/settings,after,6502208,admin,en,light,390,844,0,default,flow,captured
+after-settings-light-768.jpg,project-settings,/projects/:id/settings,after,6502208,admin,en,light,768,1024,0,default,flow,captured
+after-setup-dark-1440.jpg,setup,/setup,after,6502208,guest,ru,dark,1440,900,0,first user,Создание первого администратора,captured
+after-setup-light-1440.jpg,setup,/setup,after,6502208,guest,en,light,1440,900,0,first user,Create the first administrator,overview
+after-setup-light-2560.jpg,setup,/setup,after,6502208,guest,en,light,2560,1440,0,first user,Create the first administrator,captured
+after-setup-light-390.jpg,setup,/setup,after,6502208,guest,en,light,390,844,0,first user,Create the first administrator,captured
+after-setup-light-768.jpg,setup,/setup,after,6502208,guest,en,light,768,1024,0,first user,Create the first administrator,captured
+after-states-dark-1440.jpg,infrastructure-states,/infrastructure/states,after,6502208,admin,ru,dark,1440,900,0,default,Состояния инфраструктуры,captured
+after-states-light-1440.jpg,infrastructure-states,/infrastructure/states,after,6502208,admin,en,light,1440,900,0,default,Infrastructure states,overview
+after-states-light-2560.jpg,infrastructure-states,/infrastructure/states,after,6502208,admin,en,light,2560,1440,0,default,Infrastructure states,captured
+after-states-light-390.jpg,infrastructure-states,/infrastructure/states,after,6502208,admin,en,light,390,844,0,default,Infrastructure states,captured
+after-states-light-768.jpg,infrastructure-states,/infrastructure/states,after,6502208,admin,en,light,768,1024,0,default,Infrastructure states,captured
+after-status-dark-1440.jpg,status,/admin/system,after,6502208,admin,ru,dark,1440,900,0,default,Состояние системы,captured
+after-status-light-1440.jpg,status,/admin/system,after,6502208,admin,en,light,1440,900,0,default,System status,overview
+after-status-light-2560.jpg,status,/admin/system,after,6502208,admin,en,light,2560,1440,0,default,System status,captured
+after-status-light-390.jpg,status,/admin/system,after,6502208,admin,en,light,390,844,0,default,System status,captured
+after-status-light-768.jpg,status,/admin/system,after,6502208,admin,en,light,768,1024,0,default,System status,captured
+after-storage-dark-1440.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,dark,1440,900,0,storage,Инфраструктура,captured
+after-storage-light-1440.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,1440,900,0,storage,Infrastructure,overview
+after-storage-light-2560.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,2560,1440,0,storage,Infrastructure,captured
+after-storage-light-390.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,390,844,0,storage,Infrastructure,inspected
+after-storage-light-768.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,768,1024,0,storage,Infrastructure,captured
+after-storage-system-1024.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,1024,768,0,storage,Инфраструктура,captured
+after-storage-system-1280.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,1280,800,0,storage,Инфраструктура,captured
+after-storage-system-1920.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,1920,1080,0,storage,Инфраструктура,captured
+after-storage-system-360.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,360,800,0,storage,Инфраструктура,captured
+after-trust-dark-1440.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,dark,1440,900,0,proxy and trust,Инфраструктура,captured
+after-trust-light-1440.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,1440,900,0,proxy and trust,Infrastructure,overview
+after-trust-light-2560.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,2560,1440,0,proxy and trust,Infrastructure,captured
+after-trust-light-390.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,390,844,0,proxy and trust,Infrastructure,inspected
+after-trust-light-768.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,en,light,768,1024,0,proxy and trust,Infrastructure,captured
+after-trust-system-1024.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,1024,768,0,proxy and trust,Инфраструктура,captured
+after-trust-system-1280.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,1280,800,0,proxy and trust,Инфраструктура,captured
+after-trust-system-1920.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,1920,1080,0,proxy and trust,Инфраструктура,captured
+after-trust-system-360.jpg,infrastructure,/admin/infrastructure,after,6502208,admin,ru,system,360,800,0,proxy and trust,Инфраструктура,captured
+after-unavailable-dark-1440.jpg,unavailable,/:pathMatch(.*)*,after,6502208,admin,ru,dark,1440,900,0,404,Нет в этой сборке,captured
+after-unavailable-light-1440.jpg,unavailable,/:pathMatch(.*)*,after,6502208,admin,en,light,1440,900,0,404,Not in this build,overview
+after-unavailable-light-2560.jpg,unavailable,/:pathMatch(.*)*,after,6502208,admin,en,light,2560,1440,0,404,Not in this build,captured
+after-unavailable-light-390.jpg,unavailable,/:pathMatch(.*)*,after,6502208,admin,en,light,390,844,0,404,Not in this build,captured
+after-unavailable-light-768.jpg,unavailable,/:pathMatch(.*)*,after,6502208,admin,en,light,768,1024,0,404,Not in this build,captured
+after-users-dark-1440.jpg,users,/admin/users,after,6502208,admin,ru,dark,1440,900,0,default,Пользователи,captured
+after-users-light-1440.jpg,users,/admin/users,after,6502208,admin,en,light,1440,900,0,default,Users,overview
+after-users-light-2560.jpg,users,/admin/users,after,6502208,admin,en,light,2560,1440,0,default,Users,captured
+after-users-light-390.jpg,users,/admin/users,after,6502208,admin,en,light,390,844,0,default,Users,captured
+after-users-light-768.jpg,users,/admin/users,after,6502208,admin,en,light,768,1024,0,default,Users,captured
+after-variables-dark-1440.jpg,project-variables,/projects/:id/pipelines/variables,after,6502208,admin,ru,dark,1440,900,0,default,Переменные,captured
+after-variables-light-1440.jpg,project-variables,/projects/:id/pipelines/variables,after,6502208,admin,en,light,1440,900,0,default,Variables,overview
+after-variables-light-2560.jpg,project-variables,/projects/:id/pipelines/variables,after,6502208,admin,en,light,2560,1440,0,default,Variables,captured
+after-variables-light-390.jpg,project-variables,/projects/:id/pipelines/variables,after,6502208,admin,en,light,390,844,0,default,Variables,captured
+after-variables-light-768.jpg,project-variables,/projects/:id/pipelines/variables,after,6502208,admin,en,light,768,1024,0,default,Variables,captured
+before-admin-dark-1440.jpg,admin,/admin,before,afc48bc,admin,ru,dark,1440,900,0,default,Состояние системы,captured
+before-admin-light-1440.jpg,admin,/admin,before,afc48bc,admin,en,light,1440,900,0,default,System status,captured
+before-artifacts-dark-1440.jpg,artifacts,/artifacts,before,afc48bc,admin,ru,dark,1440,900,0,default,Артефакты,captured
+before-artifacts-light-1440.jpg,artifacts,/artifacts,before,afc48bc,admin,en,light,1440,900,0,default,Artifacts,captured
+before-audit-dark-1440.jpg,audit,/admin/audit,before,afc48bc,admin,ru,dark,1440,900,0,default,Журнал аудита,captured
+before-audit-light-1440.jpg,audit,/admin/audit,before,afc48bc,admin,en,light,1440,900,0,default,Audit log,captured
+before-definitions-dark-1440.jpg,pipelines,/pipelines,before,afc48bc,admin,ru,dark,1440,900,0,Git documents,Конфигурации,captured
+before-definitions-light-1440.jpg,pipelines,/pipelines,before,afc48bc,admin,en,light,1440,900,0,Git documents,Configurations,captured
+before-delivery-dark-1440.jpg,deliveries,/integrations/:id/deliveries,before,afc48bc,admin,ru,dark,1440,900,0,missing integration,Доставки вебхуков,captured
+before-delivery-light-1440.jpg,deliveries,/integrations/:id/deliveries,before,afc48bc,admin,en,light,1440,900,0,missing integration,Webhook deliveries,captured
+before-distribution-dark-1440.jpg,distribution,/admin/distribution,before,afc48bc,admin,ru,dark,1440,900,0,default,Дистрибуция раннеров,captured
+before-distribution-light-1440.jpg,distribution,/admin/distribution,before,afc48bc,admin,en,light,1440,900,0,default,Runner distribution,captured
+before-editor-dark-1440.jpg,configuration,/configuration,before,afc48bc,admin,ru,dark,1440,900,0,initial,Конфигурация,captured
+before-editor-light-1440.jpg,configuration,/configuration,before,afc48bc,admin,en,light,1440,900,0,initial,Configuration,captured
+before-effective-dark-1440.jpg,project-access,/projects/:id/access,before,afc48bc,admin,ru,dark,1440,900,0,owner,Действующие права,captured
+before-effective-light-1440.jpg,project-access,/projects/:id/access,before,afc48bc,admin,en,light,1440,900,0,owner,Effective access,captured
+before-environments-dark-1440.jpg,environments,/environments,before,afc48bc,admin,ru,dark,1440,900,0,default,Окружения,captured
+before-environments-light-1440.jpg,environments,/environments,before,afc48bc,admin,en,light,1440,900,0,default,Environments,captured
+before-files-dark-1440.jpg,project-storage,/project-storage,before,afc48bc,admin,ru,dark,1440,900,0,default,Хранилище проекта,captured
+before-files-light-1440.jpg,project-storage,/project-storage,before,afc48bc,admin,en,light,1440,900,0,default,Project storage,captured
+before-groups-dark-1440.jpg,access,/organizations/:id/access/:group?,before,afc48bc,admin,ru,dark,1440,900,0,organization access,Доступ запрещён,captured
+before-groups-light-1440.jpg,access,/organizations/:id/access/:group?,before,afc48bc,admin,en,light,1440,900,0,organization access,Access denied,captured
+before-home-dark-1440.jpg,home,/,before,afc48bc,admin,ru,dark,1440,900,0,4 cancelled,Обзор,captured
+before-home-light-1440.jpg,home,/,before,afc48bc,admin,en,light,1440,900,0,4 cancelled,Dashboard,captured
+before-import-dark-1440.jpg,project-import,/projects/import,before,afc48bc,admin,ru,dark,1440,900,0,empty integrations,Импорт проекта,captured
+before-import-light-1440.jpg,project-import,/projects/import,before,afc48bc,admin,en,light,1440,900,0,empty integrations,Import project,captured
+before-infrastructure-dark-1440.jpg,infrastructure,/admin/infrastructure,before,afc48bc,admin,ru,dark,1440,900,0,default,Сетевые профили,captured
+before-infrastructure-light-1440.jpg,infrastructure,/admin/infrastructure,before,afc48bc,admin,en,light,1440,900,0,default,Network profiles,captured
+before-integration-dark-1440.jpg,integration-detail,/integrations/:id,before,afc48bc,admin,ru,dark,1440,900,0,unavailable,Git-подключения,captured
+before-integration-light-1440.jpg,integration-detail,/integrations/:id,before,afc48bc,admin,en,light,1440,900,0,unavailable,Git integrations,captured
+before-integrations-dark-1440.jpg,integrations,/integrations,before,afc48bc,admin,ru,dark,1440,900,0,default,Git-подключения,captured
+before-integrations-light-1440.jpg,integrations,/integrations,before,afc48bc,admin,en,light,1440,900,0,default,Git integrations,captured
+before-job-dark-1440.jpg,job,/jobs/:id,before,afc48bc,admin,ru,dark,1440,900,0,cancelled,test,captured
+before-job-light-1440.jpg,job,/jobs/:id,before,afc48bc,admin,en,light,1440,900,0,cancelled,test,captured
+before-login-dark-1440.jpg,login,/login,before,afc48bc,guest,ru,dark,1440,900,0,guest,Вход в Aproximity Flow,captured
+before-login-light-1440.jpg,login,/login,before,afc48bc,guest,en,light,1440,900,0,guest,Sign in to Aproximity Flow,captured
+before-modules-dark-1440.jpg,modules,/modules,before,afc48bc,admin,ru,dark,1440,900,0,ssh.setup,Модули,captured
+before-modules-light-1440.jpg,modules,/modules,before,afc48bc,admin,en,light,1440,900,0,ssh.setup,Modules,captured
+before-newIntegration-dark-1440.jpg,integration-new,/integrations/new,before,afc48bc,admin,ru,dark,1440,900,0,default,Новое Git-подключение,captured
+before-newIntegration-light-1440.jpg,integration-new,/integrations/new,before,afc48bc,admin,en,light,1440,900,0,default,Add a Git connection,captured
+before-newRunner-dark-1440.jpg,runner-new,/admin/runners/new,before,afc48bc,admin,ru,dark,1440,900,0,default,Раннеры,captured
+before-newRunner-light-1440.jpg,runner-new,/admin/runners/new,before,afc48bc,admin,en,light,1440,900,0,default,Runners,captured
+before-organization-dark-1440.jpg,organization,/organizations/:id,before,afc48bc,admin,ru,dark,1440,900,0,default,Platform,captured
+before-organization-light-1440.jpg,organization,/organizations/:id,before,afc48bc,admin,en,light,1440,900,0,default,Platform,captured
+before-organizations-dark-1440.jpg,organizations,/organizations,before,afc48bc,admin,ru,dark,1440,900,0,default,Организации,captured
+before-organizations-light-1440.jpg,organizations,/organizations,before,afc48bc,admin,en,light,1440,900,0,default,Organizations,captured
+before-overview-dark-1440.jpg,project,/projects/:id,before,afc48bc,admin,ru,dark,1440,900,0,default,flow,captured
+before-overview-light-1440.jpg,project,/projects/:id,before,afc48bc,admin,en,light,1440,900,0,default,flow,captured
+before-pipeline-dark-1440.jpg,pipeline,/pipelines/:id,before,afc48bc,admin,ru,dark,1440,900,0,cancelled,Запуск #1 Verify,captured
+before-pipeline-light-1440.jpg,pipeline,/pipelines/:id,before,afc48bc,admin,en,light,1440,900,0,cancelled,Run #1 Verify,captured
+before-pipelines-dark-1440.jpg,pipelines,/pipelines,before,afc48bc,admin,ru,dark,1440,900,0,default,Пайплайны,captured
+before-pipelines-light-1440.jpg,pipelines,/pipelines,before,afc48bc,admin,en,light,1440,900,0,default,Pipelines,captured
+before-profile-dark-1440.jpg,profile,/profile,before,afc48bc,admin,ru,dark,1440,900,0,default,Профиль,captured
+before-profile-light-1440.jpg,profile,/profile,before,afc48bc,admin,en,light,1440,900,0,default,Profile,captured
+before-projectAudit-dark-1440.jpg,project-audit,/projects/:id/audit,before,afc48bc,admin,ru,dark,1440,900,0,default,Журнал аудита,captured
+before-projectAudit-light-1440.jpg,project-audit,/projects/:id/audit,before,afc48bc,admin,en,light,1440,900,0,default,Audit log,captured
+before-projectSchedules-dark-1440.jpg,project-schedules,/projects/:id/schedules,before,afc48bc,admin,ru,dark,1440,900,0,default,Расписания,captured
+before-projectSchedules-light-1440.jpg,project-schedules,/projects/:id/schedules,before,afc48bc,admin,en,light,1440,900,0,default,Schedules,captured
+before-projects-dark-1440.jpg,projects,/projects,before,afc48bc,admin,ru,dark,1440,900,0,default,Проекты,captured
+before-projects-light-1440.jpg,projects,/projects,before,afc48bc,admin,en,light,1440,900,0,default,Projects,captured
+before-runner-dark-1440.jpg,runner-detail,/admin/runners/:id,before,afc48bc,admin,ru,dark,1440,900,0,default,Раннеры,captured
+before-runner-light-1440.jpg,runner-detail,/admin/runners/:id,before,afc48bc,admin,en,light,1440,900,0,default,Runners,captured
+before-runners-dark-1440.jpg,runners,/admin/runners,before,afc48bc,admin,ru,dark,1440,900,0,default,Раннеры,captured
+before-runners-light-1440.jpg,runners,/admin/runners,before,afc48bc,admin,en,light,1440,900,0,default,Runners,captured
+before-schedules-dark-1440.jpg,schedules,/schedules,before,afc48bc,admin,ru,dark,1440,900,0,default,Расписания,captured
+before-schedules-light-1440.jpg,schedules,/schedules,before,afc48bc,admin,en,light,1440,900,0,default,Schedules,captured
+before-secrets-dark-1440.jpg,project-secrets,/projects/:id/pipelines/secrets,before,afc48bc,admin,ru,dark,1440,900,0,default,Секреты,captured
+before-secrets-light-1440.jpg,project-secrets,/projects/:id/pipelines/secrets,before,afc48bc,admin,en,light,1440,900,0,default,Secrets,captured
+before-settings-dark-1440.jpg,project-settings,/projects/:id/settings,before,afc48bc,admin,ru,dark,1440,900,0,default,flow,captured
+before-settings-light-1440.jpg,project-settings,/projects/:id/settings,before,afc48bc,admin,en,light,1440,900,0,default,flow,captured
+before-setup-dark-1440.jpg,setup,/setup,before,afc48bc,guest,ru,dark,1440,900,0,first user,Создание первого администратора,captured
+before-setup-light-1440.jpg,setup,/setup,before,afc48bc,guest,en,light,1440,900,0,first user,Create the first administrator,captured
+before-states-dark-1440.jpg,infrastructure-states,/infrastructure/states,before,afc48bc,admin,ru,dark,1440,900,0,default,Состояния инфраструктуры,captured
+before-states-light-1440.jpg,infrastructure-states,/infrastructure/states,before,afc48bc,admin,en,light,1440,900,0,default,Infrastructure states,captured
+before-status-dark-1440.jpg,status,/admin/system,before,afc48bc,admin,ru,dark,1440,900,0,default,Состояние системы,captured
+before-status-light-1440.jpg,status,/admin/system,before,afc48bc,admin,en,light,1440,900,0,default,System status,captured
+before-storage-dark-1440.jpg,infrastructure,/admin/infrastructure,before,afc48bc,admin,ru,dark,1440,900,0,legacy infrastructure,Сетевые профили,captured
+before-storage-light-1440.jpg,infrastructure,/admin/infrastructure,before,afc48bc,admin,en,light,1440,900,0,legacy infrastructure,Network profiles,captured
+before-trust-dark-1440.jpg,infrastructure,/admin/infrastructure,before,afc48bc,admin,ru,dark,1440,900,0,legacy infrastructure,Сетевые профили,captured
+before-trust-light-1440.jpg,infrastructure,/admin/infrastructure,before,afc48bc,admin,en,light,1440,900,0,legacy infrastructure,Network profiles,captured
+before-unavailable-dark-1440.jpg,unavailable,/:pathMatch(.*)*,before,afc48bc,admin,ru,dark,1440,900,0,404,Нет в этой сборке,captured
+before-unavailable-light-1440.jpg,unavailable,/:pathMatch(.*)*,before,afc48bc,admin,en,light,1440,900,0,404,Not in this build,captured
+before-users-dark-1440.jpg,users,/admin/users,before,afc48bc,admin,ru,dark,1440,900,0,default,Пользователи,captured
+before-users-light-1440.jpg,users,/admin/users,before,afc48bc,admin,en,light,1440,900,0,default,Users,captured
+before-variables-dark-1440.jpg,project-variables,/projects/:id/pipelines/variables,before,afc48bc,admin,ru,dark,1440,900,0,default,Переменные,captured
+before-variables-light-1440.jpg,project-variables,/projects/:id/pipelines/variables,before,afc48bc,admin,en,light,1440,900,0,default,Variables,captured

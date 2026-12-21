@@ -809,13 +809,13 @@ button.nav-link { width: 100%; border: 0; background: transparent; color: var(--
 .period-control { position: relative; display: flex; align-items: center; }
 .period-control > svg { position: absolute; left: 9px; pointer-events: none; }
 .period-control select { padding-left: 32px; }
-.dashboard-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.dashboard-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 .dashboard-metric { display: flex; align-items: flex-start; gap: 10px; min-height: 93px; padding: 14px; }
 .dashboard-metric h2 { margin: 0 0 5px; font-size: 12px; line-height: 17px; color: var(--af-muted); }
 .dashboard-metric strong { display: block; font-size: clamp(20px, 2vw, 29px); line-height: 1.15; font-weight: 720; letter-spacing: -.025em; }
 .metric-icon { display: inline-grid; place-items: center; width: 33px; height: 33px; flex: none; color: var(--af-primary); background: var(--af-tint); border-radius: 8px; }
 .metric-icon[data-tone="success"] { color: var(--af-success); background: color-mix(in srgb, var(--af-success) 14%, var(--af-surface)); }
-.dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
+.dashboard-grid { display: grid; align-items: start; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 12px; }
 .dashboard-panel { min-width: 0; border: 1px solid var(--af-border); border-radius: 9px; background: var(--af-surface); overflow: hidden; }
 .dashboard-panel > header { min-height: 43px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 13px; }
 .dashboard-panel h2 { margin: 0; font-size: 15px; line-height: 20px; }
@@ -848,7 +848,7 @@ button.nav-link { width: 100%; border: 0; background: transparent; color: var(--
   .dashboard-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
   .dashboard-metric { padding: 10px; gap: 7px; }
 }
-@media (max-width: 900px) { .dashboard-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .dashboard-kpis { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) { .dashboard-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Pipeline details */
@@ -1399,3 +1399,15 @@ select:not(:disabled):hover { border-color: var(--af-muted); }
   .resource-page .panel.table-wrap .runner-table td { display: flex; align-items: center; gap: 8px; white-space: normal; flex-wrap: wrap; overflow-wrap: anywhere; border: 0; padding: 0; }
   .resource-page .panel.table-wrap .runner-table td[data-label]::before { content: attr(data-label); color: var(--af-muted); font-size: 12px; margin-right: auto; }
 }
+
+.ux-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.ux-tools > * { min-width: 0; max-width: 100%; }
+.ux-tools .app-control { width: auto; }
+.ux-tools input[type=search] { flex: 1 1 14rem; max-width: 30rem; }
+.dashboard-chart { grid-column: 1 / -1; }
+.dashboard-chart header { flex-wrap: wrap; }
+.dashboard-chart .activity-bars { overflow-x: auto; list-style: none; font-variant-numeric: tabular-nums; }
+.dashboard-chart .activity-bars li { min-width: 32px; }
+.dashboard-chart .bar-stack { background: repeating-linear-gradient(to top, var(--af-border) 0 1px, transparent 1px 50%); }
+.dashboard-projects strong, .recent-table small { overflow-wrap: anywhere; }
+.recent-table small { display: block; color: var(--af-muted); }

@@ -79,7 +79,7 @@ export default defineConfig({
     {
       name: 'redesign',
       dependencies: ['identity'],
-      testMatch: /redesign\.spec\.ts/,
+      testMatch: /(?:redesign|ux)\.spec\.ts/,
       use: { ...chromium, baseURL: statusURL, storageState: authState, viewport: { width: 1440, height: 900 } },
     },
     {
