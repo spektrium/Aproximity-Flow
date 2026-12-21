@@ -191,8 +191,8 @@ func (s *Store) loadBinding(ctx context.Context, projectID uuid.UUID, binding Bi
 	return cfg, blob, mapping, nil
 }
 
-func (s *Store) sessionFor(ctx context.Context, providerID uuid.UUID, revision int64, kind string, cfg PublicConfig, blob []byte) (Session, error) {
-	return s.tokens().Session(ctx, providerID, revision, func(ctx context.Context) (Session, Token, error) {
+func (s *Store) sessionFor(ctx context.Context, providerID uuid.UUID, revision, policyRevision int64, kind string, cfg PublicConfig, blob []byte) (Session, error) {
+	return s.tokens().Session(ctx, providerID, revision, policyRevision, func(ctx context.Context) (Session, Token, error) {
 		if s.Metrics != nil {
 			s.Metrics.TokenRefresh.Add(1)
 		}
@@ -203,6 +203,9 @@ func (s *Store) sessionFor(ctx context.Context, providerID uuid.UUID, revision i
 		policy, err := s.Policy(ctx)
 		if err != nil {
 			return nil, Token{}, err
+		}
+		if policy.Revision != policyRevision {
+			return nil, Token{}, fail(CategoryNetwork, false)
 		}
 		adapter, err := s.registry().Adapter(kind)
 		if err != nil {
@@ -227,16 +230,21 @@ func (s *Store) ResolveBinding(ctx context.Context, projectID uuid.UUID, binding
 		s.Metrics.observe(err, time.Since(started).Milliseconds())
 		return Resolved{}, err
 	}
-	if err := s.acquire(ctx); err != nil {
+	policy, err := s.Policy(ctx)
+	if err != nil {
 		s.Metrics.observe(err, time.Since(started).Milliseconds())
 		return Resolved{}, err
 	}
-	defer s.release()
+	if err := s.acquireProvider(ctx, binding.ProviderID); err != nil {
+		s.Metrics.observe(err, time.Since(started).Milliseconds())
+		return Resolved{}, err
+	}
+	defer s.releaseProvider(binding.ProviderID)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var resolved Resolved
 	err = withRetry(ctx, 3, func(ctx context.Context) error {
-		session, err := s.sessionFor(ctx, binding.ProviderID, revision, kind, cfg, blob)
+		session, err := s.sessionFor(ctx, binding.ProviderID, revision, policy.Revision, kind, cfg, blob)
 		if err != nil {
 			if categoryOf(err) == CategoryAuthFailed {
 				s.tokens().Invalidate(binding.ProviderID)
@@ -250,6 +258,25 @@ func (s *Store) ResolveBinding(ctx context.Context, projectID uuid.UUID, binding
 		resolved = value
 		return err
 	})
+	if err == nil {
+		if _, _, _, err = s.loadBinding(ctx, projectID, binding); err != nil {
+			s.Metrics.observe(err, time.Since(started).Milliseconds())
+			return Resolved{}, err
+		}
+		var current int64
+		var enabled bool
+		if err = s.Pool.QueryRow(ctx, `SELECT config_revision, enabled FROM secret_providers WHERE id = $1`, binding.ProviderID).Scan(&current, &enabled); err != nil || !enabled || current != revision {
+			err = fail(CategoryConflict, false)
+			s.Metrics.observe(err, time.Since(started).Milliseconds())
+			return Resolved{}, err
+		}
+		after, policyErr := s.Policy(ctx)
+		if policyErr != nil || after.Revision != policy.Revision {
+			err = fail(CategoryNetwork, false)
+			s.Metrics.observe(err, time.Since(started).Milliseconds())
+			return Resolved{}, err
+		}
+	}
 	s.Metrics.observe(err, time.Since(started).Milliseconds())
 	return resolved, err
 }
@@ -274,12 +301,13 @@ func (s *Store) Browse(ctx context.Context, actor, projectID, mappingID uuid.UUI
 	if environment != "" && !EnvironmentAllowed(environment, mapping.AllowedEnvironments) {
 		return nil, fail(CategoryMapping, false)
 	}
-	pathValue := "/"
-	if secretPath != "" {
-		pathValue, err = NormalizePath(secretPath)
-		if err != nil || !PathAllowed(pathValue, mapping.AllowedPathPrefixes) {
-			return nil, fail(CategoryMapping, false)
-		}
+	out := map[string]any{"mapping": mapping, "environments": mapping.AllowedEnvironments, "prefixes": mapping.AllowedPathPrefixes}
+	if environment == "" || secretPath == "" {
+		return out, nil
+	}
+	pathValue, err := NormalizePath(secretPath)
+	if err != nil || !PathAllowed(pathValue, mapping.AllowedPathPrefixes) {
+		return nil, fail(CategoryMapping, false)
 	}
 	var raw, blob []byte
 	var revision int64
@@ -296,13 +324,13 @@ func (s *Store) Browse(ctx context.Context, actor, projectID, mappingID uuid.UUI
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return nil, err
 	}
-	session, err := s.sessionFor(ctx, mapping.ProviderID, revision, kind, cfg, blob)
+	policy, err := s.Policy(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"mapping": mapping, "environments": mapping.AllowedEnvironments, "prefixes": mapping.AllowedPathPrefixes}
-	if environment == "" {
-		return out, nil
+	session, err := s.sessionFor(ctx, mapping.ProviderID, revision, policy.Revision, kind, cfg, blob)
+	if err != nil {
+		return nil, err
 	}
 	folders, err := session.ListFolders(ctx, mapping.ExternalProjectID, environment, pathValue)
 	if err != nil && categoryOf(err) != CategoryNotFound && categoryOf(err) != CategoryUnsupported {
@@ -332,27 +360,33 @@ func (s *Store) Browse(ctx context.Context, actor, projectID, mappingID uuid.UUI
 
 // RememberDelivery stores a digest so reconnect cannot silently replace a value.
 func (s *Store) RememberDelivery(ctx context.Context, attemptID uuid.UUID, name, value string) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO secret_attempt_deliveries (attempt_id, name, digest, delivered_at)
-		VALUES ($1,$2,$3,$4)
-		ON CONFLICT (attempt_id, name) DO NOTHING`, attemptID, name, digestValue(value), s.now())
-	return err
+	return s.CheckDelivery(ctx, attemptID, name, value)
 }
 
-// CheckDelivery fails closed when a replayed value differs from the first delivery.
+// CheckDelivery records the first keyed digest for an attempt and rejects a different replay.
 func (s *Store) CheckDelivery(ctx context.Context, attemptID uuid.UUID, name, value string) error {
-	var digest string
-	err := s.Pool.QueryRow(ctx, `SELECT digest FROM secret_attempt_deliveries WHERE attempt_id = $1 AND name = $2`, attemptID, name).Scan(&digest)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return s.RememberDelivery(ctx, attemptID, name, value)
+	if len(s.Key) != 32 {
+		return ErrUnavailable
 	}
+	digest := deliveryDigest(s.Key, attemptID, name, value)
+	var stored string
+	err := s.Pool.QueryRow(ctx, `
+		INSERT INTO secret_attempt_deliveries (attempt_id, name, digest, delivered_at)
+		VALUES ($1,$2,$3,$4)
+		ON CONFLICT (attempt_id, name) DO UPDATE SET delivered_at = secret_attempt_deliveries.delivered_at
+		RETURNING digest`, attemptID, name, digest, s.now()).Scan(&stored)
 	if err != nil {
 		return err
 	}
-	if digest != digestValue(value) {
+	if stored != digest {
 		return fail(CategoryConflict, false)
 	}
 	return nil
+}
+
+type maskRecord struct {
+	values []string
+	until  time.Time
 }
 
 // RememberMasks keeps resolved values in memory for log redaction of active attempts.
@@ -360,7 +394,7 @@ func (s *Store) RememberMasks(attemptID uuid.UUID, values []string) {
 	if len(values) == 0 {
 		return
 	}
-	s.masks.Store(attemptID, append([]string(nil), values...))
+	s.masks.Store(attemptID, maskRecord{values: append([]string(nil), values...), until: s.now().Add(15 * time.Minute)})
 }
 
 // AttemptMasks returns in-memory masks for an attempt.
@@ -369,8 +403,25 @@ func (s *Store) AttemptMasks(attemptID uuid.UUID) []string {
 	if !ok {
 		return nil
 	}
-	items, _ := value.([]string)
-	return append([]string(nil), items...)
+	record, ok := value.(maskRecord)
+	if !ok || !record.until.After(s.now()) {
+		s.masks.Delete(attemptID)
+		return nil
+	}
+	return append([]string(nil), record.values...)
+}
+
+// DeliveryMasks returns attempt masks and fails closed when a delivery was recorded but the masks are gone.
+func (s *Store) DeliveryMasks(ctx context.Context, attemptID uuid.UUID) ([]string, error) {
+	masks := s.AttemptMasks(attemptID)
+	var count int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM secret_attempt_deliveries WHERE attempt_id = $1`, attemptID).Scan(&count); err != nil {
+		return nil, err
+	}
+	if count > 0 && len(masks) == 0 {
+		return nil, fail(CategoryConflict, false)
+	}
+	return masks, nil
 }
 
 // ForgetAttempt drops in-memory masks after the attempt ends.
@@ -387,7 +438,11 @@ func (s *Store) ListExternalProjects(ctx context.Context, actor, providerID uuid
 	if !item.Enabled {
 		return nil, fail(CategoryDisabled, false)
 	}
-	session, err := s.sessionFor(ctx, item.ID, item.ConfigRevision, item.ProviderType, cfg, blob)
+	policy, err := s.Policy(ctx)
+	if err != nil {
+		return nil, err
+	}
+	session, err := s.sessionFor(ctx, item.ID, item.ConfigRevision, policy.Revision, item.ProviderType, cfg, blob)
 	if err != nil {
 		return nil, err
 	}

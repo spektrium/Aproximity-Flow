@@ -21,7 +21,7 @@ import (
 const applicationName = "aproximity-flow"
 
 // RequiredSchema is the Goose version this server requires.
-const RequiredSchema int64 = 34
+const RequiredSchema int64 = 35
 
 // OpenPool creates a UTC connection pool. The pool does not connect until used.
 func OpenPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {

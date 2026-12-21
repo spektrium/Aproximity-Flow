@@ -39,7 +39,7 @@ func TestExternalSecretProviderLifecycle(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 	var version int64
-	if err := pool.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version`).Scan(&version); err != nil || version != 34 {
+	if err := pool.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version`).Scan(&version); err != nil || version != db.RequiredSchema {
 		t.Fatalf("schema %d %v", version, err)
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

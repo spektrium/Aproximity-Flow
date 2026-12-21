@@ -38,7 +38,7 @@ func TestTokenCacheSingleflight(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := cache.Session(context.Background(), id, 1, auth); err != nil {
+			if _, err := cache.Session(context.Background(), id, 1, 1, auth); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -48,10 +48,58 @@ func TestTokenCacheSingleflight(t *testing.T) {
 		t.Fatalf("refresh storm: %d", calls.Load())
 	}
 	cache.Invalidate(id)
-	if _, err := cache.Session(context.Background(), id, 1, auth); err != nil {
+	if _, err := cache.Session(context.Background(), id, 1, 1, auth); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 2 {
 		t.Fatalf("invalidate: %d", calls.Load())
+	}
+}
+
+func TestTokenCacheDropsRefreshInterruptedByInvalidate(t *testing.T) {
+	cache := NewTokenCache()
+	id := uuid.New()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	auth := func(context.Context) (Session, Token, error) {
+		n := calls.Add(1)
+		if n == 1 {
+			close(started)
+			<-release
+		}
+		return stubSession{}, Token{AccessToken: "token", ExpiresAt: time.Now().Add(time.Hour)}, nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := cache.Session(context.Background(), id, 3, 4, auth)
+		done <- err
+	}()
+	<-started
+	cache.Invalidate(id)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("interrupted refresh was kept: %d", calls.Load())
+	}
+	if _, err := cache.Session(context.Background(), id, 3, 4, auth); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("replacement was not cached: %d", calls.Load())
+	}
+}
+
+func TestDeliveryDigestIsKeyed(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	id := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	left := deliveryDigest(key, id, "TOKEN", "value")
+	right := deliveryDigest(key, id, "TOKEN", "value")
+	other := deliveryDigest(key, id, "TOKEN", "other")
+	plain := deliveryDigest([]byte("abcdefghijklmnopqrstuvwxyz012345"), id, "TOKEN", "value")
+	if left != right || left == other || left == plain || len(left) != 64 {
+		t.Fatalf("digest mismatch")
 	}
 }

@@ -465,14 +465,20 @@ func (s *Store) ForAttempt(ctx context.Context, attemptID uuid.UUID, typed bool)
 }
 
 func (s *Store) recheckAttempt(ctx context.Context, attemptID uuid.UUID) error {
-	var live bool
-	err := s.Pool.QueryRow(ctx, `
+	scope := scopeFrom(ctx)
+	query := `
 		SELECT true
 		FROM job_attempts a
 		JOIN leases l ON l.attempt_id = a.id AND l.released_at IS NULL
 		JOIN runners r ON r.id = l.runner_id
-		WHERE a.id = $1 AND a.status IN ('leased', 'running') AND l.expires_at > $2 AND r.status <> 'revoked'`,
-		attemptID, s.now()).Scan(&live)
+		WHERE a.id = $1 AND a.status IN ('leased', 'running') AND l.expires_at > $2 AND r.status <> 'revoked'`
+	args := []any{attemptID, s.now()}
+	if scope.LeaseID != uuid.Nil {
+		query += ` AND l.id = $3 AND a.fencing_epoch = $4 AND l.runner_id = $5`
+		args = append(args, scope.LeaseID, scope.Epoch, scope.RunnerID)
+	}
+	var live bool
+	err := s.Pool.QueryRow(ctx, query, args...).Scan(&live)
 	return err
 }
 
@@ -566,6 +572,9 @@ func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access job
 			out.Env[name] = value
 			continue
 		}
+		if !scopeSelects(scopeFrom(ctx), name) {
+			continue
+		}
 		if reason := policy.denial(access); reason != "" {
 			if typed {
 				out.Denied[name] = reason
@@ -639,7 +648,7 @@ func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access job
 }
 
 func (s *Store) secrets(ctx context.Context, q maskQuery, projectID uuid.UUID) ([]string, error) {
-	rows, err := q.Query(ctx, `SELECT ciphertext FROM variables WHERE project_id = $1 AND is_secret`, projectID)
+	rows, err := q.Query(ctx, `SELECT ciphertext FROM variables WHERE project_id = $1 AND is_secret AND source_type = 'builtin' AND ciphertext IS NOT NULL`, projectID)
 	if err != nil {
 		return nil, err
 	}

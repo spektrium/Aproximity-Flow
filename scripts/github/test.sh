@@ -18,7 +18,7 @@ import sys
 sys.path.insert(0, "scripts/github")
 import manifest
 schema, protocol, abi = manifest.product_contract()
-if schema != 34 or protocol != 2 or abi != [1, 2, 3]:
+if schema != 35 or protocol != 2 or abi != [1, 2, 3]:
     raise SystemExit(f"unexpected product contract {schema} {protocol} {abi}")
 PY
 bash scripts/github/policy_test.sh

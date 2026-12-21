@@ -22,7 +22,7 @@ func TestInfisicalLoginAndResolve(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"accessToken": "token-1", "expiresIn": 3600, "accessTokenMaxTTL": 3600, "tokenType": "Bearer"})
 		case "/api/v4/secrets/DEPLOY_PRIVATE_KEY":
-			if r.Header.Get("Authorization") != "Bearer token-1" || r.URL.Query().Get("viewSecretValue") != "true" {
+			if r.Header.Get("Authorization") != "Bearer token-1" || r.URL.Query().Get("viewSecretValue") != "true" || r.URL.Query().Get("expandSecretReferences") != "false" || r.URL.Query().Get("includeImports") != "false" {
 				http.Error(w, "denied", http.StatusForbidden)
 				return
 			}

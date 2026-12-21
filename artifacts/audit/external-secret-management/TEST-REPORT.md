@@ -10,7 +10,9 @@ Commands run in this environment:
 - `cd web && npm run typecheck && npm run lint && npm test && npm run build` exit 0. Vitest: 16 files, 68 tests.
 - Full `go test -tags=integration ./tests/integration -count=1 -timeout 25m` exit 1 after 580s. Failures included Docker socket permission denied for the unprivileged test user and timeouts while runners waited for Docker. `TestProtectedVariablesStayOffUnprotectedJobs` and `TestMigrationReadinessRollback` also failed on the first schema-34 downgrade behavior.
 - After adjusting those two tests, `go test -tags=integration ./tests/integration -count=1 -timeout 180s -run 'TestProtectedVariablesStayOffUnprotectedJobs|TestMigrationReadinessRollback|TestExternalSecretProviderLifecycle'` exit 0. That rerun is not the full suite.
-- `sudo docker pull infisical/infisical:v0.167.29` exit 1, registry 429. Real self-hosted Infisical was not started.
+- `sudo docker pull infisical/infisical:v0.167.29` later exited 0. Digest `sha256:f734ecff139662a9fe37af530706fda2cbef8510ddd35a360ef427a71385542a`.
+- `go test -tags infisical -count=1 -timeout 60s -run TestInfisicalLiveContract ./internal/secretprovider` exit 0 against that instance on `http://127.0.0.1:8085`. The test checks the adapter only. It does not run a Flow pipeline.
+- `go test ./internal/secretprovider ./internal/variables ./internal/engine` exit 0 after the schema 35 edits. Cached results. This is not `go test ./...` and not the full integration package.
 - Infisical Cloud acceptance: NOT RUN.
 
 This is not a claim that one summed rerun equals a single green full integration pass.

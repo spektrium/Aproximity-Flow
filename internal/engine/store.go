@@ -1340,7 +1340,9 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		return grant, err
 	}
 	if err := s.attachEnv(ctx, grant); err != nil {
-		s.abandonGrant(ctx, grant)
+		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
+			return nil, errors.Join(err, cleanErr)
+		}
 		return nil, err
 	}
 	s.attachCheckout(ctx, grant)
@@ -1371,7 +1373,9 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 		return grant, err
 	}
 	if err := s.attachEnv(ctx, grant); err != nil {
-		s.abandonGrant(ctx, grant)
+		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
+			return nil, errors.Join(err, cleanErr)
+		}
 		return nil, err
 	}
 	if s.Deploy != nil {
@@ -1732,16 +1736,24 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 	return &grant, nil
 }
 
-func (s *Store) abandonGrant(ctx context.Context, grant *Grant) {
+func (s *Store) abandonGrant(grant *Grant) error {
 	if grant == nil || grant.AttemptID == uuid.Nil {
-		return
+		return nil
 	}
-	_ = s.tx(ctx, func(tx pgx.Tx) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return s.tx(ctx, func(tx pgx.Tx) error {
 		attempt, err := s.attempt(ctx, tx, grant.AttemptID)
 		if err != nil {
 			return err
 		}
-		if attempt.Status != "leased" && attempt.Status != "running" {
+		if attempt.Status != "leased" {
+			return nil
+		}
+		if grant.FencingEpoch != 0 && attempt.Epoch != grant.FencingEpoch {
+			return nil
+		}
+		if grant.RunnerID != uuid.Nil && attempt.RunnerID != grant.RunnerID {
 			return nil
 		}
 		return s.finishLocked(ctx, tx, attempt, s.now(), "failed")
@@ -1766,7 +1778,12 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 		var err error
 		if s.AttemptEnvironment != nil {
 			var resolved variables.Resolved
-			resolved, err = s.AttemptEnvironment(ctx, grant.AttemptID, typed)
+			scope := variables.AttemptScope{LeaseID: grant.LeaseID, Epoch: grant.FencingEpoch, RunnerID: grant.RunnerID}
+			if grant.Language == "3" {
+				scope.Filter = true
+				scope.Only = requestedSecrets(grant)
+			}
+			resolved, err = s.AttemptEnvironment(variables.WithAttemptScope(ctx, scope), grant.AttemptID, typed)
 			loaded = resolved.Env
 			if typed && err == nil {
 				grant.TypedSecrets = true

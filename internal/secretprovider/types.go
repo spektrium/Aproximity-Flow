@@ -122,6 +122,7 @@ func (t Token) GoString() string { return "token{redacted}" }
 
 // NetworkPolicy is the platform-level outbound policy.
 type NetworkPolicy struct {
+	Revision      int64    `json:"revision"`
 	AllowPrivate  bool     `json:"allow_private"`
 	AllowHTTP     bool     `json:"allow_http"`
 	AllowLoopback bool     `json:"allow_loopback"`

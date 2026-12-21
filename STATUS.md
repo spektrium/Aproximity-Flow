@@ -1,11 +1,11 @@
 # Состояние
 
-## Внешние секреты, схема 34
+## Внешние секреты, схема 35
 
-- База `43918af75005d62f7535d18518310f241f94e856`. Добавлена миграция `00034_external_secret_providers.sql`. Сервер требует схему 34. Протокол раннера не менялся. Версия, тег и публикация не назначались.
+- База `43918af75005d62f7535d18518310f241f94e856`. Миграции `00034_external_secret_providers.sql` и `00035_secret_provider_policy_revision.sql`. Сервер требует схему 35. Протокол раннера не менялся. Версия, тег и публикация не назначались. v3 разрешает только запрошенные внешние секреты. Отпечаток выдачи — HMAC. Сетевой клиент провайдера не использует HTTP-прокси окружения.
 - Первый внешний провайдер — Infisical (Cloud US, Cloud EU, self-hosted) через Machine Identity и Universal Auth. Встроенные секреты сохранены. Значения внешних секретов и access token в PostgreSQL не пишутся. Client Secret шифруется существующим AES-GCM.
-- Разрешение выполняется при выдаче attempt. Ошибка обязательного секрета завершает attempt и освобождает lease. Повтор того же attempt сравнивает SHA-256 и отказывает при смене значения.
-- Cloud acceptance: NOT RUN. Настоящий self-hosted Infisical: NOT RUN, `docker pull infisical/infisical:v0.167.29` получил 429. Проверен локальный HTTP-стенд Universal Auth и интеграционный lifecycle.
+- Разрешение выполняется при выдаче attempt. Ошибка обязательного секрета завершает attempt и освобождает lease. Повтор того же attempt сравнивает HMAC и отказывает при смене значения.
+- Cloud acceptance: NOT RUN. Образ `infisical/infisical:v0.167.29` скачан, digest `sha256:f734ecff139662a9fe37af530706fda2cbef8510ddd35a360ef427a71385542a`. `TestInfisicalLiveContract` прошёл против этого экземпляра. Пайплайн Flow, раннер и UI к нему не подключались. Подробности в `artifacts/audit/external-secret-management/REAL-INFISICAL-E2E.md`.
 - `go test ./...` и `go vet ./...` прошли. Frontend typecheck, lint, 68 Vitest и production build прошли. Полный integration suite завершился с exit 1: Docker socket недоступен процессу без sudo. После правки миграционных ожиданий отдельно прошли `TestProtectedVariablesStayOffUnprotectedJobs`, `TestMigrationReadinessRollback` и `TestExternalSecretProviderLifecycle`. Визуальная приёмка всех вьюпортов в браузере не завершена.
 - Следующий шаг владельца: [чеклист](artifacts/audit/external-secret-management/OWNER-CHECKLIST.md). Общий релизный статус NOT READY.
 

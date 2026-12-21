@@ -329,7 +329,14 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 			return nil, err
 		}
 		stateMasks, err := states.AttemptMasksQuery(ctx, tx, attempt)
-		return append(append(projectMasks, environmentMasks...), stateMasks...), err
+		if err != nil {
+			return nil, err
+		}
+		externalMasks, err := providers.DeliveryMasks(ctx, attempt)
+		if err != nil {
+			return nil, err
+		}
+		return append(append(append(projectMasks, environmentMasks...), stateMasks...), externalMasks...), nil
 	}
 	spool := &logs.Store{Pool: pool, Accounts: accounts, Redact: func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
 		out, err := projectVariables.Redact(ctx, attemptID, payload)

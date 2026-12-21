@@ -2,6 +2,7 @@ package secretprovider
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -21,17 +22,20 @@ import (
 
 // Store manages provider connections, mappings, and runtime resolution.
 type Store struct {
-	Pool     *pgxpool.Pool
-	Accounts *identity.Service
-	Key      []byte
-	Registry *Registry
-	Tokens   *TokenCache
-	Metrics  *Metrics
-	Now      func() time.Time
-	limit    chan struct{}
-	masks    sync.Map
-	testMu   sync.Mutex
-	lastTest map[uuid.UUID]time.Time
+	Pool          *pgxpool.Pool
+	Accounts      *identity.Service
+	Key           []byte
+	Registry      *Registry
+	Tokens        *TokenCache
+	Metrics       *Metrics
+	Now           func() time.Time
+	limit         chan struct{}
+	masks         sync.Map
+	testMu        sync.Mutex
+	lastTest      map[uuid.UUID]time.Time
+	initOnce      sync.Once
+	providerMu    sync.Mutex
+	providerSlots map[uuid.UUID]chan struct{}
 }
 
 func (s *Store) now() time.Time {
@@ -41,24 +45,38 @@ func (s *Store) now() time.Time {
 	return time.Now().UTC()
 }
 
+func (s *Store) ensure() {
+	s.initOnce.Do(func() {
+		if s.Registry == nil {
+			s.Registry = NewRegistry()
+		}
+		if s.Tokens == nil {
+			s.Tokens = NewTokenCache()
+		}
+		if s.limit == nil {
+			s.limit = make(chan struct{}, maxProviderConns)
+		}
+		if s.lastTest == nil {
+			s.lastTest = map[uuid.UUID]time.Time{}
+		}
+		if s.providerSlots == nil {
+			s.providerSlots = map[uuid.UUID]chan struct{}{}
+		}
+	})
+}
+
 func (s *Store) registry() *Registry {
-	if s.Registry == nil {
-		s.Registry = NewRegistry()
-	}
+	s.ensure()
 	return s.Registry
 }
 
 func (s *Store) tokens() *TokenCache {
-	if s.Tokens == nil {
-		s.Tokens = NewTokenCache()
-	}
+	s.ensure()
 	return s.Tokens
 }
 
 func (s *Store) gate() {
-	if s.limit == nil {
-		s.limit = make(chan struct{}, maxProviderConns)
-	}
+	s.ensure()
 }
 
 func (s *Store) acquire(ctx context.Context) error {
@@ -71,6 +89,26 @@ func (s *Store) acquire(ctx context.Context) error {
 	}
 }
 
+func (s *Store) acquireProvider(ctx context.Context, id uuid.UUID) error {
+	if err := s.acquire(ctx); err != nil {
+		return err
+	}
+	s.providerMu.Lock()
+	slot := s.providerSlots[id]
+	if slot == nil {
+		slot = make(chan struct{}, 2)
+		s.providerSlots[id] = slot
+	}
+	s.providerMu.Unlock()
+	select {
+	case slot <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		s.release()
+		return failCause(CategoryTimeout, true, ctx.Err())
+	}
+}
+
 func (s *Store) release() {
 	select {
 	case <-s.limit:
@@ -78,11 +116,24 @@ func (s *Store) release() {
 	}
 }
 
+func (s *Store) releaseProvider(id uuid.UUID) {
+	s.providerMu.Lock()
+	slot := s.providerSlots[id]
+	s.providerMu.Unlock()
+	if slot != nil {
+		select {
+		case <-slot:
+		default:
+		}
+	}
+	s.release()
+}
+
 // Policy loads the platform network policy.
 func (s *Store) Policy(ctx context.Context) (NetworkPolicy, error) {
 	var policy NetworkPolicy
-	err := s.Pool.QueryRow(ctx, `SELECT allow_private, allow_http, allow_loopback, allowed_hosts FROM secret_provider_network_policy WHERE id = 1`).
-		Scan(&policy.AllowPrivate, &policy.AllowHTTP, &policy.AllowLoopback, &policy.AllowedHosts)
+	err := s.Pool.QueryRow(ctx, `SELECT revision, allow_private, allow_http, allow_loopback, allowed_hosts FROM secret_provider_network_policy WHERE id = 1`).
+		Scan(&policy.Revision, &policy.AllowPrivate, &policy.AllowHTTP, &policy.AllowLoopback, &policy.AllowedHosts)
 	if policy.AllowedHosts == nil {
 		policy.AllowedHosts = []string{}
 	}
@@ -99,11 +150,12 @@ func (s *Store) SetPolicy(ctx context.Context, actor uuid.UUID, policy NetworkPo
 	}
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE secret_provider_network_policy
-		SET allow_private = $1, allow_http = $2, allow_loopback = $3, allowed_hosts = $4, updated_at = $5, updated_by = $6
+		SET allow_private = $1, allow_http = $2, allow_loopback = $3, allowed_hosts = $4, updated_at = $5, updated_by = $6, revision = revision + 1
 		WHERE id = 1`, policy.AllowPrivate, policy.AllowHTTP, policy.AllowLoopback, policy.AllowedHosts, s.now(), actor)
 	if err != nil {
 		return NetworkPolicy{}, err
 	}
+	s.tokens().InvalidateAll()
 	_ = s.audit(ctx, actor, "secret_provider.network_policy", "platform", requestID)
 	return s.Policy(ctx)
 }
@@ -327,6 +379,9 @@ func (s *Store) Update(ctx context.Context, actor, id uuid.UUID, name, descripti
 			merged.ClientID = current.ClientID
 		}
 		next = normalizePublic(merged)
+		if !sameEndpoint(current.BaseURL, next.BaseURL) || current.CAPEM != next.CAPEM {
+			return Provider{}, fail(CategoryInvalidConfig, false)
+		}
 		creds, err := s.openCreds(blob)
 		if err != nil {
 			return Provider{}, err
@@ -441,7 +496,8 @@ func (s *Store) ActivateRotation(ctx context.Context, actor, id uuid.UUID, reque
 	var raw []byte
 	var blob []byte
 	var kid string
-	err = s.Pool.QueryRow(ctx, `SELECT pending_public_config, pending_credential_ciphertext, pending_credential_key_id FROM secret_providers WHERE id = $1`, id).Scan(&raw, &blob, &kid)
+	var revision int64
+	err = s.Pool.QueryRow(ctx, `SELECT pending_public_config, pending_credential_ciphertext, pending_credential_key_id, config_revision FROM secret_providers WHERE id = $1`, id).Scan(&raw, &blob, &kid, &revision)
 	if err != nil || len(blob) == 0 || len(raw) == 0 {
 		return Provider{}, ErrInvalid
 	}
@@ -449,13 +505,16 @@ func (s *Store) ActivateRotation(ctx context.Context, actor, id uuid.UUID, reque
 		return Provider{}, err
 	}
 	now := s.now()
-	_, err = s.Pool.Exec(ctx, `
+	tag, err := s.Pool.Exec(ctx, `
 		UPDATE secret_providers SET public_config = pending_public_config, credential_ciphertext = pending_credential_ciphertext,
 			credential_key_id = pending_credential_key_id, pending_public_config = NULL, pending_credential_ciphertext = NULL,
 			pending_credential_key_id = '', config_revision = config_revision + 1, credentials_rotated_at = $2, updated_at = $2
-		WHERE id = $1`, id, now)
+		WHERE id = $1 AND config_revision = $3 AND pending_credential_ciphertext = $4`, id, now, revision, blob)
 	if err != nil {
 		return Provider{}, err
+	}
+	if tag.RowsAffected() != 1 {
+		return Provider{}, ErrConflict
 	}
 	s.tokens().Invalidate(id)
 	_ = s.audit(ctx, actor, "secret_provider.rotate", item.OrganizationID.String()+"/"+id.String(), requestID)
@@ -495,11 +554,9 @@ func (s *Store) Delete(ctx context.Context, actor, id uuid.UUID, requestID strin
 }
 
 func (s *Store) rateLimitTest(id uuid.UUID) error {
+	s.ensure()
 	s.testMu.Lock()
 	defer s.testMu.Unlock()
-	if s.lastTest == nil {
-		s.lastTest = map[uuid.UUID]time.Time{}
-	}
 	if last, ok := s.lastTest[id]; ok && s.now().Sub(last) < 5*time.Second {
 		return fail(CategoryRateLimited, true)
 	}
@@ -579,7 +636,13 @@ func (s *Store) audit(ctx context.Context, actor uuid.UUID, action, target, requ
 	return err
 }
 
-func digestValue(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
+func deliveryDigest(key []byte, attemptID uuid.UUID, name, value string) string {
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte("aflow-external-delivery/v1"))
+	_, _ = mac.Write(attemptID[:])
+	_, _ = mac.Write([]byte{0})
+	_, _ = mac.Write([]byte(name))
+	_, _ = mac.Write([]byte{0})
+	_, _ = mac.Write([]byte(value))
+	return hex.EncodeToString(mac.Sum(nil))
 }

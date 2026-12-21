@@ -26,6 +26,9 @@ func authorizeURL(ctx context.Context, raw string, policy NetworkPolicy) (*url.U
 	default:
 		return nil, fail(CategoryInvalidConfig, false)
 	}
+	if strings.Contains(parsed.Hostname(), "%") {
+		return nil, fail(CategoryNetwork, false)
+	}
 	if _, err := authorizeHost(ctx, parsed.Hostname(), policy); err != nil {
 		return nil, err
 	}
@@ -35,7 +38,7 @@ func authorizeURL(ctx context.Context, raw string, policy NetworkPolicy) (*url.U
 
 func authorizeHost(ctx context.Context, host string, policy NetworkPolicy) ([]net.IP, error) {
 	host = strings.TrimSpace(host)
-	if host == "" || metadataName(host) {
+	if host == "" || strings.Contains(host, "%") || metadataName(host) {
 		return nil, fail(CategoryNetwork, false)
 	}
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
@@ -45,19 +48,34 @@ func authorizeHost(ctx context.Context, host string, policy NetworkPolicy) ([]ne
 	permitted := hostAllowed(host, policy.AllowedHosts)
 	out := make([]net.IP, 0, len(ips))
 	for _, item := range ips {
-		ip := item.IP
-		if metadataIP(ip) {
+		ip := normalizeIP(item.IP)
+		switch addressClass(ip) {
+		case "metadata", "special":
 			return nil, fail(CategoryNetwork, false)
-		}
-		if ip.IsLoopback() && !policy.AllowLoopback && !permitted {
-			return nil, fail(CategoryNetwork, false)
-		}
-		if blockedIP(ip) && !policy.AllowPrivate && !permitted {
+		case "loopback":
+			if !policy.AllowLoopback && !permitted {
+				return nil, fail(CategoryNetwork, false)
+			}
+		case "private":
+			if !policy.AllowPrivate && !permitted {
+				return nil, fail(CategoryNetwork, false)
+			}
+		case "public":
+		default:
 			return nil, fail(CategoryNetwork, false)
 		}
 		out = append(out, ip)
 	}
 	return out, nil
+}
+
+func sameEndpoint(left, right string) bool {
+	a, errA := url.Parse(strings.TrimRight(strings.TrimSpace(left), "/"))
+	b, errB := url.Parse(strings.TrimRight(strings.TrimSpace(right), "/"))
+	if errA != nil || errB != nil || a.Host == "" || b.Host == "" {
+		return false
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
 }
 
 func hostAllowed(host string, allow []string) bool {
@@ -72,19 +90,76 @@ func hostAllowed(host string, allow []string) bool {
 
 func metadataName(host string) bool {
 	switch strings.ToLower(strings.TrimSuffix(host, ".")) {
-	case "metadata.google.internal", "metadata.google.com":
+	case "metadata.google.internal", "metadata.google.com", "metadata.azure.com", "instance-data", "metadata.aliyun.com":
 		return true
 	default:
 		return false
 	}
 }
 
-func metadataIP(ip net.IP) bool {
-	return ip.Equal(net.ParseIP("169.254.169.254")) || ip.Equal(net.ParseIP("fd00:ec2::254"))
+func normalizeIP(ip net.IP) net.IP {
+	if ip == nil {
+		return nil
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4
+	}
+	return ip
 }
 
-func blockedIP(ip net.IP) bool {
-	return ip == nil || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
+func metadataIP(ip net.IP) bool {
+	ip = normalizeIP(ip)
+	if ip == nil {
+		return false
+	}
+	for _, raw := range []string{"169.254.169.254", "169.254.170.2", "100.100.100.200", "fd00:ec2::254"} {
+		if ip.Equal(net.ParseIP(raw)) {
+			return true
+		}
+	}
+	return false
+}
+
+func addressClass(ip net.IP) string {
+	ip = normalizeIP(ip)
+	if ip == nil || metadataIP(ip) {
+		return "metadata"
+	}
+	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || specialUse(ip) {
+		return "special"
+	}
+	if ip.IsLoopback() {
+		return "loopback"
+	}
+	if ip.IsPrivate() || carrierGradeNAT(ip) {
+		return "private"
+	}
+	if !ip.IsGlobalUnicast() {
+		return "special"
+	}
+	return "public"
+}
+
+func carrierGradeNAT(ip net.IP) bool {
+	v4 := ip.To4()
+	if v4 == nil {
+		return false
+	}
+	return v4[0] == 100 && v4[1]&0xc0 == 64
+}
+
+func specialUse(ip net.IP) bool {
+	v4 := ip.To4()
+	if v4 == nil {
+		return false
+	}
+	for _, prefix := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "198.18.0.0/15", "192.0.0.0/24", "240.0.0.0/4"} {
+		_, network, err := net.ParseCIDR(prefix)
+		if err == nil && network.Contains(v4) {
+			return true
+		}
+	}
+	return false
 }
 
 func newHTTPClient(policy NetworkPolicy, caPEM string) (*http.Client, error) {
@@ -101,7 +176,7 @@ func newHTTPClient(policy NetworkPolicy, caPEM string) (*http.Client, error) {
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy: nil,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -111,32 +186,25 @@ func newHTTPClient(policy NetworkPolicy, caPEM string) (*http.Client, error) {
 			if err != nil {
 				return nil, err
 			}
-			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-			if err != nil {
-				return nil, err
-			}
-			remote, _, splitErr := net.SplitHostPort(conn.RemoteAddr().String())
-			if splitErr != nil {
-				conn.Close()
-				return nil, fail(CategoryNetwork, false)
-			}
-			actual := net.ParseIP(remote)
-			if actual == nil || metadataIP(actual) {
-				conn.Close()
-				return nil, fail(CategoryNetwork, false)
-			}
-			matched := false
+			var last error
 			for _, ip := range ips {
-				if ip.Equal(actual) {
-					matched = true
-					break
+				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if err != nil {
+					last = err
+					continue
 				}
+				remote, _, splitErr := net.SplitHostPort(conn.RemoteAddr().String())
+				actual := normalizeIP(net.ParseIP(remote))
+				if splitErr != nil || actual == nil || addressClass(actual) == "metadata" || addressClass(actual) == "special" || !actual.Equal(ip) {
+					conn.Close()
+					return nil, fail(CategoryNetwork, false)
+				}
+				return conn, nil
 			}
-			if !matched {
-				conn.Close()
-				return nil, fail(CategoryNetwork, false)
+			if last != nil {
+				return nil, last
 			}
-			return conn, nil
+			return nil, fail(CategoryUnavailable, true)
 		},
 		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		TLSHandshakeTimeout: 5 * time.Second,

@@ -1,7 +1,7 @@
 # Owner checklist
 
 1. Review ADR 0030 and the threat model.
-2. Apply schema 34 on a copy and confirm built-in secrets still issue.
+2. Apply schema 35 on a copy and confirm built-in secrets still issue. Schema 35 adds the network-policy revision.
 3. Create a self-hosted Infisical machine identity with read-only access.
 4. Set platform network policy before pointing Flow at a private address.
 5. Create a provider, test the connection, map one project path, and add an alias.

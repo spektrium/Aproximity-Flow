@@ -97,6 +97,12 @@ type infisicalSession struct {
 	token  string
 }
 
+func (s *infisicalSession) CloseIdleConnections() {
+	if s != nil && s.client != nil {
+		s.client.CloseIdleConnections()
+	}
+}
+
 func (s *infisicalSession) login(ctx context.Context, cfg PublicConfig, creds Credentials) (Token, error) {
 	body := map[string]string{"clientId": cfg.ClientID, "clientSecret": creds.ClientSecret}
 	if cfg.OrganizationSlug != "" {
@@ -147,26 +153,32 @@ func (s *infisicalSession) ResolveSecret(ctx context.Context, ref Reference) (Re
 	query.Set("secretPath", pathValue)
 	query.Set("type", "shared")
 	query.Set("viewSecretValue", "true")
-	query.Set("expandSecretReferences", "true")
+	query.Set("expandSecretReferences", "false")
 	query.Set("includeImports", "false")
 	if ref.Version != nil {
 		query.Set("version", strconv.Itoa(*ref.Version))
 	}
 	var response struct {
 		Secret struct {
-			SecretKey   string `json:"secretKey"`
-			SecretValue string `json:"secretValue"`
-			Version     int    `json:"version"`
-			SecretPath  string `json:"secretPath"`
+			SecretKey   string  `json:"secretKey"`
+			SecretValue *string `json:"secretValue"`
+			Version     int     `json:"version"`
+			SecretPath  string  `json:"secretPath"`
 		} `json:"secret"`
 	}
 	if err := s.do(ctx, http.MethodGet, "/api/v4/secrets/"+url.PathEscape(ref.Key), query, nil, true, &response); err != nil {
 		return Resolved{}, err
 	}
-	if response.Secret.SecretKey != "" && response.Secret.SecretKey != ref.Key {
+	if response.Secret.SecretKey != ref.Key || response.Secret.SecretValue == nil {
 		return Resolved{}, fail(CategoryNotFound, false)
 	}
-	return Resolved{Value: response.Secret.SecretValue, Version: response.Secret.Version}, nil
+	if response.Secret.SecretPath != "" {
+		got, err := NormalizePath(response.Secret.SecretPath)
+		if err != nil || got != pathValue {
+			return Resolved{}, fail(CategoryNotFound, false)
+		}
+	}
+	return Resolved{Value: *response.Secret.SecretValue, Version: response.Secret.Version}, nil
 }
 
 func (s *infisicalSession) ListSecretMetadata(ctx context.Context, project, environment, secretPath string) ([]Metadata, error) {
