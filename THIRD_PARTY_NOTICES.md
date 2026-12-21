@@ -1184,6 +1184,11 @@ License identifiers below are taken from the upstream license file or the packag
   - Copyright (C) 2012-2022 by various contributors (see AUTHORS)
 - License text: [THIRD_PARTY_LICENSES/npm/acorn/LICENSE](THIRD_PARTY_LICENSES/npm/acorn/LICENSE)
 
+### argparse 2.0.1
+
+- Declared license: `Python-2.0`
+- License text: [THIRD_PARTY_LICENSES/npm/argparse/LICENSE](THIRD_PARTY_LICENSES/npm/argparse/LICENSE)
+
 ### aria-hidden 1.2.6
 
 - Declared license: `MIT`

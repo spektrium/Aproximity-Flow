@@ -32,8 +32,12 @@ const listing = ref(true)
 const editor = ref<HTMLTextAreaElement>()
 const gutter = ref<HTMLElement>()
 const search = ref('')
+const noMatch = ref(false)
+const pane = ref<'source'|'problems'|'graph'>('source')
+watch(search, () => { noMatch.value = false })
 const line = ref(1)
 const snippet = ref(takeStep(session.user?.id ?? '',String(route.query.project ?? '')))
+if (snippet.value) pane.value = 'problems'
 const insertionError = ref(false)
 const projectID = ref('')
 const source = ref('')
@@ -41,7 +45,7 @@ const savedSource = ref('')
 const validatedSource = ref('')
 const loading = ref(false)
 const dirty = computed(() => source.value !== savedSource.value)
-const version = computed(() => source.value.match(/^version:[ \t]*([123])[ \t]*(?:#.*)?$/m)?.[1])
+const version = computed(() => source.value.match(/^version:[ \t]*([0-9]+)[ \t]*(?:#.*)?$/m)?.[1])
 const stale = computed(() => !!snapshot.value && validatedSource.value !== source.value)
 const lineNumbers = computed(() => source.value.split('\n').map((_,i)=>i+1).join('\n'))
 function syncLine() {
@@ -55,11 +59,22 @@ function find() {
   if (!input || !search.value) return
   let pos = input.value.indexOf(search.value,input.selectionEnd)
   if (pos < 0) pos = input.value.indexOf(search.value)
-  if (pos < 0) { input.focus(); return }
+  noMatch.value = pos < 0
+  if (noMatch.value) { input.focus(); return }
   input.focus()
   input.setSelectionRange(pos,pos+search.value.length)
   syncLine()
   input.scrollTop = Math.max(0, (line.value - 4) * 21)
+}
+function indent(event: KeyboardEvent) {
+  const input = editor.value
+  if (!input || event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey ||
+    event.altKey || input.selectionStart !== input.selectionEnd) return
+  const current = input.value.slice(0,input.selectionStart).split('\n').pop() ?? ''
+  const spaces = current.match(/^ */)?.[0] ?? ''
+  const padding = spaces + (/:[ \t]*$/.test(current) ? '  ' : '')
+  // Native insertion preserves the browser's undo stack. Fall back to ordinary Enter.
+  if (padding && document.execCommand('insertText', false, '\n'+padding)) event.preventDefault()
 }
 function insert() {
   const input = editor.value
@@ -68,6 +83,7 @@ function insert() {
   const offset = source.value.includes('\r\n') ? prefix.replaceAll('\n','\r\n').length : prefix.length
   const next = insertStep(source.value,offset,snippet.value)
   if (next === undefined || input.selectionStart !== input.selectionEnd) { insertionError.value = true; return }
+  pane.value = 'source'
   source.value = next
   snippet.value = undefined
   void nextTick(() => input.focus())
@@ -128,6 +144,8 @@ watch(source, () => {
   saved.value = false
   confirm.value = false
   insertionError.value = false
+  noMatch.value = false
+  error.value = ''
   fields.value = []
   void nextTick(syncLine)
 }, {flush:'sync'})
@@ -166,6 +184,7 @@ async function loadLatest() {
 
 async function validate() {
   if (pending.value || loading.value || !projectID.value) return
+  pane.value = 'problems'
   pending.value = 'lint'
   error.value = ''
   fields.value = []
@@ -176,6 +195,7 @@ async function validate() {
     const result = await lintPipeline(csrf.value, id, draft)
     if (id !== projectID.value || draft !== source.value) return
     if (result.status === 200 && result.body?.snapshot) {
+      pane.value = 'graph'
       snapshot.value = result.body.snapshot
       validatedSource.value = source.value
       return
@@ -269,7 +289,23 @@ function jobsFor(stage: string) {
         v-else
         class="split"
       >
+        <div
+          class="mobile-panes"
+          role="group"
+          :aria-label="t('compiler.title')"
+        >
+          <AppButton
+            v-for="tab in (['source','problems','graph'] as const)"
+            :key="tab"
+            :variant="pane === tab ? 'primary' : 'secondary'"
+            :pressed="pane === tab"
+            @click="pane=tab"
+          >
+            {{ t('ux.' + tab) }}
+          </AppButton>
+        </div>
         <form
+          :class="{inactive:pane !== 'source'}"
           class="panel"
           @submit.prevent="validate"
         >
@@ -318,6 +354,12 @@ function jobsFor(stage: string) {
               {{ t('access.search') }}
             </AppButton>
           </div>
+          <p
+            v-if="noMatch"
+            role="status"
+          >
+            {{ t('ux.notFound') }}
+          </p>
           <div class="editor-area">
             <pre
               ref="gutter"
@@ -334,6 +376,7 @@ function jobsFor(stage: string) {
               autocomplete="off"
               @scroll="syncLine"
               @keyup="syncLine"
+              @keydown.enter.exact="indent"
               @click="syncLine"
               @keydown.ctrl.enter.prevent="validate"
               @keydown.meta.enter.prevent="validate"
@@ -362,8 +405,14 @@ function jobsFor(stage: string) {
             {{ t('compiler.readOnly') }}
           </p>
         </form>
-        <div class="panel">
-          <section v-if="snippet && writable">
+        <div
+          class="panel"
+          :class="{inactive:pane === 'source'}"
+        >
+          <section
+            v-if="snippet && writable"
+            :class="{inactive:pane !== 'problems'}"
+          >
             <h2>{{ t('polish.modules.title') }} · v3</h2>
             <pre class="step-preview">{{ snippet }}</pre>
             <p
@@ -388,6 +437,12 @@ function jobsFor(stage: string) {
             </div>
           </section>
           <h2>{{ t('compiler.result') }}</h2>
+          <p
+            v-if="pending === 'lint'"
+            role="status"
+          >
+            {{ t('git.loading') }}
+          </p>
           <p
             v-if="stale"
             role="status"
@@ -433,7 +488,10 @@ function jobsFor(stage: string) {
                 {{ warning.job ? `${t('compiler.warning')} ${warning.job}` : t('compiler.warning') }}: {{ warningText(warning) }}
               </li>
             </ul>
-            <div class="stage-board">
+            <div
+              class="stage-board"
+              :class="{inactive:pane !== 'graph'}"
+            >
               <section
                 v-for="stage in snapshot.stages"
                 :key="stage"
@@ -486,6 +544,7 @@ function jobsFor(stage: string) {
 </template>
 
 <style scoped>
+.mobile-panes { display:none; }
 .compiler .split { grid-template-columns: minmax(0, 1.85fr) minmax(18rem, 1fr); align-items:start; }
 .compiler .panel { padding:16px; min-width:0; overflow-wrap:anywhere; }
 .editor-area { position:relative; display:flex; margin-top:12px; border:1px solid var(--af-border); border-radius:6px; background:var(--af-subtle); }
@@ -494,6 +553,10 @@ function jobsFor(stage: string) {
 .editor-area pre { text-align:right; color:var(--af-muted); border-right:1px solid var(--af-border); overflow:hidden; box-sizing:border-box; position:absolute; inset-block:0; width:5em; height:100%; }
 .editor-area textarea { margin-left:5em; }
 .step-preview { white-space:pre-wrap; padding:8px; background:var(--af-subtle); }
+@media (max-width: 760px) {
+  .mobile-panes { display:flex; gap:4px; flex-wrap:wrap; }
+  .compiler .inactive { display:none; }
+}
 @media (max-width: 1000px) {
   .compiler .split { grid-template-columns: minmax(0,1fr); }
   .editor-area pre { width:3.5em; padding-inline:4px; }

@@ -16,3 +16,11 @@ Breadcrumb → status icon + #number + commit title → metadata row (branch/SHA
 
 ## Visual QA
 Playwright screenshots light/dark at 1440×900, 1920×1080, 1366×768; deterministic fixtures only preview/test. Compare geometry to PNG and wireframes, establish approved baselines (not pixel diff against AI images). Test keyboard, focus, contrast, long names, Russian labels, 200% zoom, 100+ jobs and large logs. No horizontal page overflow except explicit graph/table/log regions. Keep screenshot diffs in review artifacts.
+
+## Работа с конфигурацией
+
+В списке пайплайнов раздел `#configurations` отвечает за поиск документов в Git. В редакторе проверка строит граф для конкретного текста, а сохранение создаёт снимок в Flow. Оно не отправляет коммит. Изменение текста скрывает устаревший граф и блокирует сохранение до новой проверки. Ctrl+Enter или Cmd+Enter запускают проверку. На телефоне есть отдельные области YAML, диагностики и графа.
+
+Каталог модулей показывает параметры и ограничения из реестра. Для поля секрета используйте ссылку вида `${{ secrets.KEY }}`. Проверка отдельного шага выполняется в примерной задаче. При переходе в редактор выберите пустую строку внутри steps с нужным отступом и подтвердите вставку. Проверьте весь документ перед сохранением. Черновик шага хранится лишь в памяти вкладки.
+
+В инфраструктуре доступны прямые ссылки `#network`, `#storage` и `#trust`. Предпросмотр миграции хранилища не переносит данные. В эффективных правах показаны разрешения проекта. Для защищённых веток, окружений и запуска применяются дополнительные серверные проверки.
