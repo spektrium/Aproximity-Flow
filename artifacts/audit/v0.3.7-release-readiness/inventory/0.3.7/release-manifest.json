@@ -1,0 +1,99 @@
+{
+  "manifest_schema": 2,
+  "version": "0.3.7",
+  "channel": "stable",
+  "source": "https://github.com/spektrium/Aproximity-Flow",
+  "repository": "spektrium/Aproximity-Flow",
+  "commit": "7169c913881af14631c9a7ed2fda57ad632e3998",
+  "tag": "v0.3.7",
+  "created": "2026-12-20T22:29:59Z",
+  "server": "0.3.7",
+  "runner": "0.3.7",
+  "cli": "0.3.7",
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "database_schema": 33,
+  "runner_protocol": 2,
+  "module_abi": [
+    1,
+    2,
+    3
+  ],
+  "license": "AGPL-3.0-only",
+  "images": {
+    "ghcr.io/spektrium/aproximity-flow/server:0.3.7": "sha256:4c78bd4d48d5fe37a3b849993dae898bc67fca3e507c5fc0d7922ab56b535f0f",
+    "ghcr.io/spektrium/aproximity-flow/runner:0.3.7": "sha256:b034183ebca704381ca1222f513bdfa1eafd1dba5b3c9edaadcffebbc667b168",
+    "ghcr.io/spektrium/aproximity-flow/docs:0.3.7": "sha256:39cfd91fdf7ddef2ec008ebc4b9b4ea24fe477a47b3df24254cfc627664ada40"
+  },
+  "image_platforms": {
+    "ghcr.io/spektrium/aproximity-flow/server:0.3.7": {
+      "linux/amd64": "sha256:3b7625a4b9dcfc1ab4ab4288d12e25e1ba15af015864a2717ada10ec1f72efd5",
+      "linux/arm64": "sha256:3f7c724716d694a76d9c7629bb53db6b278ee1cbe4e83945fe213a527c796055"
+    },
+    "ghcr.io/spektrium/aproximity-flow/runner:0.3.7": {
+      "linux/amd64": "sha256:f3af1674190c220b3e5c6b351173b203e7658c35f5f74d4b98502d89ef873126",
+      "linux/arm64": "sha256:0da4e0ca027c2c3effdd826390e2f1f94d9642fdc3e600939343cefa583b33af"
+    },
+    "ghcr.io/spektrium/aproximity-flow/docs:0.3.7": {
+      "linux/amd64": "sha256:2c4ffd6612d61c002b8b430cae292500d8824d6d3bc93a88eecec045f1ecaf66",
+      "linux/arm64": "sha256:364d721a1c7a23f706319d922ddb7f46e99209fd0e5a70f3ebcd4d4ff5ccb7a9"
+    }
+  },
+  "sbom": {
+    "software": "sbom.spdx.json",
+    "components": [
+      "sbom-aproximity-runner-deb-amd64.spdx.json",
+      "sbom-aproximity-runner-deb-arm64.spdx.json",
+      "sbom-aproximity-runner-linux-amd64.spdx.json",
+      "sbom-aproximity-runner-linux-arm64.spdx.json",
+      "sbom-docs-linux-amd64.spdx.json",
+      "sbom-docs-linux-arm64.spdx.json",
+      "sbom-flow-linux-amd64.spdx.json",
+      "sbom-flow-linux-arm64.spdx.json",
+      "sbom-runner-linux-amd64.spdx.json",
+      "sbom-runner-linux-arm64.spdx.json",
+      "sbom-server-linux-amd64.spdx.json",
+      "sbom-server-linux-arm64.spdx.json"
+    ]
+  },
+  "provenance": {
+    "statement": "build-statement.json",
+    "instructions": "VERIFY.md",
+    "checksums_authenticate_publisher": false,
+    "slsa_level": null
+  },
+  "artifacts": {
+    "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "THIRD_PARTY_NOTICES.md": "bf6eea136aec416d5d559cffacd2d77e06f2297b748e63c8ad6f9dacc577a07e",
+    "VERIFY.md": "988abce454361643d1f32a80939b09bdf15a26e6c4bd3ba4e8d5a16c8bd20a5c",
+    "aproximity-flow-0.3.7-source.tar.gz": "9a952751de915cea5b541db189387c0b27ff21c5737e41cc4eddefb5275c365a",
+    "aproximity-runner_0.3.7_amd64.deb": "1e3dff246a335cfeed450a9ab07d23a2346227b8927a9fcdd27cb2ecd32d366b",
+    "aproximity-runner_0.3.7_arm64.deb": "7b8b320ba998649361cccf03228d37247981f02187f8b90098b9cebf65f3bdc6",
+    "aproximity-runner_0.3.7_linux_amd64.tar.gz": "f46d2811471e21085e48c9ab2f8ce00886fd73b79fad84865afbbcff8f153481",
+    "aproximity-runner_0.3.7_linux_arm64.tar.gz": "331ee91bdc7db4cf20bd52c30e76c5967ae1acc176bdeccdf1698fc04111f0f8",
+    "build-statement.json": "f61c1398d8687bc7f687cf76c44d2b85e89affc8b924ef492c64e9790d24ed30",
+    "compose.runner.yml": "a96179e3efe16912434aae8eed797c4e0289c3177c67d6f35a822a9203d4b0f4",
+    "compose.yml": "d0a67c060bfa2107669fe886dd7f0786e6d23476d610b23e302b688ed68e77c6",
+    "docs-0.3.7.tar.gz": "d83d5b81a9c1c9252697acd63e1f580611d41c1c0d5b96ea040d9136f09879e0",
+    "env.example": "c0554f45feeaaf199ddbb5ebea5e5f22e27df4b1f654520ccf0e59f787bc5ea3",
+    "flow_0.3.7_linux_amd64.tar.gz": "0db7aa22d3891d8b14fe6005cc30ac251f135b48afb0354ce95c253b71f92e52",
+    "flow_0.3.7_linux_arm64.tar.gz": "cf74f4e659e2b3546bd8dde486ce4a84ea93d3b1ad2599095ee120745db3c396",
+    "release-notes.md": "8492a97b839471a46d9a1f7467cc2e3a31dc0f2f92ee120690b5b0df3bbc0052",
+    "sbom-aproximity-runner-deb-amd64.spdx.json": "b0c73f42365f73cb36d0f949d2f6c9f07d41c698a47928197f73a9b7c585f8da",
+    "sbom-aproximity-runner-deb-arm64.spdx.json": "bc146285dded549cc753e14937a1a3e1083b8b0f114689a05aa9162100c60540",
+    "sbom-aproximity-runner-linux-amd64.spdx.json": "ecb5534ecaf310e2d92c4846f004f6fa7e15953cc1bf1939d12be970a372d741",
+    "sbom-aproximity-runner-linux-arm64.spdx.json": "d16c53de316ac4e3971a155415fe074a51002fcf0db7a4a5e0c6f9118e59ebf7",
+    "sbom-docs-linux-amd64.spdx.json": "cd553452c5f5cafaa5b52a899eeb2bca466d8bd96272627634e47538d573c75b",
+    "sbom-docs-linux-arm64.spdx.json": "58936528445dce668f08e59ed10fada9754d89dc4e81925ef13e6edeb2f49469",
+    "sbom-flow-linux-amd64.spdx.json": "a53622b0ac3fd1ad358138f3b62a2201f40a9d69dac48b54b7ab9f1e78a8c3b9",
+    "sbom-flow-linux-arm64.spdx.json": "82d53772027a7ed3fbde9002646f5c4763a840596f60fe7283437a802f91ac3a",
+    "sbom-runner-linux-amd64.spdx.json": "5046dfb02b87a677a86472b556da0210f847b970f058742cea8b5a5bd5696b56",
+    "sbom-runner-linux-arm64.spdx.json": "79939c35000739c6875136b88d6a5e88a8475295a880cd363994ac40d1e5b58e",
+    "sbom-server-linux-amd64.spdx.json": "68ab32fa19a879d8c65692f0b73fc82d4cd05dd122fa7a513205054c27ab4433",
+    "sbom-server-linux-arm64.spdx.json": "332c7f412e5a218aeeb91d4a6312a314c96efa9319760c6e5defc35601625a6a",
+    "sbom.spdx.json": "4eb1720d368b57cc96653db5f47928287e1eb5db1807b39ff8eb7a5a82096bb6",
+    "third-party-licenses.tar.gz": "0ca1a1f94c499aaa438dbf275ac401a8a8ca462311b9adb7a5c132cb0a187e7f"
+  }
+}
