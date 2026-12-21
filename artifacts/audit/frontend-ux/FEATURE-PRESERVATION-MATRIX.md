@@ -42,3 +42,18 @@ SetupView /setup | Button | identity | identity.spec.ts, workspace-polish.spec.t
 SystemStatus /admin, /admin/system | Button | — | git.spec.ts, identity.spec.ts, preview.spec.ts, redesign.spec.ts, workspace-polish.spec.ts
 UnavailableView /:pathMatch(.*)* | — | — | artifacts.spec.ts, compiler.spec.ts, engine.spec.ts, git.spec.ts, identity.spec.ts, live-execution.spec.ts, logs.spec.ts, preview.spec.ts, project-storage.spec.ts, redesign.spec.ts, runner.spec.ts, states.spec.ts, status.spec.ts, workspace-polish.spec.ts
 UsersView /admin/users | Button, Modal | identity | redesign.spec.ts, workspace-polish.spec.ts
+
+## Изменённые сценарии
+
+| Действие | Прежде → теперь | Сервер и граница | Проверка |
+|---|---|---|---|
+| Сводка | / → / | GET organizations/{org}/pipelines?days=7 или 30, видимые проекты | ux.spec, engine.spec |
+| Выбор проекта | /projects → поиск и роль на /projects | GET projects, API фильтрует доступ | workspace-polish, выборочная визуальная проверка |
+| Импорт | /projects/import → два режима того же маршрута | GET integrations/{id}/repos, POST integrations/{id}/import, управление организацией | проверка пустого состояния, полный импорт остаётся открытым |
+| Сборка шага | /modules → ?module=namespace.name | GET modules, POST projects/{id}/pipeline/lint при выборе доступного проекта | ux.spec, ux.test |
+| Снимок | /configuration → тот же URL | GET и POST projects/{id}/pipeline, запись требует pipeline.write | compiler.spec, ux.spec |
+| Проверка прав | /projects/{id}/access?user=… → тот же URL, группы и поиск | GET projects/{id}/access, чужой пользователь только для менеджера | redesign.spec и ACL-MATRIX |
+| Прямое назначение | /projects/{id}/settings → вкладка доступа | POST и DELETE projects/{id}/members, project.members.manage | identity.spec, Go membership |
+| Инфраструктура | /admin/infrastructure → #network, #storage, #trust | platform.admin.access и управление организацией для сети, GET instance/storage и instance/trust, PUT trust, POST storage/migrate с dry_run | ux.spec, настройки проверены частично |
+
+Таблица не сертифицирует полную регрессию всех действий. См. [отчёт](TEST-REPORT.md).
