@@ -188,7 +188,8 @@ async function confirmRevoke() {
             class="panel"
             value="permissions"
           >
-            <p class="summary">{{ t('ux.direct') }}
+            <p class="summary">
+              {{ t('ux.direct') }}
               <RouterLink :to="{name:'project-access',params:{id:project.id}}">{{ t('access.effective') }}</RouterLink>
             </p>
             <form

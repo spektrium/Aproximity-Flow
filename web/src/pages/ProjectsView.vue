@@ -51,9 +51,16 @@ async function refresh() {
 <template>
   <AuthGate>
     <section>
-      <PageHeader :title="t('identity.projectsTitle')" :summary="workspace.organization?.name">
-        <RouterLink v-if="canManage(workspace.organization?.role ?? '')" class="btn" data-variant="secondary"
-          :to="{ name: 'project-import', query: { organization: workspace.selected } }">{{ t('git.importTitle') }}</RouterLink>
+      <PageHeader
+        :title="t('identity.projectsTitle')"
+        :summary="workspace.organization?.name"
+      >
+        <RouterLink
+          v-if="canManage(workspace.organization?.role ?? '')"
+          class="btn"
+          data-variant="secondary"
+          :to="{ name: 'project-import', query: { organization: workspace.selected } }"
+        >{{ t('git.importTitle') }}</RouterLink>
         <RouterLink
           v-if="canManage(workspace.organization?.role ?? '')"
           class="btn"
@@ -63,21 +70,55 @@ async function refresh() {
           <AppIcon name="plus" />{{ t('dashboard.newProject') }}
         </RouterLink>
       </PageHeader>
-      <div v-if="scoped.length" class="ux-tools">
-        <input v-model="search" class="app-control" type="search" :placeholder="t('ux.projectSearch')" :aria-label="t('ux.projectSearch')">
-        <select v-model="role" class="app-control" :aria-label="t('identity.role')">
-          <option value="">{{ t('identity.role') }} · {{ t('ux.all') }}</option>
-          <option v-for="item in roles" :key="item" :value="item">{{ t('identity.roles.' + item) }}</option>
+      <div
+        v-if="scoped.length"
+        class="ux-tools"
+      >
+        <input
+          v-model="search"
+          class="app-control"
+          type="search"
+          :placeholder="t('ux.projectSearch')"
+          :aria-label="t('ux.projectSearch')"
+        >
+        <select
+          v-model="role"
+          class="app-control"
+          :aria-label="t('identity.role')"
+        >
+          <option value="">
+            {{ t('identity.role') }} · {{ t('ux.all') }}
+          </option>
+          <option
+            v-for="item in roles"
+            :key="item"
+            :value="item"
+          >
+            {{ t('identity.roles.' + item) }}
+          </option>
         </select>
         <span role="status">{{ visible.length }} / {{ scoped.length }}</span>
-        <button v-if="search || role" class="btn" type="button" @click="clear">{{ t('ux.reset') }}</button>
+        <button
+          v-if="search || role"
+          class="btn"
+          type="button"
+          @click="clear"
+        >
+          {{ t('ux.reset') }}
+        </button>
       </div>
       <p
         v-if="error"
         class="alert"
         role="alert"
       >
-        {{ error }} <button class="btn" type="button" @click="refresh">{{ t('status.refresh') }}</button>
+        {{ error }} <button
+          class="btn"
+          type="button"
+          @click="refresh"
+        >
+          {{ t('status.refresh') }}
+        </button>
       </p>
       <SkeletonBlock v-if="loading || !workspace.ready" />
       <p
@@ -86,14 +127,23 @@ async function refresh() {
       >
         {{ t(scoped.length ? 'ux.none' : 'identity.noProjects') }}
       </p>
-      <ul v-else-if="visible.length" class="panel projects-list">
-        <li v-for="item in visible" :key="item.id">
+      <ul
+        v-else-if="visible.length"
+        class="panel projects-list"
+      >
+        <li
+          v-for="item in visible"
+          :key="item.id"
+        >
           <RouterLink :to="{name:'project', params:{id:item.id}}">
             <AppIcon name="folder" />
             <span><strong>{{ item.name }}</strong><small>{{ item.organization_name }} / {{ item.slug }}</small></span>
           </RouterLink>
           <span>{{ t('identity.roles.' + item.role) }}</span>
-          <RouterLink :to="{name:'project-settings', params:{id:item.id}}" :aria-label="item.name + ' · ' + t('identity.settings')">{{ t('identity.settings') }}</RouterLink>
+          <RouterLink
+            :to="{name:'project-settings', params:{id:item.id}}"
+            :aria-label="item.name + ' · ' + t('identity.settings')"
+          >{{ t('identity.settings') }}</RouterLink>
         </li>
       </ul>
     </section>

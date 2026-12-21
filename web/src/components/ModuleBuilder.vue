@@ -1,0 +1,247 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import type { ModuleDescriptor } from '../api/modules'
+import { apiCode, listProjects, type Project } from '../api/identity'
+import { lintPipeline } from '../api/compiler'
+import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
+import { useIdentityText } from '../composables/identityText'
+import { moduleDraft, type Draft } from '../features/moduleDraft'
+import { stageStep, clearStep } from '../features/stepTransfer'
+import AppButton from './AppButton.vue'
+import ModuleFields from './ModuleFields.vue'
+
+const props = defineProps<{item:ModuleDescriptor}>()
+const { t } = useI18n()
+const { errorText } = useIdentityText()
+const route = useRoute()
+const router = useRouter()
+const session = useSessionStore()
+const workspace = useWorkspaceStore()
+const values = ref<Draft>({})
+const result = computed(() => moduleDraft(props.item,values.value))
+const defaults = computed(() => props.item.inputs.filter(f => !f.required))
+const copyStatus = ref('')
+const projects = ref<Project[]>([])
+const target = ref('')
+const checking = ref(false)
+const feedback = ref('')
+const loadError = ref('')
+const exampleFiles = import.meta.glob('../../../examples/v3/*.yaml',{query:'?raw',import:'default',eager:true}) as Record<string,string>
+const examples = computed(() => props.item.examples?.length ? props.item.examples :
+  Object.values(exampleFiles).filter(text => text.includes('uses: '+props.item.namespace+'.'+props.item.name+'@'+props.item.version.split('.')[0]+'\n')))
+const facts = computed(() => ({
+  capabilities:props.item.capabilities?.join(', '),tools:props.item.executables?.join(', '),
+  network:props.item.network,retry:props.item.retry_safe,timeout:props.item.timeout,
+  privilege:props.item.privilege,filesystem:props.item.filesystem,
+}))
+const showTargets = ref(false)
+let revision = 0
+watch([result,target],()=>{ revision++; feedback.value = copyStatus.value = ''; checking.value = false },{flush:'sync'})
+watch(() => workspace.selected,()=>{ target.value=''; projects.value=[]; showTargets.value=false; revision++ })
+async function choose() {
+  if (showTargets.value) return
+  showTargets.value = true
+  loadError.value = ''
+  const scope = workspace.selected
+  try {
+    const response = await listProjects()
+    if (scope !== workspace.selected) return
+    if (response.status !== 200) { loadError.value = errorText(apiCode(response.body)||'unknown'); return }
+    projects.value = response.body.items.filter(p => p.organization_id === scope && p.permissions?.includes('pipeline.write'))
+    target.value = projects.value.find(p => p.id === route.query.project)?.id ?? ''
+    if (!projects.value.length) loadError.value = t('compiler.readOnly')
+  } catch { loadError.value = errorText('network') }
+}
+async function validate() {
+  if (!target.value || checking.value || result.value.issues.length) return
+  const request = ++revision
+  checking.value = true
+  feedback.value = ''
+  try {
+    const response = await lintPipeline(session.csrf,target.value,result.value.document)
+    if (request !== revision) return
+    feedback.value = response.status === 200 && response.body.snapshot ? t('ux.validated') : errorText(apiCode(response.body)||'unknown')
+  } catch {
+    if (request === revision) feedback.value = errorText('network')
+  } finally {
+    if (request === revision) checking.value = false
+  }
+}
+async function transfer() {
+  if (!session.user || !target.value || result.value.issues.length) return
+  stageStep(session.user.id,target.value,result.value.snippet)
+  try { await router.push({name:'configuration',query:{project:target.value}}) }
+  finally { clearStep() }
+}
+async function copy() {
+  const text = result.value.snippet
+  try {
+    await navigator.clipboard.writeText(text)
+    if (text === result.value.snippet) copyStatus.value = t('redesign.copied')
+  } catch { copyStatus.value = t('redesign.copyError') }
+}
+</script>
+
+<template>
+  <article class="card module-details">
+    <h2>{{ item.namespace }}.{{ item.name }}@{{ item.version }}</h2>
+    <strong v-if="item.deprecated">{{ t('ux.deprecated') }}</strong>
+    <p>{{ item.description }}</p>
+    <p class="caption">
+      {{ t('polish.modules.contexts') }} · {{ item.contexts?.join(', ') || '—' }} · {{ t('polish.modules.effect') }} · {{ item.side_effect }}
+    </p>
+    <details>
+      <summary>{{ t('ux.requirements') }}</summary>
+      <dl class="facts">
+        <div
+          v-for="(value,name) in facts"
+          :key="name"
+        >
+          <dt>{{ t('ux.' + name) }}</dt>
+          <dd>{{ typeof value === 'boolean' ? t(value ? 'status.yes' : 'status.no') : value || '—' }}</dd>
+        </div>
+      </dl>
+    </details>
+    <details v-if="item.outputs?.length">
+      <summary>{{ t('ux.outputs') }} · {{ item.outputs.length }}</summary>
+      <p
+        v-for="out in item.outputs"
+        :key="out.name"
+      >
+        <code>{{ out.name }}</code> · {{ out.type }} {{ out.description }}
+      </p>
+    </details>
+    <details v-if="examples.length">
+      <summary>{{ t('ux.examples') }} · v3</summary>
+      <pre
+        v-for="example in examples"
+        :key="example"
+      >{{ example }}</pre>
+    </details>
+    <div class="builder">
+      <section>
+        <h3>{{ t('polish.modules.inputs') }}</h3>
+        <ModuleFields
+          v-model="values"
+          prefix=""
+          :fields="item.inputs.filter(f=>f.required)"
+        />
+        <details
+          v-if="defaults.length"
+          :open="!item.inputs.some(f=>f.required)"
+        >
+          <summary>{{ t('ux.options') }} · {{ defaults.length }}</summary>
+          <ModuleFields
+            v-model="values"
+            prefix=""
+            :fields="defaults"
+          />
+        </details>
+      </section>
+      <section>
+        <h3>YAML</h3>
+        <pre>{{ result.snippet }}</pre>
+        <p v-if="result.issues.length">
+          {{ t('ux.incomplete') }} · {{ result.issues.join(', ') }}
+        </p>
+        <p class="caption">
+          {{ t('ux.unchecked') }}
+        </p>
+        <div class="ux-tools">
+          <AppButton
+            variant="secondary"
+            @click="copy"
+          >
+            {{ t(result.issues.length ? 'ux.copyPartial' : 'polish.modules.copy') }}
+          </AppButton>
+          <AppButton
+            variant="ghost"
+            @click="values={}"
+          >
+            {{ t('ux.reset') }}
+          </AppButton>
+          <AppButton
+            v-if="!showTargets"
+            :disabled="!!result.issues.length"
+            @click="choose"
+          >
+            {{ t('ux.editor') }}
+          </AppButton>
+        </div>
+        <p
+          v-if="copyStatus"
+          role="status"
+        >
+          {{ copyStatus }}
+        </p>
+        <p
+          v-if="loadError"
+          role="alert"
+        >
+          {{ loadError }} <AppButton
+            variant="secondary"
+            @click="showTargets=false;choose()"
+          >
+            {{ t('status.refresh') }}
+          </AppButton>
+        </p>
+        <div
+          v-else-if="showTargets"
+          class="ux-tools"
+        >
+          <label>{{ t('ux.target') }}
+            <select
+              v-model="target"
+              class="app-control"
+              :disabled="checking"
+            >
+              <option value="">—</option>
+              <option
+                v-for="project in projects"
+                :key="project.id"
+                :value="project.id"
+              >{{ project.name }}</option>
+            </select>
+          </label>
+          <AppButton
+            variant="secondary"
+            :disabled="!target || !!result.issues.length"
+            :pending="checking"
+            @click="validate"
+          >
+            {{ t('ux.validate') }}
+          </AppButton>
+          <AppButton
+            :disabled="!target || checking || !!result.issues.length"
+            @click="transfer"
+          >
+            {{ t('ux.editor') }}
+          </AppButton>
+          <p
+            v-if="feedback"
+            role="status"
+          >
+            {{ feedback }}
+          </p>
+        </div>
+      </section>
+    </div>
+  </article>
+</template>
+
+<style scoped>
+.module-details { overflow-wrap:anywhere; container-type:inline-size; }
+.module-details h2 { margin:0; }
+details { border-top:1px solid var(--af-border); padding:10px 0; }
+summary { cursor:pointer; font-weight:600; }
+pre { white-space:pre-wrap; padding:12px; border-radius:6px; background:var(--af-subtle); }
+.builder { display:grid; gap:16px; border-top:1px solid var(--af-border); }
+.builder section { min-width:0; }
+.ux-tools { margin-top:12px; }
+@container (min-width: 600px) {
+  .builder { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+}
+</style>

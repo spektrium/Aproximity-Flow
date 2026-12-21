@@ -35,7 +35,7 @@ function readExpanded() {
 }
 const expanded = ref(readExpanded())
 const projectRoute = computed(() => ['project', 'project-access', 'project-audit', 'project-settings', 'project-variables', 'project-secrets', 'project-schedules'].includes(String(route.name)))
-const contextual = ['pipelines','configuration','environments','artifacts','infrastructure-states','project-storage']
+const contextual = ['pipelines','configuration','modules','environments','artifacts','infrastructure-states','project-storage']
 const projectID = computed(() => {
   if (route.path.startsWith('/admin')) return ''
   if (projectRoute.value) return String(route.params.id)

@@ -162,77 +162,115 @@ async function previewMigration() {
       class="admin-page"
       :aria-busy="!ready || pending !== ''"
     >
-      <PageHeader :title="t('access.infrastructure')" :summary="t(section === 'network' ? 'ux.scope' : 'ux.instance')" />
-      <nav class="ux-tools" :aria-label="t('access.infrastructure')">
-        <RouterLink v-for="(label,id) in sections" :key="id" class="btn"
-          :data-variant="section === id ? 'primary' : 'secondary'" :aria-current="section === id ? 'page' : undefined"
-          :to="{hash:'#'+id}">{{ t(label) }}</RouterLink>
+      <PageHeader
+        :title="t('access.infrastructure')"
+        :summary="t(section === 'network' ? 'ux.scope' : 'ux.instance')"
+      />
+      <nav
+        class="ux-tools"
+        :aria-label="t('access.infrastructure')"
+      >
+        <RouterLink
+          v-for="(label,id) in sections"
+          :key="id"
+          class="btn"
+          :data-variant="section === id ? 'primary' : 'secondary'"
+          :aria-current="section === id ? 'page' : undefined"
+          :to="{hash:'#'+id}"
+        >{{ t(label) }}</RouterLink>
       </nav>
-      <p v-if="!ready || fetching" role="status">{{ t('git.loading') }}</p>
-      <p v-if="saved && !dirty" role="status">{{ t('ux.saved') }}</p>
+      <p
+        v-if="!ready || fetching"
+        role="status"
+      >
+        {{ t('git.loading') }}
+      </p>
+      <p
+        v-if="saved && !dirty"
+        role="status"
+      >
+        {{ t('ux.saved') }}
+      </p>
       <p
         v-if="error"
         class="caption"
         role="alert"
       >
         {{ error }}
-        <AppButton v-if="!dirty" variant="secondary" @click="load">{{ t('status.refresh') }}</AppButton>
+        <AppButton
+          v-if="!dirty"
+          variant="secondary"
+          @click="load"
+        >
+          {{ t('status.refresh') }}
+        </AppButton>
       </p>
       <template v-if="available && section === 'network'">
-      <p v-if="!orgs.length">{{ t('access.empty') }}</p>
-      <form
-        v-if="orgs.length" 
-        class="page-head"
-        @submit.prevent="profilesFor"
-      >
-        <label>
-          <span class="caption">{{ t('nav.organizations') }}</span>
-          <select
-            v-model="orgID"
-            class="app-control"
-            :disabled="!!pending" @change="profilesFor"
-          >
-            <option value="" disabled>{{ t('ux.choose') }}</option>
-            <option
-              v-for="item in orgs" 
-              :key="item.id"
-              :value="item.id"
-            >{{ item.name }}</option>
-          </select>
-        </label>
-      </form>
-      <div
-        v-if="profiles.length"
-        class="table-wrap panel"
-      >
-        <table>
-          <thead>
-            <tr><th>{{ t('deployments.name') }}</th><th>{{ t('ux.enforcement') }}</th><th>{{ t('ux.enabled') }}</th><th /></tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in profiles"
-              :key="item.name"
+        <p v-if="!orgs.length">
+          {{ t('access.empty') }}
+        </p>
+        <form
+          v-if="orgs.length" 
+          class="page-head"
+          @submit.prevent="profilesFor"
+        >
+          <label>
+            <span class="caption">{{ t('nav.organizations') }}</span>
+            <select
+              v-model="orgID"
+              class="app-control"
+              :disabled="!!pending"
+              @change="profilesFor"
             >
-              <td>{{ item.name }}</td>
-              <td>{{ item.enforced ? item.enforcement : t('ux.unenforced') }}</td><td>{{ item.enabled ? t('status.yes') : t('status.no') }}</td>
-              <td>
-                <AppButton
-                  v-if="manager()"
-                  type="button"
-                  :disabled="pending !== ''"
-                  @click="toggle(item)"
-                >
-                  {{ pending === item.name ? t('deployments.pending') : t(item.enabled ? 'ux.disable' : 'ux.enable') }}
-                </AppButton>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else-if="orgID && !fetching && !error">{{ t('access.empty') }}</p>
+              <option
+                value=""
+                disabled
+              >{{ t('ux.choose') }}</option>
+              <option
+                v-for="item in orgs" 
+                :key="item.id"
+                :value="item.id"
+              >{{ item.name }}</option>
+            </select>
+          </label>
+        </form>
+        <div
+          v-if="profiles.length"
+          class="table-wrap panel"
+        >
+          <table>
+            <thead>
+              <tr><th>{{ t('deployments.name') }}</th><th>{{ t('ux.enforcement') }}</th><th>{{ t('ux.enabled') }}</th><th /></tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in profiles"
+                :key="item.name"
+              >
+                <td>{{ item.name }}</td>
+                <td>{{ item.enforced ? item.enforcement : t('ux.unenforced') }}</td><td>{{ item.enabled ? t('status.yes') : t('status.no') }}</td>
+                <td>
+                  <AppButton
+                    v-if="manager()"
+                    type="button"
+                    :disabled="pending !== ''"
+                    @click="toggle(item)"
+                  >
+                    {{ pending === item.name ? t('deployments.pending') : t(item.enabled ? 'ux.disable' : 'ux.enable') }}
+                  </AppButton>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else-if="orgID && !fetching && !error">
+          {{ t('access.empty') }}
+        </p>
       </template>
-      <section v-if="available && section === 'storage'" class="panel">
+      <section
+        v-if="available && section === 'storage'"
+        class="panel"
+      >
         <h2>{{ t('ux.storage') }}</h2>
         <p>{{ backend || t('deployments.empty') }}</p>
         <dl
@@ -268,23 +306,25 @@ async function previewMigration() {
         <h2>{{ t('deployments.trust') }}</h2>
         <p>{{ t('ux.proxy') }}</p>
         <fieldset :disabled="!!pending">
-        <label>{{ t('ux.jobCA') }} <textarea
-          v-model="trust.job_ca_pem"
-          class="app-control"
-          rows="6"
-        /></label>
-        <label>HTTP_PROXY <input
-          v-model="trust.http_proxy" type="url"
-          class="app-control"
-        ></label>
-        <label>HTTPS_PROXY <input
-          v-model="trust.https_proxy" type="url"
-          class="app-control"
-        ></label>
-        <label>NO_PROXY <input
-          v-model="trust.no_proxy"
-          class="app-control"
-        ></label>
+          <label>{{ t('ux.jobCA') }} <textarea
+            v-model="trust.job_ca_pem"
+            class="app-control"
+            rows="6"
+          /></label>
+          <label>HTTP_PROXY <input
+            v-model="trust.http_proxy"
+            type="url"
+            class="app-control"
+          ></label>
+          <label>HTTPS_PROXY <input
+            v-model="trust.https_proxy"
+            type="url"
+            class="app-control"
+          ></label>
+          <label>NO_PROXY <input
+            v-model="trust.no_proxy"
+            class="app-control"
+          ></label>
         </fieldset>
         <span v-if="dirty">{{ t('ux.dirty') }}</span>
         <AppButton

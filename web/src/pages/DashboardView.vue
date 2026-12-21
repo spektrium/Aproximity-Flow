@@ -107,26 +107,29 @@ function barLabel(item: typeof activity.value[number]) {
     class="dashboard"
     :aria-busy="loading || !workspace.ready"
   >
-    <PageHeader :title="t('dashboard.title')" :summary="organization?.name || t('dashboard.summary')">
-        <label class="period-control">
-          <AppIcon name="calendar" />
-          <select
-            v-model.number="days"
-            class="app-control"
-            :aria-label="t('dashboard.range')"
-          >
-            <option :value="7">{{ t('dashboard.period', { days: 7 }) }}</option>
-            <option :value="30">{{ t('dashboard.period', { days: 30 }) }}</option>
-          </select>
-        </label>
-        <RouterLink
-          v-if="canManage(organization?.role ?? '')"
-          class="btn"
-          data-variant="primary"
-          :to="{ name: 'organization', params: { id: organization?.id }, hash: '#project-name' }"
+    <PageHeader
+      :title="t('dashboard.title')"
+      :summary="organization?.name || t('dashboard.summary')"
+    >
+      <label class="period-control">
+        <AppIcon name="calendar" />
+        <select
+          v-model.number="days"
+          class="app-control"
+          :aria-label="t('dashboard.range')"
         >
-          <AppIcon name="plus" />{{ t('dashboard.newProject') }}
-        </RouterLink>
+          <option :value="7">{{ t('dashboard.period', { days: 7 }) }}</option>
+          <option :value="30">{{ t('dashboard.period', { days: 30 }) }}</option>
+        </select>
+      </label>
+      <RouterLink
+        v-if="canManage(organization?.role ?? '')"
+        class="btn"
+        data-variant="primary"
+        :to="{ name: 'organization', params: { id: organization?.id }, hash: '#project-name' }"
+      >
+        <AppIcon name="plus" />{{ t('dashboard.newProject') }}
+      </RouterLink>
     </PageHeader>
     <div
       v-if="workspace.failed"
@@ -162,7 +165,13 @@ function barLabel(item: typeof activity.value[number]) {
         role="alert"
       >
         {{ t('dashboard.workspaceError') }}
-        <button type="button" class="btn" @click="retry++">{{ t('status.refresh') }}</button>
+        <button
+          type="button"
+          class="btn"
+          @click="retry++"
+        >
+          {{ t('status.refresh') }}
+        </button>
       </div>
       <div class="dashboard-kpis">
         <article
@@ -180,7 +189,10 @@ function barLabel(item: typeof activity.value[number]) {
           <div>
             <h2>{{ metric.label }}</h2>
             <strong>{{ metric.value }}</strong>
-            <small v-if="metric.icon === 'check'" class="caption">{{ t('ux.rate') }}</small>
+            <small
+              v-if="metric.icon === 'check'"
+              class="caption"
+            >{{ t('ux.rate') }}</small>
           </div>
         </article>
       </div>
@@ -208,7 +220,10 @@ function barLabel(item: typeof activity.value[number]) {
               >
                 <strong>{{ item.succeeded + item.failed + item.other }}</strong>
                 <div
-                  class="bar-stack"  tabindex="0" role="img" :aria-label="barLabel(item)"
+                  class="bar-stack"
+                  tabindex="0"
+                  role="img"
+                  :aria-label="barLabel(item)"
                   :title="barLabel(item)"
                 >
                   <span
@@ -313,7 +328,6 @@ function barLabel(item: typeof activity.value[number]) {
             </li>
           </ul>
         </section>
-
       </div>
     </template>
   </section>

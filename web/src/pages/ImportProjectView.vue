@@ -220,8 +220,16 @@ async function connect() {
       </p>
       <template v-else>
         <div class="ux-tools">
-          <AppButton v-for="mode in [false,true]" :key="String(mode)" :disabled="writing" :pressed="manual === mode"
-            :variant="manual === mode ? 'primary' : 'secondary'" @click="manual = mode">{{ t(mode ? 'git.manualTitle' : 'ux.discovery') }}</AppButton>
+          <AppButton
+            v-for="mode in [false,true]"
+            :key="String(mode)"
+            :disabled="writing"
+            :pressed="manual === mode"
+            :variant="manual === mode ? 'primary' : 'secondary'"
+            @click="manual = mode"
+          >
+            {{ t(mode ? 'git.manualTitle' : 'ux.discovery') }}
+          </AppButton>
         </div>
         <div class="import-scope">
           <article class="card">
@@ -235,7 +243,10 @@ async function connect() {
                 v-model="organizationID"
                 :disabled="writing"
               >
-                <option value="" disabled>{{ t('ux.choose') }}</option>
+                <option
+                  value=""
+                  disabled
+                >{{ t('ux.choose') }}</option>
                 <option
                   v-for="organization in organizations"
                   :key="organization.id"
@@ -244,8 +255,9 @@ async function connect() {
               </select>
             </label>
             <label
+              v-if="!manual"
               class="field"
-              v-if="!manual" for="import-integration"
+              for="import-integration"
             ><span>{{ t('git.connection') }}</span>
               <select
                 id="import-integration"
@@ -268,7 +280,10 @@ async function connect() {
                 v-model="projectID"
                 :disabled="writing"
               >
-                <option value="" :disabled="manual">{{ t(manual ? 'git.project' : 'git.createProject') }}</option>
+                <option
+                  value=""
+                  :disabled="manual"
+                >{{ t(manual ? 'git.project' : 'git.createProject') }}</option>
                 <option
                   v-for="project in projects.filter((item) => item.organization_id === organizationID)"
                   :key="project.id"
@@ -277,7 +292,10 @@ async function connect() {
               </select>
             </label>
           </article>
-          <article v-if="!manual && integrationID" class="card">
+          <article
+            v-if="!manual && integrationID"
+            class="card"
+          >
             <h2>{{ t('git.filters') }}</h2>
             <label
               class="field"
@@ -339,91 +357,106 @@ async function connect() {
           </article>
         </div>
         <template v-if="!manual && manageable">
-        <p
-          v-if="integrationID && !repos.length && pending === '' && !error"
-          class="summary"
-        >
-          {{ t('git.noMatchingRepos') }}
-        </p>
-        <div
-          v-if="repos.length"
-          class="pipeline-panel table-wrap"
-        >
-          <table>
-            <thead>
-              <tr>
-                <th />
-                <th>{{ t('git.name') }}</th>
-                <th>{{ t('git.visibility') }}</th>
-                <th>{{ t('git.status') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="repo in repos"
-                :key="repo.external_id"
-              >
-                <td>
-                  <input
-                    type="checkbox"
-                    :checked="selected.includes(repo.external_id)"
-                    :disabled="pending !== '' || repo.imported"
-                    :aria-label="repo.full_name || repo.name"
-                    @change="toggle(repo.external_id)"
-                  >
-                </td>
-                <td>{{ repo.full_name || `${repo.owner}/${repo.name}` }}</td>
-                <td>{{ repo.private ? t('git.private') : t('git.public') }}</td>
-                <td>
-                  <span
-                    v-if="repo.imported"
-                    class="badge"
-                    data-tone="success"
-                  >{{ t('git.alreadyImported') }}</span>
-                  <span
-                    v-if="repo.archived"
-                    class="badge"
-                    data-tone="canceled"
-                  >{{ t('git.archived') }}</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div
-          v-if="integrationID"
-          class="panel-actions"
-        >
-          <AppButton
-            variant="secondary"
-            :disabled="pending !== '' || page < 2"
-            @click="page -= 1; refresh()"
+          <p
+            v-if="integrationID && !repos.length && pending === '' && !error"
+            class="summary"
           >
-            {{ t('git.previous') }}
-          </AppButton>
-          <span>{{ page }} / {{ Math.max(page, Math.ceil(total / pageSize)) }}</span>
-          <AppButton
-            variant="secondary"
-            :disabled="pending !== '' || page * pageSize >= total"
-            @click="page += 1; refresh()"
+            {{ t('git.noMatchingRepos') }}
+          </p>
+          <div
+            v-if="repos.length"
+            class="pipeline-panel table-wrap"
           >
-            {{ t('git.next') }}
-          </AppButton>
-          <span role="status">{{ t('ux.selection',{n:selected.length}) }}</span>
-          <AppButton variant="secondary" :disabled="!!pending || !selected.length" @click="selected = []">{{ t('ux.reset') }}</AppButton>
-          <AppButton
-            :pending="pending === 'import'" 
-            :disabled="pending !== '' || !selected.length"
-            @click="importSelected"
+            <table>
+              <thead>
+                <tr>
+                  <th />
+                  <th>{{ t('git.name') }}</th>
+                  <th>{{ t('git.visibility') }}</th>
+                  <th>{{ t('git.status') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="repo in repos"
+                  :key="repo.external_id"
+                >
+                  <td>
+                    <input
+                      type="checkbox"
+                      :checked="selected.includes(repo.external_id)"
+                      :disabled="pending !== '' || repo.imported"
+                      :aria-label="repo.full_name || repo.name"
+                      @change="toggle(repo.external_id)"
+                    >
+                  </td>
+                  <td>{{ repo.full_name || `${repo.owner}/${repo.name}` }}</td>
+                  <td>{{ repo.private ? t('git.private') : t('git.public') }}</td>
+                  <td>
+                    <span
+                      v-if="repo.imported"
+                      class="badge"
+                      data-tone="success"
+                    >{{ t('git.alreadyImported') }}</span>
+                    <span
+                      v-if="repo.archived"
+                      class="badge"
+                      data-tone="canceled"
+                    >{{ t('git.archived') }}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div
+            v-if="integrationID"
+            class="panel-actions"
           >
-            {{ t('git.import') }}
-          </AppButton>
-        </div>
-        <ul v-if="outcomes.length" class="card">
-          <li v-for="item in outcomes" :key="item.name">{{ item.name }} · {{ item.status }}</li>
-        </ul>
+            <AppButton
+              variant="secondary"
+              :disabled="pending !== '' || page < 2"
+              @click="page -= 1; refresh()"
+            >
+              {{ t('git.previous') }}
+            </AppButton>
+            <span>{{ page }} / {{ Math.max(page, Math.ceil(total / pageSize)) }}</span>
+            <AppButton
+              variant="secondary"
+              :disabled="pending !== '' || page * pageSize >= total"
+              @click="page += 1; refresh()"
+            >
+              {{ t('git.next') }}
+            </AppButton>
+            <span role="status">{{ t('ux.selection',{n:selected.length}) }}</span>
+            <AppButton
+              variant="secondary"
+              :disabled="!!pending || !selected.length"
+              @click="selected = []"
+            >
+              {{ t('ux.reset') }}
+            </AppButton>
+            <AppButton
+              :pending="pending === 'import'" 
+              :disabled="pending !== '' || !selected.length"
+              @click="importSelected"
+            >
+              {{ t('git.import') }}
+            </AppButton>
+          </div>
+          <ul
+            v-if="outcomes.length"
+            class="card"
+          >
+            <li
+              v-for="item in outcomes"
+              :key="item.name"
+            >
+              {{ item.name }} · {{ item.status }}
+            </li>
+          </ul>
         </template>
-        <form v-else-if="manual && manageable"
+        <form
+          v-else-if="manual && manageable"
           class="card manual-form" 
           @submit.prevent="connect"
         >

@@ -6,6 +6,13 @@ export interface ModuleField {
   description?: string
   required?: boolean
   sensitive?: boolean
+  default?: unknown
+  enum?: string[]
+  min?: number
+  max?: number
+  item_type?: string
+  properties?: ModuleField[]
+  conflicts?: string[]
 }
 
 export interface ModuleDescriptor {
@@ -14,12 +21,19 @@ export interface ModuleDescriptor {
   version: string
   description: string
   inputs: ModuleField[]
-  outputs: ModuleField[]
-  capabilities: string[]
+  outputs: ModuleField[] | null
+  capabilities: string[] | null
   contexts: string[]
   side_effect: string
   retry_safe: boolean
   deprecated?: boolean
+  secrets: string[] | null
+  executables: string[] | null
+  timeout: string
+  network: boolean
+  filesystem: string
+  privilege: string
+  examples: string[] | null
 }
 
 export function listModules() {

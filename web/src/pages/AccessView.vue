@@ -531,16 +531,20 @@ function impactName(key:string) {
                 {{ t('access.empty') }}
               </p>
               <p>{{ t('identity.permissions') }} · {{ permissions.length }}</p>
-              <section v-for="family in permissionGroups(catalog)" :key="family.label">
-              <h3>{{ t(family.label) }}</h3>
-              <label style="display:block"
-                v-for="key in family.items" 
-                :key="key"
-              ><input
-                v-model="permissions"
-                type="checkbox"
-                :value="key"
-              > {{ describe(key) }} <small>{{ key }}</small></label>
+              <section
+                v-for="family in permissionGroups(catalog)"
+                :key="family.label"
+              >
+                <h3>{{ t(family.label) }}</h3>
+                <label
+                  v-for="key in family.items"
+                  :key="key" 
+                  style="display:block"
+                ><input
+                  v-model="permissions"
+                  type="checkbox"
+                  :value="key"
+                > {{ describe(key) }} <small>{{ key }}</small></label>
               </section>
               <p
                 v-if="permissions.some(p => p !== 'pipeline.cancel')"

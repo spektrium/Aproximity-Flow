@@ -64,7 +64,10 @@ async function load() {
       class="admin-page"
       :aria-busy="loading"
     >
-      <PageHeader :title="t('access.effective')" :summary="project?.name">
+      <PageHeader
+        :title="t('access.effective')"
+        :summary="project?.name"
+      >
         <strong v-if="data">{{ t('access.allowed') }} · {{ count }} / {{ data.catalog.length }}</strong>
       </PageHeader>
       <p
@@ -90,37 +93,78 @@ async function load() {
         <section class="card">
           <h2>{{ t('ux.origin') }} · {{ route.query.user || t('ux.subject') }}</h2>
           <div class="sources">
-          <span v-if="data.organization_role">{{ t('access.organization') }} · {{ data.organization_role }}</span>
-          <div class="source"
-            v-for="(source, index) in data.sources"
-            :key="index"
-          >
-            {{ te('access.' + source.source) ? t('access.' + source.source) : source.source }}
-            <RouterLink
-              v-if="source.group_id && data.organization_id"
-              :to="'/organizations/' + data.organization_id + '/access/' + source.group_id"
-            >{{ source.group_name }}</RouterLink>
-            · {{ source.role }}
-            <details v-if="source.permissions?.length">
-              <summary>{{ t('identity.permissions') }} ({{ source.permissions.length }})</summary>
-              <div v-for="key in source.permissions" :key="key">{{ label(key) }} · <code>{{ key }}</code></div>
-            </details>
+            <span v-if="data.organization_role">{{ t('access.organization') }} · {{ data.organization_role }}</span>
+            <div
+              v-for="(source, index) in data.sources"
+              :key="index"
+              class="source"
+            >
+              {{ te('access.' + source.source) ? t('access.' + source.source) : source.source }}
+              <RouterLink
+                v-if="source.group_id && data.organization_id"
+                :to="'/organizations/' + data.organization_id + '/access/' + source.group_id"
+              >{{ source.group_name }}</RouterLink>
+              · {{ source.role }}
+              <details v-if="source.permissions?.length">
+                <summary>{{ t('identity.permissions') }} ({{ source.permissions.length }})</summary>
+                <div
+                  v-for="key in source.permissions"
+                  :key="key"
+                >
+                  {{ label(key) }} · <code>{{ key }}</code>
+                </div>
+              </details>
+            </div>
           </div>
-        </div>
         </section>
         <div class="ux-tools">
-          <input v-model="search" type="search" class="app-control" :aria-label="t('access.search')" :placeholder="t('access.search')">
-          <select v-model="filter" class="app-control" :aria-label="t('identity.permissions')">
-            <option value="all">{{ t('ux.all') }}</option>
-            <option value="allowed">{{ t('access.allowed') }}</option>
-            <option value="missing">{{ t('ux.missing') }}</option>
+          <input
+            v-model="search"
+            type="search"
+            class="app-control"
+            :aria-label="t('access.search')"
+            :placeholder="t('access.search')"
+          >
+          <select
+            v-model="filter"
+            class="app-control"
+            :aria-label="t('identity.permissions')"
+          >
+            <option value="all">
+              {{ t('ux.all') }}
+            </option>
+            <option value="allowed">
+              {{ t('access.allowed') }}
+            </option>
+            <option value="missing">
+              {{ t('ux.missing') }}
+            </option>
           </select>
-          <button v-if="filter !== 'all' || search" class="btn" @click="filter='all';search=''">{{ t('ux.reset') }}</button>
+          <button
+            v-if="filter !== 'all' || search"
+            class="btn"
+            @click="filter='all';search=''"
+          >
+            {{ t('ux.reset') }}
+          </button>
         </div>
-        <p v-if="!groups.length" role="status">{{ t('ux.none') }}</p>
-        <section v-for="group in groups" :key="group.label" class="card">
+        <p
+          v-if="!groups.length"
+          role="status"
+        >
+          {{ t('ux.none') }}
+        </p>
+        <section
+          v-for="group in groups"
+          :key="group.label"
+          class="card"
+        >
           <h2>{{ t(group.label) }}</h2>
-          <div v-for="key in group.items" :key="key" class="permission">
+          <div
+            v-for="key in group.items"
+            :key="key"
+            class="permission"
+          >
             <div>{{ label(key) }}<code>{{ key }}</code></div>
             <strong :data-allowed="grants.has(key)">{{ grants.has(key) ? '✓ ' + t('access.allowed') : '— ' + t('ux.missing') }}</strong>
           </div>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import PageHeader from '../components/PageHeader.vue'
+import { insertStep, takeStep } from '../features/stepTransfer'
 import AppButton from '../components/AppButton.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
@@ -26,12 +28,53 @@ const { csrf } = storeToRefs(session)
 const route = useRoute()
 const router = useRouter()
 const projects = ref<Project[]>([])
+const listing = ref(true)
+const editor = ref<HTMLTextAreaElement>()
+const gutter = ref<HTMLElement>()
+const search = ref('')
+const line = ref(1)
+const snippet = ref(takeStep(session.user?.id ?? '',String(route.query.project ?? '')))
+const insertionError = ref(false)
 const projectID = ref('')
 const source = ref('')
 const savedSource = ref('')
 const validatedSource = ref('')
 const loading = ref(false)
 const dirty = computed(() => source.value !== savedSource.value)
+const version = computed(() => source.value.match(/^version:\s*([123])\s*(?:#.*)?$/m)?.[1])
+const stale = computed(() => !!snapshot.value && validatedSource.value !== source.value)
+const lineNumbers = computed(() => source.value.split('\n').map((_,i)=>i+1).join('\n'))
+function syncLine() {
+  const input = editor.value
+  if (!input) return
+  line.value = input.value.slice(0,input.selectionStart).split('\n').length
+  if (gutter.value) gutter.value.scrollTop = input.scrollTop
+}
+function find() {
+  const input = editor.value
+  if (!input || !search.value) return
+  let pos = input.value.indexOf(search.value,input.selectionEnd)
+  if (pos < 0) pos = input.value.indexOf(search.value)
+  if (pos < 0) return
+  input.focus()
+  input.setSelectionRange(pos,pos+search.value.length)
+  syncLine()
+  input.scrollTop = Math.max(0, (line.value - 4) * 21)
+}
+function insert() {
+  const input = editor.value
+  if (!input || !snippet.value || !writable.value || loading.value || pending.value) return
+  const next = insertStep(source.value,input.value.slice(0,input.selectionStart).length,snippet.value)
+  if (next === undefined || input.selectionStart !== input.selectionEnd) { insertionError.value = true; return }
+  source.value = next
+  snippet.value = undefined
+  void nextTick(() => input.focus())
+}
+function unload(event:BeforeUnloadEvent) {
+  if (dirty.value) { event.preventDefault(); event.returnValue = true }
+}
+onMounted(()=>window.addEventListener('beforeunload',unload))
+onUnmounted(()=>window.removeEventListener('beforeunload',unload))
 const allowChange = () => !dirty.value || window.confirm(t('compiler.unsaved'))
 onBeforeRouteLeave(allowChange)
 onBeforeRouteUpdate((to, from) => to.query.project === from.query.project || allowChange())
@@ -74,9 +117,18 @@ async function loadProjects() {
     error.value = errorText(apiCode(result.body) || 'unknown')
   } catch {
     error.value = errorText('network')
+  } finally {
+    listing.value = false
   }
 }
 
+watch(source, () => {
+  saved.value = false
+  confirm.value = false
+  insertionError.value = false
+  fields.value = []
+  void nextTick(syncLine)
+}, {flush:'sync'})
 watch(projectID, () => {
   snapshot.value = null
   saved.value = false
@@ -117,7 +169,10 @@ async function validate() {
   fields.value = []
   saved.value = false
   try {
-    const result = await lintPipeline(csrf.value, projectID.value, source.value)
+    const id = projectID.value
+    const draft = source.value
+    const result = await lintPipeline(csrf.value, id, draft)
+    if (id !== projectID.value || draft !== source.value) return
     if (result.status === 200 && result.body?.snapshot) {
       snapshot.value = result.body.snapshot
       validatedSource.value = source.value
@@ -143,7 +198,10 @@ async function store() {
   error.value = ''
   confirm.value = false
   try {
-    const result = await savePipeline(csrf.value, projectID.value, source.value)
+    const id = projectID.value
+    const draft = source.value
+    const result = await savePipeline(csrf.value, id, draft)
+    if (id !== projectID.value || draft !== source.value) return
     if (result.status === 201 && result.body?.snapshot) {
       snapshot.value = result.body.snapshot
       savedSource.value = source.value
@@ -169,16 +227,38 @@ function jobsFor(stage: string) {
       class="compiler"
       :aria-busy="pending !== ''"
     >
-      <header class="page-head">
-        <div>
-          <h1>{{ t('compiler.title') }}</h1>
-          <p class="summary">
-            {{ t('compiler.summary') }}
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        :title="t('compiler.title')"
+        :summary="t('ux.snapshot')"
+      >
+        <span
+          v-if="version"
+          class="badge"
+        >v{{ version }}</span>
+        <span v-if="dirty">{{ t('ux.dirty') }}</span>
+        <span v-if="snapshot && !stale">{{ t('ux.check') }}</span>
+        <RouterLink
+          class="btn"
+          data-variant="secondary"
+          :to="{name:'modules',query:{project:projectID || undefined}}"
+        >{{ t('polish.modules.title') }}</RouterLink>
+      </PageHeader>
       <p
-        v-if="projects.length === 0"
+        v-if="listing"
+        role="status"
+      >
+        {{ t('git.loading') }}
+      </p>
+      <p
+        v-else-if="!projects.length && error"
+        role="alert"
+      >
+        {{ error }} <AppButton @click="loadProjects">
+          {{ t('status.refresh') }}
+        </AppButton>
+      </p>
+      <p
+        v-else-if="!projects.length"
         class="summary"
       >
         {{ t('compiler.noProjects') }}
@@ -216,18 +296,46 @@ function jobsFor(stage: string) {
               </option>
             </select>
           </label>
-          <label
-            class="field"
-            for="pipeline-source"
-          >
-            <span>{{ t('compiler.source') }}</span>
+          <div class="ux-tools">
+            <label for="pipeline-source">{{ t('compiler.source') }}</label>
+            <span class="caption">{{ t('ux.line',{n:line}) }}</span>
+            <input
+              v-model="search"
+              type="search"
+              class="app-control"
+              :aria-label="t('ux.find')"
+              :placeholder="t('ux.find')"
+              @keydown.enter.prevent="find"
+            >
+            <AppButton
+              variant="secondary"
+              :disabled="!search"
+              @click="find"
+            >
+              {{ t('access.search') }}
+            </AppButton>
+          </div>
+          <div class="editor-area">
+            <pre
+              ref="gutter"
+              aria-hidden="true"
+            >{{ lineNumbers }}</pre>
             <textarea
               id="pipeline-source"
+              ref="editor"
               v-model="source"
-              :disabled="loading || pending !== ''"
+              :disabled="loading || pending !== '' || !projectID"
               spellcheck="false"
+              wrap="off"
+              autocapitalize="off"
+              autocomplete="off"
+              @scroll="syncLine"
+              @keyup="syncLine"
+              @click="syncLine"
+              @keydown.ctrl.enter.prevent="validate"
+              @keydown.meta.enter.prevent="validate"
             />
-          </label>
+          </div>
           <div class="modal-actions">
             <AppButton
               type="submit"
@@ -252,7 +360,37 @@ function jobsFor(stage: string) {
           </p>
         </form>
         <div class="panel">
+          <section v-if="snippet && writable">
+            <h2>{{ t('polish.modules.title') }} · v3</h2>
+            <pre class="step-preview">{{ snippet }}</pre>
+            <p
+              :role="insertionError ? 'alert' : undefined"
+              :class="{alert:insertionError}"
+            >
+              {{ t('ux.blank') }}
+            </p>
+            <div class="ux-tools">
+              <AppButton
+                :disabled="loading || !!pending || (!!version && version !== '3')"
+                @click="insert"
+              >
+                {{ t('ux.insert') }}
+              </AppButton>
+              <AppButton
+                variant="ghost"
+                @click="snippet=undefined"
+              >
+                {{ t('ux.close') }}
+              </AppButton>
+            </div>
+          </section>
           <h2>{{ t('compiler.result') }}</h2>
+          <p
+            v-if="stale"
+            role="status"
+          >
+            {{ t('ux.stale') }}
+          </p>
           <p
             v-if="error"
             class="alert"
@@ -280,7 +418,7 @@ function jobsFor(stage: string) {
           >
             {{ t('compiler.empty') }}
           </p>
-          <template v-if="snapshot">
+          <template v-if="snapshot && !stale">
             <p class="caption mono">
               {{ snapshot.compiler_version }} · {{ snapshot.digest.slice(0, 12) }}
             </p>
@@ -343,3 +481,21 @@ function jobsFor(stage: string) {
     </section>
   </AuthGate>
 </template>
+
+<style scoped>
+.compiler .split { grid-template-columns: minmax(0, 1.85fr) minmax(18rem, 1fr); align-items:start; }
+.compiler .panel { min-width:0; overflow-wrap:anywhere; }
+.editor-area { display:flex; margin-top:12px; border:1px solid var(--af-border); border-radius:6px; background:var(--af-subtle); }
+.editor-area pre, .editor-area textarea { font: 14px/21px var(--af-mono); padding:12px; margin:0; border:0; color:var(--af-text); background:transparent; }
+.editor-area textarea { flex:1; min-width:0; height:clamp(360px,calc(100dvh - 370px),1100px); resize:vertical; tab-size:2; }
+.editor-area pre { text-align:right; color:var(--af-muted); border-right:1px solid var(--af-border); overflow:hidden; height:0; min-height:100%; box-sizing:border-box; }
+.editor-area { position:relative; }
+.editor-area pre { position:absolute; inset-block:0; width:5em; height:100%; }
+.editor-area textarea { margin-left:5em; }
+.step-preview { white-space:pre-wrap; padding:8px; background:var(--af-subtle); }
+@media (max-width: 1000px) {
+  .compiler .split { grid-template-columns: minmax(0,1fr); }
+  .editor-area pre { width:3.5em; padding-inline:4px; }
+  .editor-area textarea { margin-left:3.5em; }
+}
+</style>

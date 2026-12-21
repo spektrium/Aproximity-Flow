@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import ModuleBuilder from '../components/ModuleBuilder.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useI18n } from 'vue-i18n'
 import AuthGate from '../components/AuthGate.vue'
 import AppButton from '../components/AppButton.vue'
@@ -7,14 +10,20 @@ import { apiCode } from '../api/identity'
 import { listModules, type ModuleDescriptor } from '../api/modules'
 import { useIdentityText } from '../composables/identityText'
 
+const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
 const { errorText } = useIdentityText()
 const items = ref<ModuleDescriptor[]>([])
 const query = ref('')
 const category = ref('all')
-const selected = ref('')
+const selected = computed(() => route.query.module)
+watch(selected, () => { query.value = ''; category.value = 'all' })
+function select(name:string) {
+  void router.push({query:{...route.query,module:name}})
+}
 const error = ref('')
-const copyStatus = ref('')
+
 const ready = ref(false)
 
 const categories = computed(() => {
@@ -27,25 +36,11 @@ const visible = computed(() => {
   return items.value.filter(item => {
     if (category.value !== 'all' && item.namespace !== category.value) return false
     if (!needle) return true
-    return `${item.namespace}.${item.name} ${item.description}`.toLowerCase().includes(needle)
+    return `${item.namespace}.${item.name} ${item.description} ${JSON.stringify(item.inputs)}`.toLowerCase().includes(needle)
   })
 })
 
 const current = computed(() => visible.value.find(item => `${item.namespace}.${item.name}` === selected.value) ?? visible.value[0])
-
-const snippet = computed(() => {
-  const item = current.value
-  if (!item) return ''
-  const lines = [`- uses: ${item.namespace}.${item.name}@1`]
-  const required = item.inputs.filter(input => input.required)
-  if (required.length) {
-    lines.push('  with:')
-    for (const input of required) {
-      lines.push(`    ${input.name}:`)
-    }
-  }
-  return lines.join('\n')
-})
 
 onMounted(() => {
   void load()
@@ -58,7 +53,6 @@ async function load() {
     const result = await listModules()
     if (result.status === 200 && Array.isArray(result.body?.items)) {
       items.value = result.body.items
-      selected.value = items.value[0] ? `${items.value[0].namespace}.${items.value[0].name}` : ''
     } else error.value = errorText(apiCode(result.body) || 'unknown')
   } catch {
     error.value = errorText('network')
@@ -67,15 +61,6 @@ async function load() {
   }
 }
 
-async function copySnippet() {
-  if (!snippet.value) return
-  try {
-    await navigator.clipboard.writeText(snippet.value)
-    copyStatus.value = t('redesign.copied')
-  } catch {
-    copyStatus.value = t('redesign.copyError')
-  }
-}
 </script>
 
 <template>
@@ -84,14 +69,10 @@ async function copySnippet() {
       class="admin-page"
       :aria-busy="!ready"
     >
-      <header class="page-head">
-        <div>
-          <h1>{{ t('polish.modules.title') }}</h1>
-          <p class="summary">
-            {{ t('polish.modules.summary') }}
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        :title="t('polish.modules.title')"
+        :summary="t('polish.modules.summary')"
+      />
       <p
         v-if="error"
         class="alert"
@@ -127,26 +108,32 @@ async function copySnippet() {
               type="search"
             >
           </label>
-          <div
-            class="module-filters"
-            role="group"
-            :aria-label="t('polish.modules.contexts')"
-          >
-            <button
-              v-for="name in categories"
-              :key="name"
-              type="button"
-              :aria-pressed="category === name"
-              @click="category = name; copyStatus = ''"
+          <label class="field">
+            <span>{{ t('ux.category') }} · {{ visible.length }} / {{ items.length }}</span>
+            <select
+              v-model="category"
+              class="app-control"
             >
-              {{ name === 'all' ? t('polish.modules.all') : name }}
-            </button>
-          </div>
+              <option
+                v-for="name in categories"
+                :key="name"
+                :value="name"
+              >
+                {{ name === 'all' ? t('polish.modules.all') : name }} ({{ name === 'all' ? items.length : items.filter(item => item.namespace === name).length }})
+              </option>
+            </select>
+          </label>
           <p
             v-if="visible.length === 0"
             class="summary"
           >
             {{ t('polish.modules.empty') }}
+            <AppButton
+              variant="secondary"
+              @click="category='all';query=''"
+            >
+              {{ t('ux.reset') }}
+            </AppButton>
           </p>
           <ul
             v-else
@@ -159,7 +146,7 @@ async function copySnippet() {
               <button
                 type="button"
                 :aria-current="current && current.namespace === item.namespace && current.name === item.name ? 'true' : undefined"
-                @click="selected = item.namespace + '.' + item.name; copyStatus = ''"
+                @click="select(item.namespace + '.' + item.name)"
               >
                 <strong>{{ item.namespace }}.{{ item.name }}</strong>
                 <span>{{ item.version }}</span>
@@ -167,48 +154,11 @@ async function copySnippet() {
             </li>
           </ul>
         </div>
-        <article
+        <ModuleBuilder
           v-if="current"
-          class="card module-details"
-        >
-          <h2>{{ current.namespace }}.{{ current.name }}@{{ current.version }}</h2>
-          <p>{{ current.description }}</p>
-          <p class="summary">
-            {{ t('polish.modules.contexts') }}: {{ current.contexts.join(', ') || '—' }}
-          </p>
-          <p class="summary">
-            {{ t('polish.modules.effect') }}: {{ current.side_effect }}
-          </p>
-          <h3>{{ t('polish.modules.inputs') }}</h3>
-          <ul>
-            <li
-              v-for="input in current.inputs"
-              :key="input.name"
-            >
-              <code>{{ input.name }}</code>
-              {{ input.type }}
-              <span v-if="input.required">{{ t('polish.modules.required') }}</span>
-              <span v-if="input.sensitive">{{ t('polish.modules.secret') }}</span>
-            </li>
-          </ul>
-          <h3>{{ t('polish.modules.example') }}</h3>
-          <pre>{{ snippet }}</pre>
-          <div class="panel-actions">
-            <p
-              v-if="copyStatus"
-              class="caption"
-              role="status"
-            >
-              {{ copyStatus }}
-            </p>
-            <AppButton
-              variant="secondary"
-              @click="copySnippet"
-            >
-              {{ t('polish.modules.copy') }}
-            </AppButton>
-          </div>
-        </article>
+          :key="current.namespace+'.'+current.name"
+          :item="current"
+        />
       </div>
     </section>
   </AuthGate>
@@ -217,15 +167,10 @@ async function copySnippet() {
 <style scoped>
 .modules {
   display: grid;
-  grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+  grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
-.module-details { overflow-wrap: anywhere; }
-.module-details pre { background: var(--af-subtle); padding: 12px; border-radius: 6px; white-space: pre-wrap; }
-.module-filters { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--af-border); }
-.module-filters button { min-height: 32px; border: 0; padding: 4px 8px; border-radius: 6px; cursor: pointer; color: var(--af-text); background: transparent; }
-.module-filters button[aria-pressed='true'], .module-list button[aria-current='true'] { background: var(--af-tint); color: var(--af-primary); }
 .module-list {
   list-style: none;
   margin: 8px 0 0;
@@ -248,7 +193,8 @@ async function copySnippet() {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-@media (max-width: 800px) {
+@media (max-width: 900px) {
+  .module-list { max-height: 10rem; }
   .modules { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
