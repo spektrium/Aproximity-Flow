@@ -152,4 +152,5 @@ jobs:
 		}
 		return false
 	})
+	awaitAttemptCleanup(t, ctx, queue)
 }

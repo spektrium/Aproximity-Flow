@@ -155,6 +155,7 @@ jobs:
 		strings.Contains(output.String(), "MASKED_EXIT") || strings.Contains(output.String(), "DEPLOY_SHOULD_NOT_RUN") {
 		t.Fatalf("unexpected failure log: %s", output.String())
 	}
+	awaitAttemptCleanup(t, ctx, queue)
 }
 
 func TestDockerWorkspaceForImageUser(t *testing.T) {

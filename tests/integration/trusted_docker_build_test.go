@@ -227,6 +227,7 @@ jobs:
 	if leftover := ownedContainerID(t, ctx, jobs[0].Attempts[0].ID); leftover != "" {
 		t.Fatalf("job container left behind %s", leftover)
 	}
+	awaitAttemptCleanup(t, ctx, queue)
 }
 
 func freePort(t *testing.T) int {

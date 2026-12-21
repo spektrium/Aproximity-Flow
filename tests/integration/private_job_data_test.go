@@ -118,6 +118,7 @@ func privateTransfer(t *testing.T, restore bool) {
 		}
 		return false
 	})
+	awaitAttemptCleanup(t, ctx, queue)
 	stopProducer()
 	producerStopped = true
 	var id uuid.UUID
@@ -198,6 +199,7 @@ func privateTransfer(t *testing.T, restore bool) {
 		}
 		return true
 	})
+	awaitAttemptCleanup(t, ctx, queue)
 	var reads int
 	if err := queue.Pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action='private_data.read' AND target=$1 AND project_id=$2`, id.String(), project).Scan(&reads); err != nil || reads != 1 {
 		t.Fatalf("private data read audit count=%d: %v", reads, err)

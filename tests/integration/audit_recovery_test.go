@@ -111,6 +111,7 @@ jobs:
 			}
 			return r.Status == "succeeded"
 		})
+		awaitAttemptCleanup(t, ctx, queue)
 	}
 	first := endpoint(q, &store)
 	defer first.Close()
