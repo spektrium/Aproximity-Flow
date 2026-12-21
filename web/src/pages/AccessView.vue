@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { permissionGroups } from '../composables/permissionGroups'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -18,7 +19,7 @@ interface Preview { confirm:string; impact:Record<string,[string,string]> }
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const org = String(route.params.id)
 const group = String(route.params.group || '')
 const base = '/organizations/'+encodeURIComponent(org)+'/access'
@@ -80,7 +81,10 @@ const subjectLabel = (item:Binding) => members.value.find(m => m.user_id === ite
 const scopeLabel = (item:Binding) => projects.value.find(p => p.id === item.project_id)?.name || directory.value?.groups.find(g => g.id === item.group_id)?.name || orgName.value
 const roleLabel = (item:Binding) => item.builtin ? t('access.'+(item.builtin === 'admin' ? 'maintainer' : item.builtin)) : directory.value?.roles.find(r => r.id === item.role_id)?.name
 const permissionSearch = ref('')
-const describe = (key:string) => t('access.'+key.replaceAll('.', '_'))
+const describe = (key:string) => {
+  const path = 'access.'+key.replaceAll('.', '_')
+  return te(path) ? t(path) : t('ux.unknown')
+}
 const catalog = computed(() => directory.value?.catalog.filter(key => (key+' '+describe(key)).toLowerCase().includes(permissionSearch.value.trim().toLowerCase())) ?? [])
 const page = ref(1)
 const pageSize = 25
@@ -526,14 +530,18 @@ function impactName(key:string) {
               <p v-if="!catalog.length">
                 {{ t('access.empty') }}
               </p>
-              <label
-                v-for="key in catalog"
+              <p>{{ t('identity.permissions') }} · {{ permissions.length }}</p>
+              <section v-for="family in permissionGroups(catalog)" :key="family.label">
+              <h3>{{ t(family.label) }}</h3>
+              <label style="display:block"
+                v-for="key in family.items" 
                 :key="key"
               ><input
                 v-model="permissions"
                 type="checkbox"
                 :value="key"
               > {{ describe(key) }} <small>{{ key }}</small></label>
+              </section>
               <p
                 v-if="permissions.some(p => p !== 'pipeline.cancel')"
                 class="summary"

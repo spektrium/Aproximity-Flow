@@ -1,6 +1,15 @@
 export const messages = {
   en: {
     ux: {
+      resources: "Storage, state and artifacts",
+      credentials: "Variables and secrets",
+      missing: "No grant",
+      subject: "Your access",
+      origin: "Grant sources",
+      direct: "Only direct assignments are listed. Removing one does not remove inherited access.",
+      unknown: "Unknown permission",
+      members: "Manage project members",
+      groups: "Manage groups",
       reset: "Reset",
       none: "No matches",
       scope: "Organization",
@@ -905,6 +914,15 @@ export const messages = {
   },
   ru: {
     ux: {
+      resources: "Хранилище, состояния и артефакты",
+      credentials: "Переменные и секреты",
+      missing: "Не предоставлено",
+      subject: "Ваш доступ",
+      origin: "Источники прав",
+      direct: "Здесь показаны прямые назначения. Их отзыв не отменяет унаследованные права.",
+      unknown: "Неизвестное право",
+      members: "Управлять участниками проекта",
+      groups: "Управлять группами",
       reset: "Сбросить",
       none: "Нет совпадений",
       scope: "Организация",
