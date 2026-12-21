@@ -87,4 +87,4 @@ After the first public release lists `compose.yml`, `env.example` and checksums,
 
 ## Workspace access
 
-This branch requires PostgreSQL schema 33. Review [groups, role inheritance and upgrade limits](docs/administration/hierarchical-access.md) before testing the optional hierarchy. Organization managers who operate runners also need platform administration rights.
+This branch requires PostgreSQL schema 34. Review [groups, role inheritance and upgrade limits](docs/administration/hierarchical-access.md) before testing the optional hierarchy. Organization managers who operate runners also need platform administration rights.

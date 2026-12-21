@@ -8,6 +8,7 @@ import { APIClientError } from '../api/client'
 import { apiCode } from '../api/identity'
 import { listEnvironments, type Environment } from '../api/deployments'
 import { createVariable, replaceVariableValue, updateVariable, type ProjectVariable, type SecretDelivery, type VariableMetadata } from '../api/variables'
+import { browseMapping, listProjectMappings, validateSecretBinding, type SecretProviderMapping } from '../api/secretProviders'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
@@ -37,6 +38,14 @@ const refsOnly = ref(true)
 const runnersOnly = ref(true)
 const selectedEnvironments = ref<string[]>([])
 const selectedSources = ref<string[]>([])
+const secretOrigin = ref<'builtin' | 'external'>('builtin')
+const mappings = ref<SecretProviderMapping[]>([])
+const mappingID = ref('')
+const externalEnvironment = ref('')
+const externalPath = ref('/')
+const externalKey = ref('')
+const catalogKeys = ref<string[]>([])
+const mappingStatus = ref<'idle' | 'loading' | 'ready' | 'unavailable'>('idle')
 const launchSources = ['manual', 'webhook', 'schedule', 'rerun', 'rollback'] as const
 const environments = ref<Environment[]>([])
 const environmentStatus = ref<'loading' | 'ready' | 'unavailable'>('unavailable')
@@ -60,11 +69,12 @@ let lastFocused: HTMLElement | null = null
 
 const viewOnly = computed(() => props.mode === 'view')
 const editingMetadata = computed(() => props.mode === 'create' || props.mode === 'edit')
-const editingValue = computed(() => props.mode === 'create' || props.mode === 'replace')
+const editingValue = computed(() => (props.mode === 'create' && secretOrigin.value === 'builtin') || (props.mode === 'replace' && props.item?.source !== 'external'))
 const originalValue = computed(() => props.mode === 'replace' && !props.secret ? props.item?.value ?? '' : '')
 const dirty = computed(() => name.value !== (props.item?.name ?? '') ||
   description.value !== (props.item?.description ?? '') || value.value !== originalValue.value || policyChanged.value ||
-  delivery.value !== (props.item?.delivery ?? 'env'))
+  delivery.value !== (props.item?.delivery ?? 'env') ||
+  secretOrigin.value !== (props.item?.source === 'external' ? 'external' : 'builtin'))
 
 const normalized = (text: string) => text.replace(/\r\n?/g, '\n')
 const displayValue = computed(() => normalized(value.value))
@@ -90,6 +100,14 @@ watch(() => props.open, (open, _previous, onCleanup) => {
   runnersOnly.value = props.item?.policy?.protected_runners_only ?? true
   selectedEnvironments.value = [...(props.item?.policy?.environments ?? [])]
   selectedSources.value = [...(props.item?.policy?.sources ?? [])]
+  secretOrigin.value = props.item?.source === 'external' ? 'external' : 'builtin'
+  mappingID.value = props.item?.mapping_id ?? ''
+  externalEnvironment.value = props.item?.external_environment ?? ''
+  externalPath.value = props.item?.external_path || '/'
+  externalKey.value = props.item?.external_key ?? ''
+  catalogKeys.value = []
+  mappings.value = []
+  mappingStatus.value = 'idle'
   environments.value = []
   if (props.secret && editingMetadata.value) {
     let current = true
@@ -105,6 +123,16 @@ watch(() => props.open, (open, _previous, onCleanup) => {
       }
     }).catch(() => {
       if (current) environmentStatus.value = 'unavailable'
+    })
+    mappingStatus.value = 'loading'
+    void listProjectMappings(props.projectId).then(result => {
+      if (!current) return
+      if (result.status === 200 && Array.isArray(result.body?.items)) {
+        mappings.value = result.body.items
+        mappingStatus.value = 'ready'
+      } else mappingStatus.value = 'unavailable'
+    }).catch(() => {
+      if (current) mappingStatus.value = 'unavailable'
     })
   }
   error.value = ''
@@ -209,6 +237,36 @@ async function continueEditing() {
   lastFocused?.focus()
 }
 
+async function browse() {
+  if (!mappingID.value || !externalEnvironment.value) return
+  error.value = ''
+  try {
+    const result = await browseMapping(props.projectId, mappingID.value, externalEnvironment.value, externalPath.value)
+    if (result.status === 200) catalogKeys.value = (result.body.secrets ?? []).map(item => item.key)
+    else error.value = errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    error.value = errorText('network')
+  }
+}
+
+async function validateReference() {
+  const mapping = mappings.value.find(item => item.id === mappingID.value)
+  if (!mapping) return
+  error.value = ''
+  try {
+    const result = await validateSecretBinding(session.csrf, props.projectId, {
+      provider_id: mapping.provider_id,
+      mapping_id: mapping.id,
+      environment: externalEnvironment.value,
+      path: externalPath.value,
+      key: externalKey.value,
+    })
+    if (result.status !== 200) error.value = errorText(apiCode(result.body) || 'unknown')
+  } catch {
+    error.value = errorText('network')
+  }
+}
+
 async function save() {
   if (viewOnly.value || pending.value || readingFile.value || discarding.value || !dirty.value) return
   error.value = ''
@@ -225,6 +283,10 @@ async function save() {
     error.value = limits.value
     return
   }
+  if (props.mode === 'create' && secretOrigin.value === 'external' && (!mappingID.value || !externalEnvironment.value.trim() || !externalKey.value.trim())) {
+    error.value = t('variables.externalRequired')
+    return
+  }
   const projectId = props.projectId
   pending.value = true
   try {
@@ -233,10 +295,18 @@ async function save() {
     if (props.mode === 'create') {
       result = await createVariable(session.csrf, projectId, {
         ...data,
-        value: value.value,
+        value: secretOrigin.value === 'external' ? '' : value.value,
         kind: props.secret ? 'secret' : 'variable',
         delivery: delivery.value,
         ...(props.secret ? { policy: policy.value } : {}),
+        ...(props.secret && secretOrigin.value === 'external' ? {
+          source: 'external' as const,
+          provider_id: mappings.value.find(item => item.id === mappingID.value)?.provider_id,
+          mapping_id: mappingID.value,
+          external_environment: externalEnvironment.value,
+          external_path: externalPath.value,
+          external_key: externalKey.value,
+        } : {}),
       })
     } else if (props.item && props.mode === 'edit') {
       const changes: Partial<VariableMetadata> = {}
@@ -313,6 +383,112 @@ async function save() {
               </FormField>
             </template>
             <template v-if="secret && editingMetadata">
+              <FormField
+                v-if="mode === 'create'"
+                :label="t('variables.source')"
+                name="variable-editor-origin"
+              >
+                <select
+                  id="variable-editor-origin"
+                  v-model="secretOrigin"
+                >
+                  <option value="builtin">
+                    {{ t('variables.sourceBuiltin') }}
+                  </option>
+                  <option value="external">
+                    {{ t('variables.sourceExternal') }}
+                  </option>
+                </select>
+              </FormField>
+              <p
+                v-else-if="item?.source === 'external'"
+                class="summary"
+              >
+                {{ t('variables.sourceExternal') }} · {{ item.external_environment }} {{ item.external_path }} {{ item.external_key }}
+              </p>
+              <template v-if="mode === 'create' && secretOrigin === 'external'">
+                <p
+                  v-if="mappingStatus === 'unavailable'"
+                  class="summary"
+                >
+                  {{ t('variables.mappingUnavailable') }}
+                </p>
+                <FormField
+                  :label="t('variables.mapping')"
+                  name="variable-editor-mapping"
+                >
+                  <select
+                    id="variable-editor-mapping"
+                    v-model="mappingID"
+                    required
+                  >
+                    <option value="">
+                      —
+                    </option>
+                    <option
+                      v-for="mapping in mappings"
+                      :key="mapping.id"
+                      :value="mapping.id"
+                    >
+                      {{ mapping.provider_name || mapping.provider_id }} · {{ mapping.external_project_id }}
+                    </option>
+                  </select>
+                </FormField>
+                <FormField
+                  :label="t('variables.externalEnvironment')"
+                  name="variable-editor-external-env"
+                >
+                  <input
+                    id="variable-editor-external-env"
+                    v-model="externalEnvironment"
+                    required
+                  >
+                </FormField>
+                <FormField
+                  :label="t('variables.externalPath')"
+                  name="variable-editor-external-path"
+                >
+                  <input
+                    id="variable-editor-external-path"
+                    v-model="externalPath"
+                    required
+                  >
+                </FormField>
+                <FormField
+                  :label="t('variables.externalKey')"
+                  name="variable-editor-external-key"
+                >
+                  <input
+                    id="variable-editor-external-key"
+                    v-model="externalKey"
+                    required
+                    list="variable-editor-keys"
+                  >
+                  <datalist id="variable-editor-keys">
+                    <option
+                      v-for="key in catalogKeys"
+                      :key="key"
+                      :value="key"
+                    />
+                  </datalist>
+                </FormField>
+                <AppButton
+                  type="button"
+                  variant="secondary"
+                  :disabled="pending || !mappingID || !externalEnvironment"
+                  @click="browse"
+                >
+                  {{ t('variables.browse') }}
+                </AppButton>
+                <AppButton
+                  type="button"
+                  variant="secondary"
+                  :disabled="pending || !mappingID || !externalKey"
+                  @click="validateReference"
+                >
+                  {{ t('variables.validateReference') }}
+                </AppButton>
+              </template>
               <FormField
                 v-if="mode === 'create'"
                 :label="t('variables.type')"

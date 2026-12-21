@@ -31,6 +31,8 @@ import (
 	"aproximity.dev/flow/internal/platform/config"
 	"aproximity.dev/flow/internal/platform/db"
 	"aproximity.dev/flow/internal/platform/health"
+	"aproximity.dev/flow/internal/secretbridge"
+	"aproximity.dev/flow/internal/secretprovider"
 	"aproximity.dev/flow/internal/server"
 	"aproximity.dev/flow/internal/tfstate"
 	"aproximity.dev/flow/internal/variables"
@@ -307,7 +309,8 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	queue.ManagedStateEnv = func(ctx context.Context, attempt uuid.UUID, name string) (map[string]string, error) {
 		return states.AttemptEnvironment(ctx, attempt, name, cfg.PublicURL)
 	}
-	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, AdditionalLogMasks: func(ctx context.Context, attempt uuid.UUID) ([]string, error) {
+	providers := &secretprovider.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, Metrics: &secretprovider.Metrics{}}
+	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey, External: secretbridge.Resolver{Store: providers}, AdditionalLogMasks: func(ctx context.Context, attempt uuid.UUID) ([]string, error) {
 		masks, err := deployments.LogMasks(ctx, attempt)
 		if err != nil {
 			return nil, err
@@ -393,6 +396,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		Logs:      &logs.Handler{Store: spool, Log: log},
 		Git:       &git.Handler{Store: connections, Log: log},
 		Variables: &variables.Handler{Store: projectVariables, Log: log},
+		Providers: &secretprovider.Handler{Store: providers, Log: log},
 		States:    &tfstate.Handler{Store: states},
 		Artifacts: &artifacts.Handler{Store: blobs, Log: log, StreamTimeout: cfg.StreamTimeout},
 		Deployments: &deploy.Handler{Store: deployments, Log: log, Launch: func(ctx context.Context, actor, environmentID, deploymentID uuid.UUID, requestID string) (uuid.UUID, error) {

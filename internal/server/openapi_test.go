@@ -16,6 +16,7 @@ import (
 	"aproximity.dev/flow/internal/git"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/logs"
+	"aproximity.dev/flow/internal/secretprovider"
 	"aproximity.dev/flow/internal/tfstate"
 	"aproximity.dev/flow/internal/variables"
 	"aproximity.dev/flow/schemas"
@@ -32,7 +33,7 @@ func TestOpenAPIOperationsAreMounted(t *testing.T) {
 	}
 	api := NewHandler(Options{
 		Identity: &identity.Handler{}, Compiler: &compiler.Handler{}, Engine: &engine.Handler{},
-		Logs: &logs.Handler{}, Git: &git.Handler{}, Variables: &variables.Handler{},
+		Logs: &logs.Handler{}, Git: &git.Handler{}, Variables: &variables.Handler{}, Providers: &secretprovider.Handler{},
 		Artifacts: &artifacts.Handler{}, Distribution: &distribution.Handler{},
 		Deployments: &deploy.Handler{}, States: &tfstate.Handler{Store: &tfstate.Store{}},
 	})

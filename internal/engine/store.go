@@ -1340,7 +1340,8 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		return grant, err
 	}
 	if err := s.attachEnv(ctx, grant); err != nil {
-		return grant, err
+		s.abandonGrant(ctx, grant)
+		return nil, err
 	}
 	s.attachCheckout(ctx, grant)
 	return grant, nil
@@ -1370,7 +1371,8 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 		return grant, err
 	}
 	if err := s.attachEnv(ctx, grant); err != nil {
-		return grant, err
+		s.abandonGrant(ctx, grant)
+		return nil, err
 	}
 	if s.Deploy != nil {
 		masks, err := s.Deploy.LogMasks(ctx, grant.AttemptID)
@@ -1728,6 +1730,22 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 	}
 	grant.RunnerID = runnerID
 	return &grant, nil
+}
+
+func (s *Store) abandonGrant(ctx context.Context, grant *Grant) {
+	if grant == nil || grant.AttemptID == uuid.Nil {
+		return
+	}
+	_ = s.tx(ctx, func(tx pgx.Tx) error {
+		attempt, err := s.attempt(ctx, tx, grant.AttemptID)
+		if err != nil {
+			return err
+		}
+		if attempt.Status != "leased" && attempt.Status != "running" {
+			return nil
+		}
+		return s.finishLocked(ctx, tx, attempt, s.now(), "failed")
+	})
 }
 
 func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {

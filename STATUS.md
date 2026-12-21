@@ -1,5 +1,14 @@
 # Состояние
 
+## Внешние секреты, схема 34
+
+- База `43918af75005d62f7535d18518310f241f94e856`. Добавлена миграция `00034_external_secret_providers.sql`. Сервер требует схему 34. Протокол раннера не менялся. Версия, тег и публикация не назначались.
+- Первый внешний провайдер — Infisical (Cloud US, Cloud EU, self-hosted) через Machine Identity и Universal Auth. Встроенные секреты сохранены. Значения внешних секретов и access token в PostgreSQL не пишутся. Client Secret шифруется существующим AES-GCM.
+- Разрешение выполняется при выдаче attempt. Ошибка обязательного секрета завершает attempt и освобождает lease. Повтор того же attempt сравнивает SHA-256 и отказывает при смене значения.
+- Cloud acceptance: NOT RUN. Настоящий self-hosted Infisical: NOT RUN, `docker pull infisical/infisical:v0.167.29` получил 429. Проверен локальный HTTP-стенд Universal Auth и интеграционный lifecycle.
+- `go test ./...` и `go vet ./...` прошли. Frontend typecheck, lint, 68 Vitest и production build прошли. Полный integration suite завершился с exit 1: Docker socket недоступен процессу без sudo. После правки миграционных ожиданий отдельно прошли `TestProtectedVariablesStayOffUnprotectedJobs`, `TestMigrationReadinessRollback` и `TestExternalSecretProviderLifecycle`. Визуальная приёмка всех вьюпортов в браузере не завершена.
+- Следующий шаг владельца: [чеклист](artifacts/audit/external-secret-management/OWNER-CHECKLIST.md). Общий релизный статус NOT READY.
+
 ## Готовность диалога запуска в PR #88
 
 - В [следующем запуске browser](https://github.com/spektrium/Aproximity-Flow/actions/runs/50892593112/job/157092980136) тест каталога прошёл. Тест множественного выбора не дождался Resolve. При задержке списка организаций локально воспроизведена активная кнопка Run до появления диалога. Причина конкретного таймаута CI по журналу не установлена.

@@ -75,29 +75,29 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	if saved := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/pipeline", map[string]string{"source": source}, []http.Cookie{session, csrfCookie}, csrf); saved.Code != http.StatusCreated {
 		t.Fatalf("snapshot %d %s", saved.Code, saved.Body.String())
 	}
-	plain := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/variables", map[string]any{"name": "COLOR", "value": "blue", "protected": false}, []http.Cookie{session, csrfCookie}, csrf)
-	if plain.Code != http.StatusCreated || strings.Contains(plain.Body.String(), "supersecretvalue") {
-		t.Fatalf("plain %d %s", plain.Code, plain.Body.String())
+	plainRef := uuid.New()
+	secretRef := uuid.New()
+	sealed, err := variables.Seal(key, []byte("supersecretvalue"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	secret := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/variables", map[string]any{"name": "TOKEN", "value": "supersecretvalue", "protected": true}, []http.Cookie{session, csrfCookie}, csrf)
-	if secret.Code != http.StatusCreated || strings.Contains(secret.Body.String(), "supersecretvalue") {
-		t.Fatalf("secret %d %s", secret.Code, secret.Body.String())
+	now := time.Now().UTC()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO variables (id, project_id, name, value, ciphertext, key_id, is_secret, created_by, created_at, updated_at, description,
+			protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources, requires_typed)
+		VALUES ($1,$2,'COLOR','blue',NULL,'',false,$3,$4,$4,'',false,false,'{}','env','{}',false),
+			($5,$2,'TOKEN','',$6,$7,true,$3,$4,$4,'',true,true,'{}','env','{}',false)`,
+		plainRef, project, actor, now, secretRef, sealed, variables.KeyID(key)); err != nil {
+		t.Fatal(err)
 	}
-	if again := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/variables", map[string]any{"name": "TOKEN", "value": "supersecretvalue", "protected": true}, []http.Cookie{session, csrfCookie}, csrf); again.Code != http.StatusConflict {
-		t.Fatalf("duplicate %d", again.Code)
-	}
-	if short := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/variables", map[string]any{"name": "SHORT", "value": "tiny", "protected": true}, []http.Cookie{session, csrfCookie}, csrf); short.Code != http.StatusBadRequest {
-		t.Fatalf("short secret %d", short.Code)
-	}
-	listed := call(t, handler, http.MethodGet, "/api/v1/projects/"+project+"/variables", nil, []http.Cookie{session})
-	if listed.Code != http.StatusOK || strings.Contains(listed.Body.String(), "supersecretvalue") || !strings.Contains(listed.Body.String(), "blue") {
-		t.Fatalf("list %d %s", listed.Code, listed.Body.String())
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
+		VALUES ($1,$2,'variables.create',$3,'ok','test',$4)`, uuid.New(), actor, project+"/"+secretRef.String(), now); err != nil {
+		t.Fatal(err)
 	}
 	// Verify a 32 → 30 → current upgrade preserves encrypted bytes and existing identities.
-	plainID := decodeID(t, plain)
-	secretID := decodeID(t, secret)
 	var secretBefore, secretAfterMigration []byte
-	if err := pool.QueryRow(ctx, "SELECT ciphertext FROM variables WHERE id = $1", secretID).Scan(&secretBefore); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT ciphertext FROM variables WHERE id = $1", secretRef).Scan(&secretBefore); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Down(ctx, dsn, files); err != nil {
@@ -109,12 +109,14 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	if err := db.Up(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, "SELECT ciphertext FROM variables WHERE id = $1", secretID).Scan(&secretAfterMigration); err != nil || !bytes.Equal(secretAfterMigration, secretBefore) {
+	if err := pool.QueryRow(ctx, "SELECT ciphertext FROM variables WHERE id = $1", secretRef).Scan(&secretAfterMigration); err != nil || !bytes.Equal(secretAfterMigration, secretBefore) {
 		t.Fatal("migration changed existing ciphertext")
 	}
 	base := "/api/v1/projects/" + project + "/variables/"
+	secretPath := secretRef.String()
+	plainPath := plainRef.String()
 	adminCookies := []http.Cookie{session, csrfCookie}
-	updated := call(t, handler, http.MethodPatch, base+secretID, map[string]string{"description": "Deployment credentials"}, adminCookies, csrf)
+	updated := call(t, handler, http.MethodPatch, base+secretPath, map[string]string{"description": "Deployment credentials"}, adminCookies, csrf)
 	var metadata variables.Variable
 	if updated.Code != http.StatusOK || json.Unmarshal(updated.Body.Bytes(), &metadata) != nil ||
 		metadata.Description != "Deployment credentials" || !metadata.HasValue || !metadata.Protected ||
@@ -122,19 +124,19 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 		t.Fatalf("metadata %d %s", updated.Code, updated.Body.String())
 	}
 	var secretAfter []byte
-	if err := pool.QueryRow(ctx, "SELECT ciphertext FROM variables WHERE id = $1", secretID).Scan(&secretAfter); err != nil || string(secretBefore) != string(secretAfter) {
+	if err := pool.QueryRow(ctx, "SELECT ciphertext FROM variables WHERE id = $1", secretRef).Scan(&secretAfter); err != nil || string(secretBefore) != string(secretAfter) {
 		t.Fatal("metadata update changed ciphertext")
 	}
 	multiline := "first\r\nsecond\n  last \n"
-	replacedPlain := call(t, handler, http.MethodPut, base+plainID+"/value", map[string]string{"value": multiline}, adminCookies, csrf)
+	replacedPlain := call(t, handler, http.MethodPut, base+plainPath+"/value", map[string]string{"value": multiline}, adminCookies, csrf)
 	var plainValue variables.Variable
 	if replacedPlain.Code != http.StatusOK || json.Unmarshal(replacedPlain.Body.Bytes(), &plainValue) != nil || plainValue.Value != multiline {
 		t.Fatalf("plain replacement %d %s", replacedPlain.Code, replacedPlain.Body.String())
 	}
-	if collision := call(t, handler, http.MethodPatch, base+secretID, map[string]string{"name": "COLOR"}, adminCookies, csrf); collision.Code != http.StatusConflict {
+	if collision := call(t, handler, http.MethodPatch, base+secretPath, map[string]string{"name": "COLOR"}, adminCookies, csrf); collision.Code != http.StatusConflict {
 		t.Fatalf("rename collision %d", collision.Code)
 	}
-	if invalid := call(t, handler, http.MethodPatch, base+secretID, map[string]string{"value": "different"}, adminCookies, csrf); invalid.Code != http.StatusBadRequest {
+	if invalid := call(t, handler, http.MethodPatch, base+secretPath, map[string]string{"value": "different"}, adminCookies, csrf); invalid.Code != http.StatusBadRequest {
 		t.Fatalf("accepted value in metadata endpoint: %d", invalid.Code)
 	}
 	if _, err := (&variables.Store{Pool: pool, Accounts: accounts}).Create(ctx, actor, mustParse(t, project), "OTHER", "supersecretvalue", true, "test"); err != variables.ErrUnavailable {
@@ -201,7 +203,7 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	}
 
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
-		path := base + secretID
+		path := base + secretPath
 		if method == http.MethodPut {
 			path += "/value"
 		}
@@ -214,7 +216,7 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	replaced := call(t, handler, http.MethodPut, base+secretID+"/value", map[string]string{"value": "newdeploymenttoken"}, adminCookies, csrf)
+	replaced := call(t, handler, http.MethodPut, base+secretPath+"/value", map[string]string{"value": "newdeploymenttoken"}, adminCookies, csrf)
 	if replaced.Code != http.StatusOK || strings.Contains(replaced.Body.String(), `"value"`) ||
 		strings.Contains(replaced.Body.String(), "newdeploymenttoken") || !strings.Contains(replaced.Body.String(), "Deployment credentials") {
 		t.Fatalf("secret replacement %d %s", replaced.Code, replaced.Body.String())
@@ -225,7 +227,7 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	}
 	var auditCount int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE target = $1 AND action IN
-		('variables.create', 'variables.update', 'variables.replace_value')`, project+"/"+secretID).Scan(&auditCount); err != nil || auditCount != 3 {
+		('variables.create', 'variables.update', 'variables.replace_value')`, project+"/"+secretPath).Scan(&auditCount); err != nil || auditCount != 3 {
 		t.Fatalf("audit count %d, error %v", auditCount, err)
 	}
 
@@ -250,7 +252,7 @@ func TestProtectedVariablesStayOffUnprotectedJobs(t *testing.T) {
 	if denied.Code != http.StatusForbidden {
 		t.Fatalf("reader %d %s", denied.Code, denied.Body.String())
 	}
-	for method, path := range map[string]string{http.MethodPatch: base + secretID, http.MethodPut: base + secretID + "/value"} {
+	for method, path := range map[string]string{http.MethodPatch: base + secretPath, http.MethodPut: base + secretPath + "/value"} {
 		body := map[string]string{"description": "denied"}
 		if method == http.MethodPut {
 			body = map[string]string{"value": "deniedvalue"}

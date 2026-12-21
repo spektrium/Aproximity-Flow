@@ -20,6 +20,12 @@ export interface ProjectVariable {
   delivery?: SecretDelivery
   policy?: SecretPolicy
   updated_at: string
+  source?: 'builtin' | 'external'
+  provider_id?: string
+  mapping_id?: string
+  external_environment?: string
+  external_path?: string
+  external_key?: string
 }
 
 export type VariableMetadata = Pick<ProjectVariable, 'name' | 'description' | 'policy'>
@@ -28,7 +34,18 @@ export function listVariables(projectID: string) {
   return getJSON<{ items: ProjectVariable[] }>(`/api/v1/projects/${projectID}/variables`)
 }
 
-export function createVariable(csrf: string, projectID: string, data: VariableMetadata & { value: string; protected?: boolean; kind?: ProjectVariable['kind']; delivery?: SecretDelivery }) {
+export function createVariable(csrf: string, projectID: string, data: VariableMetadata & {
+  value: string
+  protected?: boolean
+  kind?: ProjectVariable['kind']
+  delivery?: SecretDelivery
+  source?: 'builtin' | 'external'
+  provider_id?: string
+  mapping_id?: string
+  external_environment?: string
+  external_path?: string
+  external_key?: string
+}) {
   return sendJSON<ProjectVariable>(`/api/v1/projects/${projectID}/variables`, 'POST', data, csrf)
 }
 

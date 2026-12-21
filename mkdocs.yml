@@ -70,6 +70,7 @@ nav:
       - Фильтры путей: pipeline/path-filters.md
       - Миграция синтаксиса: pipeline/migration.md
       - Переменные и секреты: variables.md
+      - Внешние секреты: external-secrets.md
       - Согласования и окружения: portal/approvals.md
       - Артефакты и кеш: portal/artifacts.md
       - Хранилище 0.3.2: unified-storage.md

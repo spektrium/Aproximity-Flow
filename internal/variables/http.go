@@ -69,13 +69,19 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name        string       `json:"name"`
-		Description string       `json:"description"`
-		Value       string       `json:"value"`
-		Protected   *bool        `json:"protected"`
-		Delivery    string       `json:"delivery"`
-		Kind        string       `json:"kind"`
-		Policy      *PolicyPatch `json:"policy"`
+		Name                string       `json:"name"`
+		Description         string       `json:"description"`
+		Value               string       `json:"value"`
+		Protected           *bool        `json:"protected"`
+		Delivery            string       `json:"delivery"`
+		Kind                string       `json:"kind"`
+		Policy              *PolicyPatch `json:"policy"`
+		Source              string       `json:"source"`
+		ProviderID          uuid.UUID    `json:"provider_id"`
+		MappingID           uuid.UUID    `json:"mapping_id"`
+		ExternalEnvironment string       `json:"external_environment"`
+		ExternalPath        string       `json:"external_path"`
+		ExternalKey         string       `json:"external_key"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -95,6 +101,25 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Delivery == "" {
 		body.Delivery = "env"
+	}
+	if body.Source == "external" {
+		if !secret || body.Value != "" || body.ProviderID == uuid.Nil || body.MappingID == uuid.Nil {
+			h.fail(w, r, ErrInvalid)
+			return
+		}
+		item, err := h.Store.CreateExternal(r.Context(), actor, projectID, body.Name, body.Description, body.Delivery, policy, ExternalBinding{
+			ProviderID: body.ProviderID, MappingID: body.MappingID, Environment: body.ExternalEnvironment, Path: body.ExternalPath, Key: body.ExternalKey,
+		}, httpx.RequestID(r.Context()))
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusCreated, item)
+		return
+	}
+	if body.Source != "" && body.Source != "builtin" {
+		h.fail(w, r, ErrInvalid)
+		return
 	}
 	item, err := h.Store.create(r.Context(), actor, projectID, body.Name, body.Value, body.Description, secret, body.Delivery, policy, httpx.RequestID(r.Context()))
 	if err != nil {
@@ -212,6 +237,11 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrUnavailable):
 		httpx.WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Project secrets are not configured.")
 	default:
+		var typed ExternalFailure
+		if errors.As(err, &typed) {
+			httpx.WriteError(w, r, http.StatusBadRequest, typed.Code, typed.Message)
+			return
+		}
 		if h.Log != nil {
 			h.Log.Error("variables", "request_id", httpx.RequestID(r.Context()), "error", err.Error())
 		}

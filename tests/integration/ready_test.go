@@ -76,8 +76,14 @@ func TestMigrationReadinessRollback(t *testing.T) {
 			t.Fatalf("migration %d: %+v", i+1, row)
 		}
 	}
+	if err := db.Down(ctx, dsn, files); err != nil {
+		t.Fatalf("empty schema 34 downgrade: %v", err)
+	}
 	if err := db.Down(ctx, dsn, files); err == nil || !strings.Contains(err.Error(), "cannot preserve audit scope") {
 		t.Fatalf("unsafe downgrade: %v", err)
+	}
+	if err := db.Up(ctx, dsn, files); err != nil {
+		t.Fatal(err)
 	}
 	if !getReady(t, handler).Ready {
 		t.Fatal("refused downgrade changed schema")

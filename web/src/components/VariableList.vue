@@ -291,7 +291,7 @@ async function remove() {
               <span
                 class="variable-cell"
                 :title="delivery(item)"
-              >{{ delivery(item) }}</span>
+              >{{ delivery(item) }} · {{ t(item.source === 'external' ? 'variables.sourceExternal' : 'variables.sourceBuiltin') }}</span>
             </td>
             <td class="variable-extra">
               <span
@@ -320,6 +320,7 @@ async function remove() {
                   <AppIcon name="edit" />
                 </button>
                 <button
+                  v-if="item.source !== 'external'"
                   type="button"
                   class="icon-button"
                   :aria-label="t('variables.replaceItem', { name: item.name })"
