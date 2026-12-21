@@ -42,6 +42,7 @@
           "additionalProperties": false
         },
         "pull_request": {
+          "description": "Compile only. This build does not deliver pull request events or start runs for them.",
           "type": "object",
           "properties": {
             "branches": {

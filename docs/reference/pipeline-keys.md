@@ -92,7 +92,7 @@
 | `name` | string | нет | — | — |
 | `on` | object | нет | — | — |
 | `on.manual` | boolean | нет | — | — |
-| `on.pull_request` | object | нет | — | — |
+| `on.pull_request` | object | нет | — | Compile only. This build does not deliver pull request events or start runs for them. |
 | `on.pull_request.branches` | array | нет | — | — |
 | `on.pull_request.paths` | object | нет | — | — |
 | `on.pull_request.paths.exclude` | array | нет | — | maxItems `64` |
@@ -441,7 +441,7 @@
 | `name` | string | нет | — | — |
 | `on` | object | нет | — | — |
 | `on.manual` | boolean | нет | — | — |
-| `on.pull_request` | object | нет | — | — |
+| `on.pull_request` | object | нет | — | Compile only. This build does not deliver pull request events or start runs for them. |
 | `on.pull_request.branches` | array | нет | — | — |
 | `on.pull_request.paths` | object | нет | — | — |
 | `on.pull_request.paths.exclude` | array | нет | — | maxItems `64` |

@@ -305,6 +305,7 @@ jobs:
 		loaded, err := queue.GetRun(ctx, actor, oversized.ID)
 		return err == nil && loaded.Status == "failed"
 	})
+	awaitAttemptCleanup(t, ctx, queue)
 }
 
 func ownedContainerID(t *testing.T, ctx context.Context, attempt uuid.UUID) string {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -109,9 +110,40 @@ func (h *Handler) audit(w http.ResponseWriter, r *http.Request) {
 	h.writeAudit(w, r, nil)
 }
 
+type auditEvent struct {
+	ID      uuid.UUID  `json:"id"`
+	Created time.Time  `json:"created_at"`
+	Actor   *uuid.UUID `json:"actor_id,omitempty"`
+	Action  string     `json:"action"`
+	Target  string     `json:"target"`
+	Scope   string     `json:"scope"`
+	Result  string     `json:"result"`
+	Request string     `json:"request_id"`
+}
+
+func spreadsheetText(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if strings.HasPrefix(value, "\t") || strings.HasPrefix(value, "\r") || strings.HasPrefix(value, "\n") || (trimmed != "" && strings.ContainsRune("=+-@", rune(trimmed[0]))) {
+		return "'" + value
+	}
+	return value
+}
+
 func (h *Handler) writeAudit(w http.ResponseWriter, r *http.Request, projectID *uuid.UUID) {
 	q := r.URL.Query()
 	export := q.Get("export") == "csv"
+	if q.Get("export") != "" && !export {
+		h.fail(w, r, &Invalid{})
+		return
+	}
+	for _, key := range []string{"from", "to"} {
+		if raw := q.Get(key); raw != "" {
+			if _, err := time.Parse(time.RFC3339Nano, raw); err != nil {
+				h.fail(w, r, &Invalid{})
+				return
+			}
+		}
+	}
 	limit := 50
 	if export {
 		limit = 1000
@@ -145,28 +177,21 @@ func (h *Handler) writeAudit(w http.ResponseWriter, r *http.Request, projectID *
  AND created_at>=coalesce(nullif($5,'')::timestamptz,'-infinity')
  AND created_at<coalesce(nullif($6,'')::timestamptz,'infinity')
  AND ($7::timestamptz IS NULL OR (created_at, id) < ($7::timestamptz, $8::uuid))
- AND ($10::uuid IS NULL OR `+projectAuditMatch+`)
+ AND ($10::uuid IS NULL OR project_id=$10)
  ORDER BY created_at DESC, id DESC LIMIT $9`, q.Get("actor"), q.Get("action"), q.Get("result"), q.Get("scope"), q.Get("from"), q.Get("to"), cursorTime, cursorID, limit+1, projectID)
 	if err != nil {
-		h.fail(w, r, &Invalid{})
+		h.fail(w, r, err)
 		return
 	}
 	defer rows.Close()
-	items := []map[string]any{}
+	items := []auditEvent{}
 	for rows.Next() {
-		var id uuid.UUID
-		var actorID *uuid.UUID
-		var action, target, scope, result, requestID string
-		var created time.Time
-		if err := rows.Scan(&id, &actorID, &action, &target, &scope, &result, &requestID, &created); err != nil {
+		var e auditEvent
+		if err := rows.Scan(&e.ID, &e.Actor, &e.Action, &e.Target, &e.Scope, &e.Result, &e.Request, &e.Created); err != nil {
 			h.fail(w, r, err)
 			return
 		}
-		item := map[string]any{"id": id, "action": action, "target": target, "scope": scope, "result": result, "request_id": requestID, "created_at": created}
-		if actorID != nil {
-			item["actor_id"] = *actorID
-		}
-		items = append(items, item)
+		items = append(items, e)
 	}
 	if err := rows.Err(); err != nil {
 		h.fail(w, r, err)
@@ -174,49 +199,33 @@ func (h *Handler) writeAudit(w http.ResponseWriter, r *http.Request, projectID *
 	}
 	next := ""
 	if len(items) > limit {
-		last := items[limit-1]
 		items = items[:limit]
-		next = last["created_at"].(time.Time).UTC().Format(time.RFC3339Nano) + "/" + last["id"].(uuid.UUID).String()
+		last := items[limit-1]
+		next = last.Created.UTC().Format(time.RFC3339Nano) + "/" + last.ID.String()
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if export {
+		if next != "" {
+			w.Header().Set("X-Next-Cursor", next)
+		}
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="audit.csv"`)
 		writer := csv.NewWriter(w)
-		_ = writer.Write([]string{"id", "created_at", "actor_id", "action", "target", "scope", "result", "request_id"})
-		for _, item := range items {
-			actorID := ""
-			if value, ok := item["actor_id"].(uuid.UUID); ok {
-				actorID = value.String()
+		records := [][]string{{"id", "created_at", "actor_id", "action", "target", "scope", "result", "request_id"}}
+		for _, e := range items {
+			actor := ""
+			if e.Actor != nil {
+				actor = e.Actor.String()
 			}
-			_ = writer.Write([]string{
-				item["id"].(uuid.UUID).String(),
-				item["created_at"].(time.Time).UTC().Format(time.RFC3339Nano),
-				actorID,
-				item["action"].(string),
-				item["target"].(string),
-				item["scope"].(string),
-				item["result"].(string),
-				item["request_id"].(string),
-			})
+			records = append(records, []string{e.ID.String(), e.Created.UTC().Format(time.RFC3339Nano), actor, spreadsheetText(e.Action), spreadsheetText(e.Target), spreadsheetText(e.Scope), spreadsheetText(e.Result), spreadsheetText(e.Request)})
 		}
-		writer.Flush()
+		if err := writer.WriteAll(records); err != nil {
+			h.Log.Error("audit export write failed", "request_id", httpx.RequestID(r.Context()))
+		}
 		return
 	}
 	httpx.WriteJSON(w, 200, map[string]any{"items": items, "next_cursor": next})
 }
-
-// projectAuditMatch keeps a project reader inside that project's events.
-// Platform, organization, and foreign-project targets stay hidden.
-const projectAuditMatch = `(
- target=$10::text OR target LIKE $10::text || ':%' OR target LIKE $10::text || '/%'
- OR split_part(target,'/',1)=$10::text
- OR EXISTS (SELECT 1 FROM pipeline_runs r WHERE r.project_id=$10 AND (r.id::text=audit_events.target OR audit_events.target LIKE r.id::text || '%'))
- OR EXISTS (SELECT 1 FROM job_runs j JOIN pipeline_runs r ON r.id=j.pipeline_id WHERE r.project_id=$10 AND (j.id::text=audit_events.target OR audit_events.target LIKE j.id::text || '%'))
- OR EXISTS (SELECT 1 FROM pipeline_schedules s WHERE s.project_id=$10 AND s.id::text=audit_events.target)
- OR EXISTS (SELECT 1 FROM environments e WHERE e.project_id=$10 AND (e.id::text=audit_events.target OR audit_events.target LIKE e.id::text || '%'))
- OR EXISTS (SELECT 1 FROM pipeline_definitions d WHERE d.project_id=$10 AND d.id::text=audit_events.target)
-)`
 
 func splitCursor(raw string) (time.Time, uuid.UUID, bool) {
 	stamp, id, ok := cutLast(raw, '/')

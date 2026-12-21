@@ -181,5 +181,5 @@ jobs:
 	if sample, err := exec.CommandContext(ctx, "ps", "-o", "pid,rss,%cpu", "-p", strings.Join(pids, ",")).Output(); err == nil {
 		t.Logf("runner process sample after batch (RSS KiB, lifetime CPU %%):\n%s", sample)
 	}
-	awaitMatrixCleanup(t, ctx, queue)
+	awaitAttemptCleanup(t, ctx, queue)
 }

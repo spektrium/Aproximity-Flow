@@ -123,6 +123,7 @@ jobs:
 	if err != nil || strings.Count(output.String(), "BEFORE_SERVER_RESTART") != 1 || strings.Count(output.String(), "AFTER_SERVER_RESTART") != 1 {
 		t.Fatalf("output after restart: %q %v", output.String(), err)
 	}
+	awaitAttemptCleanup(t, ctx, queue)
 }
 
 func buildRunnerAndServer(t *testing.T, ctx context.Context, dir string) {

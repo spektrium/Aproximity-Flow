@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestMigrationReadinessRollback(t *testing.T) {
 		t.Fatalf("second up: %v", err)
 	}
 	applied := getReady(t, handler)
-	if !applied.Ready || applied.Checks.Schema.Phase != "00" || applied.Checks.Schema.Version == nil || *applied.Checks.Schema.Version != 32 {
+	if !applied.Ready || applied.Checks.Schema.Phase != "00" || applied.Checks.Schema.Version == nil || *applied.Checks.Schema.Version != db.RequiredSchema {
 		t.Fatalf("after up: %+v", applied)
 	}
 	if applied.Checks.Database.LatencyMS == nil {
@@ -67,10 +68,35 @@ func TestMigrationReadinessRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 32 || rows[31].Version != 32 || !rows[31].Applied || rows[0].Version != 1 || rows[12].Version != 13 || rows[13].Version != 14 || rows[14].Version != 15 || rows[15].Version != 16 || rows[16].Version != 17 || rows[17].Version != 18 || rows[18].Version != 19 || rows[19].Version != 20 || !rows[19].Applied || rows[20].Version != 21 || !rows[20].Applied || rows[21].Version != 22 || !rows[21].Applied || rows[22].Version != 23 || !rows[22].Applied || rows[23].Version != 24 || !rows[23].Applied || rows[24].Version != 25 || !rows[24].Applied || rows[25].Version != 26 || !rows[25].Applied || rows[26].Version != 27 || !rows[26].Applied || rows[27].Version != 28 || !rows[27].Applied || rows[28].Version != 29 || !rows[28].Applied || rows[29].Version != 30 || !rows[29].Applied || rows[30].Version != 31 || !rows[30].Applied {
+	if int64(len(rows)) != db.RequiredSchema {
 		t.Fatalf("status %+v", rows)
 	}
+	for i, row := range rows {
+		if row.Version != int64(i+1) || !row.Applied {
+			t.Fatalf("migration %d: %+v", i+1, row)
+		}
+	}
+	if err := db.Down(ctx, dsn, files); err == nil || !strings.Contains(err.Error(), "cannot preserve audit scope") {
+		t.Fatalf("unsafe downgrade: %v", err)
+	}
+	if !getReady(t, handler).Ready {
+		t.Fatal("refused downgrade changed schema")
+	}
 
+	// Keep testing all historical down migrations on a separate pre-33 instance.
+	dsn = disposableDatabase(t)
+	if err := db.Up(ctx, dsn, migrationsThrough(t, files, "00032")); err != nil {
+		t.Fatal(err)
+	}
+	oldPool, err := db.OpenPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(oldPool.Close)
+	handler = server.NewHandler(server.Options{Config: config.Config{Environment: config.EnvDevelopment, ReadyTimeout: 2 * time.Second}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Store: health.NewPGStore(oldPool), Version: "integration"})
+	if getReady(t, handler).Ready {
+		t.Fatal("schema 32 stayed ready")
+	}
 	if err := db.Down(ctx, dsn, files); err != nil {
 		t.Fatal(err)
 	}
@@ -314,4 +340,40 @@ func replaceDatabase(raw, name string) (string, error) {
 	}
 	parsed.Path = "/" + name
 	return parsed.String(), nil
+}
+
+func TestConcurrentAuditUpgrade(t *testing.T) {
+	ctx := t.Context()
+	files, err := db.MigrationFS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"00023", "00029", "00030", "00031", "00032"} {
+		t.Run(version, func(t *testing.T) {
+			dsn := disposableDatabase(t)
+			if err := db.Up(ctx, dsn, migrationsThrough(t, files, version)); err != nil {
+				t.Fatal(err)
+			}
+			// A failed transactional migration must not leave half-created columns.
+			broken := migrationsThrough(t, files, "00033")
+			name := "00033_audit_scope.sql"
+			broken[name].Data = []byte(strings.Replace(string(broken[name].Data), "-- +goose Down", "SELECT 1/0;\n-- +goose Down", 1))
+			if err := db.Up(ctx, dsn, broken); err == nil || !strings.Contains(err.Error(), "division by zero") {
+				t.Fatalf("fault injection: %v", err)
+			}
+			done := make(chan error, 2)
+			for range 2 {
+				go func() { done <- db.Up(ctx, dsn, files) }()
+			}
+			for range 2 {
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			}
+			rows, err := db.List(ctx, dsn, files)
+			if err != nil || len(rows) != int(db.RequiredSchema) || !rows[len(rows)-1].Applied {
+				t.Fatalf("upgrade: %v %v", rows, err)
+			}
+		})
+	}
 }

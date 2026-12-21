@@ -106,12 +106,14 @@ func TestMatrixDemoRunner(t *testing.T) {
 	if err != nil || len(files) != 5 || len(targets) != 0 {
 		t.Fatalf("artifacts=%d missing=%v err=%v", len(files), targets, err)
 	}
-	awaitMatrixCleanup(t, ctx, queue)
+	awaitAttemptCleanup(t, ctx, queue)
 }
 
 // A terminal DB status precedes Docker cleanup. Do not SIGKILL the fixture
 // runners at that boundary, or the last workspace can survive the test.
-func awaitMatrixCleanup(t *testing.T, ctx context.Context, queue *engine.Store) {
+// The server records terminal status before the runner removes Docker resources.
+// Do not terminate a successful fixture in that interval.
+func awaitAttemptCleanup(t *testing.T, ctx context.Context, queue *engine.Store) {
 	t.Helper()
 	var ids []string
 	// engineFixture provisions a private database for each test.
@@ -119,7 +121,7 @@ func awaitMatrixCleanup(t *testing.T, ctx context.Context, queue *engine.Store) 
 		t.Fatal(err)
 	}
 	if len(ids) == 0 {
-		t.Fatal("expected at least one matrix attempt")
+		t.Fatal("expected at least one job attempt")
 	}
 	attempts := make(map[string]bool, len(ids))
 	for _, id := range ids {

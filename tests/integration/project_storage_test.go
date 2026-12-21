@@ -169,6 +169,7 @@ jobs:
 			}
 			return final.Status == "succeeded"
 		})
+		awaitAttemptCleanup(t, ctx, queue)
 		return final
 	}
 	stopWriter := launch("project-writer")

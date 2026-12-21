@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-mode=${1:?Use release, images, or compose}
-case "$mode" in release|images|compose) ;; *) exit 2 ;; esac
+mode=${1:?Use release, images, compose or installed}
+case "$mode" in release|images|compose|installed) ;; *) exit 2 ;; esac
 images=${2:?Local image prefix is required}
 version=${VERSION:?VERSION is required}
 project=aflow-ci-smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
@@ -12,8 +12,14 @@ package_id=
 compose_started=false
 runner_started=false
 
-compose() { docker compose -p "$project" -f deploy/server/compose.yaml -f "$work/server.yaml" "$@"; }
-runner() { docker compose -p "$project-runner" -f deploy/runner/compose.yaml -f "$work/runner.yaml" "$@"; }
+server_file=deploy/server/compose.yaml
+runner_file=deploy/runner/compose.yaml
+if [ "$mode" = installed ]; then
+    server_file=compose.yml
+    runner_file=compose.runner.yml
+fi
+compose() { docker compose -p "$project" -f "$server_file" -f "$work/server.yaml" "$@"; }
+runner() { docker compose -p "$project-runner" -f "$runner_file" -f "$work/runner.yaml" "$@"; }
 cleanup() {
     status=$?
     if [ "$runner_started" = true ]; then
@@ -143,14 +149,21 @@ if [ "$mode" = compose ]; then
 fi
 
 csrf=$(request -c "$work/cookies" "$base/api/v1/auth/csrf" | jq -er .token)
+printf 'X-CSRF-Token: %s\n' "$csrf" > "$work/headers"
 api() {
     path=$1
     shift
-    request -b "$work/cookies" -c "$work/cookies" -H "X-CSRF-Token: $csrf" \
+    request -b "$work/cookies" -c "$work/cookies" -H "@$work/headers" \
         -H 'Content-Type: application/json' "$@" "$base/api/v1/$path"
 }
-api auth/bootstrap --data "$(jq -nc --arg token "$AFLOW_BOOTSTRAP_TOKEN" \
-    '{token:$token,username:"smoke",email:"smoke@example.test",display_name:"Release Smoke",password:"smoke fixture only password"}')" >/dev/null
+SMOKE_PASSWORD=$(openssl rand -hex 24) jq -nc '{token:env.AFLOW_BOOTSTRAP_TOKEN,username:"smoke",email:"smoke@example.test",display_name:"Release Smoke",password:env.SMOKE_PASSWORD}' > "$work/bootstrap"
+api auth/bootstrap --data-binary "@$work/bootstrap" >/dev/null
+if [ "$mode" = installed ]; then
+    api auth/logout --data '{}' >/dev/null
+    jq '{username,password}' "$work/bootstrap" > "$work/login"
+    api auth/login --data-binary "@$work/login" >/dev/null
+    api auth/me | jq -e '.user.username=="smoke"' >/dev/null
+fi
 organization=$(api organizations --data '{"name":"Release Smoke"}' | jq -er .id)
 pipeline_project=$(api "organizations/$organization/projects" --data '{"name":"Release Smoke"}' | jq -er .id)
 enroll=$(api "organizations/$organization/runners" --data '{"name":"release-smoke","server_url":"http://server:8080"}')
@@ -208,3 +221,31 @@ until_state 90 "pipelines/$run" succeeded
 artifact=$(api "projects/$pipeline_project/artifacts" | jq -er '.items[] | select(.path == "smoke.txt") | .id')
 [ "$(api "artifacts/$artifact")" = release-smoke-ok ]
 printf '%s\n' 'Production Compose, images, enrollment, pipeline and artifact smoke: PASS'
+
+if [ "$mode" = installed ]; then
+    # Only the native acceptance VM runs an installed systemd service.
+    compose restart server
+    compose up --wait --wait-timeout 120 --no-build --pull never
+    base="http://$(compose port server 8080)"
+    request "$base/readyz" >/dev/null
+    until_state 90 "runners/$runner_id" online
+    run=$(api "projects/$pipeline_project/pipelines" --data '{}' | jq -er .id)
+    until_state 90 "pipelines/$run" succeeded
+    runner stop
+    jq -nc --arg server "$base" '{name:"deb-smoke",server_url:$server}' > "$work/deb"
+    api "organizations/$organization/runners" --data-binary "@$work/deb" > "$work/enrollment"
+    deb_id=$(jq -er .runner.id "$work/enrollment")
+    jq -er .enrollment_token "$work/enrollment" |
+        runuser -u aflow -- /usr/bin/aproximity-runner register --server "$base" --allow-insecure-http \
+            --token-stdin --config /etc/aflow/runner.json --data-dir /var/lib/aflow
+    test "$(stat -c '%a:%U' /etc/aflow/runner.json)" = 600:aflow
+    systemctl start aproximity-runner
+    until_state 90 "runners/$deb_id" online
+    systemctl restart aproximity-runner
+    systemctl is-active --quiet aproximity-runner
+    run=$(api "projects/$pipeline_project/pipelines" --data '{}' | jq -er .id)
+    until_state 90 "pipelines/$run" succeeded
+    systemctl stop aproximity-runner
+    test "$(systemctl show -p ActiveState --value aproximity-runner)" = inactive
+    echo 'Server restart, Docker reconnect and registered DEB service execution: PASS'
+fi

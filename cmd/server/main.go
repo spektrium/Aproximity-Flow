@@ -241,13 +241,10 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	}
 	defer pool.Close()
 	checkCtx, finishCheck := context.WithTimeout(ctx, 10*time.Second)
-	var schemaVersion int64
-	err = pool.QueryRow(checkCtx, `SELECT coalesce(max(version_id), 0) FROM (
-		SELECT DISTINCT ON (version_id) version_id, is_applied FROM goose_db_version ORDER BY version_id, id DESC
-	) latest WHERE is_applied`).Scan(&schemaVersion)
+	schemaVersion, err := health.NewPGStore(pool).SchemaVersion(checkCtx)
 	finishCheck()
-	if err != nil || schemaVersion < db.RequiredSchema {
-		log.Error("schema migration is required", "schema_version", schemaVersion, "required", db.RequiredSchema)
+	if err != nil || schemaVersion != db.RequiredSchema {
+		log.Error("incompatible or unreadable database schema", "schema_version", schemaVersion, "required", db.RequiredSchema)
 		return 1
 	}
 

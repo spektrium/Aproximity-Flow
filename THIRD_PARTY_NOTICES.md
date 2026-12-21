@@ -1536,7 +1536,7 @@ Optional platform packages that npm did not install on this machine are not copi
 
 ## Container and operating-system packages
 
-Final images are based on `debian:bookworm-slim` (server) and `alpine:3.25` (runner). The server image installs Debian `ca-certificates`. The runner image installs Alpine `ca-certificates` and `docker-cli`. The build stages use `golang:1.27.5-bookworm` and `node:24-bookworm` and are not the runtime filesystem. PostgreSQL is a separate Compose service (`postgres:18.7`), not a layer of the Flow images. Those distribution licenses stay with the upstream images and packages. This repository does not relicense them.
+The release server and runner images use `alpine:3.25`. The server image installs Alpine `ca-certificates` and `tzdata`. The runner image installs Alpine `ca-certificates` and `docker-cli`. The build stages use `golang:1.27.5-bookworm` and `node:24-bookworm` and are not the runtime filesystem. PostgreSQL is a separate Compose service (`postgres:18.7`), not a layer of the Flow images. Those distribution licenses stay with the upstream images and packages. This repository does not relicense them.
 
 ## Fonts, icons and graphics
 

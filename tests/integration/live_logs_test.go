@@ -116,4 +116,5 @@ jobs:
 		return status == "unknown" && strings.Count(output, "BEFORE_CANCEL") == 1 &&
 			strings.Contains(output, "the job was interrupted") && !strings.Contains(output, "MUST_NOT_COMPLETE")
 	})
+	awaitAttemptCleanup(t, ctx, queue)
 }

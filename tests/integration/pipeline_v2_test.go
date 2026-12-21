@@ -231,6 +231,7 @@ jobs:
 	if tail, err := os.ReadFile(filepath.Join(dir, "server.log")); err == nil {
 		t.Logf("server log:\n%s", tail)
 	}
+	awaitAttemptCleanup(t, ctx, queue)
 }
 
 func commitRepo(t *testing.T, root string) string {

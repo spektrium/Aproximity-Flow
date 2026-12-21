@@ -5,6 +5,9 @@ on:
       version:
         type: string
         required: true
+      artifact-prefix:
+        type: string
+        default: ''
       channel:
         type: string
         required: true
@@ -58,14 +61,24 @@ jobs:
           name: docs-preview
           path: dist/docs
       - run: bash scripts/github/assets.sh
+      - name: Record the verified inventory separately from the large OCI archives
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ inputs.artifact-prefix }}release-inventory
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            dist/public/release-manifest.json
+            dist/public/SHA256SUMS
+            dist/systemd-acceptance.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: trivy-release
+          name: ${{ inputs.artifact-prefix }}trivy-release
           retention-days: 30
           path: dist/trivy/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: verified-release
+          name: ${{ inputs.artifact-prefix }}verified-release
           retention-days: 30
           if-no-files-found: error
           path: |
@@ -73,3 +86,30 @@ jobs:
             dist/ci/*.oci.tar
             dist/ci/*.manifest
             dist/systemd-acceptance.txt
+  native:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            host: ubuntu-24.04
+          - arch: arm64
+            host: ubuntu-24.04-arm
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ inputs.artifact-prefix }}verified-release
+          path: candidate
+      - run: sudo apt-get update && sudo apt-get install -y skopeo
+      - name: Install from the verified archives on a clean native VM
+        working-directory: candidate
+        env:
+          VERSION: ${{ inputs.version }}
+        run: bash ../scripts/github/native-acceptance.sh "${{ matrix.arch }}"

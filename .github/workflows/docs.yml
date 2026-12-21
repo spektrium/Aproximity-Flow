@@ -17,6 +17,7 @@ jobs:
     outputs:
       candidate: ${{ steps.packaging.outputs.VERSION }}
       channel: ${{ steps.packaging.outputs.RELEASE_CHANNEL }}
+      stable: ${{ steps.packaging.outputs.STABLE }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -36,6 +37,7 @@ jobs:
               cmd/cli cmd/runner cmd/server internal/release CHANGELOG.md deploy/compose \
               schemas/openapi.yaml docs/install.md docs/upgrades; then
             version=$(awk '/^## /{print $2;exit}' CHANGELOG.md)
+            echo "STABLE=$version" >> "$GITHUB_OUTPUT"
             sh scripts/github/version.sh "v$version-rc.1" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -123,3 +125,12 @@ jobs:
     with:
       version: ${{ needs.verify.outputs.candidate }}
       channel: ${{ needs.verify.outputs.channel }}
+
+  stable-rehearsal:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && needs.verify.outputs.stable != ''
+    needs: verify
+    uses: ./.github/workflows/package.yml
+    with:
+      version: ${{ needs.verify.outputs.stable }}
+      channel: stable
+      artifact-prefix: stable-

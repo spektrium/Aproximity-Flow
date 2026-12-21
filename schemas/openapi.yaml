@@ -117,14 +117,22 @@ paths:
         - $ref: "#/components/parameters/UUID"
         - {name: actor, in: query, schema: {type: string}}
         - {name: action, in: query, schema: {type: string}}
+        - {name: scope, in: query, schema: {type: string}}
         - {name: result, in: query, schema: {type: string}}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000}, description: Maximum 100 for JSON or 1000 for CSV}
         - {name: cursor, in: query, schema: {type: string}}
         - {name: export, in: query, schema: {type: string, enum: [csv]}, description: Scoped CSV export of this project, at most 1000 rows}
       responses:
-        "200": {description: Project events only, newest first, with an optional next_cursor}
+        "200":
+          description: Matching events in descending time and ID order. JSON includes next_cursor and CSV uses the continuation header.
+          headers:
+            X-Next-Cursor:
+              description: Pass as cursor with identical filters to download the next CSV page. Absent at the end.
+              schema: {type: string}
+        "400": {description: Invalid cursor, export format, limit or time filter}
+        "401": {description: Sign in required}
         "403": {description: audit.read is required}
         "404": {description: Project unavailable}
   /api/v1/admin/audit:
@@ -137,11 +145,18 @@ paths:
         - {name: result, in: query, schema: {type: string}}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000}, description: Maximum 100 for JSON or 1000 for CSV}
         - {name: cursor, in: query, schema: {type: string}}
         - {name: export, in: query, schema: {type: string, enum: [csv]}, description: Platform administrator CSV export of the same filters, at most 1000 rows}
       responses:
-        "200": {description: Matching events, newest first, with an optional next_cursor. export=csv returns a scoped CSV.}
+        "200":
+          description: Matching events in descending time and ID order. JSON includes next_cursor and CSV uses the continuation header.
+          headers:
+            X-Next-Cursor:
+              description: Pass as cursor with identical filters to download the next CSV page. Absent at the end.
+              schema: {type: string}
+        "400": {description: Invalid cursor, export format, limit or time filter}
+        "401": {description: Sign in required}
         "403": {description: Platform administrator required}
   /healthz:
     get:
@@ -2578,7 +2593,7 @@ components:
           description: Goose version required by this server.
         migration:
           type: string
-          enum: [current, behind]
+          enum: [current, behind, ahead]
         revision:
           type: string
         channel:

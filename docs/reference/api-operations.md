@@ -4,7 +4,7 @@
 
 | Метод и путь | Операция | Назначение | Ответы в контракте |
 |---|---|---|---|
-| `GET /api/v1/admin/audit` | `auditEvents` | — | 200, 403 |
+| `GET /api/v1/admin/audit` | `auditEvents` | — | 200, 400, 401, 403 |
 | `POST /api/v1/approvals/{id}` | `decideApproval` | Approve, reject, or revoke | 204 |
 | `GET /api/v1/auth/bootstrap` | `getBootstrap` | Whether first-run setup is still required | 200 |
 | `POST /api/v1/auth/bootstrap` | `bootstrap` | Create the first administrator | 201, 401, 403, 404, 409 |
@@ -58,7 +58,7 @@
 | `GET /api/v1/projects/{id}` | `getProject` | — | 200, 404 |
 | `GET /api/v1/projects/{id}/access` | `effectiveProjectAccess` | — | 200, 403, 404 |
 | `GET /api/v1/projects/{id}/approvals` | `listApprovals` | Approvals in a project | 200 |
-| `GET /api/v1/projects/{id}/audit` | `projectAuditEvents` | — | 200, 403, 404 |
+| `GET /api/v1/projects/{id}/audit` | `projectAuditEvents` | — | 200, 400, 401, 403, 404 |
 | `GET /api/v1/projects/{id}/definitions` | `listPipelineDefinitions` | List pipeline documents in a project | 200, 404 |
 | `POST /api/v1/projects/{id}/definitions/discover` | `discoverPipelineDefinitions` | Read pipeline documents from one resolved commit | 200, 409 |
 | `POST /api/v1/projects/{id}/definitions/{definitionID}` | `setPipelineDefinitionEnabled` | Enable or disable one pipeline document | 200, 403 |

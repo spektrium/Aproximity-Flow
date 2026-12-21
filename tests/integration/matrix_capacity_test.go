@@ -102,5 +102,5 @@ jobs:
 			t.Fatalf("output mismatch on %s", job.Name)
 		}
 	}
-	awaitMatrixCleanup(t, ctx, queue)
+	awaitAttemptCleanup(t, ctx, queue)
 }

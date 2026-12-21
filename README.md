@@ -9,7 +9,7 @@
 
 A self-hosted CI/CD platform for running builds and infrastructure changes on your own workers. Follow a job from its Git revision through the dependency graph, live logs and deployment approval.
 
-**Active development.** The newest Git tag is [v0.3.5](https://github.com/spektrium/Aproximity-Flow/tree/v0.3.5). Tags `v0.3.3` and `v0.3.5` have GitHub Releases without assets. Evaluate on isolated infrastructure. Production readiness is not claimed. Public GHCR packages are not available until a release workflow publishes them. Install a published version by its exact tag or by the digest in `release-manifest.json`. Do not use `latest` as the installation you keep. The release badge shows a GitHub Release only after one exists.
+**Active development.** The newest Git tag is [v0.3.6](https://github.com/spektrium/Aproximity-Flow/tree/v0.3.6). The 0.3.7 candidate is under evaluation. Neither tag presence nor a build-only rehearsal confirms a public distribution. Tags `v0.3.3` and `v0.3.5` have GitHub Releases without assets. Evaluate on isolated infrastructure. Production readiness is not claimed. Public GHCR packages are not available until a release workflow publishes them. Install a published version by its exact tag or by the digest in `release-manifest.json`. Do not use `latest` as the installation you keep. The release badge shows a GitHub Release only after one exists.
 
 [Quick start](#quick-start) · [Product tour](docs/portal/tour.md) · [Documentation](docs/index.md) · [Releases](https://github.com/spektrium/Aproximity-Flow/releases) · [Issues](https://github.com/spektrium/Aproximity-Flow/issues) · [Русский](docs/README.ru.md)
 
@@ -87,4 +87,4 @@ After the first public release lists `compose.yml`, `env.example` and checksums,
 
 ## Workspace access
 
-This branch requires PostgreSQL schema 32. Review [groups, role inheritance and upgrade limits](docs/administration/hierarchical-access.md) before testing the optional hierarchy. Organization managers who operate runners also need platform administration rights.
+This branch requires PostgreSQL schema 33. Review [groups, role inheritance and upgrade limits](docs/administration/hierarchical-access.md) before testing the optional hierarchy. Organization managers who operate runners also need platform administration rights.

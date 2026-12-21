@@ -27,7 +27,7 @@ ARG VITE_AFLOW_DOCS_URL
 ARG VITE_AFLOW_SOURCE_URL
 RUN VITE_AFLOW_DOCS_URL="$VITE_AFLOW_DOCS_URL" VITE_AFLOW_SOURCE_URL="$VITE_AFLOW_SOURCE_URL" npm run build
 
-FROM debian:bookworm-slim AS runtime
+FROM alpine:3.25 AS runtime
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG CREATED=
@@ -41,14 +41,15 @@ LABEL org.opencontainers.image.title="Aproximity Flow Server" \
       org.opencontainers.image.licenses="${LICENSE}" \
       org.opencontainers.image.created="${CREATED}" \
       org.opencontainers.image.vendor="Aproximity"
-RUN apt-get update \
- && apt-get upgrade -y --no-install-recommends \
- && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/* \
- && groupadd --system --gid 65532 flow \
- && useradd --system --uid 65532 --gid 65532 --home-dir /nonexistent --shell /usr/sbin/nologin flow \
- && install -d -m 0700 -o flow -g flow /app/data/artifacts \
- && install -d -m 0755 /usr/share/doc/aproximity-flow
+RUN --mount=type=secret,id=build-ca \
+    if [ -f /run/secrets/build-ca ]; then export SSL_CERT_FILE=/run/secrets/build-ca; fi; \
+    apk add --no-cache ca-certificates tzdata \
+ && apk upgrade --no-cache \
+ && addgroup -g 65532 -S flow \
+ && adduser -S -D -H -u 65532 -G flow flow \
+ && mkdir -p /app/data/artifacts /usr/share/doc/aproximity-flow \
+ && chown flow:flow /app/data/artifacts \
+ && chmod 0700 /app/data/artifacts
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/aproximity-flow/
 COPY THIRD_PARTY_LICENSES /usr/share/doc/aproximity-flow/THIRD_PARTY_LICENSES
 RUN printf 'source: %s\nrevision: %s\nlicense: %s\n' "$SOURCE" "$REVISION" "$LICENSE" > /usr/share/doc/aproximity-flow/source.txt \

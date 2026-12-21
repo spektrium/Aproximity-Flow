@@ -26,7 +26,7 @@ func TestHierarchyUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Up(ctx, dsn, fs); err != nil {
+	if err = db.Up(ctx, dsn, migrationsThrough(t, fs, "00032")); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -70,7 +70,7 @@ func TestHierarchyUpgrade(t *testing.T) {
 	run("INSERT INTO memberships VALUES($1,$2,'member',now())", org, u)
 	run("INSERT INTO projects(id,organization_id,name,slug,created_at) VALUES($1,$2,'P','p',now())", p, org)
 	run("INSERT INTO project_memberships VALUES($1,$2,'read',now())", p, u)
-	if err = db.Up(ctx, dsn, fs); err != nil {
+	if err = db.Up(ctx, dsn, migrationsThrough(t, fs, "00032")); err != nil {
 		t.Fatal(err)
 	}
 	check := func(want string) {

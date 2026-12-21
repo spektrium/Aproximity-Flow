@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, watch, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
-import { getJSON } from '../api/client'
+import { getJSON, sessionFetch } from '../api/client'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -17,7 +17,10 @@ const pending = ref(false)
 const failed = ref(false)
 const denied = ref(false)
 const loaded = ref(false)
-const cursor = ref('')
+const csvCursor = ref('')
+const exporting = ref(false)
+let controller = new AbortController()
+let applied = ''
 const nextCursor = ref('')
 function resultLabel(value: string) {
   const key = 'access.results.' + value
@@ -25,55 +28,95 @@ function resultLabel(value: string) {
   return translated === key ? value : translated
 }
 
+function queryString() {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) query.set(key, ['from', 'to'].includes(key) ? new Date(value).toISOString() : value)
+  }
+  return query.toString()
+}
+
 async function load(append = false) {
   if (pending.value) return
+  const { signal } = controller
   pending.value = true
   failed.value = false
   denied.value = false
+  if (!append) {
+    items.value = []
+    loaded.value = false
+    nextCursor.value = ''
+    csvCursor.value = ''
+  }
   try {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value)
-    for (const key of ['from', 'to']) if (filters[key]) query.set(key, new Date(filters[key]).toISOString())
-    if (append && cursor.value) query.set('cursor', cursor.value)
-    const res = await getJSON<{ items: Record<string, string>[]; next_cursor?: string }>(auditPath.value + '?' + query)
+    if (!append) applied = queryString()
+    const query = new URLSearchParams(applied)
+    if (append && nextCursor.value) query.set('cursor', nextCursor.value)
+    const res = await getJSON<{ items: Record<string, string>[]; next_cursor?: string }>(auditPath.value + '?' + query, signal)
+    if (signal.aborted) return
     if (res.status === 200 && Array.isArray(res.body?.items)) {
       items.value = append ? items.value.concat(res.body.items) : res.body.items
       nextCursor.value = res.body.next_cursor || ''
-      cursor.value = nextCursor.value
-    } else if (res.status === 403) denied.value = true
+    } else if (res.status === 403 || res.status === 404) denied.value = true
     else failed.value = true
   } catch {
-    failed.value = true
+    if (!signal.aborted) failed.value = true
   } finally {
-    pending.value = false
-    loaded.value = true
+    if (!signal.aborted) {
+      pending.value = false
+      loaded.value = true
+    }
   }
 }
+
 async function exportCSV() {
-  const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value)
-  for (const key of ['from', 'to']) if (filters[key]) query.set(key, new Date(filters[key]).toISOString())
-  query.set('export', 'csv')
-  query.set('limit', '1000')
-  const response = await fetch(auditPath.value + '?' + query, { credentials: 'same-origin' })
-  if (!response.ok) {
-    failed.value = true
-    return
+  const { signal } = controller
+  exporting.value = true
+  failed.value = false
+  try {
+    const query = new URLSearchParams(queryString())
+    query.set('export', 'csv')
+    query.set('limit', '1000')
+    if (csvCursor.value) query.set('cursor', csvCursor.value)
+    const response = await sessionFetch(auditPath.value + '?' + query, { credentials: 'same-origin', signal })
+    if (signal.aborted) return
+    if (response.status === 403 || response.status === 404) {
+      denied.value = true
+      return
+    }
+    if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/csv')) {
+      failed.value = true
+      return
+    }
+    const blob = await response.blob()
+    if (signal.aborted) return
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'audit.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+    csvCursor.value = response.headers.get('X-Next-Cursor') || ''
+  } catch {
+    if (!signal.aborted) failed.value = true
+  } finally {
+    if (!signal.aborted) exporting.value = false
   }
-  const blob = await response.blob()
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'audit.csv'
-  link.click()
-  URL.revokeObjectURL(url)
 }
-onMounted(load)
+watch(filters, () => { csvCursor.value = '' })
+watch(auditPath, () => {
+  controller.abort()
+  controller = new AbortController()
+  pending.value = exporting.value = false
+  for (const key of fields) delete filters[key]
+  void load()
+}, { immediate: true })
+onBeforeUnmount(() => controller.abort())
 </script>
 <template>
   <section
     class="admin-page"
-    :aria-busy="pending"
+    :aria-busy="pending || exporting"
   >
     <header class="page-head">
       <div>
@@ -101,12 +144,14 @@ onMounted(load)
       >{{ t('access.' + field) }}
         <input
           v-model="filters[field]"
+          :disabled="exporting"
           class="app-control"
           :type="['from', 'to'].includes(field) ? 'datetime-local' : 'search'"
         >
       </label>
       <AppButton
         type="submit"
+        :disabled="exporting"
         :pending="pending"
       >
         {{ t('access.filter') }}
@@ -114,10 +159,11 @@ onMounted(load)
       <AppButton
         type="button"
         variant="secondary"
-        :pending="pending"
+        :disabled="pending"
+        :pending="exporting"
         @click="exportCSV"
       >
-        {{ t('access.export') }}
+        {{ t(csvCursor ? 'access.exportNext' : 'access.export') }}
       </AppButton>
     </form>
     <p
@@ -175,6 +221,7 @@ onMounted(load)
       <AppButton
         v-if="nextCursor"
         variant="secondary"
+        :disabled="exporting"
         :pending="pending"
         @click="load(true)"
       >
