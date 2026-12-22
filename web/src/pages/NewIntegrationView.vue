@@ -87,7 +87,7 @@ async function save() {
     }
     created.value = result.body
     token.value = ''
-    projectID.value = availableProjects.value[0]?.id ?? ''
+    projectID.value = ''
   } catch {
     error.value = errorText('network')
   } finally {
@@ -304,6 +304,9 @@ async function attach(repo: GitRepo) {
             v-model="projectID"
             :disabled="pending !== ''"
           >
+            <option value="">
+              —
+            </option>
             <option
               v-for="project in availableProjects"
               :key="project.id"

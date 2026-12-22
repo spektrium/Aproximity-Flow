@@ -231,7 +231,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           </div>
           <div v-if="job.queue_reasons?.length || job.queue_reason">
             <dt>{{ t('runners.waitingReason') }}</dt>
-            <dd>{{ (job.queue_reasons?.length ? job.queue_reasons : [job.queue_reason]).map((reason) => t(`runners.waiting.${reason}`)).join(' · ') }}</dd>
+            <dd>{{ waitingLabel }}</dd>
           </div>
           <div v-if="job.queue_wait_ms != null">
             <dt>{{ t('runners.waitingFor') }}</dt>

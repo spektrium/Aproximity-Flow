@@ -22,7 +22,7 @@ import (
 
 // TestUpgradeFromV031TagKeepsHistory blocks a context downgrade and restores a dump.
 // Migrations 00001–00023 in this tree match the v0.3.1 tag. The rehearsal applies that
-// set, inserts history, then applies 00024–00033 from the candidate.
+// set, inserts history, then applies 00024–00035 from the candidate.
 func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	ctx := context.Background()
 	source := disposableDatabase(t)
@@ -138,6 +138,13 @@ func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	}
 	if err := db.Up(ctx, source, current); err != nil {
 		t.Fatal(err)
+	}
+	applied, err := db.List(ctx, source, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != int(db.RequiredSchema) || applied[len(applied)-1].Version != db.RequiredSchema || !applied[len(applied)-1].Applied {
+		t.Fatalf("schema after current upgrade: %+v", applied[len(applied)-1])
 	}
 	var scoped bool
 	if err := pool.QueryRow(ctx, `SELECT project_id=$1 AND organization_id=$2 FROM audit_events WHERE request_id='legacy'`, project, org).Scan(&scoped); err != nil || !scoped {

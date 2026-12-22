@@ -184,13 +184,22 @@ function connect(id: string, retryDelay = 500) {
     }
   }
   connection.addEventListener('gap', event => {
-    if (stream === connection) gapBefore = (JSON.parse((event as MessageEvent).data) as { before: number }).before
+    if (stream !== connection) return
+    try {
+      gapBefore = (JSON.parse((event as MessageEvent).data) as { before: number }).before
+    } catch {
+      error.value = t('logs.reconnect')
+    }
   })
   connection.onmessage = event => {
     if (stream !== connection) return
-    const chunk = JSON.parse(event.data) as LogChunk
-    if (chunk.sequence > cursor + 1) gapBefore = chunk.sequence
-    append(chunk)
+    try {
+      const chunk = JSON.parse(event.data) as LogChunk
+      if (chunk.sequence > cursor + 1) gapBefore = chunk.sequence
+      append(chunk)
+    } catch {
+      error.value = t('logs.reconnect')
+    }
   }
 }
 </script>

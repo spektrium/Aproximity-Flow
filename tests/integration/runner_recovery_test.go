@@ -103,6 +103,32 @@ func TestHeartbeatExpiryDoesNotReleaseLeaseAndCancelStaysUncertain(t *testing.T)
 	}
 }
 
+func TestCancelDuringRunOverridesLateSuccess(t *testing.T) {
+	ctx := context.Background()
+	queue, actor, project, tokens := recoveryFixture(t)
+	run, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := queue.Acquire(ctx, tokens[0])
+	if err != nil || grant == nil {
+		t.Fatalf("claim: %+v %v", grant, err)
+	}
+	if err := queue.Start(ctx, tokens[0], grant.AttemptID, grant.FencingEpoch); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Cancel(ctx, actor, run.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Finish(ctx, tokens[0], grant.AttemptID, grant.FencingEpoch, "succeeded"); err != nil {
+		t.Fatalf("late finish after cancel: %v", err)
+	}
+	loaded, err := queue.GetRun(ctx, actor, run.ID)
+	if err != nil || loaded.Status != "canceled" || statusOf(loaded.Jobs, "first") != "canceled" {
+		t.Fatalf("cancel during run: %+v %v", loaded, err)
+	}
+}
+
 func TestCancelBeforeStartClosesAssignment(t *testing.T) {
 	ctx := context.Background()
 	queue, actor, project, tokens := recoveryFixture(t)
@@ -246,6 +272,58 @@ func validRegistrationProof(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return value
+}
+
+func TestRetryAfterPipelineCancelDoesNotResumeCanceledSiblings(t *testing.T) {
+	ctx := context.Background()
+	queue, actor, project, tokens := recoveryFixture(t)
+	run, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := queue.Acquire(ctx, tokens[0])
+	if err != nil || grant == nil {
+		t.Fatalf("claim: %+v %v", grant, err)
+	}
+	if err := queue.Start(ctx, tokens[0], grant.AttemptID, grant.FencingEpoch); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Cancel(ctx, actor, run.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Finish(ctx, tokens[0], grant.AttemptID, grant.FencingEpoch, "canceled"); err != nil {
+		t.Fatal(err)
+	}
+	jobs := runJobs(t, queue, actor, run.ID)
+	var first, second uuid.UUID
+	for _, job := range jobs {
+		if job.Name == "first" {
+			first = job.ID
+		}
+		if job.Name == "second" {
+			second = job.ID
+			if job.Status != "canceled" {
+				t.Fatalf("sibling after cancel: %+v", job)
+			}
+		}
+	}
+	if first == uuid.Nil || second == uuid.Nil {
+		t.Fatalf("jobs: %+v", jobs)
+	}
+	if err := queue.RetryJob(ctx, actor, first, "test", false); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := queue.GetRun(ctx, actor, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statusOf(loaded.Jobs, "second") != "canceled" {
+		t.Fatalf("retry resumed a canceled sibling: %+v", loaded.Jobs)
+	}
+	next, err := queue.Acquire(ctx, tokens[1])
+	if err != nil || next == nil || next.JobID != first {
+		t.Fatalf("retried job was not claimable: %+v %v", next, err)
+	}
 }
 
 func TestUnknownRequiresExplicitRetryConfirmation(t *testing.T) {

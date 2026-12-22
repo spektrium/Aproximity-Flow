@@ -7,7 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-
+	"strings"
 	"testing"
 	"time"
 
@@ -168,6 +168,15 @@ func TestHierarchyActorOperationScopeMatrix(t *testing.T) {
 	var envID uuid.UUID
 	if err := pool.QueryRow(ctx, `SELECT id FROM environments WHERE project_id=$1 AND name='staging'`, left.project).Scan(&envID); err != nil {
 		t.Fatal(err)
+	}
+	mutate(left.owner, http.MethodPut, "/api/v1/environments/"+envID.String()+"/variables", map[string]any{"name": "REGION", "value": "lab-plain-value", "protected": false}, 204)
+	listed := call(t, handler, http.MethodGet, "/api/v1/environments/"+envID.String()+"/variables", nil, session(left.member))
+	if listed.Code != http.StatusOK || strings.Contains(listed.Body.String(), "lab-plain-value") {
+		t.Fatalf("member environment variables %d %s", listed.Code, listed.Body.String())
+	}
+	owned := call(t, handler, http.MethodGet, "/api/v1/environments/"+envID.String()+"/variables", nil, session(left.owner))
+	if owned.Code != http.StatusOK || !strings.Contains(owned.Body.String(), "lab-plain-value") {
+		t.Fatalf("owner environment variables %d %s", owned.Code, owned.Body.String())
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO environment_access (environment_id, subject_kind, subject_id, permission, created_at) VALUES ($1,'user',$2,'deploy',now())`, envID, left.member.String()); err != nil {
 		t.Fatal(err)

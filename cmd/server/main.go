@@ -319,6 +319,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		return append(masks, stateMasks...), err
 	}}
 	queue.AttemptEnvironment = projectVariables.ForAttempt
+	queue.AttemptClosed = providers.ForgetAttempt
 	queue.OutputMasks = func(ctx context.Context, tx pgx.Tx, attempt uuid.UUID) ([]string, error) {
 		projectMasks, err := projectVariables.ProjectLogMasks(ctx, tx, attempt)
 		if err != nil {
@@ -340,6 +341,12 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	}
 	spool := &logs.Store{Pool: pool, Accounts: accounts, Redact: func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
 		out, err := projectVariables.Redact(ctx, attemptID, payload)
+		if errors.Is(err, variables.ErrUnavailable) {
+			return nil, logs.ErrUnavailable
+		}
+		return out, err
+	}, RedactStored: func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
+		out, err := projectVariables.RedactStored(ctx, attemptID, payload)
 		if errors.Is(err, variables.ErrUnavailable) {
 			return nil, logs.ErrUnavailable
 		}

@@ -26,7 +26,7 @@
 | `POST /api/v1/environments/{id}/archive` | `archiveEnvironment` | Archive an environment | 204 |
 | `GET /api/v1/environments/{id}/deployments` | `listDeployments` | Deployment history | 200 |
 | `POST /api/v1/environments/{id}/rollback` | `rollbackDeployment` | Start a rollback from a successful deployment in this environment | 202 |
-| `GET /api/v1/environments/{id}/variables` | `listEnvironmentVariables` | List environment variables without secret values | 200 |
+| `GET /api/v1/environments/{id}/variables` | `listEnvironmentVariables` | List environment variable names. Values are returned only with environment or secret manage permission. Protected values are never returned | 200 |
 | `PUT /api/v1/environments/{id}/variables` | `putEnvironmentVariable` | Store a scoped environment variable | 204 |
 | `GET /api/v1/features` | `listFeatures` | List capabilities in this build | 200, 500 |
 | `GET /api/v1/instance/storage` | `getArtifactStorage` | Active storage backend and usage by class | 200 |

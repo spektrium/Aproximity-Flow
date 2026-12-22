@@ -21,6 +21,9 @@ type Store struct {
 	Now      func() time.Time
 	// Redact removes protected values before a chunk is stored or shown.
 	Redact func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error)
+	// RedactStored re-masks a chunk that was already redacted at ingest.
+	// When unset, Read uses Redact.
+	RedactStored func(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error)
 }
 
 func (s *Store) now() time.Time {
@@ -187,8 +190,12 @@ func (s *Store) Read(ctx context.Context, actor, attemptID uuid.UUID, after int6
 			page.Gaps = append(page.Gaps, Gap{After: previous, Before: chunk.sequence})
 		}
 		payload := chunk.payload
-		if s.Redact != nil {
-			payload, err = s.Redact(ctx, attemptID, payload)
+		redact := s.RedactStored
+		if redact == nil {
+			redact = s.Redact
+		}
+		if redact != nil {
+			payload, err = redact(ctx, attemptID, payload)
 			if err != nil {
 				return Page{}, err
 			}

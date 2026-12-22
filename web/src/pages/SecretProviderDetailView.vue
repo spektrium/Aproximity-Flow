@@ -67,7 +67,7 @@ async function load() {
     projects.value = listed.status === 200 && Array.isArray(listed.body?.items)
       ? listed.body.items.filter(project => project.organization_id === provider.body.organization_id)
       : []
-    projectID.value ||= projects.value[0]?.id ?? ''
+    if (projectID.value && !projects.value.some(project => project.id === projectID.value)) projectID.value = ''
     const catalog = await listExternalProjects(id.value)
     if (catalog.status === 200 && Array.isArray(catalog.body?.items)) externalProjects.value = catalog.body.items
     if (!externalProjectID.value && externalProjects.value.length === 1) externalProjectID.value = externalProjects.value[0].id
@@ -285,6 +285,9 @@ async function remove() {
               v-model="projectID"
               required
             >
+              <option value="">
+                —
+              </option>
               <option
                 v-for="project in projects"
                 :key="project.id"

@@ -487,7 +487,20 @@ func (s *Store) recheckAttempt(ctx context.Context, attemptID uuid.UUID) error {
 }
 
 // Redact removes protected values of the attempt's project from a log chunk.
+// New chunks fail closed when external masks are gone, so an unredacted secret
+// is not stored.
 func (s *Store) Redact(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
+	return s.redact(ctx, attemptID, payload, false)
+}
+
+// RedactStored re-masks a chunk that was already redacted at ingest. After a
+// process restart the in-memory external masks are gone; the stored bytes can
+// still be shown because they were masked before they were written.
+func (s *Store) RedactStored(ctx context.Context, attemptID uuid.UUID, payload []byte) ([]byte, error) {
+	return s.redact(ctx, attemptID, payload, true)
+}
+
+func (s *Store) redact(ctx context.Context, attemptID uuid.UUID, payload []byte, stored bool) ([]byte, error) {
 	secrets, err := s.ProjectLogMasks(ctx, s.Pool, attemptID)
 	if err != nil {
 		return nil, err
@@ -502,10 +515,17 @@ func (s *Store) Redact(ctx context.Context, attemptID uuid.UUID, payload []byte)
 	if s.External != nil {
 		masks, err := s.External.DeliveryMasks(ctx, attemptID)
 		if err != nil {
-			return nil, err
+			if stored {
+				return redactPayload(payload, secrets)
+			}
+			return nil, ErrUnavailable
 		}
 		secrets = append(secrets, masks...)
 	}
+	return redactPayload(payload, secrets)
+}
+
+func redactPayload(payload []byte, secrets []string) ([]byte, error) {
 	if len(secrets) == 0 {
 		return payload, nil
 	}

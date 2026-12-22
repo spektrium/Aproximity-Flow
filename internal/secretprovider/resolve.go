@@ -384,17 +384,14 @@ func (s *Store) CheckDelivery(ctx context.Context, attemptID uuid.UUID, name, va
 	return nil
 }
 
-type maskRecord struct {
-	values []string
-	until  time.Time
-}
-
 // RememberMasks keeps resolved values in memory for log redaction of active attempts.
+// Masks stay until ForgetAttempt or process restart. A wall-clock TTL would drop
+// redaction while a long job is still running.
 func (s *Store) RememberMasks(attemptID uuid.UUID, values []string) {
 	if len(values) == 0 {
 		return
 	}
-	s.masks.Store(attemptID, maskRecord{values: append([]string(nil), values...), until: s.now().Add(15 * time.Minute)})
+	s.masks.Store(attemptID, append([]string(nil), values...))
 }
 
 // AttemptMasks returns in-memory masks for an attempt.
@@ -403,12 +400,12 @@ func (s *Store) AttemptMasks(attemptID uuid.UUID) []string {
 	if !ok {
 		return nil
 	}
-	record, ok := value.(maskRecord)
-	if !ok || !record.until.After(s.now()) {
+	values, ok := value.([]string)
+	if !ok {
 		s.masks.Delete(attemptID)
 		return nil
 	}
-	return append([]string(nil), record.values...)
+	return append([]string(nil), values...)
 }
 
 // DeliveryMasks returns attempt masks and fails closed when a delivery was recorded but the masks are gone.

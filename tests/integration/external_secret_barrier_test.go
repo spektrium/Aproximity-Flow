@@ -344,6 +344,10 @@ func TestExternalSecretRedactFailsClosedAfterMaskLoss(t *testing.T) {
 	if _, err := lab.variables.Redact(t.Context(), grant.AttemptID, []byte("log "+barrierSecret)); err == nil {
 		t.Fatal("redact stored a chunk after the in-memory masks were lost")
 	}
+	stored, err := lab.variables.RedactStored(t.Context(), grant.AttemptID, redacted)
+	if err != nil || strings.Contains(string(stored), barrierSecret) {
+		t.Fatalf("stored redact after mask loss %v %q", err, stored)
+	}
 }
 
 func TestExternalSecretPartialDeliveryKeepsNoGrant(t *testing.T) {

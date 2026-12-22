@@ -308,6 +308,12 @@ async function started(id: string) {
             </option>
           </select>
         </div>
+        <p
+          v-if="showConfigurations && !project"
+          class="summary"
+        >
+          {{ t('engine.launch.pickProject') }}
+        </p>
         <section
           v-if="showConfigurations && project"
           class="card definition-card"
