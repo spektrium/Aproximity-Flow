@@ -1,0 +1,21 @@
+Environment: privileged Ubuntu 24.04 container, PID 1 systemd, host network, host Docker socket mounted.
+Host PID 1 remains tini. This is not a host reboot test.
+
+scripts/github/systemd-acceptance.sh aproximity-runner_0.0.3-dev_amd64.deb
+AFLOW_PREVIOUS_DEB=aproximity-runner_0.0.2-dev_amd64.deb
+
+docker=present
+upgrade=PASS origin=/tmp/aproximity-runner_0.0.2-dev_amd64.deb
+registered-service=NOT_RUN package checks only
+purge=PASS execution state kept
+install=PASS
+cleanup=PASS
+exit 0
+
+Follow-up on the same guest after reinstall:
+- missing /etc/aflow/runner.json: unit skipped by ConditionPathExists
+- enroll as aflow: runner 2e9b10c1-83ee-4ff5-9865-79890a23527f
+- systemctl start/restart/stop/start: active, active, inactive, active
+- doctor exit 0, systemd PASS
+- live job de92f6b6-af0a-48eb-948f-10993c1d6d38 succeeded on that runner
+- docker restart of the guest: unit enabled and active, same runner id

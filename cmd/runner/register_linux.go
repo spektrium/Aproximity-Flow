@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,7 +15,7 @@ import (
 
 type registrationPrompt struct {
 	Server, Token, CAFile, ConfigPath, DataDir string
-	AllowHTTP                                  bool
+	AllowHTTP, InstallService                  bool
 }
 
 func stdinTerminal() bool {
@@ -23,12 +24,12 @@ func stdinTerminal() bool {
 }
 
 func promptRegistration(stdin io.Reader, stderr io.Writer) (registrationPrompt, error) {
-	fmt.Fprintln(stderr, "The server keeps the runner name, tags, executor, and protection status from the enrollment token.")
+	fmt.Fprintln(stderr, "The server keeps the runner name, tags, executor, concurrency, and protection from the enrollment token.")
 	reader := bufio.NewReader(stdin)
 	fmt.Fprint(stderr, "Server URL: ")
 	server, err := reader.ReadString('\n')
 	if err != nil {
-		return registrationPrompt{}, err
+		return registrationPrompt{}, interruptedRegistration(err)
 	}
 	server = strings.TrimSpace(server)
 	if !validRegistrationURL(server) {
@@ -39,7 +40,7 @@ func promptRegistration(stdin io.Reader, stderr io.Writer) (registrationPrompt, 
 		fmt.Fprint(stderr, "Allow cleartext HTTP? [y/N] ")
 		answer, err := reader.ReadString('\n')
 		if err != nil {
-			return registrationPrompt{}, err
+			return registrationPrompt{}, interruptedRegistration(err)
 		}
 		allowHTTP = strings.EqualFold(strings.TrimSpace(answer), "y")
 		if !allowHTTP {
@@ -49,27 +50,60 @@ func promptRegistration(stdin io.Reader, stderr io.Writer) (registrationPrompt, 
 	fmt.Fprint(stderr, "Enrollment token: ")
 	token, err := readSecretLine()
 	if err != nil || token == "" {
-		return registrationPrompt{}, err
+		return registrationPrompt{}, interruptedRegistration(err)
 	}
 	fmt.Fprint(stderr, "CA file [skip]: ")
 	caFile, err := reader.ReadString('\n')
 	if err != nil {
-		return registrationPrompt{}, err
+		return registrationPrompt{}, interruptedRegistration(err)
 	}
-	fmt.Fprint(stderr, "Config path [runner.json]: ")
+	defaultConfig := defaultEnrollConfigPath()
+	fmt.Fprintf(stderr, "Config path [%s]: ", defaultConfig)
 	configPath, err := reader.ReadString('\n')
 	if err != nil {
-		return registrationPrompt{}, err
+		return registrationPrompt{}, interruptedRegistration(err)
 	}
-	fmt.Fprint(stderr, "Data directory [skip]: ")
+	configPath = strings.TrimSpace(configPath)
+	if configPath == "" {
+		configPath = defaultConfig
+	}
+	defaultData := defaultDataDir(configPath)
+	if defaultData == "" {
+		defaultData = configPath + ".data"
+	}
+	fmt.Fprintf(stderr, "Data directory [%s]: ", defaultData)
 	dataDir, err := reader.ReadString('\n')
 	if err != nil {
+		return registrationPrompt{}, interruptedRegistration(err)
+	}
+	dataDir = strings.TrimSpace(dataDir)
+	if dataDir == "" {
+		dataDir = defaultData
+	}
+	install := false
+	if os.Geteuid() == 0 {
+		fmt.Fprint(stderr, "Install and enable the systemd service after registration? [y/N] ")
+		answer, err := reader.ReadString('\n')
+		if err != nil {
+			return registrationPrompt{}, interruptedRegistration(err)
+		}
+		install = strings.EqualFold(strings.TrimSpace(answer), "y")
+	}
+	prompt := registrationPrompt{
+		Server: server, Token: token, AllowHTTP: allowHTTP, InstallService: install,
+		CAFile: strings.TrimSpace(caFile), ConfigPath: configPath, DataDir: dataDir,
+	}
+	if err := preflightRegistration(prompt, stderr); err != nil {
 		return registrationPrompt{}, err
 	}
-	return registrationPrompt{
-		Server: server, Token: token, AllowHTTP: allowHTTP,
-		CAFile: strings.TrimSpace(caFile), ConfigPath: strings.TrimSpace(configPath), DataDir: strings.TrimSpace(dataDir),
-	}, nil
+	return prompt, nil
+}
+
+func interruptedRegistration(err error) error {
+	if err == nil {
+		return errors.New("registration was interrupted")
+	}
+	return err
 }
 
 func readSecretLine() (string, error) {

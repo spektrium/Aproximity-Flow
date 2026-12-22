@@ -1,0 +1,17 @@
+make deb CHANNEL=stable VERSION=0.0.2-dev REVISION=37ae0fc05468
+make[1]: Entering directory '/agent/repos/Aproximity-Flow'
+mkdir -p dist/release/binaries/linux-amd64 dist/release/binaries/linux-arm64
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=0.0.2-dev -X aproximity.dev/flow/internal/platform/buildinfo.Revision=37ae0fc05468 -X aproximity.dev/flow/internal/platform/buildinfo.Channel=stable -X aproximity.dev/flow/internal/platform/buildinfo.Source=https://github.com/spektrium/Aproximity-Flow " -o dist/release/binaries/linux-amd64/aproximity-runner ./cmd/runner
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=0.0.2-dev -X aproximity.dev/flow/internal/platform/buildinfo.Revision=37ae0fc05468 -X aproximity.dev/flow/internal/platform/buildinfo.Channel=stable -X aproximity.dev/flow/internal/platform/buildinfo.Source=https://github.com/spektrium/Aproximity-Flow " -o dist/release/binaries/linux-arm64/aproximity-runner ./cmd/runner
+VERSION=0.0.2-dev TARGET_ARCH=amd64 BINARY=/agent/repos/Aproximity-Flow/dist/release/binaries/linux-amd64/aproximity-runner sh scripts/build-deb.sh
+/agent/repos/Aproximity-Flow/dist/release/deb/aproximity-runner_0.0.2-dev_amd64.deb
+VERSION=0.0.2-dev TARGET_ARCH=arm64 BINARY=/agent/repos/Aproximity-Flow/dist/release/binaries/linux-arm64/aproximity-runner sh scripts/build-deb.sh
+/agent/repos/Aproximity-Flow/dist/release/deb/aproximity-runner_0.0.2-dev_arm64.deb
+make[1]: Leaving directory '/agent/repos/Aproximity-Flow'
+make sbom VERSION=0.0.2-dev REVISION=37ae0fc05468
+make[1]: Entering directory '/agent/repos/Aproximity-Flow'
+go run ./cmd/release sbom --version 0.0.2-dev --revision 37ae0fc05468 --out dist/release/sbom.spdx.json
+dist/release/sbom.spdx.json
+make[1]: Leaving directory '/agent/repos/Aproximity-Flow'
+go run ./cmd/release manifest --module-abi 1 --version 0.0.2-dev --channel stable --commit 37ae0fc05468 --base-url https://releases.example/aproximity-flow --root dist/release --out dist/release 
+dist/release/manifest.json

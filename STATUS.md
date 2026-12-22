@@ -1,5 +1,18 @@
 # Состояние
 
+## Готовность раннера, схема 35
+
+- База `37ae0fc054687dbb08534a7b2a01560b61273c41`. Протокол раннера 2, схема 35 и Module ABI не менялись. Тег, релиз и публикация не назначались.
+- CLI получил запуск без аргументов, справку, `config`, `logs`, `health` и `doctor` со статусами PASS/WARN/FAIL/SKIP. `enroll`, `verify`, `drain`, `resume` и `update` сохранены.
+- Живые проверки: регистрация, doctor, YAML v1/v2/v3, артефакты, project storage, отмена, timeout, два раннера, crash/restart, перезапуск сервера, Docker identity, DEB upgrade/remove/purge, self-hosted Infisical 16/16.
+- `go test ./...`, `go vet ./...`, typecheck, lint, Vitest и frontend build прошли. Документация `scripts/docs/check.sh` прошла после backfill архива 0.3.1. Локальный `make release VERSION=0.0.2-dev` собрал DEB amd64/arm64, SBOM и манифест без публикации.
+- Повторный integration run на PostgreSQL 18.7: 128 passed, 0 failed, 10 skipped. Последующие прогоны Ansible, Terraform и OpenTofu прошли. S3 не задан. Отдельный soak из 10 прогонов ранее прошёл.
+- systemd guest: установка, пропуск без конфигурации, регистрация, start/stop/restart, задача и перезапуск контейнера. Живые Ansible и OpenTofu пайплайны завершились успешно. Обрыв API на 8 секунд не помешал задаче. Истечение lease оставило pipeline `unknown`.
+- Убийство контейнера задачи и лимит памяти 16 МиБ завершили задачу ошибкой. Заполненный tmpfs 8 МиБ дал doctor FAIL и отказ записи состояния. Файловый секрет доставлен на проверенный ref. Private data переданы с systemd-раннера на Docker-раннер. Пакет arm64 установлен в контейнере arm64.
+- `verify` теперь выполняет ту же диагностику, что и `doctor`.
+- Перезапуск Docker daemon сохранил identity `dea4e93c`, контейнер снова стал healthy, задача `ef47fb51` завершилась успешно.
+- Перезагрузка хоста, native arm64 и Infisical Cloud не выполнены. GitHub Actions этой ветки ещё не приняты. Статус: **NOT READY**. Отчёты: `artifacts/audit/runner-readiness/`.
+
 ## Внешние секреты, схема 35
 
 - База `43918af75005d62f7535d18518310f241f94e856`. Миграции `00034_external_secret_providers.sql` и `00035_secret_provider_policy_revision.sql`. Сервер требует схему 35. Протокол раннера не менялся. Версия, тег и публикация не назначались.

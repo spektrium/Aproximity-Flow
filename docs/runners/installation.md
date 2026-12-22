@@ -68,12 +68,18 @@ StartLimitBurst=5
 WorkingDirectory=/var/lib/aflow
 ExecStart=/usr/local/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow
 KillSignal=SIGTERM
-StateDirectory=aflow
-StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=75
 User=aflow
+Group=aflow
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/aflow /etc/aflow
+RestrictSUIDSGID=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target

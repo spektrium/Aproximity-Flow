@@ -1,0 +1,138 @@
+[
+  {
+    "id": "AUTH",
+    "environment": "lab",
+    "scenario": "admin login",
+    "expected": "200",
+    "actual": "status 200",
+    "result": "PASS"
+  },
+  {
+    "id": "PROJECT",
+    "environment": "lab",
+    "scenario": "create project",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS"
+  },
+  {
+    "id": "ENROLL",
+    "environment": "lab",
+    "scenario": "fault runner enroll",
+    "expected": "enrolled",
+    "actual": "{\"concurrency\":1,\"executor\":\"docker\",\"name\":\"fault2-1797934977\",\"protected\":false,\"runner_id\":\"7650beef-5439-4723-ad43-71f71b4804fa\",\"status\":\"enrolled\",\"tags\":",
+    "result": "PASS"
+  },
+  {
+    "id": "CLI-VERIFY",
+    "environment": "linux-amd64",
+    "scenario": "verify aliases doctor",
+    "expected": "doctor JSON",
+    "actual": "exit 0",
+    "result": "PASS"
+  },
+  {
+    "id": "JOB-KILL-LAUNCH",
+    "environment": "lab",
+    "scenario": "launch hold job",
+    "expected": "201",
+    "actual": "status 201 id 7bb18309-05f4-4bc3-98af-c23a25cd03c5",
+    "result": "PASS"
+  },
+  {
+    "id": "JOB-KILL",
+    "environment": "linux-amd64+docker",
+    "scenario": "kill running job container",
+    "expected": "failed",
+    "actual": "killed 1 status failed",
+    "result": "PASS"
+  },
+  {
+    "id": "JOB-OOM-LAUNCH",
+    "environment": "lab",
+    "scenario": "launch allocator job",
+    "expected": "201",
+    "actual": "status 201 id 651b0be3-a1df-4131-9bf1-c6a74e22ce46",
+    "result": "PASS"
+  },
+  {
+    "id": "JOB-OOM",
+    "environment": "linux-amd64+docker",
+    "scenario": "job container memory cap",
+    "expected": "failed",
+    "actual": "capped 1 status failed",
+    "result": "PASS"
+  },
+  {
+    "id": "GIT-REPO",
+    "environment": "gitea",
+    "scenario": "create repository",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS"
+  },
+  {
+    "id": "GIT-FILE",
+    "environment": "gitea",
+    "scenario": "commit pipeline",
+    "expected": "201",
+    "actual": "status 201 owner gitea",
+    "result": "PASS"
+  },
+  {
+    "id": "GIT-BIND",
+    "environment": "lab",
+    "scenario": "bind repository",
+    "expected": "204",
+    "actual": "integ 590d71c5-fbb4-4432-9b9c-5187ab404372 bind 204 external 2",
+    "result": "PASS"
+  },
+  {
+    "id": "JOB-FILESEC",
+    "environment": "linux-amd64+docker",
+    "scenario": "file secret on verified ref",
+    "expected": "succeeded, value absent from logs",
+    "actual": "create 201 launch 404 trust None status None leaked False",
+    "result": "FAIL"
+  },
+  {
+    "id": "JOB-XFER",
+    "environment": "linux-amd64+docker",
+    "scenario": "private data across runners",
+    "expected": "succeeded",
+    "actual": "status None runners 0",
+    "result": "FAIL"
+  },
+  {
+    "id": "DOCKER-DOWN",
+    "environment": "linux-amd64",
+    "scenario": "Docker socket unavailable",
+    "expected": "runner waits and job does not succeed",
+    "actual": "launch 201 status queued waiting True",
+    "result": "PASS"
+  },
+  {
+    "id": "DISK-FULL",
+    "environment": "linux-amd64",
+    "scenario": "filled runner filesystem",
+    "expected": "doctor FAIL or persist error, job not silently succeeded",
+    "actual": "enroll 0 launch 201 status queued doctor 1 persist True",
+    "result": "PASS"
+  },
+  {
+    "id": "ARM64-DOCKER",
+    "environment": "linux-arm64 docker",
+    "scenario": "dpkg install arm64 package",
+    "expected": "version prints",
+    "actual": "ser `aflow' (UID 100) with group `aflow' ...\nCreating home directory `/var/lib/aflow' ...\n0.0.3-dev\ndebconf: delaying package configuration, since apt-utils is not installed\naproximity-runner: package installed. Run: sudo aproximity-runner\n",
+    "result": "PASS"
+  },
+  {
+    "id": "LAB-RESTORE",
+    "environment": "lab",
+    "scenario": "lab containers still running",
+    "expected": "systemd, runner, infisical, gitea up",
+    "actual": "aflow-systemd Up 3 minutes | aflow-ready-itest-db Up 4 minutes | aflow-ci-db-58f5fa09a090a0c7 Up 4 minutes | aflow-ci-db-bbb0955d04f4abb2 Up 4 minutes | aflow-tls-proxy Up 4 minutes | aflow-runner-ready Up About an hour (healthy) | gitea-lab Up About an hour | aflow-infisical-lab-infisical-1 Up 4 minutes | aflow-infisical-lab-db-1 Up 4 minutes (healthy) | aflow-infisical-lab-redis-1 Up 4 minutes (",
+    "result": "PASS"
+  }
+]

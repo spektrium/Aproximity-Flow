@@ -14,4 +14,8 @@ if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
 fi
 
+if [ ! -f /etc/aflow/runner.json ]; then
+    echo "aproximity-runner: package installed. Run: sudo aproximity-runner" >&2
+fi
+
 exit 0

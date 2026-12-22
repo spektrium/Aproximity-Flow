@@ -30,7 +30,7 @@ func TestServiceInstallIsIdempotentAndKeepsConfig(t *testing.T) {
 		t.Fatalf("config changed %q %v", got, err)
 	}
 	unit, err := os.ReadFile(filepath.Join(root, "etc/systemd/system/aproximity-runner.service"))
-	if err != nil || strings.Contains(string(unit), "persistent-secret") || !strings.Contains(string(unit), "User=aflow") {
+	if err != nil || strings.Contains(string(unit), "persistent-secret") || !strings.Contains(string(unit), "User=aflow") || !strings.Contains(string(unit), "ProtectSystem=strict") || !strings.Contains(string(unit), "ReadWritePaths=/var/lib/aflow /etc/aflow") {
 		t.Fatalf("unit %s %v", unit, err)
 	}
 	stdout.Reset()

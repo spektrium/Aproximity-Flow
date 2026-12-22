@@ -56,6 +56,8 @@ nav:
       - Раннер в Docker: installation/runner-docker.md
       - Раннер из пакета DEB: installation/runner-deb.md
       - Регистрация раннера: installation/runner-registration.md
+      - CLI раннера: runners/cli.md
+      - Runner CLI (EN): runners/cli.en.md
       - Git и вебхуки: integrations/git.md
       - Forgejo: integrations/forgejo.md
       - Gitea: integrations/gitea.md

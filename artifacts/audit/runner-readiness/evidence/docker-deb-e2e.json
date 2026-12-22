@@ -1,0 +1,128 @@
+[
+  {
+    "id": "DOC-START",
+    "environment": "docker",
+    "scenario": "first start registers from token file",
+    "expected": "container id",
+    "actual": "7ebc6fc650fb54941e8a",
+    "result": "PASS",
+    "evidence": "docker"
+  },
+  {
+    "id": "DOC-IDENTITY",
+    "environment": "docker",
+    "scenario": "persistent identity created",
+    "expected": "runner id present, token masked",
+    "actual": "{\"allow_insecure_http\":true,\"ca_file\":\"\",\"config\":\"/etc/aflow/runner.json\",\"data_dir\":\"/var/lib/aflow/state\",\"runner_id\":\"dea4e93c-994f-4d44-97fd-4aeb86f1bbad\",\"server\":\"http://127",
+    "result": "PASS",
+    "evidence": "docker"
+  },
+  {
+    "id": "DOC-HEALTH",
+    "environment": "docker",
+    "scenario": "live and ready probes",
+    "expected": "live/ready",
+    "actual": "live=live ready=ready inspect=running healthy",
+    "result": "PASS",
+    "evidence": "docker"
+  },
+  {
+    "id": "DOC-JOB",
+    "environment": "docker",
+    "scenario": "job on containerized runner",
+    "expected": "succeeded",
+    "actual": "status succeeded",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "DOC-VOLUME",
+    "environment": "docker+host",
+    "scenario": "job workspace uses daemon volumes",
+    "expected": "aflow- volume or cleaned after success",
+    "actual": "0b10b83f751dd8949c1b2f352cd70a9f96c8f8acc4b76d79434009ac711d8158 7aa9265f64edc1a735b14e4b32045e5511654f82546f5dc6f526e6f0164cb20c 041d348db6c1619a0d56122772f55f0d53958fa64d9d6416db3405c274022b7c 67b43",
+    "result": "PASS",
+    "evidence": "docker"
+  },
+  {
+    "id": "DOC-RESTART",
+    "environment": "docker",
+    "scenario": "restart keeps identity",
+    "expected": "dea4e93c-994f-4d44-97fd-4aeb86f1bbad",
+    "actual": "dea4e93c-994f-4d44-97fd-4aeb86f1bbad",
+    "result": "PASS",
+    "evidence": "docker"
+  },
+  {
+    "id": "DOC-RECREATE",
+    "environment": "docker",
+    "scenario": "recreate without token keeps identity",
+    "expected": "dea4e93c-994f-4d44-97fd-4aeb86f1bbad",
+    "actual": "dea4e93c-994f-4d44-97fd-4aeb86f1bbad",
+    "result": "PASS",
+    "evidence": "docker"
+  },
+  {
+    "id": "DOC-STOP",
+    "environment": "docker",
+    "scenario": "graceful stop",
+    "expected": "exit 0",
+    "actual": "code 0",
+    "result": "PASS",
+    "evidence": "docker"
+  },
+  {
+    "id": "DOC-NOCONF",
+    "environment": "docker",
+    "scenario": "unregistered container exits",
+    "expected": "non-zero",
+    "actual": "code 2 runner is not registered; mount a persistent config volume or supply AFLOW_RUNNER_TOKEN_FILE",
+    "result": "PASS",
+    "evidence": "docker"
+  },
+  {
+    "id": "DEB-PRESENT",
+    "environment": "deb",
+    "scenario": "package exists",
+    "expected": "deb file",
+    "actual": "/agent/repos/Aproximity-Flow/dist/release/deb/aproximity-runner_0.0.0-dev_amd64.deb",
+    "result": "PASS",
+    "evidence": "deb"
+  },
+  {
+    "id": "DEB-UPGRADE",
+    "environment": "deb",
+    "scenario": "reinstall/upgrade keeps identity file",
+    "expected": "same checksum",
+    "actual": "install 0 same True",
+    "result": "PASS",
+    "evidence": "deb"
+  },
+  {
+    "id": "DEB-REMOVE",
+    "environment": "deb",
+    "scenario": "remove keeps configuration",
+    "expected": "runner.json remains",
+    "actual": "remove 0 kept True",
+    "result": "PASS",
+    "evidence": "deb"
+  },
+  {
+    "id": "DEB-REINSTALL",
+    "environment": "deb",
+    "scenario": "reinstall keeps configuration",
+    "expected": "runner.json remains",
+    "actual": "install 0 kept True",
+    "result": "PASS",
+    "evidence": "deb"
+  },
+  {
+    "id": "DEB-PURGE",
+    "environment": "deb",
+    "scenario": "purge removes package identity when idle",
+    "expected": "runner.json gone",
+    "actual": "purge 0 gone True",
+    "result": "PASS",
+    "evidence": "deb"
+  }
+]

@@ -1,0 +1,29 @@
+PASS version: dev linux/amd64 protocol 2
+PASS config: Runner configuration loaded from /tmp/aflow-runner-remain/baddoctor.json
+PASS config_permissions: Configuration permissions are private
+WARN cleartext_http: Cleartext HTTP is enabled
+  Use HTTPS unless this is an isolated lab
+PASS transport_config: Cleartext HTTP explicitly enabled
+PASS dns: Server hostname resolved
+FAIL tcp: connection refused
+  Check the server address, firewall, and proxy
+SKIP tls: TLS is not used for cleartext HTTP
+FAIL api_authentication: connection refused
+  Re-register if the credential was revoked
+SKIP protocol: Protocol range was not read
+PASS identity: Runner identity is present
+PASS registration: Runner identity 00000000-0000-0000-0000-000000000001 is stored locally
+SKIP heartbeat: Doctor does not send a heartbeat or claim a runner session
+WARN disk: Disk space could not be read
+  Check the data directory mount
+FAIL data_directory: Runner data directory is missing or inaccessible
+  Create the private data directory
+PASS temp_directory: Temporary directory is writable
+PASS docker: Docker engine reachable: 29.1.3 1.52
+PASS docker_api: Docker API 29.1.3 1.52
+PASS docker_socket_grant: Job containers do not receive the Docker socket by default
+SKIP clock: Server clock could not be compared
+PASS helper_image: Checkout image is present locally
+SKIP systemd: systemd unit status could not be read
+PASS drain: Runner is not locally draining
+PASS local_state: Local execution state is readable

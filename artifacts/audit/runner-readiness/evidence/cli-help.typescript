@@ -1,0 +1,58 @@
+Script started on 2026-12-22 09:24:17+00:00 [COMMAND="./bin/aproximity-runner help" <not executed on terminal>]
+Aproximity Flow Runner
+
+The runner opens outbound connections to the server and executes leased jobs with Docker.
+Jobs use bridge networking unless AFLOW_JOB_NETWORK=none. AFLOW_DOCKER_SOCKET is mounted
+only into jobs that the server grants on a trusted runner.
+
+Usage:
+  aproximity-runner
+  aproximity-runner <command> [options]
+  aproximity-runner help [command]
+  aproximity-runner enroll --server URL --token-stdin --config PATH
+  aproximity-runner run --config PATH
+
+Commands:
+  register      Register this host with a server
+  enroll        Compatibility alias for register
+  run           Run the runner in the foreground
+  status        Show local identity and drain state
+  doctor        Run read-only diagnostics (alias: verify)
+  config        Show the configuration path or a masked configuration
+  service       Install or control the systemd unit
+  logs          Show recent service or local runner logs
+  unregister    Revoke this runner credential on the server
+  drain         Stop taking new jobs
+  resume        Clear a local drain request
+  update        Replace or roll back the runner binary
+  health        Liveness or readiness probe for containers
+  version       Print version and build metadata
+  help          Show help for a command
+
+Global options:
+  --config PATH              Identity file. Default: AFLOW_RUNNER_CONFIG, then
+                             /etc/aflow/runner.json, then ./runner.json
+  --data-dir DIR             State directory. Default: AFLOW_RUNNER_DATA_DIR, then
+                             /var/lib/aflow for the packaged config, otherwise <config>.data
+  --ca-file FILE             Extra CA bundle for HTTPS
+  --allow-insecure-http      Permit cleartext HTTP
+  --json                     Machine-readable output where supported
+  -h, --help                 Show help
+  --version                  Print the version
+
+Environment:
+  AFLOW_RUNNER_CONFIG, AFLOW_RUNNER_DATA_DIR, AFLOW_RUNNER_CA_FILE,
+  AFLOW_RUNNER_ALLOW_HTTP, AFLOW_RUNNER_SERVER, AFLOW_RUNNER_ENROLLMENT_TOKEN,
+  AFLOW_RUNNER_TOKEN_FILE, AFLOW_RUNNER_LOG_LEVEL, NO_COLOR, TERM
+
+Configuration:
+  Packaged identity: /etc/aflow/runner.json mode 0600
+  Packaged state:    /var/lib/aflow mode 0700
+  Flags override environment, then the configuration file.
+
+Without arguments on a terminal the runner starts setup when it is not registered,
+or prints status when an identity already exists. Without a terminal it never prompts.
+
+Exit codes: 0 success, 1 operation or diagnostic failure, 2 invalid arguments.
+
+Script done on 2026-12-22 09:24:17+00:00 [COMMAND_EXIT_CODE="0"]

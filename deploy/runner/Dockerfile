@@ -48,4 +48,11 @@ RUN printf 'source: %s\nrevision: %s\nlicense: %s\n' "$SOURCE" "$REVISION" "$LIC
  && find /usr/share/doc/aproximity-flow -type d -exec chmod 0755 {} + \
  && find /usr/share/doc/aproximity-flow -type f -exec chmod 0644 {} +
 COPY --from=build /out/aproximity-runner /usr/local/bin/aproximity-runner
-ENTRYPOINT ["aproximity-runner"]
+COPY deploy/runner/entrypoint.sh /usr/local/bin/aproximity-runner-entrypoint
+RUN chmod 0755 /usr/local/bin/aproximity-runner-entrypoint
+ENV AFLOW_RUNNER_CONFIG=/etc/aflow/runner.json \
+    AFLOW_RUNNER_DATA_DIR=/var/lib/aflow/state
+VOLUME ["/etc/aflow", "/var/lib/aflow"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["aproximity-runner", "health", "--live", "--config", "/etc/aflow/runner.json", "--data-dir", "/var/lib/aflow/state"]
+ENTRYPOINT ["aproximity-runner-entrypoint"]

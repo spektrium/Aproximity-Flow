@@ -1,0 +1,26 @@
+[
+  {
+    "id": "JOB-FILESEC",
+    "environment": "gitea+docker runner",
+    "scenario": "built-in file secret on verified ref",
+    "expected": "succeeded and value absent from logs",
+    "actual": "pipeline a3bb8503 succeeded on docker-ready; secret value absent from logs",
+    "result": "PASS"
+  },
+  {
+    "id": "JOB-XFER-HOST",
+    "environment": "two host runners",
+    "scenario": "private data publish/consume",
+    "expected": "succeeded",
+    "actual": "pipeline 022e8082 succeeded; both jobs ran on xfer-b",
+    "result": "PASS"
+  },
+  {
+    "id": "JOB-XFER-DEB-DOCKER",
+    "environment": "systemd guest then docker runner",
+    "scenario": "private data across DEB/systemd and Docker runners",
+    "expected": "generate on systemd-guest, verify on docker-ready",
+    "actual": "pipeline 305ec595-f417-4740-aa4e-61693c78a1b7 status succeeded jobs [('generate', 'systemd-guest', 'succeeded'), ('verify', 'docker-ready', 'succeeded')]",
+    "result": "PASS"
+  }
+]

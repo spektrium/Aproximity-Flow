@@ -2,50 +2,76 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/executor"
+	"aproximity.dev/flow/internal/platform/buildinfo"
 )
 
-func doctor(ctx context.Context, cfg configFile, asJSON bool, out io.Writer) int {
-	type check struct {
-		Name   string `json:"check"`
-		OK     bool   `json:"ok"`
-		Detail string `json:"detail"`
+type doctorCheck struct {
+	Name        string `json:"check"`
+	Status      string `json:"status"`
+	Detail      string `json:"detail"`
+	Remediation string `json:"remediation,omitempty"`
+}
+
+func doctor(ctx context.Context, opts options, cfg configFile, loadErr error, asJSON bool, out io.Writer) int {
+	checks := []doctorCheck{
+		{Name: "version", Status: "PASS", Detail: fmt.Sprintf("%s %s/%s protocol %d", buildinfo.Version, runtime.GOOS, runtime.GOARCH, engine.CurrentProtocolVersion)},
 	}
-	checks := []check{{"config", true, "Runner configuration loaded"}}
-	record := func(name string, err error, ok, failed string) {
-		if err == nil {
-			checks = append(checks, check{name, true, ok})
-		} else {
-			checks = append(checks, check{name, false, failed})
-		}
+	add := func(name, status, detail, remediation string) {
+		checks = append(checks, doctorCheck{Name: name, Status: status, Detail: detail, Remediation: remediation})
+	}
+	if loadErr != nil {
+		add("config", "FAIL", loadErr.Error(), "Create a private runner.json with aproximity-runner register")
+		return writeDoctor(checks, asJSON, out)
+	}
+	add("config", "PASS", "Runner configuration loaded from "+opts.path, "")
+	if info, err := os.Stat(opts.path); err != nil {
+		add("config_permissions", "FAIL", "Configuration file is missing", "Register the runner and keep the file mode 0600")
+	} else if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		add("config_permissions", "FAIL", fmt.Sprintf("Configuration mode is %04o", info.Mode().Perm()), "chmod 0600 "+opts.path)
+	} else {
+		add("config_permissions", "PASS", "Configuration permissions are private", "")
+	}
+	if cfg.AllowHTTP {
+		add("cleartext_http", "WARN", "Cleartext HTTP is enabled", "Use HTTPS unless this is an isolated lab")
+	} else {
+		add("cleartext_http", "PASS", "Cleartext HTTP is disabled", "")
 	}
 	p, err := newProtocol(cfg)
 	if err != nil {
-		record("transport_config", err, "Valid server origin", err.Error())
+		add("transport_config", "FAIL", err.Error(), "Fix the server URL, CA file, or HTTP opt-in")
 	} else {
 		defer p.http.CloseIdleConnections()
 		mode := "HTTPS with certificate verification"
 		if p.server.Scheme == "http" {
 			mode = "Cleartext HTTP explicitly enabled"
 		}
-		record("transport_config", nil, mode, "")
+		add("transport_config", "PASS", mode, "")
 		probe, stop := context.WithTimeout(ctx, 5*time.Second)
 		_, err := net.DefaultResolver.LookupHost(probe, p.server.Hostname())
 		stop()
-		record("dns", err, "Server hostname resolved", "Resolution failed. When using an HTTP proxy, the proxy may resolve the server.")
+		if err != nil {
+			add("dns", "FAIL", "Server hostname did not resolve", "Check DNS or the HTTP proxy configuration")
+		} else {
+			add("dns", "PASS", "Server hostname resolved", "")
+		}
 		port := p.server.Port()
 		if port == "" {
 			port = strconv.Itoa(443)
@@ -54,13 +80,32 @@ func doctor(ctx context.Context, cfg configFile, asJSON bool, out io.Writer) int
 			}
 		}
 		probe, stop = context.WithTimeout(ctx, 5*time.Second)
-		var dialer net.Dialer
-		conn, err := dialer.DialContext(probe, "tcp", net.JoinHostPort(p.server.Hostname(), port))
+		conn, err := (&net.Dialer{}).DialContext(probe, "tcp", net.JoinHostPort(p.server.Hostname(), port))
 		stop()
 		if conn != nil {
 			conn.Close()
 		}
-		record("direct_tcp", err, "Direct TCP connection succeeded", "Direct connection failed. Check the API result when a proxy is configured.")
+		if err != nil {
+			add("tcp", "FAIL", diagnostic(err), "Check the server address, firewall, and proxy")
+		} else {
+			add("tcp", "PASS", "TCP connection succeeded", "")
+		}
+		if p.server.Scheme == "https" {
+			probe, stop = context.WithTimeout(ctx, 5*time.Second)
+			tlsConn, tlsErr := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", net.JoinHostPort(p.server.Hostname(), port), p.tls)
+			stop()
+			_ = probe
+			if tlsConn != nil {
+				tlsConn.Close()
+			}
+			if tlsErr != nil {
+				add("tls", "FAIL", "TLS certificate verification failed", "Install the issuing CA with --ca-file; do not disable verification")
+			} else {
+				add("tls", "PASS", "TLS certificate verified", "")
+			}
+		} else {
+			add("tls", "SKIP", "TLS is not used for cleartext HTTP", "")
+		}
 		var rangeInfo struct {
 			Min int `json:"protocol_min"`
 			Max int `json:"protocol_max"`
@@ -69,34 +114,81 @@ func doctor(ctx context.Context, cfg configFile, asJSON bool, out io.Writer) int
 		err = p.call(probe, "diagnose", nil, nil, true, uuid.Nil, &rangeInfo)
 		stop()
 		if err != nil {
-			record("api_authentication", err, "", diagnostic(err))
+			add("api_authentication", "FAIL", diagnostic(err), "Re-register if the credential was revoked")
+			add("protocol", "SKIP", "Protocol range was not read", "")
 		} else {
-			record("api_authentication", nil, "Runner API accepted the credential", "")
-			ok := rangeInfo.Min <= engine.CurrentProtocolVersion && engine.CurrentProtocolVersion <= rangeInfo.Max
-			checks = append(checks, check{"protocol", ok, fmt.Sprintf("Server supports %d–%d; runner uses %d", rangeInfo.Min, rangeInfo.Max, engine.CurrentProtocolVersion)})
+			add("api_authentication", "PASS", "Runner API accepted the credential", "")
+			if rangeInfo.Min <= engine.CurrentProtocolVersion && engine.CurrentProtocolVersion <= rangeInfo.Max {
+				add("protocol", "PASS", fmt.Sprintf("Server supports %d-%d; runner uses %d", rangeInfo.Min, rangeInfo.Max, engine.CurrentProtocolVersion), "")
+			} else {
+				add("protocol", "FAIL", fmt.Sprintf("Server supports %d-%d; runner uses %d", rangeInfo.Min, rangeInfo.Max, engine.CurrentProtocolVersion), "Upgrade the runner or the server")
+			}
 		}
 	}
-	if free, err := diskFree(cfg.DataDir); err != nil {
-		record("disk", err, "", "Disk space could not be read")
-	} else if free < 256<<20 {
-		checks = append(checks, check{"disk", false, "Less than 256 MiB available"})
+	if cfg.RunnerID == uuid.Nil {
+		add("identity", "FAIL", "Runner identity is missing", "Register the runner")
+		add("registration", "FAIL", "This configuration is not registered", "Run aproximity-runner register")
 	} else {
-		checks = append(checks, check{"disk", true, "Workspace disk has free space"})
+		add("identity", "PASS", "Runner identity is present", "")
+		add("registration", "PASS", "Runner identity "+cfg.RunnerID.String()+" is stored locally", "")
+	}
+	add("heartbeat", "SKIP", "Doctor does not send a heartbeat or claim a runner session", "Start aproximity-runner run and confirm last seen on the server")
+	if free, err := diskFree(cfg.DataDir); err != nil {
+		add("disk", "WARN", "Disk space could not be read", "Check the data directory mount")
+	} else if free < 256<<20 {
+		add("disk", "FAIL", "Less than 256 MiB available", "Free disk space on the runner host")
+	} else {
+		add("disk", "PASS", "Workspace disk has free space", "")
 	}
 	if dir, err := os.Stat(cfg.DataDir); err == nil && dir.IsDir() {
-		probeFile, err := os.CreateTemp(cfg.DataDir, ".doctor-*")
-		record("data_directory", err, "Data directory writable", "Data directory cannot be written")
-		if probeFile != nil {
-			probeFile.Close()
-			_ = os.Remove(probeFile.Name())
+		if runtime.GOOS != "windows" && dir.Mode().Perm()&0o077 != 0 {
+			add("data_directory", "FAIL", "Data directory permissions are too open", "chmod 0700 "+cfg.DataDir)
+		} else {
+			probeFile, err := os.CreateTemp(cfg.DataDir, ".doctor-*")
+			if err != nil {
+				add("data_directory", "FAIL", "Data directory cannot be written", "Fix ownership of "+cfg.DataDir)
+			} else {
+				probeFile.Close()
+				_ = os.Remove(probeFile.Name())
+				add("data_directory", "PASS", "Data directory writable", "")
+			}
 		}
 	} else {
-		checks = append(checks, check{"data_directory", false, "Runner data directory is missing or inaccessible"})
+		add("data_directory", "FAIL", "Runner data directory is missing or inaccessible", "Create the private data directory")
+	}
+	if tmp := os.TempDir(); tmp != "" {
+		if file, err := os.CreateTemp(tmp, ".aflow-doctor-*"); err != nil {
+			add("temp_directory", "FAIL", "Temporary directory is not writable", "Fix TMPDIR permissions")
+		} else {
+			file.Close()
+			_ = os.Remove(file.Name())
+			add("temp_directory", "PASS", "Temporary directory is writable", "")
+		}
 	}
 	probe, stop := context.WithTimeout(ctx, 5*time.Second)
-	err = exec.CommandContext(probe, "docker", "info", "--format", "{{.ServerVersion}}").Run()
+	dockerOut, dockerErr := dockerEngine(probe)
 	stop()
-	record("docker", err, "Docker engine reachable", "Docker engine or socket is unavailable")
+	if dockerErr != nil {
+		add("docker", "FAIL", "Docker engine or socket is unavailable", "Start Docker and grant this account access to the socket")
+		add("docker_api", "SKIP", "Docker API version was not read", "")
+	} else {
+		add("docker", "PASS", "Docker engine reachable: "+dockerOut, "")
+		add("docker_api", "PASS", "Docker API "+dockerOut, "")
+	}
+	if os.Getenv("AFLOW_TRUSTED_DOCKER") == "true" || os.Getenv("AFLOW_DOCKER_SOCKET") != "" {
+		add("docker_socket_grant", "WARN", "This process is configured to mount the Docker socket into granted jobs", "Leave AFLOW_TRUSTED_DOCKER unset unless this runner is protected and dedicated to trusted builds")
+	} else {
+		add("docker_socket_grant", "PASS", "Job containers do not receive the Docker socket by default", "")
+	}
+	if skew, err := serverClockSkew(ctx, cfg); err != nil {
+		add("clock", "SKIP", "Server clock could not be compared", "")
+	} else if skew > 90*time.Second || skew < -90*time.Second {
+		add("clock", "FAIL", fmt.Sprintf("Local clock differs from the server by %s", skew.Round(time.Second)), "Synchronize the host clock; leases last 120 seconds")
+	} else if skew > 30*time.Second || skew < -30*time.Second {
+		add("clock", "WARN", fmt.Sprintf("Local clock differs from the server by %s", skew.Round(time.Second)), "Synchronize the host clock")
+	} else {
+		add("clock", "PASS", "Local clock is within 30 seconds of the server", "")
+	}
 	helper := os.Getenv("AFLOW_CHECKOUT_IMAGE")
 	if helper == "" {
 		helper = "alpine:3.22"
@@ -105,48 +197,109 @@ func doctor(ctx context.Context, cfg configFile, asJSON bool, out io.Writer) int
 	helperErr := exec.CommandContext(probe, "docker", "image", "inspect", "--format", "{{.Id}}", helper).Run()
 	stop()
 	if helperErr == nil {
-		checks = append(checks, check{"helper_image", true, "Checkout image is present locally"})
+		add("helper_image", "PASS", "Checkout image is present locally", "")
 	} else {
-		checks = append(checks, check{"helper_image", true, "Checkout image is not cached and will be pulled"})
+		add("helper_image", "WARN", "Checkout image is not cached and will be pulled", "Pre-pull "+helper+" if the runner has no registry access")
 	}
-	if os.Getenv("HTTP_PROXY") != "" || os.Getenv("HTTPS_PROXY") != "" || os.Getenv("http_proxy") != "" || os.Getenv("https_proxy") != "" {
-		checks = append(checks, check{"proxy", true, "An HTTP proxy is configured"})
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		add("systemd", "SKIP", "systemctl is not available", "")
 	} else {
-		checks = append(checks, check{"proxy", true, "No HTTP proxy is configured"})
+		probe, stop = context.WithTimeout(ctx, 5*time.Second)
+		state, err := exec.CommandContext(probe, "systemctl", "is-active", "aproximity-runner").Output()
+		stop()
+		text := strings.TrimSpace(string(state))
+		if err != nil && text == "" {
+			add("systemd", "SKIP", "systemd unit status could not be read", "")
+		} else if text == "active" {
+			add("systemd", "PASS", "aproximity-runner.service is active", "")
+		} else {
+			add("systemd", "WARN", "aproximity-runner.service is "+text, "Start the unit after registration")
+		}
 	}
-	if cfg.RunnerID == uuid.Nil {
-		checks = append(checks, check{"identity", false, "Runner identity is missing"})
+	if drainRequested(cfg.DataDir) {
+		add("drain", "WARN", "A local drain request is present", "Run aproximity-runner resume when maintenance is finished")
 	} else {
-		checks = append(checks, check{"identity", true, "Runner identity is present"})
+		add("drain", "PASS", "Runner is not locally draining", "")
 	}
 	state, err := loadExecution(filepath.Join(cfg.DataDir, "execution.json"))
-	record("local_state", err, "Local execution state is readable", "Local execution state is invalid or inaccessible")
+	if err != nil {
+		add("local_state", "FAIL", "Local execution state is invalid or inaccessible", "Inspect execution.json; do not replace it with an empty file")
+	} else {
+		add("local_state", "PASS", "Local execution state is readable", "")
+	}
 	if err == nil && state != nil && state.LaunchIntent {
 		owner := executor.Ownership{Instance: state.Instance, Runner: state.Runner, Attempt: state.Attempt, Lease: state.Lease}
 		probe, stop = context.WithTimeout(ctx, 5*time.Second)
 		container, inspectErr := (executor.Docker{}).Inspect(probe, owner)
 		stop()
 		if container != nil {
-			record("execution_resource", nil, "Owned Docker container: "+container.Status, "")
+			add("execution_resource", "PASS", "Owned Docker container: "+container.Status, "")
+		} else if inspectErr == nil && state.Acknowledged {
+			add("execution_resource", "PASS", "No inspectable owned execution container", "")
 		} else {
-			checks = append(checks, check{"execution_resource", inspectErr == nil && state.Acknowledged, "No inspectable owned execution container"})
+			add("execution_resource", "WARN", "Owned execution container was not found", "Check Docker and the saved assignment")
 		}
 	}
+	return writeDoctor(checks, asJSON, out)
+}
+
+func writeDoctor(checks []doctorCheck, asJSON bool, out io.Writer) int {
+	failed := false
 	if asJSON {
 		_ = json.NewEncoder(out).Encode(checks)
 	} else {
-		for _, c := range checks {
-			marker := "OK"
-			if !c.OK {
-				marker = "FAIL"
+		palette := detectPalette(out)
+		for _, check := range checks {
+			fmt.Fprintf(out, "%s %s: %s\n", statusWord(palette, check.Status), check.Name, check.Detail)
+			if check.Remediation != "" && (check.Status == "FAIL" || check.Status == "WARN") {
+				fmt.Fprintf(out, "  %s\n", check.Remediation)
 			}
-			fmt.Fprintf(out, "%s %s: %s\n", marker, c.Name, c.Detail)
 		}
 	}
-	for _, c := range checks {
-		if !c.OK && c.Name != "dns" && c.Name != "direct_tcp" {
-			return 1
+	for _, check := range checks {
+		if check.Status == "FAIL" {
+			failed = true
 		}
+	}
+	if failed {
+		return 1
 	}
 	return 0
+}
+
+func dockerEngine(ctx context.Context) (string, error) {
+	out, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Version}} {{.Server.APIVersion}}").Output()
+	if err == nil {
+		return strings.TrimSpace(string(out)), nil
+	}
+	out, err = exec.CommandContext(ctx, "docker", "info", "--format", "{{.ServerVersion}}").Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func serverClockSkew(ctx context.Context, cfg configFile) (time.Duration, error) {
+	p, err := newProtocol(cfg)
+	if err != nil {
+		return 0, err
+	}
+	defer p.http.CloseIdleConnections()
+	probe, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	req, err := http.NewRequestWithContext(probe, http.MethodGet, strings.TrimRight(cfg.Server, "/")+"/readyz", nil)
+	if err != nil {
+		return 0, err
+	}
+	result, err := p.http.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer result.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(result.Body, 4096))
+	stamp, err := http.ParseTime(result.Header.Get("Date"))
+	if err != nil {
+		return 0, err
+	}
+	return time.Since(stamp), nil
 }

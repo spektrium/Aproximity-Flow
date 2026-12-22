@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -28,6 +29,7 @@ type protocol struct {
 	token        string
 	session      uuid.UUID
 	http         *http.Client
+	tls          *tls.Config
 	advertiseABI atomic.Int32
 }
 
@@ -61,7 +63,7 @@ func newProtocol(cfg configFile) (*protocol, error) {
 		ResponseHeaderTimeout: 30 * time.Second, IdleConnTimeout: 60 * time.Second,
 		MaxIdleConns: 12, MaxIdleConnsPerHost: 12, MaxConnsPerHost: 32, MaxResponseHeaderBytes: 64 << 10,
 	}
-	return &protocol{server: server, token: cfg.Token, http: &http.Client{
+	return &protocol{server: server, token: cfg.Token, tls: tlsConfig, http: &http.Client{
 		Transport: transport, Timeout: 35 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
@@ -185,16 +187,37 @@ func diagnostic(err error) string {
 	var unknown x509.UnknownAuthorityError
 	var host x509.HostnameError
 	var invalid x509.CertificateInvalidError
+	var op *net.OpError
 	switch {
 	case errors.As(err, &response):
-		return response.Error()
+		switch {
+		case response.status == http.StatusUnauthorized || response.code == "unauthenticated":
+			return "invalid registration token or runner credential"
+		case response.code == "unsupported":
+			return "unsupported server version"
+		case response.status == http.StatusConflict && response.code == "conflict":
+			return "expired token or runner already registered"
+		case response.status == http.StatusForbidden && response.code == "tls_required":
+			return "server requires HTTPS for runners"
+		case response.status == http.StatusForbidden:
+			return "permission denied"
+		default:
+			return response.Error()
+		}
 	case errors.As(err, &dns):
 		return "server DNS lookup failed"
 	case errors.As(err, &unknown), errors.As(err, &host), errors.As(err, &invalid):
 		return "server TLS certificate verification failed"
 	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
-		return "runner request timed out"
+		return "connection timeout"
+	case errors.As(err, &op) && op.Timeout():
+		return "connection timeout"
+	case errors.As(err, &op) && strings.Contains(strings.ToLower(op.Err.Error()), "refused"):
+		return "connection refused"
 	default:
+		if err != nil && strings.Contains(strings.ToLower(err.Error()), "connection refused") {
+			return "connection refused"
+		}
 		return "runner connection failed"
 	}
 }

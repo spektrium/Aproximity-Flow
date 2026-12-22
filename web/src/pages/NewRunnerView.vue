@@ -434,6 +434,12 @@ async function copy(value: string) {
       <p class="caption">
         {{ t('runners.tokenStdin') }}
       </p>
+      <p class="caption">
+        {{ t('runners.interactiveHint') }}
+      </p>
+      <p class="caption">
+        {{ t('runners.automatedHint') }}
+      </p>
       <label
         class="field"
         for="runner-arch"

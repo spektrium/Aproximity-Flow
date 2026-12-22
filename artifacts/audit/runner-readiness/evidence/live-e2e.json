@@ -1,0 +1,128 @@
+[
+  {
+    "id": "SRV-BOOT",
+    "environment": "linux-amd64",
+    "scenario": "bootstrap admin",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS",
+    "evidence": "server"
+  },
+  {
+    "id": "SRV-ORG",
+    "environment": "linux-amd64",
+    "scenario": "create organization",
+    "expected": "org id",
+    "actual": "133fd8e2-af9f-48db-8319-385eaacbf7e2",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "SRV-RUNNER",
+    "environment": "linux-amd64",
+    "scenario": "create runner enrollment",
+    "expected": "token issued",
+    "actual": "status 201 runner 1293e600-0e39-4aa1-a7b0-590fb4adcbd1",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "REG-INVALID",
+    "environment": "linux-amd64",
+    "scenario": "invalid registration token",
+    "expected": "non-zero, no token leak",
+    "actual": "exit 1 stderr=enrollment: invalid registration token or runner credential",
+    "result": "PASS",
+    "evidence": "cli"
+  },
+  {
+    "id": "REG-UNREACH",
+    "environment": "linux-amd64",
+    "scenario": "unreachable server",
+    "expected": "connection failure",
+    "actual": "exit 1 enrollment: connection refused",
+    "result": "PASS",
+    "evidence": "cli"
+  },
+  {
+    "id": "REG-OK",
+    "environment": "linux-amd64",
+    "scenario": "non-interactive registration",
+    "expected": "enrolled json without token",
+    "actual": "exit 0 {\"concurrency\":1,\"executor\":\"docker\",\"name\":\"ready-linux\",\"protected\":false,\"runner_id\":\"1293e600-0e39-4aa1-a7b0-590fb4adcbd1\",\"status\":\"enrolled\",\"tags\":[\"linu",
+    "result": "PASS",
+    "evidence": "cli"
+  },
+  {
+    "id": "REG-REPEAT",
+    "environment": "linux-amd64",
+    "scenario": "repeat registration",
+    "expected": "already_enrolled",
+    "actual": "{\"concurrency\":0,\"executor\":\"\",\"name\":\"\",\"protected\":false,\"runner_id\":\"1293e600-0e39-4aa1-a7b0-590fb4adcbd1\",\"status\":\"already_enrolled\",\"tags\":null}",
+    "result": "PASS",
+    "evidence": "cli"
+  },
+  {
+    "id": "CFG-MASK",
+    "environment": "linux-amd64",
+    "scenario": "config show masks credential",
+    "expected": "no raw token",
+    "actual": "{\"allow_insecure_http\":true,\"ca_file\":\"\",\"config\":\"/tmp/aflow-runner-ready/runner.json\",\"data_dir\":\"/tmp/aflow-runner-ready/state\",\"runner_id\":\"1293e600-0e39-4a",
+    "result": "PASS",
+    "evidence": "cli"
+  },
+  {
+    "id": "DOC-LIVE",
+    "environment": "linux-amd64",
+    "scenario": "doctor against live server and docker",
+    "expected": "exit 0 and PASS checks",
+    "actual": "exit 1",
+    "result": "FAIL",
+    "evidence": "doctor-live.json"
+  },
+  {
+    "id": "RUN-HEARTBEAT",
+    "environment": "linux-amd64",
+    "scenario": "foreground runner heartbeat",
+    "expected": "online",
+    "actual": "{\"status\": \"online\", \"connectivity\": \"online\", \"heartbeat_received\": true, \"version\": \"dev\"}",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "JOB-V1",
+    "environment": "linux-amd64+docker",
+    "scenario": "real v1 job",
+    "expected": "succeeded",
+    "actual": "status succeeded id 32688a6e-70bd-4238-a6f1-6fd7e915861b",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "DRAIN",
+    "environment": "linux-amd64",
+    "scenario": "local drain",
+    "expected": "draining true",
+    "actual": "{\"busy\":false,\"data_dir\":\"/tmp/aflow-runner-ready/state\",\"draining\":true,\"revision\":\"37ae0fc05468\",\"runner_id\":\"1293e600-0e39-4aa1-a7b0-590fb4adcbd1\",\"server\":\"http://127.0.0.1:18080\",\"version\":\"dev\"}",
+    "result": "PASS",
+    "evidence": "cli"
+  },
+  {
+    "id": "STOP",
+    "environment": "linux-amd64",
+    "scenario": "SIGTERM graceful shutdown",
+    "expected": "process exits",
+    "actual": "code 0",
+    "result": "PASS",
+    "evidence": "runner.log"
+  },
+  {
+    "id": "CLI-PTY",
+    "environment": "linux-amd64 tty",
+    "scenario": "first launch banner",
+    "expected": "ASCII banner and registration prompt",
+    "actual": "     /\\     APROXIMITY\r |     /  \\    F L O W\r |    / /\\ \\   Runner\r |   /_/  \\_\\  vdev\r | Aproximity Flow Runner dev\r | This runner is not registered yet.\r | Starting interactive registration.\r | The server keeps ",
+    "result": "PASS",
+    "evidence": "pty-first-run.txt"
+  }
+]

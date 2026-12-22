@@ -1,0 +1,15 @@
+DOC-START PASS: 7ebc6fc650fb54941e8a
+DOC-IDENTITY PASS: {"allow_insecure_http":true,"ca_file":"","config":"/etc/aflow/runner.json","data_dir":"/var/lib/aflow/state","runner_id":"dea4e93c-994f-4d44-97fd-4aeb86f1bbad","server":"http://127
+DOC-HEALTH PASS: live=live ready=ready inspect=running healthy
+DOC-JOB PASS: status succeeded
+DOC-VOLUME PASS: 0b10b83f751dd8949c1b2f352cd70a9f96c8f8acc4b76d79434009ac711d8158 7aa9265f64edc1a735b14e4b32045e5511654f82546f5dc6f526e6f0164cb20c 041d348db6c1619a0d56122772f55f0d53958fa64d9d6416db3405c274022b7c 67b43
+DOC-RESTART PASS: dea4e93c-994f-4d44-97fd-4aeb86f1bbad
+DOC-RECREATE PASS: dea4e93c-994f-4d44-97fd-4aeb86f1bbad
+DOC-STOP PASS: code 0
+DOC-NOCONF PASS: code 2 runner is not registered; mount a persistent config volume or supply AFLOW_RUNNER_TOKEN_FILE
+DEB-PRESENT PASS: /agent/repos/Aproximity-Flow/dist/release/deb/aproximity-runner_0.0.0-dev_amd64.deb
+DEB-UPGRADE PASS: install 0 same True
+DEB-REMOVE PASS: remove 0 kept True
+DEB-REINSTALL PASS: install 0 kept True
+DEB-PURGE PASS: purge 0 gone True
+FAILED 0 OF 14

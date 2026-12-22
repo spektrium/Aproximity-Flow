@@ -10,10 +10,12 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"strconv"
 )
 
 const serviceUnit = `[Unit]
 Description=Aproximity Flow runner
+Documentation=https://github.com/spektrium/Aproximity-Flow
 After=network-online.target docker.service
 Wants=network-online.target
 ConditionPathExists=/etc/aflow/runner.json
@@ -21,15 +23,22 @@ StartLimitIntervalSec=360
 StartLimitBurst=5
 
 [Service]
+Type=simple
+User=aflow
+Group=aflow
 WorkingDirectory=/var/lib/aflow
 ExecStart=/usr/local/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow
-KillSignal=SIGTERM
-StateDirectory=aflow
-StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=75
-User=aflow
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/aflow /etc/aflow
+RestrictSUIDSGID=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target
@@ -112,13 +121,22 @@ func installService(root string) error {
 	unit := filepath.Join(root, "etc/systemd/system/aproximity-runner.service")
 	configDir := filepath.Join(root, "etc/aflow")
 	stateDir := filepath.Join(root, "var/lib/aflow")
-	for _, dir := range []string{filepath.Dir(binary), filepath.Dir(unit), configDir} {
+	for _, dir := range []string{filepath.Dir(binary), filepath.Dir(unit)} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return errors.New("could not create installation directories")
 		}
 	}
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		return errors.New("could not create the runner configuration directory")
+	}
+	if err := os.Chmod(configDir, 0o700); err != nil {
+		return errors.New("could not keep the runner configuration directory private")
+	}
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return errors.New("could not create the runner state directory")
+	}
+	if err := os.Chmod(stateDir, 0o700); err != nil {
+		return errors.New("could not keep the runner state directory private")
 	}
 	current, err := os.Executable()
 	if err != nil {
@@ -143,16 +161,63 @@ func installService(root string) error {
 		return errors.New("could not read the existing runner configuration")
 	}
 	if root == "/" {
-		if _, err := user.Lookup("aflow"); err != nil {
-			var missing user.UnknownUserError
-			if !errors.As(err, &missing) {
-				return fmt.Errorf("could not look up the aflow service account: %w", err)
-			}
-			if err := exec.Command("useradd", "--system", "--home-dir", "/var/lib/aflow", "--shell", "/usr/sbin/nologin", "aflow").Run(); err != nil {
-				return fmt.Errorf("could not create the aflow service account: %w", err)
-			}
+		if err := ensureServiceAccount(); err != nil {
+			return err
+		}
+		if err := ownServicePaths(configDir, stateDir, config); err != nil {
+			return err
 		}
 		return systemctl(root, "daemon-reload")
+	}
+	return nil
+}
+
+func ensureServiceAccount() error {
+	if _, err := user.LookupGroup("aflow"); err != nil {
+		var missing user.UnknownGroupError
+		if !errors.As(err, &missing) {
+			return fmt.Errorf("could not look up the aflow service group: %w", err)
+		}
+		if err := exec.Command("groupadd", "--system", "aflow").Run(); err != nil {
+			return fmt.Errorf("could not create the aflow service group: %w", err)
+		}
+	}
+	if _, err := user.Lookup("aflow"); err != nil {
+		var missing user.UnknownUserError
+		if !errors.As(err, &missing) {
+			return fmt.Errorf("could not look up the aflow service account: %w", err)
+		}
+		if err := exec.Command("useradd", "--system", "--gid", "aflow", "--home-dir", "/var/lib/aflow", "--shell", "/usr/sbin/nologin", "aflow").Run(); err != nil {
+			return fmt.Errorf("could not create the aflow service account: %w", err)
+		}
+	}
+	return nil
+}
+
+func ownServicePaths(configDir, stateDir, config string) error {
+	account, err := user.Lookup("aflow")
+	if err != nil {
+		return fmt.Errorf("could not look up the aflow service account: %w", err)
+	}
+	uid, err := strconv.Atoi(account.Uid)
+	if err != nil {
+		return errors.New("invalid aflow account id")
+	}
+	gid, err := strconv.Atoi(account.Gid)
+	if err != nil {
+		return errors.New("invalid aflow group id")
+	}
+	for _, path := range []string{configDir, stateDir} {
+		if err := os.Chown(path, uid, gid); err != nil {
+			return errors.New("could not assign the runner directories to aflow")
+		}
+	}
+	if _, err := os.Stat(config); err == nil {
+		if err := os.Chown(config, uid, gid); err != nil {
+			return errors.New("could not assign the runner configuration to aflow")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return errors.New("could not read the existing runner configuration")
 	}
 	return nil
 }

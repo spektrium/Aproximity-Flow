@@ -1,0 +1,130 @@
+[
+  {
+    "id": "INF-LOGIN",
+    "scenario": "login",
+    "expected": "200",
+    "actual": "status 200",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-POLICY",
+    "scenario": "allow loopback HTTP for lab Infisical",
+    "expected": "200",
+    "actual": "status 200",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-PROJECT",
+    "scenario": "create project",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-GIT",
+    "scenario": "connect Gitea",
+    "expected": "201",
+    "actual": "status 201 566dafd0-3d31-4506-a75f-bc12e607bbfb",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-BIND",
+    "scenario": "bind repository",
+    "expected": "204",
+    "actual": "status 204 external 1",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-PROVIDER",
+    "scenario": "create provider",
+    "expected": "201 without client secret",
+    "actual": "status 201 leaked False",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-TEST",
+    "scenario": "test provider connection",
+    "expected": "200",
+    "actual": "status 200",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-MAP",
+    "scenario": "map project",
+    "expected": "200",
+    "actual": "status 200",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-BIND-ENV",
+    "scenario": "bind env secret",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-BIND-FILE",
+    "scenario": "bind file secret",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-YAML",
+    "scenario": "save pipeline",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-ENROLL",
+    "scenario": "enroll runner",
+    "expected": "0",
+    "actual": "exit 0",
+    "result": "PASS",
+    "evidence": "cli"
+  },
+  {
+    "id": "INF-LAUNCH",
+    "scenario": "launch verified ref",
+    "expected": "201",
+    "actual": "status 201 trust ref_not_protected protected None",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-JOB",
+    "scenario": "Infisical env and file delivery",
+    "expected": "succeeded",
+    "actual": "status succeeded trust ref_not_protected",
+    "result": "PASS",
+    "evidence": "api"
+  },
+  {
+    "id": "INF-MASK",
+    "scenario": "job logs hide secret values",
+    "expected": "no plaintext",
+    "actual": "attempt 5f757322-01f7-42ee-9668-d4346027ebe7 leaked_used False",
+    "result": "PASS",
+    "evidence": "infisical-job-logs.json"
+  },
+  {
+    "id": "INF-CONFIG",
+    "scenario": "runner config has no Infisical values",
+    "expected": "absent",
+    "actual": "checked",
+    "result": "PASS",
+    "evidence": "runner.json"
+  }
+]

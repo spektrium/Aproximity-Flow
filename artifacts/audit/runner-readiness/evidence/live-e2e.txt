@@ -1,0 +1,15 @@
+SRV-BOOT PASS: status 201
+SRV-ORG PASS: 133fd8e2-af9f-48db-8319-385eaacbf7e2
+SRV-RUNNER PASS: status 201 runner 1293e600-0e39-4aa1-a7b0-590fb4adcbd1
+REG-INVALID PASS: exit 1 stderr=enrollment: invalid registration token or runner credential
+REG-UNREACH PASS: exit 1 enrollment: connection refused
+REG-OK PASS: exit 0 {"concurrency":1,"executor":"docker","name":"ready-linux","protected":false,"runner_id":"1293e600-0e39-4aa1-a7b0-590fb4adcbd1","status":"enrolled","tags":["linu
+REG-REPEAT PASS: {"concurrency":0,"executor":"","name":"","protected":false,"runner_id":"1293e600-0e39-4aa1-a7b0-590fb4adcbd1","status":"already_enrolled","tags":null}
+CFG-MASK PASS: {"allow_insecure_http":true,"ca_file":"","config":"/tmp/aflow-runner-ready/runner.json","data_dir":"/tmp/aflow-runner-ready/state","runner_id":"1293e600-0e39-4a
+DOC-LIVE FAIL: exit 1
+RUN-HEARTBEAT PASS: {"status": "online", "connectivity": "online", "heartbeat_received": true, "version": "dev"}
+JOB-V1 PASS: status succeeded id 32688a6e-70bd-4238-a6f1-6fd7e915861b
+DRAIN PASS: {"busy":false,"data_dir":"/tmp/aflow-runner-ready/state","draining":true,"revision":"37ae0fc05468","runner_id":"1293e600-0e39-4aa1-a7b0-590fb4adcbd1","server":"http://127.0.0.1:18080","version":"dev"}
+STOP PASS: code 0
+CLI-PTY PASS:      /\     APROXIMITY |     /  \    F L O W |    / /\ \   Runner |   /_/  \_\  vdev | Aproximity Flow Runner dev | This runner is not registered yet. | Starting interactive registration. | The server keeps 
+FAILED 1 OF 14

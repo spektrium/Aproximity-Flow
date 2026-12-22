@@ -114,6 +114,10 @@ func runAgent(signalCtx context.Context, cfg configFile, stderr io.Writer) error
 	if cfg.AllowHTTP && p.server.Scheme == "http" {
 		fmt.Fprintln(stderr, "warning: runner credentials travel over cleartext HTTP")
 	}
+	slog.New(runnerLogHandler(stderr)).Info("runner starting",
+		"version", buildinfo.Version, "revision", buildinfo.Revision, "runner_id", cfg.RunnerID,
+		"server", cfg.Server, "data_dir", cfg.DataDir, "protocol", engine.CurrentProtocolVersion,
+	)
 	p.session = uuid.New()
 	var heartbeatInterval time.Duration
 	if err := retryProtocol(signalCtx, func(ctx context.Context) error {

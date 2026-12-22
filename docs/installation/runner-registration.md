@@ -7,10 +7,11 @@
 На терминале Linux:
 
 ```sh
-aproximity-runner register --config /etc/aflow/runner.json --data-dir /var/lib/aflow
+sudo aproximity-runner
+aproximity-runner register
 ```
 
-Без флагов команда спрашивает адрес и токен. Токен не отображается. HTTP принимается только после явного подтверждения и флага сервера `AFLOW_RUNNER_ALLOW_HTTP`.
+Без флагов команда спрашивает адрес и токен. Токен не отображается. Имя, метки, concurrency и защиту задаёт сервер, CLI их не спрашивает. HTTP принимается только после явного подтверждения и флага сервера `AFLOW_RUNNER_ALLOW_HTTP`. По умолчанию identity пишется в `/etc/aflow/runner.json`, если каталог доступен, иначе в `./runner.json`.
 
 ## Без терминала
 

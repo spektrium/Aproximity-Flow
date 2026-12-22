@@ -1,0 +1,18 @@
+ new Debian package, version 2.0.
+ size 3524310 bytes: control archive=1004 bytes.
+     457 bytes,    12 lines      control
+     632 bytes,    21 lines   *  postinst             #!/bin/sh
+     787 bytes,    30 lines   *  postrm               #!/bin/sh
+     277 bytes,    11 lines   *  prerm                #!/bin/sh
+ Package: aproximity-runner
+ Version: 0.0.0~dev
+ Architecture: amd64
+ Maintainer: Aproximity Flow <noreply@aproximity.dev>
+ Homepage: https://github.com/spektrium/Aproximity-Flow
+ Section: admin
+ Priority: optional
+ Depends: adduser, ca-certificates
+ Description: Aproximity Flow runner
+  The runner opens an outbound connection to an Aproximity Flow server and
+  executes leased jobs with Docker. This package does not install Docker
+  and does not register a runner.

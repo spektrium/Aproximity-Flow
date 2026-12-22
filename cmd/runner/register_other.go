@@ -9,7 +9,7 @@ import (
 
 type registrationPrompt struct {
 	Server, Token, CAFile, ConfigPath, DataDir string
-	AllowHTTP                                  bool
+	AllowHTTP, InstallService                  bool
 }
 
 func stdinTerminal() bool { return false }
