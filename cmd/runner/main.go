@@ -164,6 +164,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	opts, err := parseOptions(command, args[1:])
 	if err != nil {
+		if (args[0] == "doctor" || args[0] == "verify") && errors.Is(err, errConfigRequired) {
+			return doctor(ctx, options{}, configFile{}, err, false, stdout)
+		}
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
@@ -253,7 +256,11 @@ func interactiveRegister(ctx context.Context, stdout, stderr io.Writer) int {
 	prompt, err := promptRegistration(ctx, os.Stdin, stderr)
 	if err != nil || prompt.Server == "" || prompt.Token == "" {
 		fmt.Fprintln(stderr)
-		fmt.Fprintln(stderr, "registration was not completed")
+		if err != nil {
+			fmt.Fprintln(stderr, err.Error())
+		} else {
+			fmt.Fprintln(stderr, "registration needs a server URL and an enrollment token")
+		}
 		return 2
 	}
 	path := prompt.ConfigPath
@@ -263,6 +270,10 @@ func interactiveRegister(ctx context.Context, stdout, stderr io.Writer) int {
 	dataDir := prompt.DataDir
 	if dataDir == "" {
 		dataDir = defaultDataDir(path)
+	}
+	if prompt.InstallService && (path != packagedConfigPath || dataDir != packagedDataDir) {
+		fmt.Fprintln(stderr, "the systemd service uses /etc/aflow/runner.json and /var/lib/aflow; registration was not started")
+		return 2
 	}
 	err = enroll(ctx, options{path: path, server: prompt.Server, token: prompt.Token, caFile: prompt.CAFile, dataDir: dataDir, allowHTTP: prompt.AllowHTTP, allowHTTPSet: prompt.AllowHTTP}, os.Stdin, stdout)
 	if err != nil {
@@ -274,6 +285,12 @@ func interactiveRegister(ctx context.Context, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "registration succeeded, but the service was not installed")
 			return 1
 		}
+		if err := enableAndStartService(); err != nil {
+			fmt.Fprintln(stderr, "registration succeeded, but the service was not enabled and started")
+			fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+		fmt.Fprintln(stdout, "service enabled and started")
 	}
 	return 0
 }
@@ -405,7 +422,9 @@ func enroll(ctx context.Context, opts options, stdin io.Reader, stdout io.Writer
 		return errors.New("credentials saved but pending enrollment could not be removed")
 	}
 	_ = os.Remove(filepath.Join(cfg.DataDir, "runner.recovered.json"))
-	adoptPackagedIdentity(opts.path, cfg.DataDir)
+	if err := adoptPackagedIdentity(opts.path, cfg.DataDir); err != nil {
+		return err
+	}
 	return reportEnrollment(stdout, "enrolled", cfg, reply.Runner, opts.jsonOutput)
 }
 
@@ -469,9 +488,15 @@ func resolveConfigPaths(opts options, cfg configFile) (configFile, error) {
 	}
 	if opts.dataDir != "" {
 		cfg.DataDir = opts.dataDir
+	} else if value := os.Getenv("AFLOW_RUNNER_DATA_DIR"); value != "" {
+		cfg.DataDir = value
 	}
 	if cfg.DataDir == "" {
-		cfg.DataDir = opts.path + ".data"
+		if fallback := defaultDataDir(opts.path); fallback != "" {
+			cfg.DataDir = fallback
+		} else {
+			cfg.DataDir = opts.path + ".data"
+		}
 	}
 	if opts.caFile != "" {
 		cfg.CAFile = opts.caFile

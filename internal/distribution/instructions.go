@@ -160,7 +160,7 @@ func composeMethod(resolved Resolved, view View) Method {
 	compose := fmt.Sprintf(`services:
   runner:
     image: %s
-    restart: "on-failure:5"
+    restart: unless-stopped
     stop_grace_period: 75s
     group_add:
       - "${AFLOW_DOCKER_GID}"

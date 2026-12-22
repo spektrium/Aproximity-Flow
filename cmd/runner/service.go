@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 )
 
 const serviceUnit = `[Unit]
@@ -114,6 +115,21 @@ func serviceCommand(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
+func packagedInstall(root string) bool {
+	if root == "" {
+		root = "/"
+	}
+	if _, err := os.Stat(filepath.Join(root, "usr/bin/aproximity-runner")); err != nil {
+		return false
+	}
+	for _, unit := range []string{"lib/systemd/system/aproximity-runner.service", "usr/lib/systemd/system/aproximity-runner.service"} {
+		if _, err := os.Stat(filepath.Join(root, unit)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func installService(root string) error {
 	if root == "" {
 		root = "/"
@@ -121,15 +137,8 @@ func installService(root string) error {
 	if root == "/" && runtime.GOOS != "linux" {
 		return errors.New("systemd installation requires Linux")
 	}
-	binary := filepath.Join(root, "usr/local/bin/aproximity-runner")
-	unit := filepath.Join(root, "etc/systemd/system/aproximity-runner.service")
 	configDir := filepath.Join(root, "etc/aflow")
 	stateDir := filepath.Join(root, "var/lib/aflow")
-	for _, dir := range []string{filepath.Dir(binary), filepath.Dir(unit)} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return errors.New("could not create installation directories")
-		}
-	}
 	if err := os.MkdirAll(configDir, 0o700); err != nil {
 		return errors.New("could not create the runner configuration directory")
 	}
@@ -142,27 +151,45 @@ func installService(root string) error {
 	if err := os.Chmod(stateDir, 0o700); err != nil {
 		return errors.New("could not keep the runner state directory private")
 	}
-	current, err := os.Executable()
-	if err != nil {
-		return errors.New("could not locate the runner binary")
-	}
-	if filepath.Clean(current) != filepath.Clean(binary) {
-		payload, err := os.ReadFile(current)
-		if err != nil {
-			return errors.New("could not read the runner binary")
-		}
-		if err := writeAtomic(binary, payload, 0o755); err != nil {
-			return errors.New("could not install the runner binary")
-		}
-	}
-	if err := os.WriteFile(unit, []byte(serviceUnit), 0o644); err != nil {
-		return errors.New("could not write the systemd unit")
-	}
 	config := filepath.Join(configDir, "runner.json")
 	if _, err := os.Stat(config); err == nil {
 		// A repeated install keeps the existing runner identity.
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return errors.New("could not read the existing runner configuration")
+	}
+	if packagedInstall(root) {
+		override := filepath.Join(root, "etc/systemd/system/aproximity-runner.service")
+		if body, err := os.ReadFile(override); err == nil && strings.Contains(string(body), "/usr/local/bin/aproximity-runner") {
+			if err := os.Remove(override); err != nil {
+				return errors.New("could not remove the conflicting standalone unit")
+			}
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errors.New("could not read the existing systemd unit")
+		}
+	} else {
+		binary := filepath.Join(root, "usr/local/bin/aproximity-runner")
+		unit := filepath.Join(root, "etc/systemd/system/aproximity-runner.service")
+		for _, dir := range []string{filepath.Dir(binary), filepath.Dir(unit)} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return errors.New("could not create installation directories")
+			}
+		}
+		current, err := os.Executable()
+		if err != nil {
+			return errors.New("could not locate the runner binary")
+		}
+		if filepath.Clean(current) != filepath.Clean(binary) {
+			payload, err := os.ReadFile(current)
+			if err != nil {
+				return errors.New("could not read the runner binary")
+			}
+			if err := writeAtomic(binary, payload, 0o755); err != nil {
+				return errors.New("could not install the runner binary")
+			}
+		}
+		if err := os.WriteFile(unit, []byte(serviceUnit), 0o644); err != nil {
+			return errors.New("could not write the systemd unit")
+		}
 	}
 	if root == "/" {
 		if err := ensureServiceAccount(); err != nil {
@@ -174,6 +201,10 @@ func installService(root string) error {
 		return systemctl(root, io.Discard, io.Discard, "daemon-reload")
 	}
 	return nil
+}
+
+func enableAndStartService() error {
+	return systemctl("/", io.Discard, io.Discard, "enable", "--now", "aproximity-runner")
 }
 
 func ensureServiceAccount() error {
@@ -198,26 +229,46 @@ func ensureServiceAccount() error {
 	return nil
 }
 
-func ownServicePaths(configDir, stateDir, config string) error {
+func serviceAccountIDs() (int, int, error) {
 	account, err := user.Lookup("aflow")
 	if err != nil {
-		return fmt.Errorf("could not look up the aflow service account: %w", err)
+		return 0, 0, fmt.Errorf("could not look up the aflow service account: %w", err)
 	}
 	uid, err := strconv.Atoi(account.Uid)
 	if err != nil {
-		return errors.New("invalid aflow account id")
+		return 0, 0, errors.New("invalid aflow account id")
 	}
 	gid, err := strconv.Atoi(account.Gid)
 	if err != nil {
-		return errors.New("invalid aflow group id")
+		return 0, 0, errors.New("invalid aflow group id")
+	}
+	return uid, gid, nil
+}
+
+func chownServiceTree(path string, uid, gid int) error {
+	return filepath.Walk(path, func(current string, info os.FileInfo, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		return os.Lchown(current, uid, gid)
+	})
+}
+
+func ownServicePaths(configDir, stateDir, config string) error {
+	uid, gid, err := serviceAccountIDs()
+	if err != nil {
+		return err
 	}
 	for _, path := range []string{configDir, stateDir} {
-		if err := os.Chown(path, uid, gid); err != nil {
-			return errors.New("could not assign the runner directories to aflow")
+		if err := chownServiceTree(path, uid, gid); err != nil {
+			return errors.New("could not assign the runner files to aflow")
 		}
 	}
-	if _, err := os.Stat(config); err == nil {
-		if err := os.Chown(config, uid, gid); err != nil {
+	if _, err := os.Lstat(config); err == nil {
+		if err := os.Lchown(config, uid, gid); err != nil {
 			return errors.New("could not assign the runner configuration to aflow")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

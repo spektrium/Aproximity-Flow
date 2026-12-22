@@ -33,7 +33,7 @@ docker compose exec runner aproximity-runner health --live --config /etc/aflow/r
 docker compose exec runner aproximity-runner health --ready --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
 ```
 
-`--live` не считает временную недоступность сервера отказом процесса. `--ready` дополнительно проверяет регистрацию и API.
+`--live` проверяет, что процесс раннера удерживает lock, конфигурация читается и Docker отвечает. Временная недоступность сервера не делает процесс неготовым. `--ready` дополнительно проверяет регистрацию, связь с сервером и совместимость протокола. Compose использует `restart: unless-stopped`, чтобы контейнер вернулся после перезапуска Docker daemon или хоста.
 
 Образ checkout по умолчанию — `alpine:3.22`. Для зеркала задайте `AFLOW_CHECKOUT_IMAGE`.
 

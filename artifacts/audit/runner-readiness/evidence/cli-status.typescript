@@ -1,8 +1,0 @@
-Script started on 2026-12-22 09:24:17+00:00 [COMMAND="./bin/aproximity-runner status --config /tmp/aflow-runner-ready/runner.json" <not executed on terminal>]
-version dev
-runner 1293e600-0e39-4aa1-a7b0-590fb4adcbd1
-server http://127.0.0.1:18080
-draining false
-busy false
-
-Script done on 2026-12-22 09:24:17+00:00 [COMMAND_EXIT_CODE="0"]

@@ -1,0 +1,25 @@
+Runner binary 0.0.14-dev, revision lifecycle2.
+
+health --live without a running process:
+runner process is not running
+exit 1
+
+health --live while the process holds runner.lock:
+live
+exit 0
+
+health --ready while the process is alive and the server refuses the connection:
+server connectivity lost: connection refused
+exit 1
+
+update --target /usr/bin/aproximity-runner:
+this binary is managed by the Debian package; use apt to upgrade or reinstall it
+exit 1
+
+update without --data-dir and without a discovered configuration:
+update needs --data-dir or a runner configuration so an active job can be checked
+exit 1
+
+doctor with a missing configuration:
+FAIL config: runner is not configured
+exit 1

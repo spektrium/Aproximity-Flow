@@ -1,7 +1,0 @@
-version dev
-runner 1293e600-0e39-4aa1-a7b0-590fb4adcbd1
-server https://flow.example
-draining false
-busy false
-unknown_assignments 0
-exit:0

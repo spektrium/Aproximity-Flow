@@ -55,3 +55,40 @@ func TestServiceStatusPrintsSystemctlOutput(t *testing.T) {
 		t.Fatalf("status output %q", stdout.String())
 	}
 }
+
+func TestServiceInstallKeepsTheDebianUnit(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "usr/bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "lib/systemd/system"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "usr/bin/aproximity-runner"), []byte("packaged"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "lib/systemd/system/aproximity-runner.service"), []byte("ExecStart=/usr/bin/aproximity-runner\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "etc/systemd/system"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	override := filepath.Join(root, "etc/systemd/system/aproximity-runner.service")
+	if err := os.WriteFile(override, []byte("ExecStart=/usr/local/bin/aproximity-runner\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := serviceCommand([]string{"install", "--root", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("install %d %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "usr/local/bin/aproximity-runner")); !os.IsNotExist(err) {
+		t.Fatal("debian install wrote a second binary")
+	}
+	if _, err := os.Stat(override); !os.IsNotExist(err) {
+		t.Fatal("debian install kept the conflicting unit")
+	}
+	got, err := os.ReadFile(filepath.Join(root, "usr/bin/aproximity-runner"))
+	if err != nil || string(got) != "packaged" {
+		t.Fatalf("packaged binary changed %q %v", got, err)
+	}
+}

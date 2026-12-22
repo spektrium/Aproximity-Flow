@@ -58,10 +58,15 @@ func statusCommand(args []string, stdout, stderr io.Writer) int {
 		"runner_id":           cfg.RunnerID.String(),
 		"server":              cfg.Server,
 		"draining":            drainRequested(cfg.DataDir),
-		"busy":                busyErr == nil && busy,
 		"data_dir":            cfg.DataDir,
 		"unknown_assignments": len(unknown),
 		"unknown_archives":    unknown,
+	}
+	if busyErr != nil {
+		body["busy"] = nil
+		body["busy_error"] = "could not read runner execution state"
+	} else {
+		body["busy"] = busy
 	}
 	if unknownErr != nil {
 		body["unknown_assignments"] = -1
@@ -70,7 +75,16 @@ func statusCommand(args []string, stdout, stderr io.Writer) int {
 		if err := json.NewEncoder(stdout).Encode(body); err != nil {
 			return 1
 		}
+		if busyErr != nil {
+			fmt.Fprintln(stderr, "could not read runner execution state")
+			return 1
+		}
 		return 0
+	}
+	if busyErr != nil {
+		fmt.Fprintf(stdout, "version %s\nrunner %s\nserver %s\ndraining %t\nbusy unknown\nunknown_assignments %d\n", body["version"], body["runner_id"], body["server"], body["draining"], body["unknown_assignments"])
+		fmt.Fprintln(stderr, "could not read runner execution state")
+		return 1
 	}
 	fmt.Fprintf(stdout, "version %s\nrunner %s\nserver %s\ndraining %t\nbusy %t\nunknown_assignments %d\n", body["version"], body["runner_id"], body["server"], body["draining"], body["busy"], body["unknown_assignments"])
 	if len(unknown) > 0 {

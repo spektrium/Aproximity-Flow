@@ -1,3 +1,0 @@
-$ /agent/repos/Aproximity-Flow/bin/aproximity-runner config show --config /tmp/cli-final/runner.json --json
-{"allow_insecure_http":true,"ca_file":"","config":"/tmp/cli-final/runner.json","data_dir":"/tmp/aflow-runner-remain/filetok-state","runner_id":"5e4650aa-682b-4408-b972-b8fa1a0bfb10","server":"http://127.0.0.1:18080","token":"********"}
-exit:0

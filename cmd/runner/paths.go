@@ -84,8 +84,7 @@ func resolveCommandPath(command string, opts options) (options, error) {
 	if opts.path == "" {
 		return options{}, errConfigRequired
 	}
-	if opts.dataDir == "" {
-		opts.dataDir = defaultDataDir(opts.path)
-	}
+	// Leave dataDir empty so the saved configuration wins over the packaged default.
+	// Flags and AFLOW_RUNNER_DATA_DIR are already copied into opts.dataDir.
 	return opts, nil
 }

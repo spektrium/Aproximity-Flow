@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -72,33 +70,16 @@ func doctor(ctx context.Context, opts options, cfg configFile, loadErr error, as
 		} else {
 			add("dns", "PASS", "Server hostname resolved", "")
 		}
-		port := p.server.Port()
-		if port == "" {
-			port = strconv.Itoa(443)
-			if p.server.Scheme == "http" {
-				port = strconv.Itoa(80)
-			}
-		}
-		probe, stop = context.WithTimeout(ctx, 5*time.Second)
-		conn, err := (&net.Dialer{}).DialContext(probe, "tcp", net.JoinHostPort(p.server.Hostname(), port))
+		probe, stop = context.WithTimeout(ctx, 8*time.Second)
+		err = probeServerHTTP(probe, p)
 		stop()
-		if conn != nil {
-			conn.Close()
-		}
 		if err != nil {
-			add("tcp", "FAIL", diagnostic(err), "Check the server address, firewall, and proxy")
+			add("http", "FAIL", diagnostic(err), "Check the server address, firewall, proxy, and CA file")
 		} else {
-			add("tcp", "PASS", "TCP connection succeeded", "")
+			add("http", "PASS", "HTTP request reached the server through the runner transport", "")
 		}
 		if p.server.Scheme == "https" {
-			probe, stop = context.WithTimeout(ctx, 5*time.Second)
-			tlsConn, tlsErr := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", net.JoinHostPort(p.server.Hostname(), port), p.tls)
-			stop()
-			_ = probe
-			if tlsConn != nil {
-				tlsConn.Close()
-			}
-			if tlsErr != nil {
+			if err != nil {
 				add("tls", "FAIL", "TLS certificate verification failed", "Install the issuing CA with --ca-file; do not disable verification")
 			} else {
 				add("tls", "PASS", "TLS certificate verified", "")
@@ -168,6 +149,13 @@ func doctor(ctx context.Context, opts options, cfg configFile, loadErr error, as
 	probe, stop := context.WithTimeout(ctx, 5*time.Second)
 	dockerOut, dockerErr := dockerEngine(probe)
 	stop()
+	if os.Geteuid() == 0 {
+		if dockerAccessAs("aflow") {
+			add("docker_service_account", "PASS", "aflow can reach the Docker daemon", "")
+		} else {
+			add("docker_service_account", "FAIL", "aflow cannot reach the Docker daemon", "Grant aflow access to the Docker socket; that access controls containers on this host")
+		}
+	}
 	if dockerErr != nil {
 		add("docker", "FAIL", "Docker engine or socket is unavailable", "Start Docker and grant this account access to the socket")
 		add("docker_api", "SKIP", "Docker API version was not read", "")

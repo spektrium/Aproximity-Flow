@@ -41,7 +41,8 @@ Global options:
                              /etc/aflow/runner.json. An unprivileged process
                              outside systemd may use ./runner.json
   --data-dir DIR             State directory. Default: AFLOW_RUNNER_DATA_DIR, then
-                             /var/lib/aflow for the packaged config, otherwise <config>.data
+                             the saved configuration, then /var/lib/aflow for the
+                             packaged config, otherwise <config>.data
   --ca-file FILE             Extra CA bundle for HTTPS
   --allow-insecure-http      Permit cleartext HTTP
   --json                     Machine-readable output where supported
@@ -57,7 +58,7 @@ Environment:
 Configuration:
   Packaged identity: /etc/aflow/runner.json mode 0600
   Packaged state:    /var/lib/aflow mode 0700
-  Flags override environment, then the configuration file.
+  Flags override environment, then the saved configuration, then defaults.
 
 Without arguments on a terminal the runner starts setup when it is not registered,
 or prints status when an identity already exists. Without a terminal it never prompts.
@@ -183,6 +184,9 @@ Usage:
 
 These commands wrap systemctl. They do not replace systemd.
 install does not register a runner and does not enable the unit.
+A Debian package keeps /usr/bin/aproximity-runner and the packaged unit.
+A standalone binary is installed to /usr/local/bin with a unit in /etc/systemd/system.
+The interactive wizard enables and starts the unit after the operator agrees.
 `
 	case "logs":
 		return `aproximity-runner logs — recent runner logs
@@ -190,8 +194,9 @@ install does not register a runner and does not enable the unit.
 Usage:
   aproximity-runner logs [--lines N]
 
-Uses journalctl for the packaged unit when it is available. Otherwise prints
-the local log spool names without secret values.
+Uses journalctl for the packaged unit when it is available and --config is omitted.
+--config reads that runner's local log spool. Invalid arguments are rejected.
+Secret values are not printed.
 `
 	case "unregister":
 		return `aproximity-runner unregister — revoke the runner credential
@@ -237,9 +242,10 @@ a DEB install and a new image for Docker.
 Usage:
   aproximity-runner health [--live|--ready] [--config PATH]
 
---live succeeds when the configuration is readable and Docker responds.
-A temporary server outage does not fail liveness.
---ready also requires a registered identity and a reachable server API.
+--live succeeds when the runner process holds its lock, the configuration is
+readable, and Docker responds. A temporary server outage does not fail liveness.
+--ready also requires a registered identity, server connectivity, and a
+compatible protocol. The error text distinguishes those failures.
 `
 	case "version":
 		return `aproximity-runner version — build metadata

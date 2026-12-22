@@ -4,8 +4,11 @@ set -eu
 # Stop is bounded by the unit TimeoutStopSec. This script does not wait for a job itself.
 if [ "${1:-}" = "remove" ] || [ "${1:-}" = "upgrade" ]; then
     if [ -d /run/systemd/system ]; then
-        if [ "${1:-}" = "upgrade" ] && systemctl is-active --quiet aproximity-runner; then
-            touch /run/aproximity-runner.was-active
+        if [ "${1:-}" = "upgrade" ]; then
+            rm -f /run/aproximity-runner.was-active
+            if systemctl is-active --quiet aproximity-runner; then
+                touch /run/aproximity-runner.was-active
+            fi
         fi
         systemctl stop aproximity-runner || true
     fi

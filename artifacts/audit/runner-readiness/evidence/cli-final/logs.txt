@@ -1,4 +1,0 @@
-$ /agent/repos/Aproximity-Flow/bin/aproximity-runner logs --config /tmp/cli-final/runner.json --data-dir /tmp/cli-final/state
-No journal files were found.
--- No entries --
-exit:0

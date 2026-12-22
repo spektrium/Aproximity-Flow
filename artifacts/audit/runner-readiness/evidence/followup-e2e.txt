@@ -1,8 +1,0 @@
-ansible integration: PASS TestAnsibleFileSecretAndKnownHost 35.85s
-managed plan: PASS tofu terraform stale manual
-managed state CLI: PASS terraform tofu
-live ansible pipeline 60db9092-fe78-4109-aba9-f6877fd12f28 succeeded
-live opentofu pipeline 9bb6b565-8da4-4fe8-8ee9-fd2f2060b6bf succeeded
-network interruption pipeline 60fc37d7-dcba-4ac1-989a-0c74538df38e succeeded
-lease freeze pipeline fffe149d-fe94-45f2-ac8d-7abefa90361d unknown
-qemu-user arm64 version: 0.0.3-dev

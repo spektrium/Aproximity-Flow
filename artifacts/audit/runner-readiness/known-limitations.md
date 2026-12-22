@@ -8,7 +8,9 @@
 - HTTP is refused unless both the runner and the server explicitly allow it.
 - Interactive registration is Linux TTY only. Other platforms use `--token-stdin`.
 - Doctor does not send a heartbeat. Last-seen is observed after `run`.
-- A package upgrade stops the unit and starts it again when the unit is enabled and an identity file exists. A job that is still running is interrupted by the unit stop.
+- A package upgrade stops the unit and starts it again only when it was active before the upgrade. An enabled unit that an operator stopped stays stopped. A job that is still running is interrupted by the unit stop.
+- The interactive wizard enables and starts the service only for `/etc/aflow/runner.json` and `/var/lib/aflow`. A custom config path can be registered for foreground use, and the packaged unit does not read that path.
+- `update` refuses to replace `/usr/bin/aproximity-runner`. A Debian install is upgraded with apt.
 - Purge keeps identity when execution state or spool logs remain.
 - This agent VM has PID 1 `tini` and no `/dev/kvm`. A privileged systemd guest is not a guest OS reboot. The reboot harness is `reboot-acceptance-harness.md`.
 - Native arm64 hardware installation was not executed. The arm64 package and image were built and checked under emulation.

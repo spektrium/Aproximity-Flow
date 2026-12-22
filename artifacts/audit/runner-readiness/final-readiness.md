@@ -12,6 +12,26 @@ This report covers the final-acceptance pass. GitHub Actions on the pushed head 
 - EXTERNAL ACCEPTANCE: INCOMPLETE. Guest OS reboot, native ARM64 hardware, and Infisical Cloud were not executed.
 - RELEASE 0.4.0 READINESS: NOT READY. No tag, release, or publication was created.
 
+## Targeted fixes after review
+
+| Severity | Defect | Fix |
+|---|---|---|
+| High | The interactive wizard installed the unit and did not enable or start it. | `interactiveRegister` runs `systemctl enable --now` after a successful install. |
+| High | `service install` wrote `/usr/local/bin` and an override unit even when the Debian package was present. | A packaged install keeps `/usr/bin/aproximity-runner` and the package unit, and removes a standalone override that pointed at `/usr/local/bin`. |
+| High | Registration through root left `runner.lock` owned by root, and `adoptPackagedIdentity` ignored errors. | Ownership is applied to the config and state trees, including the lock, and a chown failure fails enrollment. |
+| Medium | Preflight checked Docker as the invoking user, not as `aflow`. | The root wizard checks Docker as `aflow` and asks before adding that account to the `docker` group. |
+| Medium | A saved `data_dir` was replaced by the packaged default. | Flags, then environment, then the saved configuration, then defaults. |
+| Medium | Package postinst started every enabled unit, including one an operator had stopped. | `prerm` records `was-active`. `postinst` starts the unit only when that marker exists. |
+| Medium | Compose restart `on-failure` did not bring the runner back after a daemon or host restart. | Production, development, trusted, and server-generated Compose use `unless-stopped`. |
+| Medium | `health --live` did not check that the runner process was running. | Liveness requires the process lock. Readiness distinguishes missing registration, server loss, and protocol mismatch. |
+| Medium | `update` skipped the idle check when `--data-dir` was absent, and it could replace the package binary. | Update requires a data directory, refuses a running runner that is not draining, and refuses `/usr/bin/aproximity-runner`. |
+| Medium | The renew immediately before `docker.Launch` ignored `CancelRequested`. | A cancel on that renew records `canceled` and does not launch. |
+| Low | `status` reported `busy false` when execution state could not be read. `logs` ignored bad arguments when `journalctl` existed. Registration hid the prompt error. Doctor refused an unconfigured runner before printing checks. Preflight dialed TCP directly and ignored the HTTP proxy. | Those commands now report the real failure. |
+
+Guest lifecycle evidence: `evidence/lifecycle-final.json`. The wizard ran as `sudo aproximity-runner` in the systemd guest. The service became enabled and active, the lock and config were `0600 aflow`, the pipeline ran on that runner, and the upgraded process executable matched the installed package. This guest is not a reboot.
+
+Docker restart evidence: `evidence/docker-lifecycle-final.json`. After `docker restart`, pipeline `42e5533e-e232-420b-9a1a-fdc624808bf3` succeeded on `docker-life-1797949195` with one attempt.
+
 ## Defects found in this pass
 
 | Severity | Defect | Fix |
@@ -39,7 +59,7 @@ One protocol 2 process runs one job. The UI wizard sends concurrency 1. The serv
 
 ## Update command
 
-`aproximity-runner update` does not call apt, replace a Docker image, or restart systemd. A local file is installed only when `--sha256` matches. A server download requires `--public-key`, a verified manifest signature, a matching protocol, and the artifact digest. Replacement is atomic and keeps the previous binary for `--rollback`. Unsigned download is refused.
+`aproximity-runner update` does not call apt, replace a Docker image, or restart systemd. It refuses `/usr/bin/aproximity-runner` and requires a data directory so an active job can be checked. A running runner must be draining before the binary is replaced. A local file is installed only when `--sha256` matches. A server download requires `--public-key`, a verified manifest signature, a matching protocol, and the artifact digest. Replacement is atomic and keeps the previous binary for `--rollback`. Unsigned download is refused. Diagnostic capture: `evidence/diagnostics-final.txt`.
 
 ## Checks executed
 

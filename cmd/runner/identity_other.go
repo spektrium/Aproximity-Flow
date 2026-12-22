@@ -2,4 +2,4 @@
 
 package main
 
-func adoptPackagedIdentity(string, string) {}
+func adoptPackagedIdentity(string, string) error { return nil }

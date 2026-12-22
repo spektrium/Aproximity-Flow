@@ -1,4 +1,0 @@
-$ /agent/repos/Aproximity-Flow/bin/aproximity-runner explode
-unknown command "explode"
-Run aproximity-runner help for usage.
-exit:2

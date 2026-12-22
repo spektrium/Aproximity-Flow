@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,21 +28,9 @@ func preflightRegistration(prompt registrationPrompt, stderr io.Writer) error {
 	defer p.http.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if _, err := net.DefaultResolver.LookupHost(ctx, p.server.Hostname()); err != nil {
-		return fmt.Errorf("server DNS lookup failed")
-	}
-	port := p.server.Port()
-	if port == "" {
-		port = "443"
-		if p.server.Scheme == "http" {
-			port = "80"
-		}
-	}
-	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(p.server.Hostname(), port))
-	if err != nil {
+	if err := probeServerHTTP(ctx, p); err != nil {
 		return fmt.Errorf("%s", diagnostic(err))
 	}
-	conn.Close()
 	var rangeInfo struct {
 		Min int `json:"protocol_min"`
 		Max int `json:"protocol_max"`
@@ -52,11 +40,14 @@ func preflightRegistration(prompt registrationPrompt, stderr io.Writer) error {
 	stop()
 	if err != nil {
 		// diagnose without a credential may be rejected; protocol is checked again after enroll.
-		fmt.Fprintln(stderr, "server accepted a TCP connection")
+		fmt.Fprintln(stderr, "server accepted an HTTP request")
 	} else if rangeInfo.Min > engine.CurrentProtocolVersion || engine.CurrentProtocolVersion > rangeInfo.Max {
 		return fmt.Errorf("unsupported server protocol %d-%d", rangeInfo.Min, rangeInfo.Max)
 	}
-	if err := exec.Command("docker", "info", "--format", "{{.ServerVersion}}").Run(); err != nil {
+	dockerCtx, dockerStop := context.WithTimeout(context.Background(), 5*time.Second)
+	dockerErr := exec.CommandContext(dockerCtx, "docker", "info", "--format", "{{.ServerVersion}}").Run()
+	dockerStop()
+	if dockerErr != nil {
 		fmt.Fprintln(stderr, "warning: Docker daemon is unavailable; jobs will wait until Docker is reachable")
 	}
 	dir := filepath.Dir(prompt.ConfigPath)
@@ -70,6 +61,25 @@ func preflightRegistration(prompt registrationPrompt, stderr io.Writer) error {
 		if err := os.MkdirAll(prompt.DataDir, 0o700); err != nil {
 			return errorsPermission("could not create the runner data directory")
 		}
+	}
+	return nil
+}
+
+func probeServerHTTP(ctx context.Context, p *protocol) error {
+	endpoint := *p.server
+	endpoint.Path = "/readyz"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return err
+	}
+	result, err := p.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer result.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(result.Body, 4096))
+	if result.StatusCode >= 500 {
+		return fmt.Errorf("server returned HTTP %d", result.StatusCode)
 	}
 	return nil
 }

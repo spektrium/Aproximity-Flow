@@ -26,7 +26,7 @@ Without a TTY the CLI never prompts. Missing configuration exits 2. Existing con
 | `unregister` | Revoke the runner credential on the server |
 | `drain` / `resume` | Local drain |
 | `update` | Replace the binary |
-| `health --live` / `--ready` | Container probes |
+| `health --live` / `--ready` | Liveness checks the runner process, config, and Docker. Readiness also checks registration, server connectivity, and protocol. |
 | `version` | Build version |
 
 `--config` is optional. The CLI reads `AFLOW_RUNNER_CONFIG`, then `/etc/aflow/runner.json`. An unprivileged process outside systemd may use `./runner.json`. Root and a systemd unit do not load a working-directory file. A configuration symlink is rejected.

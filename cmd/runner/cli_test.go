@@ -151,3 +151,95 @@ func TestDiscoverConfigUsesEnvironment(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestSavedDataDirWinsOverThePackagedDefault(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "runner.json")
+	saved := filepath.Join(dir, "saved-state")
+	if err := os.Mkdir(saved, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"server":"https://ci.example","token":"abc","runner_id":"` + uuid.NewString() + `","data_dir":"` + saved + `"}`)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AFLOW_RUNNER_DATA_DIR", "")
+	cfg, err := loadConfig(options{path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DataDir != saved {
+		t.Fatalf("data dir %s", cfg.DataDir)
+	}
+	cfg, err = loadConfig(options{path: path, dataDir: filepath.Join(dir, "flag-state")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DataDir != filepath.Join(dir, "flag-state") {
+		t.Fatalf("flag data dir %s", cfg.DataDir)
+	}
+}
+
+func TestDoctorReportsAnUnconfiguredRunner(t *testing.T) {
+	t.Setenv("AFLOW_RUNNER_CONFIG", filepath.Join(t.TempDir(), "missing.json"))
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"doctor"}, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stdout.String(), "FAIL config") {
+		t.Fatalf("doctor %d %s %s", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestStatusDoesNotReportIdleWhenExecutionStateIsUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "runner.json")
+	body := []byte(`{"server":"https://ci.example","token":"abc","runner_id":"` + uuid.NewString() + `","data_dir":"` + dir + `"}`)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "execution.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"status", "--config", path}, &stdout, &stderr)
+	if code != 1 || strings.Contains(stdout.String(), "busy false") || !strings.Contains(stdout.String(), "busy unknown") {
+		t.Fatalf("status %d %s %s", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestLogsRejectInvalidArgumentsWhenJournalctlExists(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "journalctl")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"logs", "--lines", "nope"}, &stdout, &stderr); code != 2 {
+		t.Fatalf("logs code %d %s", code, stderr.String())
+	}
+}
+
+func TestLogsHonorAnExplicitConfig(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "journalctl")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho journal-should-not-run\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	state := filepath.Join(dir, "state")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "runner.json")
+	body := []byte(`{"server":"https://ci.example","token":"abc","runner_id":"` + uuid.NewString() + `","data_dir":"` + state + `"}`)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"logs", "--config", path}, &stdout, &stderr); code != 0 {
+		t.Fatalf("logs %d %s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "journal-should-not-run") || !strings.Contains(stdout.String(), "no local runner log spool files") {
+		t.Fatal(stdout.String())
+	}
+}

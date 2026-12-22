@@ -1,0 +1,111 @@
+{
+  "environment": "privileged systemd guest; not a guest OS reboot",
+  "reboot": "BLOCKED: VM PID 1 is tini and /dev/kvm is absent",
+  "steps": [
+    {
+      "name": "clean-install",
+      "result": "PASS",
+      "detail": {
+        "version": "0.0.13-dev",
+        "active_before_register": "inactive",
+        "binary": "/usr/bin/aproximity-runner root",
+        "local_binary": "absent"
+      }
+    },
+    {
+      "name": "create-runner",
+      "result": "PASS",
+      "detail": {
+        "runner_id": "a41ff612-fdba-402a-bc03-40aecde78224",
+        "name": "lifecycle-1797949147",
+        "tag": "life-1797949147"
+      }
+    },
+    {
+      "name": "pty-wizard-systemd",
+      "result": "PASS",
+      "detail": {
+        "wizard_exit": 0,
+        "harness_note": "The PTY helper initially returned 1 because it stopped waiting before reaping the child. The captured transcript ends with enrolled, installed, and service enabled and started. Post-checks confirmed enabled, active, ownership, and no standalone unit.",
+        "enabled": "enabled",
+        "active": "active",
+        "config_owner": "600 aflow:aflow",
+        "lock_owner": "600 aflow:aflow",
+        "override_unit": "absent",
+        "local_binary": "absent",
+        "wizard_tail": "     /\\     APROXIMITY\n    /  \\    F L O W\n   / /\\ \\   Runner\n  /_/  \\_\\  v0.0.13-dev\nAproximity Flow Runner 0.0.13-dev\nThis runner is not registered yet.\nStarting interactive registration.\nThe server keeps the runner name, tags, executor, concurrency, and protection from the enrollment token.\nServer URL: http://127.0.0.1:18080\nAllow cleartext HTTP? [y/N] y\nEnrollment token: \nCA file [skip]: \nConfig path [/etc/aflow/runner.json]: \nData directory [/var/lib/aflow]: \nInstall and enable the systemd service after registration? [y/N] y\nserver accepted an HTTP request\nenrolled\nname lifecycle-1797949147\nexecutor docker\nprotected false\nconcurrency 1\ntags life-1797949147\ninstalled\nservice enabled and started\n"
+      }
+    },
+    {
+      "name": "runner-online",
+      "result": "PASS",
+      "detail": {
+        "online": true,
+        "keys": [
+          "active_attempts",
+          "administrative_state",
+          "available_slots",
+          "capacity_state",
+          "concurrency",
+          "connectivity",
+          "draining",
+          "executor",
+          "executor_healthy",
+          "heartbeat_received",
+          "id",
+          "last_heartbeat",
+          "name",
+          "organization_id",
+          "protected",
+          "protocol_version",
+          "server_endpoint",
+          "status",
+          "tags",
+          "version"
+        ]
+      }
+    },
+    {
+      "name": "pipeline-on-wizard-runner",
+      "result": "PASS",
+      "detail": {
+        "status": "succeeded",
+        "runner": "lifecycle-1797949147",
+        "attempts": 1,
+        "pipeline": "850ed907-27a6-4588-be5d-87493d7cdf7f"
+      }
+    },
+    {
+      "name": "upgrade-active-service",
+      "result": "PASS",
+      "detail": {
+        "version": "0.0.14-dev",
+        "running_binary_matches_package": true,
+        "identity_unchanged": true,
+        "active": "active",
+        "pid": "3654"
+      }
+    },
+    {
+      "name": "upgrade-manually-stopped-enabled-unit",
+      "result": "PASS",
+      "detail": {
+        "active": "inactive",
+        "enabled": "enabled"
+      }
+    },
+    {
+      "name": "pipeline-after-upgrade",
+      "result": "PASS",
+      "detail": {
+        "status": "succeeded",
+        "runner": "lifecycle-1797949147",
+        "attempts": 1,
+        "pipeline": "97fd2395-926f-43d0-9e80-8f607223e132",
+        "version": "0.0.14-dev"
+      }
+    }
+  ],
+  "runner_id": "a41ff612-fdba-402a-bc03-40aecde78224",
+  "tag": "life-1797949147"
+}

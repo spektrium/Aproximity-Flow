@@ -1,9 +1,0 @@
-     /\     APROXIMITY
-    /  \    F L O W
-   / /\ \   Runner
-  /_/  \_\  vdev
-Aproximity Flow Runner dev
-This runner is not registered yet.
-Starting interactive registration.
-The server keeps the runner name, tags, executor, concurrency, and protection from the enrollment token.
-Server URL: 

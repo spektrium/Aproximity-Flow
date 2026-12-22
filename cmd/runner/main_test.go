@@ -23,6 +23,18 @@ func TestRecoveryDoesNotReadAMissingGrant(t *testing.T) {
 	}
 }
 
+func TestPreLaunchRenewalHonorsCancellationAndLeaseLoss(t *testing.T) {
+	if err := preLaunchDecision(engine.Renewal{CancelRequested: true}, nil, false); err != errCancelRequested {
+		t.Fatalf("cancel %v", err)
+	}
+	if err := preLaunchDecision(engine.Renewal{}, nil, true); err != errLeaseLost {
+		t.Fatalf("lease %v", err)
+	}
+	if err := preLaunchDecision(engine.Renewal{}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunnerHelp(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"--help"}, &stdout, &stderr); code != 0 {

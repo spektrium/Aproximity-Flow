@@ -26,7 +26,7 @@
 | `unregister` | Отзыв credential на сервере |
 | `drain` / `resume` | Локальный drain |
 | `update` | Замена бинарника |
-| `health --live` / `--ready` | Пробы контейнера |
+| `health --live` / `--ready` | Liveness проверяет процесс, конфигурацию и Docker. Readiness дополнительно проверяет регистрацию, связь с сервером и протокол. |
 | `version` | Версия сборки |
 
 `--config` можно не указывать: CLI читает `AFLOW_RUNNER_CONFIG`, затем `/etc/aflow/runner.json`. Непривилегированный процесс без systemd может взять `./runner.json`. Root и служба systemd файл из текущей директории не загружают. Симлинк конфигурации отклоняется.

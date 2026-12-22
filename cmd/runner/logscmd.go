@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -12,29 +13,38 @@ import (
 
 func logsCommand(args []string, stdout, stderr io.Writer) int {
 	lines := 80
-	rest := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--lines" && i+1 < len(args) {
-			value, err := strconv.Atoi(args[i+1])
-			if err != nil || value < 1 || value > 10000 {
-				fmt.Fprintln(stderr, "logs --lines must be between 1 and 10000")
-				return 2
+	flags := flag.NewFlagSet("logs", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	configPath := flags.String("config", os.Getenv("AFLOW_RUNNER_CONFIG"), "")
+	dataDir := flags.String("data-dir", os.Getenv("AFLOW_RUNNER_DATA_DIR"), "")
+	flags.IntVar(&lines, "lines", 80, "")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "invalid logs arguments")
+		return 2
+	}
+	if lines < 1 || lines > 10000 {
+		fmt.Fprintln(stderr, "logs --lines must be between 1 and 10000")
+		return 2
+	}
+	explicitConfig := false
+	flags.Visit(func(item *flag.Flag) {
+		if item.Name == "config" || item.Name == "data-dir" {
+			explicitConfig = true
+		}
+	})
+	if !explicitConfig {
+		if _, err := exec.LookPath("journalctl"); err == nil {
+			cmd := exec.Command("journalctl", "-u", "aproximity-runner", "-n", strconv.Itoa(lines), "--no-pager")
+			cmd.Stdout = stdout
+			cmd.Stderr = stderr
+			if err := cmd.Run(); err == nil {
+				return 0
 			}
-			lines = value
-			i++
-			continue
-		}
-		rest = append(rest, args[i])
-	}
-	if _, err := exec.LookPath("journalctl"); err == nil {
-		cmd := exec.Command("journalctl", "-u", "aproximity-runner", "-n", strconv.Itoa(lines), "--no-pager")
-		cmd.Stdout = stdout
-		cmd.Stderr = stderr
-		if err := cmd.Run(); err == nil {
-			return 0
 		}
 	}
-	opts, err := parseOptions("status", rest)
+	opts := options{path: *configPath, dataDir: *dataDir}
+	var err error
+	opts, err = resolveCommandPath("status", opts)
 	if err != nil {
 		fmt.Fprintln(stderr, "logs could not read the systemd journal and no runner configuration was found")
 		return 1

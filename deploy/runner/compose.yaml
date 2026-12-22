@@ -19,7 +19,7 @@ services:
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-}
-    restart: "on-failure:5"
+    restart: unless-stopped
     stop_grace_period: 75s
     healthcheck:
       test: ["CMD", "aproximity-runner", "health", "--live", "--config", "/etc/aflow/runner.json", "--data-dir", "/var/lib/aflow/state"]
