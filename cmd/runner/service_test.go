@@ -38,3 +38,20 @@ func TestServiceInstallIsIdempotentAndKeepsConfig(t *testing.T) {
 		t.Fatalf("uninstall print %d %s", code, stdout.String())
 	}
 }
+
+func TestServiceStatusPrintsSystemctlOutput(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "systemctl")
+	script := "#!/bin/sh\nprintf 'stub-status %s\\n' \"$*\"\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var stdout, stderr bytes.Buffer
+	if code := serviceCommand([]string{"status"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("status %d %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "stub-status --no-pager --full status aproximity-runner") {
+		t.Fatalf("status output %q", stdout.String())
+	}
+}

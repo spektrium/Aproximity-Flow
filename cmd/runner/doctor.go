@@ -234,6 +234,22 @@ func doctor(ctx context.Context, opts options, cfg configFile, loadErr error, as
 	} else {
 		add("unknown_assignment", "PASS", "No quarantined unknown assignment", "")
 	}
+	if cfg.RunnerID != uuid.Nil {
+		probe, stop = context.WithTimeout(ctx, 5*time.Second)
+		leftover, listErr := runningRunnerJobs(probe, cfg.RunnerID.String())
+		stop()
+		active := err == nil && state != nil && state.LaunchIntent && !state.Acknowledged
+		switch {
+		case listErr != nil:
+			add("job_containers", "SKIP", "Running job containers could not be listed", "")
+		case len(leftover) == 0:
+			add("job_containers", "PASS", "No leftover job container for this runner", "")
+		case active:
+			add("job_containers", "PASS", "Owned job container is running for the current assignment", "")
+		default:
+			add("job_containers", "WARN", "A job container for this runner is still running", "Inspect the external system, then stop only that container; do not retry the job until the outcome is confirmed")
+		}
+	}
 	if err == nil && state != nil && state.LaunchIntent {
 		owner := executor.Ownership{Instance: state.Instance, Runner: state.Runner, Attempt: state.Attempt, Lease: state.Lease}
 		probe, stop = context.WithTimeout(ctx, 5*time.Second)
@@ -284,6 +300,22 @@ func dockerEngine(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func runningRunnerJobs(ctx context.Context, runnerID string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, "docker", "ps", "--filter", "label=aflow.resource=job", "--filter", "label=aflow.runner="+runnerID, "--format", "{{.Names}}")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			names = append(names, line)
+		}
+	}
+	return names, nil
 }
 
 func serverClockSkew(ctx context.Context, cfg configFile) (time.Duration, error) {

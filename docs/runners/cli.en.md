@@ -37,4 +37,4 @@ Exit codes: 0 success, 1 operation failure or a doctor FAIL, 2 invalid arguments
 
 `doctor --json` prints the check array without ANSI and without secrets. Heartbeat is SKIP because doctor does not open a runner session.
 
-If registration succeeds on the server and the local write fails, retry the same command with the same token. Do not create a second runner. A lost lease leaves the job `unknown`. The runner stops its container, keeps `unknown-<attempt>.json`, and can take a later job. Retry requires an operator confirmation. One protocol 2 process runs one job; scale with separate runner instances.
+If registration succeeds on the server and the local write fails, retry the same command with the same token. Do not create a second runner. A lost lease leaves the job `unknown`. A running or restarted runner stops that attempt's container, keeps `unknown-<attempt>.json`, and can take a later job. While the runner process is down, the container can keep running until the runner returns or an operator stops it. Retry requires an operator confirmation. One protocol 2 process runs one job; scale with separate runner instances.

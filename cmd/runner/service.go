@@ -80,7 +80,7 @@ func serviceCommand(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "configuration /etc/aflow/runner.json and /var/lib/aflow are kept")
 			return 0
 		}
-		if err := systemctl(root, "disable", "--now", "aproximity-runner"); err != nil {
+		if err := systemctl(root, stdout, stderr, "disable", "--now", "aproximity-runner"); err != nil {
 			fmt.Fprintln(stderr, "could not stop the service")
 			return 1
 		}
@@ -88,7 +88,7 @@ func serviceCommand(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "could not remove the unit file")
 			return 1
 		}
-		if err := systemctl(root, "daemon-reload"); err != nil {
+		if err := systemctl(root, stdout, stderr, "daemon-reload"); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -99,7 +99,11 @@ func serviceCommand(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "systemctl %s aproximity-runner\n", action)
 			return 0
 		}
-		if err := systemctl(root, action, "aproximity-runner"); err != nil {
+		args := []string{action, "aproximity-runner"}
+		if action == "status" {
+			args = []string{"--no-pager", "--full", "status", "aproximity-runner"}
+		}
+		if err := systemctl(root, stdout, stderr, args...); err != nil {
 			fmt.Fprintln(stderr, "systemctl "+action+" failed")
 			return 1
 		}
@@ -167,7 +171,7 @@ func installService(root string) error {
 		if err := ownServicePaths(configDir, stateDir, config); err != nil {
 			return err
 		}
-		return systemctl(root, "daemon-reload")
+		return systemctl(root, io.Discard, io.Discard, "daemon-reload")
 	}
 	return nil
 }
@@ -222,11 +226,14 @@ func ownServicePaths(configDir, stateDir, config string) error {
 	return nil
 }
 
-func systemctl(root string, args ...string) error {
+func systemctl(root string, stdout, stderr io.Writer, args ...string) error {
 	if root != "/" || runtime.GOOS != "linux" {
 		return errors.New("systemd is not available for this root")
 	}
-	if err := exec.Command("systemctl", args...).Run(); err != nil {
+	cmd := exec.Command("systemctl", args...)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("systemctl %s: %w", args[0], err)
 	}
 	return nil

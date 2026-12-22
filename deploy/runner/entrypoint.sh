@@ -4,6 +4,16 @@ set -eu
 
 config=${AFLOW_RUNNER_CONFIG:-/etc/aflow/runner.json}
 data=${AFLOW_RUNNER_DATA_DIR:-/var/lib/aflow/state}
+# Named volumes can be created with a wider mode than the packaged directories.
+if [ -d /etc/aflow ]; then
+    chmod 0700 /etc/aflow || true
+fi
+if [ -d /var/lib/aflow ]; then
+    chmod 0700 /var/lib/aflow || true
+fi
+if [ -d "$data" ]; then
+    chmod 0700 "$data" || true
+fi
 token_file=${AFLOW_RUNNER_TOKEN_FILE:-}
 
 if [ "$#" -gt 0 ]; then
