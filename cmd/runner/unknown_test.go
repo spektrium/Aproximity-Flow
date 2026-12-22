@@ -35,6 +35,14 @@ func TestRegistrationPromptStopsWhenInterrupted(t *testing.T) {
 	}
 }
 
+func TestMissingConfigDoesNotReportAPermissionFailure(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "runner.json")
+	_, err := loadConfig(options{path: missing})
+	if err == nil || err.Error() != "runner is not configured" {
+		t.Fatalf("missing config error = %v", err)
+	}
+}
+
 func TestMissingConfiguredPathIsNotTreatedAsRegistered(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "runner.json")
 	if configFilePresent(missing) {

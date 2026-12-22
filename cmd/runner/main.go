@@ -450,6 +450,9 @@ func readTokenFile(path string) (string, error) {
 
 func loadConfig(opts options) (configFile, error) {
 	data, err := readPrivateLimit(opts.path, 64<<10, true)
+	if errors.Is(err, os.ErrNotExist) {
+		return configFile{}, errors.New("runner is not configured")
+	}
 	if err != nil {
 		return configFile{}, errors.New("could not read runner config with private permissions (0600)")
 	}
