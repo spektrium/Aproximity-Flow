@@ -61,5 +61,13 @@ func (r Resolver) AttemptMasks(attemptID uuid.UUID) []string {
 }
 
 func (r Resolver) DeliveryMasks(ctx context.Context, attemptID uuid.UUID) ([]string, error) {
-	return r.Store.DeliveryMasks(ctx, attemptID)
+	masks, err := r.Store.DeliveryMasks(ctx, attemptID)
+	if err == nil {
+		return masks, nil
+	}
+	var typed *secretprovider.Error
+	if errors.As(err, &typed) && typed.Category == secretprovider.CategoryConflict {
+		return nil, variables.ErrMasksGone
+	}
+	return nil, wrap(err)
 }

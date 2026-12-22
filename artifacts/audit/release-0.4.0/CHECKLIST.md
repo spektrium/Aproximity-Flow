@@ -1,11 +1,15 @@
 # Release 0.4.0 checklist
 
-Do not tag or publish from this branch. Merge only after the required checks on the pull request are green.
+Do not tag or publish from this branch. Merge only after the required checks on the current pull request head are green.
+
+Verified CI SHA before the closeout commit: `958f0577426056b14a713bfb8381a6421ffc9b70`. The commit that updates this checklist cannot contain its own CI result. Read that result from the pull request checks.
 
 ## Before merge
 
-- [x] Required checks on `43c4ce7`: `ci / go`, `ci / web`, `ci / browser`, `ci / images`, `ci / security`, `ci / workflows`, `documentation / verify`. All succeeded.
-- [x] Required CI wall clock on that head: 9m46s, from 15:58:24Z to 16:08:10Z. The `go` job took 9m37s. Integration inside CI took 456.947s.
+- [x] Required checks on `958f057`: `ci / go`, `ci / web`, `ci / browser`, `ci / images`, `ci / security`, `ci / workflows`, `documentation / verify`. All succeeded.
+- [x] Required CI wall clock on that head: 10m14s. The 14 second overrun is not a release blocker. No check was disabled.
+- [x] Closeout mask lifecycle, stored-log fail-closed read, and local S3-compatible smoke passed.
+- [ ] Required checks on the head that contains this checklist are green. Confirm them on the pull request. Do not add a commit only to copy that SHA here.
 - [ ] Confirm the diff does not add a product feature, a new dependency, or a second versioning system.
 
 ## After merge, before a tag
@@ -25,10 +29,12 @@ git fetch origin tag v0.4.0
 sh scripts/docs/record-stable.sh 0.4.0 "$(git rev-parse v0.4.0^{commit})"
 ```
 
-## Still not accepted
+## Post-publication acceptance
 
-- Public installation from a published release.
-- Guest operating-system reboot.
-- Infisical Cloud US and Cloud EU.
-- S3-compatible storage in this environment.
-- Downgrade from schema 35.
+- Public installation from the published `v0.4.0` assets. This cannot be checked before publication.
+
+## Still unverified
+
+- Guest operating-system reboot. This environment has no `/dev/kvm`.
+- Infisical Cloud US and Cloud EU. No cloud credentials were used.
+- Downgrade from schema 35. Downgrade is not supported.

@@ -515,7 +515,11 @@ func (s *Store) redact(ctx context.Context, attemptID uuid.UUID, payload []byte,
 	if s.External != nil {
 		masks, err := s.External.DeliveryMasks(ctx, attemptID)
 		if err != nil {
-			if stored {
+			// A stored chunk was redacted before it was written. After restart
+			// the external masks are gone, and that already-redacted text can
+			// be shown. Any other mask error stays fail-closed, including a
+			// database failure. A new chunk is never stored without masks.
+			if stored && errors.Is(err, ErrMasksGone) {
 				return redactPayload(payload, secrets)
 			}
 			return nil, ErrUnavailable

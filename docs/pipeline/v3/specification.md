@@ -53,6 +53,8 @@ The runner creates `$AFLOW_OUTPUT` inside the step's working directory in the ac
 
 `secrets: [NAME]` on a job or local shell step scopes credential issuance to named requests and module secret references. A step receives file secrets as paths. YAML cannot grant release of a credential denied by project policy. These fields require runner protocol 2. The built-in modules use Module ABI 1.
 
+Documents with `version: 1` or `version: 2` have no `secrets` list and no explicit secret request. Those jobs receive every project secret allowed by the attempt policy: protected ref, protected runner, environment, and trigger source. A v3 job receives only the secrets named by the trusted plan, and only when that same policy allows them.
+
 Declare public job outputs as `outputs: {address: '${{ steps.result.outputs.address }}'}`. A consumer lists the producer in `needs`, then references `${{ needs.provision.outputs.address }}` as a whole value in a step's `env`. Outputs are bound to the producer's latest successful attempt, and consumption is pinned to the assignment. A missing required output or an invalid scalar causes failure. Sensitive step outputs cannot be exported as job outputs.
 
 ## Limits

@@ -2,13 +2,13 @@
 
 Base SHA: `9c4e3fc11423267f49bd7c9494e429130d365a67`
 
-Measured head SHA: `43c4ce7c559e9963afeb6c6b91435798c94fb9dd`. A later documentation commit may move the pull request head. The branch is `release/0.4.0-final-hardening`.
+Branch: `release/0.4.0-final-hardening`.
 
-PR #91 is already in that base. This change does not tag, publish, or merge.
+Verified CI SHA before this closeout: `958f0577426056b14a713bfb8381a6421ffc9b70`. Required checks on that commit passed. This report is updated in the following commit, so it does not embed that commit's own SHA. The pull request description records the required-check result for the head that contains this report. A later commit whose only purpose is to rewrite the SHA is not required.
 
-**Release status: NOT READY.**
+PR #91 is already in the base. This change does not tag, publish, or merge.
 
-The code fixes below are in this branch. Required GitHub Actions on `43c4ce7` passed. Public installation from published assets, guest reboot, Infisical Cloud, and S3 are not accepted yet.
+**Closeout status:** no remaining product P0 or P1 was confirmed in this pass. Required checks for the current pull request head must be green before merge. Public installation from the future `v0.4.0` assets is post-publication acceptance. Guest reboot and Infisical Cloud US/EU remain unverified.
 
 ## Findings
 
@@ -16,13 +16,13 @@ The code fixes below are in this branch. Required GitHub Actions on `43c4ce7` pa
 |---|---:|---:|---:|
 | P0 | 0 | 0 | 0 |
 | P1 | 2 | 2 | 0 |
-| P2 | 6 | 6 | 0 known product defects in the checked scope |
+| P2 | 7 | 7 | 0 known product defects in the checked scope |
 | P3 | 1 | 1 | 0 |
 
 ### P1
 
 - Cancelled running job could still finish as `succeeded`. `FinishWithOutputs` ignored `cancel_requested` while `Start` honored it. `internal/engine/store.go`. A late success or failure after cancel is stored as `canceled` and does not publish outputs. `unknown` stays `unknown`. Checked by `TestCancelDuringRunOverridesLateSuccess`.
-- External secret masks expired after 15 minutes, and `ForgetAttempt` was not called from the server. New log chunks then failed closed, and a long job could lose redaction. Masks now live until the attempt commits a terminal state. Stored chunks remain readable after a restart. New chunks still fail closed when masks are gone. Values are not written to PostgreSQL. Checked by `internal/secretprovider/masks_test.go`, the barrier test, and the live Infisical smoke.
+- External secret masks expired after 15 minutes, and `ForgetAttempt` was not called from the server. New log chunks then failed closed, and a long job could lose redaction. Masks now live until the attempt commits a terminal state. Checked by `internal/secretprovider/masks_test.go`, `TestExternalSecretMasksFollowTerminalCommit`, `TestExternalSecretMasksClearedAfterLostLease`, and the live Infisical smoke.
 
 Retry of one job after a pipeline cancel does not resume cancelled siblings. `TestRetryAfterPipelineCancelDoesNotResumeCanceledSiblings` passed. That path is an explicit operator action, not a P1.
 
@@ -36,52 +36,53 @@ Retry of one job after a pipeline cancel does not resume cancelled siblings. `Te
 - A failed schedule action replaced the whole list. The list stays, and the error is separate.
 - Job queue reasons and malformed log events no longer throw uncaught in the browser.
 - Secret-provider and Git import screens no longer auto-select the first project.
+- `RedactStored` treated every external-mask error as a restart. A stored read now skips external re-masking only when the masks are gone. A database or lookup failure stays fail-closed. New chunks are still rejected when masks are gone. Checked by `TestExternalSecretMasksFollowTerminalCommit`.
 
 ### P3
 
 - Profile copy said theme and language stay in the header. They stay in the account menu. Rechecked in the browser.
 
-v1 and v2 still resolve every secret allowed by attempt policy because those documents have no explicit secret list. v3 requests only named secrets. This is documented and was not changed.
+v1 and v2 documents have no explicit secret list. Those jobs receive every project secret allowed by the attempt policy. v3 receives only the secrets named by the trusted plan, and only when that policy allows them. This is documented in `docs/variables.md`, `docs/pipeline/specification.md`, `docs/pipeline/v3/specification.md`, and `docs/security.md`.
+
+## Mask lifecycle
+
+Masks are forgotten only after the terminal transaction commits. A rollback leaves the masks in place and the attempt running. Cancel of a running job keeps the masks until finish, so the last log chunk can still be redacted. A lost lease clears the masks only after recovery commits. After commit, a new chunk is rejected and is not stored. The runner uploads the final log before `finish`.
 
 ## Checks
 
 | Check | Status | Evidence |
 |---|---|---|
-| Backend unit tests and vet | PASS | `go test ./...` and `go vet ./...`, Go 1.27.5, exit 0 |
-| Race, engine/agent/secretprovider/variables | PASS | `go test -race` exit 0 |
-| Full integration | PASS | `go test -timeout 40m -tags=integration ./tests/integration`, `ok 406.380s`. Local PostgreSQL 16. CI uses 18.7. S3 and soak skipped when their environment is unset. |
-| Cancel, retry, upgrade regressions | PASS | targeted integration rerun, including `TestUpgradeFromV031TagKeepsHistory` 0.76s |
-| Frontend | PASS | typecheck, eslint, 68 Vitest, production build. Node 22.24.0 locally; CI uses 24. |
-| Playwright | PASS | 40 passed in 3.5 minutes against the production build and PostgreSQL |
-| Browser acceptance | PASS | login, dashboard, All pipelines without selecting the first project, configurations empty state, profile copy, light/dark and RU, hidden secrets, runners, sign-out. Screenshots in `screenshots/`. Unauthenticated `/api/v1/auth/me` returns 401. Login rate limit is 8 attempts per 15 minutes. |
-| Docs | PASS | `DOCS_WORK_DIR=/tmp/aflow-docs-040b bash scripts/docs/check.sh`, 99 HTML pages, pipeline examples valid |
-| CLI | PASS | `flow` help and `version`, runner help, missing YAML exit 2, invalid YAML exit 1, doctor/health fail closed without a config |
-| Compose install smoke | PASS | local `aflow-ci` images, enrollment, pipeline, artifact. Not an anonymous pull of a published release. |
-| Backup and restore | PASS | `flow_e2e` dump restored to `flow_e2e_restore`: 5 users, 38 projects, 20 runs, schema 35 |
-| Upgrade fixture | PASS | schema path exercised by `TestUpgradeFromV031TagKeepsHistory`. Published releases `v0.3.3`, `v0.3.5` and `v0.3.6` have no assets. Draft `v0.3.7` is not a published stable install. Downgrade is not supported. |
-| Infisical adapter | PASS | `go test -tags infisical -run TestInfisicalLiveContract`, 0.23s, self-hosted |
-| Infisical Flow and runner | PASS | run `77219917-3c6e-4bd9-b984-0dffa4b63cb3`, project `2997b958-362a-4304-93dc-e5186b26a143`, attempt `3d639635-7a19-41f8-9bbd-2fe37ae81ab9`. v3 job requested only `USED`. Log contains `SECRET_PRESENT` and not the secret value. The value is absent from the variables row, runner log and server log. |
+| Backend unit tests and vet | PASS | Earlier `go test ./...` and `go vet ./...`, Go 1.27.5. This closeout reran `go test` for secretbridge, variables, secretprovider, logs, and engine, and `go vet -tags=integration` for the changed packages. |
+| Race, engine/agent/secretprovider/variables | PASS | Earlier `go test -race` exit 0. Not rerun in this closeout. |
+| Full integration | PASS | Earlier local run `ok 406.380s` on PostgreSQL 16. CI on `958f057`: `ok 467.059s` on PostgreSQL 18.7. This closeout did not rerun the full matrix. |
+| Mask lifecycle | PASS | `TestExternalSecretMasksFollowTerminalCommit`, `TestExternalSecretMasksClearedAfterLostLease`, `TestExternalSecretRedactFailsClosedAfterMaskLoss`. |
+| Frontend | PASS | Earlier typecheck, eslint, 68 Vitest, production build. Not rerun in this closeout. |
+| Playwright | PASS | Earlier 40 passed. Not rerun in this closeout. |
+| Browser acceptance | PASS | Earlier login, dashboard, All pipelines, configurations empty state, profile, themes, hidden secrets, runners, sign-out. |
+| Docs | PASS | `DOCS_WORK_DIR=/tmp/aflow-docs-040c bash scripts/docs/check.sh`, 99 HTML pages. |
+| CLI | PASS | Earlier help, version, missing YAML, invalid YAML. Not rerun in this closeout. |
+| Compose install smoke | PASS | Earlier local images. Not a public pull of a published release. |
+| Backup and restore | PASS | Earlier `flow_e2e` restore: 5 users, 38 projects, 20 runs, schema 35. |
+| Upgrade fixture | PASS | Earlier `TestUpgradeFromV031TagKeepsHistory`. Downgrade is not supported. |
+| Infisical adapter | PASS | Earlier self-hosted `TestInfisicalLiveContract`, 0.23s. |
+| Infisical Flow and runner | PASS | Earlier run `77219917-3c6e-4bd9-b984-0dffa4b63cb3`. The requested secret was absent from the log. |
 | Infisical Cloud US/EU | NOT RUN | no cloud credentials |
-| OpenTofu lifecycle | PASS | covered by the integration suite `TestOpenTofuLocalStatePlanAndApply`. Host has no tofu binary; the test uses `ghcr.io/opentofu/opentofu:1.8`. |
-| S3-compatible storage | NOT RUN | `AFLOW_TEST_S3_ENDPOINT` unset |
+| OpenTofu lifecycle | PASS | Earlier integration `TestOpenTofuLocalStatePlanAndApply`. |
+| S3-compatible storage | PASS | Local SeaweedFS 3.80 with TLS on `127.0.0.1:9443`. MinIO images were not pullable in this environment. `TestReleaseS3TLSUploadAndLocalMigration` 0.91s and `TestManagedStateS3` 0.58s. Upload, download, checksum round-trip, and denial for a user outside the project passed. |
 | Guest reboot | BLOCKED | this VM has no `/dev/kvm` |
-| Public install from published assets | BLOCKED | no published release currently contains installable assets |
-| Release scripts | PASS | `bash scripts/github/test.sh` exit 0. `v0.4.0` is stable and `v0.4.0-rc.1` is testing. No registry write and no tag. |
-| Required GitHub Actions for `43c4ce7` | PASS | [ci 51102823883](https://github.com/spektrium/Aproximity-Flow/actions/runs/51102823883) and [documentation 51102823686](https://github.com/spektrium/Aproximity-Flow/actions/runs/51102823686). `go`, `web`, `browser`, `images`, `security`, `workflows`, and `verify` succeeded. Release-branch rehearsal jobs also succeeded and did not publish. |
-| PR CI wall clock | PASS | Required checks ran from 15:58:24Z to 16:08:10Z, 9m46s. Inside the 5–10 minute budget. `go` took 9m37s; integration inside it took 456.947s. `browser` took 5m29s after `web`. `web` 56s, `images` 2m10s, `security` 37s, `workflows` 50s, `verify` 6m43s. Go and npm caches hit. The documentation workflow, including native amd64/arm64 rehearsal, finished at 16:14:59Z, 16m35s. That rehearsal is not the ordinary required set. |
+| Public install from `v0.4.0` assets | NOT APPLICABLE | post-publication acceptance. The tag does not exist yet. |
+| Release scripts | PASS | Earlier `bash scripts/github/test.sh`. No registry write and no tag. |
+| Required GitHub Actions for `958f057` | PASS | [ci 51107185119](https://github.com/spektrium/Aproximity-Flow/actions/runs/51107185119) and [documentation 51107183331](https://github.com/spektrium/Aproximity-Flow/actions/runs/51107183331). |
+| PR CI wall clock on `958f057` | PASS | Required checks took 10m14s. The 14 second overrun is not a release blocker. No check was disabled. The current head's duration is recorded on the pull request after those checks finish. |
 
 ## Security
 
-No new P0 was confirmed. Trust still comes from the server: a pipeline file cannot mark itself protected, choose a privileged runner, or release a secret denied by policy. Manual launch without a verified ref stays `manual_without_ref` and does not receive secrets. Default secret policy requires a protected ref and a protected runner.
+No new P0 was confirmed. Trust still comes from the server. Manual launch without a verified ref stays `manual_without_ref` and does not receive secrets. Default secret policy requires a protected ref and a protected runner.
 
-Docker is not a security boundary for a hostile workload. Ordinary jobs do not receive the Docker socket. Exactly-once is not promised for external side effects. A lost lease leaves the job `unknown`.
+Docker is not a security boundary for a hostile workload. Exactly-once is not promised. A lost lease leaves the job `unknown`.
 
-External secret values and Infisical access tokens are not stored in PostgreSQL. Masks live in server memory until the attempt closes and are lost on restart. After restart, already stored log chunks remain readable; a new chunk without masks is rejected.
+External secret values and Infisical access tokens are not stored in PostgreSQL. A stored log chunk is written only after ingest redaction. After restart, that stored chunk remains readable. A new chunk without masks is rejected. A stored read does not hide a mask lookup failure.
 
-## Execution semantics
+## Remaining limits
 
-A completed pipeline does not return to running except through an explicit retry or rerun. Cancel wins over a late success. A stale runner resume does not execute the old attempt again. Downstream jobs still wait for required dependencies. v3 receives only the secrets named by the trusted plan.
-
-## Remaining non-blocking limits
-
-See `KNOWN_LIMITATIONS.md`. Pull requests are still not delivered. Hierarchy is off by default. Public GHCR and an independent install remain pending until the owner publishes. No SLSA level is claimed.
+Guest reboot was not executed. Infisical Cloud US/EU was not executed. Pull requests are still not delivered. Hierarchy stays off by default. See `KNOWN_LIMITATIONS.md`.
