@@ -185,7 +185,7 @@ func (s *Store) EnrollWithProof(ctx context.Context, token, version string, prot
 		}
 		if _, err := tx.Exec(ctx, `UPDATE runners SET status = $2, version = $3, last_heartbeat = $4,
 			session_id = NULL, session_draining = false, protocol_floor = $5, executor_healthy = NULL,
-			concurrency = CASE WHEN $5 >= $6 THEN 1 ELSE concurrency END WHERE id = $1`, runnerID, status, version, lastHeartbeat, protocol, CurrentProtocolVersion); err != nil {
+			concurrency = CASE WHEN $5::int >= $6::int THEN 1 ELSE concurrency END WHERE id = $1`, runnerID, status, version, lastHeartbeat, protocol, CurrentProtocolVersion); err != nil {
 			return err
 		}
 		runner, err = s.runnerByID(ctx, tx, runnerID)
