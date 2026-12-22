@@ -21,6 +21,33 @@ const maxVariables = 50
 
 var namePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
+// ExternalBinding locates one external secret without holding its value.
+type ExternalBinding struct {
+	ProviderID  uuid.UUID
+	MappingID   uuid.UUID
+	Environment string
+	Path        string
+	Key         string
+}
+
+// ExternalFailure is a safe provider error returned to API clients.
+type ExternalFailure struct {
+	Code    string
+	Message string
+}
+
+func (e ExternalFailure) Error() string { return e.Code }
+
+// ExternalResolver fetches external secret values at attempt issue time.
+type ExternalResolver interface {
+	ValidateBinding(ctx context.Context, projectID uuid.UUID, binding ExternalBinding) error
+	ResolveBinding(ctx context.Context, projectID uuid.UUID, binding ExternalBinding) (string, error)
+	CheckDelivery(ctx context.Context, attemptID uuid.UUID, name, value string) error
+	RememberMasks(attemptID uuid.UUID, values []string)
+	AttemptMasks(attemptID uuid.UUID) []string
+	DeliveryMasks(ctx context.Context, attemptID uuid.UUID) ([]string, error)
+}
+
 // Store keeps project variables and seals secrets before storing them.
 type Store struct {
 	Pool               *pgxpool.Pool
@@ -28,21 +55,32 @@ type Store struct {
 	Key                []byte
 	Now                func() time.Time
 	AdditionalLogMasks func(context.Context, uuid.UUID) ([]string, error)
+	External           ExternalResolver
 }
 
 // Variable is a public variable. A protected value is omitted.
 type Variable struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	HasValue    bool      `json:"has_value"`
-	Value       string    `json:"value,omitempty"`
-	Protected   bool      `json:"protected"`
-	Delivery    string    `json:"delivery"`
-	Kind        string    `json:"kind"`
-	Policy      *Policy   `json:"policy,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID                  uuid.UUID  `json:"id"`
+	Name                string     `json:"name"`
+	Description         string     `json:"description"`
+	HasValue            bool       `json:"has_value"`
+	Value               string     `json:"value,omitempty"`
+	Protected           bool       `json:"protected"`
+	Delivery            string     `json:"delivery"`
+	Kind                string     `json:"kind"`
+	Policy              *Policy    `json:"policy,omitempty"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+	Source              string     `json:"source,omitempty"`
+	ProviderID          *uuid.UUID `json:"provider_id,omitempty"`
+	MappingID           *uuid.UUID `json:"mapping_id,omitempty"`
+	ExternalEnvironment string     `json:"external_environment,omitempty"`
+	ExternalPath        string     `json:"external_path,omitempty"`
+	ExternalKey         string     `json:"external_key,omitempty"`
 }
+
+const variableColumns = `id, name, description, CASE WHEN is_secret THEN '' ELSE value END,
+			(ciphertext IS NOT NULL OR value <> '' OR source_type = 'external'), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources,
+			source_type, provider_id, mapping_id, external_environment, external_path, external_key`
 
 func (s *Store) now() time.Time {
 	if s.Now != nil {
@@ -102,13 +140,67 @@ func (s *Store) create(ctx context.Context, actor, projectID uuid.UUID, name, va
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO variables (id, project_id, name, value, ciphertext, key_id, is_secret, created_by, created_at, updated_at, description,
-				protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources, requires_typed)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11, $12, $13, $14, $15, $16)`,
+				protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources, requires_typed, source_type)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11, $12, $13, $14, $15, $16, 'builtin')`,
 			item.ID, projectID, name, stored, sealed, kid, protected, actor, item.UpdatedAt, description, policy.ProtectedRefsOnly, policy.ProtectedRunnersOnly, policy.Environments, delivery, policy.Sources, protected && strings.ContainsAny(value, "\r\n"))
 		if err != nil {
 			return writeError(err)
 		}
 		return audit(ctx, tx, actor, projectID, item.ID, "variables.create", requestID, item.UpdatedAt)
+	})
+	return item, err
+}
+
+// CreateExternal stores an alias that resolves from an external provider at attempt issue time.
+func (s *Store) CreateExternal(ctx context.Context, actor, projectID uuid.UUID, name, description, delivery string, requestedPolicy *Policy, binding ExternalBinding, requestID string) (Variable, error) {
+	if err := s.checkWrite(ctx, actor, projectID, uuid.Nil, true); err != nil {
+		return Variable{}, err
+	}
+	if !nameOK(name) || !descriptionOK(description) || (delivery != "env" && delivery != "file") {
+		return Variable{}, ErrInvalid
+	}
+	if s.External == nil {
+		return Variable{}, ErrUnavailable
+	}
+	if err := s.External.ValidateBinding(ctx, projectID, binding); err != nil {
+		return Variable{}, err
+	}
+	policy := defaultPolicy()
+	if requestedPolicy != nil {
+		policy = *requestedPolicy
+		if policy.Environments == nil {
+			policy.Environments = []uuid.UUID{}
+		}
+	}
+	if policy.Sources == nil {
+		policy.Sources = []string{}
+	}
+	item := Variable{ID: uuid.New(), Name: name, Description: description, HasValue: true, Protected: true, UpdatedAt: s.now(), Kind: "secret", Delivery: delivery, Policy: &policy, Source: "external", ProviderID: &binding.ProviderID, MappingID: &binding.MappingID, ExternalEnvironment: binding.Environment, ExternalPath: binding.Path, ExternalKey: binding.Key}
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		if err := validatePolicy(ctx, tx, projectID, policy); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE`, projectID); err != nil {
+			return err
+		}
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM variables WHERE project_id = $1`, projectID).Scan(&count); err != nil {
+			return err
+		}
+		if count >= maxVariables {
+			return ErrInvalid
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO variables (id, project_id, name, value, ciphertext, key_id, is_secret, created_by, created_at, updated_at, description,
+				protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources, requires_typed,
+				source_type, provider_id, mapping_id, external_environment, external_path, external_key)
+			VALUES ($1, $2, $3, '', NULL, '', true, $4, $5, $5, $6, $7, $8, $9, $10, $11, true, 'external', $12, $13, $14, $15, $16)`,
+			item.ID, projectID, name, actor, item.UpdatedAt, description, policy.ProtectedRefsOnly, policy.ProtectedRunnersOnly, policy.Environments, delivery, policy.Sources,
+			binding.ProviderID, binding.MappingID, binding.Environment, binding.Path, binding.Key)
+		if err != nil {
+			return writeError(err)
+		}
+		return audit(ctx, tx, actor, projectID, item.ID, "variables.create_external", requestID, item.UpdatedAt)
 	})
 	return item, err
 }
@@ -119,8 +211,7 @@ func (s *Store) List(ctx context.Context, actor, projectID uuid.UUID) ([]Variabl
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, name, description, CASE WHEN is_secret THEN '' ELSE value END,
-			(ciphertext IS NOT NULL OR value <> ''), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources
+		SELECT `+variableColumns+`
 		FROM variables WHERE project_id = $1 ORDER BY name`, projectID)
 	if err != nil {
 		return nil, err
@@ -172,8 +263,7 @@ func (s *Store) update(ctx context.Context, actor, projectID, id uuid.UUID, name
 				protected_refs_only = COALESCE($6, protected_refs_only), protected_runners_only = COALESCE($7, protected_runners_only),
 				allowed_environments = COALESCE($8, allowed_environments), allowed_sources = COALESCE($9, allowed_sources)
 			WHERE project_id = $1 AND id = $2
-			RETURNING id, name, description, CASE WHEN is_secret THEN '' ELSE value END,
-				(ciphertext IS NOT NULL OR value <> ''), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources`, projectID, id, name, description, s.now(), refs, runners, environments, sources)
+			RETURNING `+variableColumns, projectID, id, name, description, s.now(), refs, runners, environments, sources)
 		if err := scanVariable(row, &item); err != nil {
 			return writeError(err)
 		}
@@ -193,9 +283,12 @@ func (s *Store) ReplaceValue(ctx context.Context, actor, projectID, id uuid.UUID
 		if err != nil {
 			return err
 		}
-		var delivery string
-		if err := tx.QueryRow(ctx, `SELECT delivery FROM variables WHERE project_id = $1 AND id = $2`, projectID, id).Scan(&delivery); err != nil {
+		var delivery, source string
+		if err := tx.QueryRow(ctx, `SELECT delivery, source_type FROM variables WHERE project_id = $1 AND id = $2`, projectID, id).Scan(&delivery, &source); err != nil {
 			return err
+		}
+		if source == "external" {
+			return ErrInvalid
 		}
 		stored, sealed, kid, err := s.encodeValue(value, protected, delivery)
 		if err != nil {
@@ -204,8 +297,7 @@ func (s *Store) ReplaceValue(ctx context.Context, actor, projectID, id uuid.UUID
 		row := tx.QueryRow(ctx, `
 			UPDATE variables SET value = $3, ciphertext = $4, key_id = $5, updated_at = $6, requires_typed = $7
 			WHERE project_id = $1 AND id = $2
-			RETURNING id, name, description, CASE WHEN is_secret THEN '' ELSE value END,
-				(ciphertext IS NOT NULL OR value <> ''), is_secret, updated_at, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources`, projectID, id, stored, sealed, kid, s.now(), protected && strings.ContainsAny(value, "\r\n"))
+			RETURNING `+variableColumns, projectID, id, stored, sealed, kid, s.now(), protected && strings.ContainsAny(value, "\r\n"))
 		if err := scanVariable(row, &item); err != nil {
 			return writeError(err)
 		}
@@ -217,11 +309,15 @@ func (s *Store) ReplaceValue(ctx context.Context, actor, projectID, id uuid.UUID
 func scanVariable(row pgx.Row, item *Variable) error {
 	var policy Policy
 	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Value, &item.HasValue, &item.Protected, &item.UpdatedAt,
-		&policy.ProtectedRefsOnly, &policy.ProtectedRunnersOnly, &policy.Environments, &item.Delivery, &policy.Sources)
+		&policy.ProtectedRefsOnly, &policy.ProtectedRunnersOnly, &policy.Environments, &item.Delivery, &policy.Sources,
+		&item.Source, &item.ProviderID, &item.MappingID, &item.ExternalEnvironment, &item.ExternalPath, &item.ExternalKey)
 	item.Kind = "variable"
 	if item.Protected {
 		item.Kind = "secret"
 		item.Policy = &policy
+	}
+	if item.Source == "" {
+		item.Source = "builtin"
 	}
 	return err
 }
@@ -336,7 +432,7 @@ func (s *Store) ForJob(ctx context.Context, jobID uuid.UUID) (map[string]string,
 	if err != nil {
 		return nil, err
 	}
-	bundle, err := s.environment(ctx, projectID, access, false, s.now())
+	bundle, err := s.environment(ctx, projectID, access, false, s.now(), uuid.Nil)
 	return bundle.Env, err
 }
 
@@ -359,7 +455,35 @@ func (s *Store) ForAttempt(ctx context.Context, attemptID uuid.UUID, typed bool)
 	if err != nil {
 		return Resolved{}, err
 	}
-	return s.environment(ctx, projectID, access, typed, createdAt)
+	resolved, err := s.environment(ctx, projectID, access, typed, createdAt, attemptID)
+	if err != nil {
+		return Resolved{}, err
+	}
+	if err := s.recheckAttempt(ctx, attemptID); err != nil {
+		return Resolved{}, err
+	}
+	return resolved, nil
+}
+
+func (s *Store) recheckAttempt(ctx context.Context, attemptID uuid.UUID) error {
+	scope := scopeFrom(ctx)
+	query := `
+		SELECT true
+		FROM job_attempts a
+		JOIN leases l ON l.attempt_id = a.id AND l.released_at IS NULL
+		JOIN runners r ON r.id = l.runner_id
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		WHERE a.id = $1 AND a.status IN ('leased', 'running') AND l.expires_at > $2 AND r.status <> 'revoked'
+		AND (a.status <> 'leased' OR (NOT j.cancel_requested AND NOT pr.cancel_requested))`
+	args := []any{attemptID, s.now()}
+	if scope.LeaseID != uuid.Nil {
+		query += ` AND l.id = $3 AND a.fencing_epoch = $4 AND l.runner_id = $5`
+		args = append(args, scope.LeaseID, scope.Epoch, scope.RunnerID)
+	}
+	var live bool
+	err := s.Pool.QueryRow(ctx, query, args...).Scan(&live)
+	return err
 }
 
 // Redact removes protected values of the attempt's project from a log chunk.
@@ -370,6 +494,13 @@ func (s *Store) Redact(ctx context.Context, attemptID uuid.UUID, payload []byte)
 	}
 	if s.AdditionalLogMasks != nil {
 		masks, err := s.AdditionalLogMasks(ctx, attemptID)
+		if err != nil {
+			return nil, err
+		}
+		secrets = append(secrets, masks...)
+	}
+	if s.External != nil {
+		masks, err := s.External.DeliveryMasks(ctx, attemptID)
 		if err != nil {
 			return nil, err
 		}
@@ -417,26 +548,39 @@ type Resolved struct {
 	Denied  map[string]string
 }
 
-func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access jobAccess, typed bool, createdAt time.Time) (Resolved, error) {
+type pendingExternal struct {
+	name     string
+	delivery string
+	binding  ExternalBinding
+}
+
+func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access jobAccess, typed bool, createdAt time.Time, attemptID uuid.UUID) (Resolved, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT name, value, ciphertext, is_secret, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources
+		SELECT name, value, ciphertext, is_secret, protected_refs_only, protected_runners_only, allowed_environments, delivery, allowed_sources,
+			source_type, provider_id, mapping_id, external_environment, external_path, external_key
 		FROM variables WHERE project_id = $1 AND (NOT is_secret OR created_at <= $2) ORDER BY name FOR SHARE`,
 		projectID, createdAt)
 	if err != nil {
 		return Resolved{}, err
 	}
-	defer rows.Close()
 	out := Resolved{Env: map[string]string{}, Secrets: map[string]string{}, Files: map[string]string{}, Denied: map[string]string{}}
+	pending := []pendingExternal{}
 	for rows.Next() {
-		var name, value, delivery string
+		var name, value, delivery, source, environment, pathValue, key string
 		var blob []byte
 		var secret bool
 		var policy Policy
-		if err := rows.Scan(&name, &value, &blob, &secret, &policy.ProtectedRefsOnly, &policy.ProtectedRunnersOnly, &policy.Environments, &delivery, &policy.Sources); err != nil {
+		var providerID, mappingID *uuid.UUID
+		if err := rows.Scan(&name, &value, &blob, &secret, &policy.ProtectedRefsOnly, &policy.ProtectedRunnersOnly, &policy.Environments, &delivery, &policy.Sources,
+			&source, &providerID, &mappingID, &environment, &pathValue, &key); err != nil {
+			rows.Close()
 			return Resolved{}, err
 		}
 		if !secret {
 			out.Env[name] = value
+			continue
+		}
+		if !scopeSelects(scopeFrom(ctx), name) {
 			continue
 		}
 		if reason := policy.denial(access); reason != "" {
@@ -445,11 +589,21 @@ func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access job
 			}
 			continue
 		}
+		if source == "external" {
+			if !typed || providerID == nil || mappingID == nil {
+				continue
+			}
+			pending = append(pending, pendingExternal{name: name, delivery: delivery, binding: ExternalBinding{
+				ProviderID: *providerID, MappingID: *mappingID, Environment: environment, Path: pathValue, Key: key,
+			}})
+			continue
+		}
 		if !typed && (delivery != "env" || !policy.ProtectedRefsOnly || !policy.ProtectedRunnersOnly || len(policy.Environments) > 0 || len(policy.Sources) > 0) {
 			continue
 		}
 		plain, err := open(s.Key, blob)
 		if err != nil {
+			rows.Close()
 			return Resolved{}, err
 		}
 		if !typed && strings.ContainsAny(string(plain), "\r\n") {
@@ -464,11 +618,65 @@ func (s *Store) environment(ctx context.Context, projectID uuid.UUID, access job
 			out.Secrets[name] = string(plain)
 		}
 	}
-	return out, rows.Err()
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return Resolved{}, err
+	}
+	masks := []string{}
+	for _, item := range pending {
+		if s.External == nil {
+			return Resolved{}, ErrUnavailable
+		}
+		plain, err := s.External.ResolveBinding(ctx, projectID, item.binding)
+		if err != nil {
+			return Resolved{}, err
+		}
+		if _, _, _, err := s.encodeValue(plain, true, item.delivery); err != nil {
+			return Resolved{}, err
+		}
+		if err := s.recheckBinding(ctx, projectID, item); err != nil {
+			return Resolved{}, err
+		}
+		if attemptID != uuid.Nil {
+			if err := s.External.CheckDelivery(ctx, attemptID, item.name, plain); err != nil {
+				return Resolved{}, err
+			}
+		}
+		if item.delivery == "file" {
+			out.Files[item.name] = plain
+		} else {
+			out.Secrets[item.name] = plain
+		}
+		if plain != "" {
+			masks = append(masks, plain)
+		}
+	}
+	if attemptID != uuid.Nil && s.External != nil {
+		s.External.RememberMasks(attemptID, masks)
+	}
+	return out, nil
+}
+
+func (s *Store) recheckBinding(ctx context.Context, projectID uuid.UUID, item pendingExternal) error {
+	var providerID, mappingID uuid.UUID
+	var environment, pathValue, key, delivery string
+	err := s.Pool.QueryRow(ctx, `
+		SELECT provider_id, mapping_id, external_environment, external_path, external_key, delivery
+		FROM variables
+		WHERE project_id = $1 AND name = $2 AND source_type = 'external' AND is_secret`, projectID, item.name).
+		Scan(&providerID, &mappingID, &environment, &pathValue, &key, &delivery)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if providerID != item.binding.ProviderID || mappingID != item.binding.MappingID || environment != item.binding.Environment || pathValue != item.binding.Path || key != item.binding.Key || delivery != item.delivery {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 func (s *Store) secrets(ctx context.Context, q maskQuery, projectID uuid.UUID) ([]string, error) {
-	rows, err := q.Query(ctx, `SELECT ciphertext FROM variables WHERE project_id = $1 AND is_secret`, projectID)
+	rows, err := q.Query(ctx, `SELECT ciphertext FROM variables WHERE project_id = $1 AND is_secret AND source_type = 'builtin' AND ciphertext IS NOT NULL`, projectID)
 	if err != nil {
 		return nil, err
 	}

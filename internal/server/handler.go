@@ -27,6 +27,7 @@ import (
 	"aproximity.dev/flow/internal/platform/features"
 	"aproximity.dev/flow/internal/platform/health"
 	"aproximity.dev/flow/internal/platform/httpx"
+	"aproximity.dev/flow/internal/secretprovider"
 	"aproximity.dev/flow/internal/tfstate"
 	"aproximity.dev/flow/internal/variables"
 	"aproximity.dev/flow/schemas"
@@ -48,6 +49,7 @@ type Options struct {
 	Logs         *logs.Handler
 	Git          *git.Handler
 	Variables    *variables.Handler
+	Providers    *secretprovider.Handler
 	Artifacts    *artifacts.Handler
 	Distribution *distribution.Handler
 	Deployments  *deploy.Handler
@@ -118,6 +120,9 @@ func NewHandler(opts Options) http.Handler {
 		}
 		if opts.Variables != nil {
 			opts.Variables.Mount(api)
+		}
+		if opts.Providers != nil {
+			opts.Providers.Mount(api)
 		}
 		if opts.Artifacts != nil {
 			opts.Artifacts.Mount(api)

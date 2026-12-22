@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { ModuleDescriptor } from '../api/modules'
 import { apiCode, listProjects, type Project } from '../api/identity'
 import { lintPipeline } from '../api/compiler'
+import { listVariables, type ProjectVariable } from '../api/variables'
 import { useSessionStore } from '../stores/session'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useIdentityText } from '../composables/identityText'
@@ -38,6 +39,7 @@ const target = ref('')
 const checking = ref(false)
 const feedback = ref('')
 const loadError = ref('')
+const aliases = ref<ProjectVariable[]>([])
 const exampleFiles = import.meta.glob('../../../examples/v3/*.yaml',{query:'?raw',import:'default',eager:true}) as Record<string,string>
 const examples = computed(() => props.item.examples?.length ? props.item.examples :
   Object.values(exampleFiles).filter(text => text.includes('uses: '+props.item.namespace+'.'+props.item.name+'@'+props.item.version.split('.')[0]+'\n')))
@@ -50,6 +52,19 @@ const showTargets = ref(false)
 let revision = 0
 watch([result,target],()=>{ revision++; feedback.value = copyStatus.value = ''; checking.value = false },{flush:'sync'})
 let projectRequest = 0
+watch(() => [workspace.selected, route.query.project], async () => {
+  const projectID = typeof route.query.project === 'string' ? route.query.project : ''
+  aliases.value = []
+  if (!projectID) return
+  try {
+    const result = await listVariables(projectID)
+    if (result.status === 200 && Array.isArray(result.body?.items)) {
+      aliases.value = result.body.items.filter(item => item.protected || item.kind === 'secret')
+    }
+  } catch {
+    aliases.value = []
+  }
+}, { immediate: true })
 watch(() => workspace.selected, () => {
   // A project deep link may finish resolving its organization after the picker opens.
   const reopen = showTargets.value && !!route.query.project
@@ -151,6 +166,7 @@ async function copy() {
           v-model="values"
           prefix=""
           :fields="item.inputs.filter(f=>f.required)"
+          :aliases="aliases"
         />
         <details
           v-if="defaults.length"
@@ -161,6 +177,7 @@ async function copy() {
             v-model="values"
             prefix=""
             :fields="defaults"
+            :aliases="aliases"
           />
         </details>
         <section v-if="item.namespace === 'ssh' && item.name === 'session'">
@@ -182,6 +199,7 @@ async function copy() {
             v-model="nestedValues"
             prefix=""
             :fields="nested.inputs"
+            :aliases="aliases"
           />
         </section>
       </section>

@@ -42,6 +42,9 @@ watch([() => route.params.id, () => session.user?.id, retry], async ([id, userID
 <template>
   <AuthGate>
     <section>
+      <h1 v-if="!project">
+        {{ title }}
+      </h1>
       <ErrorState
         v-if="error"
         :message="error"

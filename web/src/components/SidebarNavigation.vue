@@ -111,6 +111,7 @@ const groups = computed(() => {
   const org = workspace.organization
   const access = (orgID: string) => session.can('hierarchy.enabled') ? [path('groups', t('access.groups'), 'layers', '/organizations/' + orgID + '/access', route.name === 'access')] : []
   const git = path('git', t('polish.integrations'), 'plug', '/integrations', route.path.startsWith('/integrations'))
+  const providers = path('providers', t('providers.title'), 'key', '/secret-providers', route.path.startsWith('/secret-providers'))
   if (route.path.startsWith('/admin') && admin) return [
     items('administration', [
       path('workspace', t('access.return'), 'left', '/', false),
@@ -122,6 +123,7 @@ const groups = computed(() => {
       path('runners', t('nav.runners'), 'runners', '/admin/runners', route.path.startsWith('/admin/runners')),
       path('distribution', t('distribution.title'), 'box', '/admin/distribution'),
       path('infrastructure', t('access.infrastructure'), 'settings', '/admin/infrastructure'),
+      path('provider-network', t('providers.networkNav'), 'key', '/admin/secret-providers/network'),
     ], t('access.infrastructure')),
   ]
   if (route.name === 'organization' || route.name === 'access') {
@@ -130,7 +132,7 @@ const groups = computed(() => {
       path('workspace', t('access.return'), 'left', '/'),
       path('organization', current?.name || t('nav.organizations'), 'workspace', '/organizations/' + route.params.id),
       ...access(String(route.params.id)),
-      ...(current && canManage(current.role) ? [git] : []),
+      ...(current && canManage(current.role) ? [git, providers] : []),
     ], t('nav.organizations'))]
   }
   const resource = (key: string, label: string, icon: string, url = '/' + key) =>
@@ -187,7 +189,7 @@ const groups = computed(() => {
     ]),
     items('administration', [
       path('organizations',t('nav.organizations'),'workspace','/organizations',route.path.startsWith('/organizations')),
-      ...(org && canManage(org.role) ? [git] : []),
+      ...(org && canManage(org.role) ? [git, providers] : []),
     ], t('nav.organizations')),
   ]
 })

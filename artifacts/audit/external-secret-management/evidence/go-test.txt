@@ -1,0 +1,37 @@
+ok  	aproximity.dev/flow/cmd/flow	0.009s
+?   	aproximity.dev/flow/cmd/release	[no test files]
+ok  	aproximity.dev/flow/cmd/runner	0.109s
+ok  	aproximity.dev/flow/cmd/server	0.284s
+ok  	aproximity.dev/flow/internal/agent	2.008s
+ok  	aproximity.dev/flow/internal/artifacts	0.010s
+ok  	aproximity.dev/flow/internal/blobstore	0.003s
+ok  	aproximity.dev/flow/internal/compiler	0.069s
+ok  	aproximity.dev/flow/internal/deploy	0.011s
+ok  	aproximity.dev/flow/internal/distribution	0.004s
+ok  	aproximity.dev/flow/internal/engine	0.006s
+ok  	aproximity.dev/flow/internal/executor	2.269s
+ok  	aproximity.dev/flow/internal/git	0.011s
+ok  	aproximity.dev/flow/internal/identity	0.092s
+?   	aproximity.dev/flow/internal/logs	[no test files]
+ok  	aproximity.dev/flow/internal/modules	0.007s
+?   	aproximity.dev/flow/internal/planreport	[no test files]
+ok  	aproximity.dev/flow/internal/platform/buildinfo	0.001s
+ok  	aproximity.dev/flow/internal/platform/config	0.003s
+ok  	aproximity.dev/flow/internal/platform/db	0.002s
+?   	aproximity.dev/flow/internal/platform/db/sqlc	[no test files]
+ok  	aproximity.dev/flow/internal/platform/features	0.003s
+ok  	aproximity.dev/flow/internal/platform/health	0.003s
+ok  	aproximity.dev/flow/internal/platform/httpx	0.003s
+ok  	aproximity.dev/flow/internal/release	0.005s
+?   	aproximity.dev/flow/internal/runctx	[no test files]
+?   	aproximity.dev/flow/internal/runnerauth	[no test files]
+?   	aproximity.dev/flow/internal/secretbridge	[no test files]
+ok  	aproximity.dev/flow/internal/secretprovider	0.068s
+ok  	aproximity.dev/flow/internal/server	0.019s
+ok  	aproximity.dev/flow/internal/sysenv	0.002s
+?   	aproximity.dev/flow/internal/testssh	[no test files]
+ok  	aproximity.dev/flow/internal/tfstate	0.006s
+ok  	aproximity.dev/flow/internal/variables	0.003s
+?   	aproximity.dev/flow/migrations	[no test files]
+ok  	aproximity.dev/flow/packaging	0.002s
+ok  	aproximity.dev/flow/schemas	0.062s

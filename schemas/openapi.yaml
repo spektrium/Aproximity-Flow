@@ -1679,6 +1679,178 @@ paths:
       responses:
         "200":
           description: Job context.
+  /api/v1/organizations/{id}/secret-providers:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    get:
+      operationId: listSecretProviders
+      tags: [identity]
+      summary: Organization secret providers without credentials
+      responses:
+        "200": {description: Providers}
+    post:
+      operationId: createSecretProvider
+      tags: [identity]
+      summary: Create an Infisical connection. The client secret is write-only.
+      responses:
+        "201": {description: Provider metadata}
+  /api/v1/secret-providers/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    get:
+      operationId: getSecretProvider
+      tags: [identity]
+      summary: Provider metadata without credentials
+      responses:
+        "200": {description: Provider}
+    patch:
+      operationId: updateSecretProvider
+      tags: [identity]
+      summary: Update the public configuration. An empty credential is not accepted here.
+      responses:
+        "200": {description: Provider}
+  /api/v1/secret-providers/{id}/test:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      operationId: testSecretProvider
+      tags: [identity]
+      summary: Authenticate and read identity details without reading a secret value
+      responses:
+        "200": {description: Updated last test}
+  /api/v1/secret-providers/{id}/rotate:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      operationId: stageSecretProviderRotation
+      tags: [identity]
+      summary: Stage replacement credentials without activating them
+      responses:
+        "200": {description: Pending rotation}
+  /api/v1/secret-providers/{id}/rotate/activate:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      operationId: activateSecretProviderRotation
+      tags: [identity]
+      summary: Activate staged credentials after a successful test
+      responses:
+        "200": {description: Active configuration}
+  /api/v1/secret-providers/{id}/disable:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      operationId: disableSecretProvider
+      tags: [identity]
+      summary: Stop new secret resolutions
+      responses:
+        "200": {description: Disabled provider}
+  /api/v1/secret-providers/{id}/enable:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      operationId: enableSecretProvider
+      tags: [identity]
+      summary: Enable secret resolutions
+      responses:
+        "200": {description: Enabled provider}
+  /api/v1/secret-providers/{id}/delete:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      operationId: deleteSecretProvider
+      tags: [identity]
+      summary: Delete an unused provider
+      responses:
+        "204": {description: Deleted}
+  /api/v1/secret-providers/{id}/mappings:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    get:
+      operationId: listSecretProviderMappings
+      tags: [identity]
+      summary: Project scope mappings
+      responses:
+        "200": {description: Mappings}
+    put:
+      operationId: putSecretProviderMapping
+      tags: [identity]
+      summary: Create or replace a project mapping
+      responses:
+        "200": {description: Mapping}
+  /api/v1/secret-providers/{id}/external-projects:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    get:
+      operationId: listExternalSecretProjects
+      tags: [identity]
+      summary: Projects visible to the machine identity
+      responses:
+        "200": {description: External projects}
+  /api/v1/secret-provider-mappings/{id}/delete:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      operationId: deleteSecretProviderMapping
+      tags: [identity]
+      summary: Delete an unused mapping
+      responses:
+        "204": {description: Deleted}
+  /api/v1/projects/{id}/secret-provider-mappings:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    get:
+      operationId: listProjectSecretMappings
+      tags: [identity]
+      summary: Mappings visible to a project
+      responses:
+        "200": {description: Mappings}
+  /api/v1/projects/{id}/secret-provider-mappings/{mappingID}/browse:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+      - {name: mappingID, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: browseSecretMapping
+      tags: [identity]
+      summary: Metadata inside an allowed mapping. Values are omitted.
+      responses:
+        "200": {description: Folders and keys}
+  /api/v1/projects/{id}/secret-bindings/validate:
+    parameters:
+      - {$ref: '#/components/parameters/UUID'}
+    post:
+      operationId: validateSecretBinding
+      tags: [identity]
+      summary: Resolve a reference and discard the value
+      responses:
+        "200": {description: Valid}
+  /api/v1/admin/secret-provider-network-policy:
+    get:
+      operationId: getSecretProviderNetworkPolicy
+      tags: [identity]
+      summary: Platform outbound policy for secret providers
+      responses:
+        "200": {description: Policy}
+    put:
+      operationId: setSecretProviderNetworkPolicy
+      tags: [identity]
+      summary: Replace the platform outbound policy
+      responses:
+        "200": {description: Policy}
+  /api/v1/admin/secret-provider-metrics:
+    get:
+      operationId: getSecretProviderMetrics
+      tags: [identity]
+      summary: Low-cardinality provider counters
+      responses:
+        "200": {description: Counters}
+  /api/v1/secret-provider-types:
+    get:
+      operationId: listSecretProviderTypes
+      tags: [identity]
+      summary: Compiled-in provider types
+      responses:
+        "200": {description: Types}
   /api/v1/organizations/{id}/network-profiles:
     parameters:
       - {$ref: '#/components/parameters/UUID'}

@@ -1340,7 +1340,16 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		return grant, err
 	}
 	if err := s.attachEnv(ctx, grant); err != nil {
-		return grant, err
+		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
+			return nil, errors.Join(err, cleanErr)
+		}
+		return nil, err
+	}
+	if err := s.confirmGrant(ctx, grant); err != nil {
+		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
+			return nil, errors.Join(err, cleanErr)
+		}
+		return nil, err
 	}
 	s.attachCheckout(ctx, grant)
 	return grant, nil
@@ -1370,7 +1379,16 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 		return grant, err
 	}
 	if err := s.attachEnv(ctx, grant); err != nil {
-		return grant, err
+		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
+			return nil, errors.Join(err, cleanErr)
+		}
+		return nil, err
+	}
+	if err := s.confirmGrant(ctx, grant); err != nil {
+		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
+			return nil, errors.Join(err, cleanErr)
+		}
+		return nil, err
 	}
 	if s.Deploy != nil {
 		masks, err := s.Deploy.LogMasks(ctx, grant.AttemptID)
@@ -1730,6 +1748,52 @@ func (s *Store) openGrant(ctx context.Context, tx pgx.Tx, runnerID, requestID uu
 	return &grant, nil
 }
 
+func (s *Store) confirmGrant(ctx context.Context, grant *Grant) error {
+	if grant == nil || grant.AttemptID == uuid.Nil {
+		return nil
+	}
+	var live bool
+	err := s.Pool.QueryRow(ctx, `
+		SELECT true
+		FROM job_attempts a
+		JOIN leases l ON l.attempt_id = a.id AND l.released_at IS NULL
+		JOIN runners r ON r.id = l.runner_id
+		JOIN job_runs j ON j.id = a.job_id
+		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
+		WHERE a.id = $1 AND l.id = $2 AND a.fencing_epoch = $3 AND l.runner_id = $4
+		AND a.status IN ('leased', 'running') AND l.expires_at > $5 AND r.status <> 'revoked'
+		AND (a.status <> 'leased' OR (NOT j.cancel_requested AND NOT pr.cancel_requested))`,
+		grant.AttemptID, grant.LeaseID, grant.FencingEpoch, grant.RunnerID, s.now()).Scan(&live)
+	if err != nil {
+		return ErrStale
+	}
+	return nil
+}
+
+func (s *Store) abandonGrant(grant *Grant) error {
+	if grant == nil || grant.AttemptID == uuid.Nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		attempt, err := s.attempt(ctx, tx, grant.AttemptID)
+		if err != nil {
+			return err
+		}
+		if attempt.Status != "leased" {
+			return nil
+		}
+		if grant.FencingEpoch != 0 && attempt.Epoch != grant.FencingEpoch {
+			return nil
+		}
+		if grant.RunnerID != uuid.Nil && attempt.RunnerID != grant.RunnerID {
+			return nil
+		}
+		return s.finishLocked(ctx, tx, attempt, s.now(), "failed")
+	})
+}
+
 func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 	shell, err := s.finishSystem(ctx, grant)
 	if err != nil {
@@ -1748,7 +1812,12 @@ func (s *Store) attachEnv(ctx context.Context, grant *Grant) error {
 		var err error
 		if s.AttemptEnvironment != nil {
 			var resolved variables.Resolved
-			resolved, err = s.AttemptEnvironment(ctx, grant.AttemptID, typed)
+			scope := variables.AttemptScope{LeaseID: grant.LeaseID, Epoch: grant.FencingEpoch, RunnerID: grant.RunnerID}
+			if grant.Language == "3" {
+				scope.Filter = true
+				scope.Only = requestedSecrets(grant)
+			}
+			resolved, err = s.AttemptEnvironment(variables.WithAttemptScope(ctx, scope), grant.AttemptID, typed)
 			loaded = resolved.Env
 			if typed && err == nil {
 				grant.TypedSecrets = true

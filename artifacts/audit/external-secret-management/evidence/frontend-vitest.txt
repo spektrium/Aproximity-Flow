@@ -1,0 +1,17 @@
+
+> test
+> vitest run
+
+
+ RUN  v5.1.2 /agent/repos/Aproximity-Flow/web
+
+
+ Test Files  16 passed (16)
+      Tests  68 passed (68)
+   Start at  23:23:34
+   Duration  5.13s (environment 59%, import 28%, tests 11%, transform 2%)
+
+Environment  jsdom was created 16 times · 7.56s total, 59% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+

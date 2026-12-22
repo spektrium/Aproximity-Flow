@@ -9,6 +9,8 @@ Webhook HMAC/secret согласно provider, raw body verification, replay/ded
 
 Release gate: тесты IDOR, CSRF, SSRF, token replay, webhook forgery, runner impersonation, race acquire, log XSS, artifact traversal, cross-org secrets. Документировать residual risks и модель доверия.
 
+Внешний провайдер не обходит protected refs, trust policy, ограничения раннера, окружения и источника запуска. Право видеть метаданные не даёт право использовать секрет. Право использовать секрет не даёт право читать его значение. Право менять binding не даёт право менять Client Secret. Маскирование журнала не защищает от злонамеренного пайплайна, которому секрет уже выдан. [ADR 0030](adr/0030-external-secret-providers.md).
+
 Типизированные credentials выдаются только совместимому раннеру с протоколом 2. v3 запрашивает имена секретов в scope, политики проекта и окружения ограничивают выдачу. Публичные `inputs` хранятся в снимке и видны пользователям с доступом к запуску. Для паролей, ключей и токенов используйте [проектные секреты](variables.md).
 
 ## Матрица и массовые операции

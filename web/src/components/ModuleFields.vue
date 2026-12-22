@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import type { ModuleField } from '../api/modules'
 import { supported, type Draft } from '../features/moduleDraft'
-defineProps<{fields:ModuleField[]; prefix:string}>()
+const props = defineProps<{fields:ModuleField[]; prefix:string; aliases?: {name:string; source?:string}[]}>()
 const model = defineModel<Draft>({required:true})
 const {t} = useI18n()
 function update(key:string,event:Event) {
@@ -11,6 +11,11 @@ function update(key:string,event:Event) {
   if (control.value === '' && control.tagName === 'SELECT') delete next[key]
   else next[key] = control.value
   model.value = next
+}
+function pickAlias(key:string, event:Event) {
+  const control = event.target as HTMLSelectElement
+  if (!control.value) return
+  model.value = {...model.value, [key]: '${{ secrets.' + control.value + ' }}'}
 }
 function unset(key:string) {
   const next = {...model.value}
@@ -46,6 +51,20 @@ function unset(key:string) {
         <small v-if="f.min != null || f.max != null">{{ f.min ?? '…' }} – {{ f.max ?? '…' }}</small>
         <small v-if="f.conflicts">{{ t('ux.conflicts') }} · {{ f.conflicts.join(', ') }}</small>
         <small v-if="f.sensitive || f.type === 'secret' || f.item_type === 'secret'">{{ t('ux.refOnly') }} <code v-text="'${{ secrets.NAME }}'" /></small>
+        <select
+          v-if="(f.sensitive || f.type === 'secret' || f.item_type === 'secret') && props.aliases?.length"
+          class="app-control"
+          :aria-label="t('variables.aliasPicker')"
+          :value="''"
+          @change="pickAlias(prefix+f.name, $event)"
+        >
+          <option value="">{{ t('variables.aliasPicker') }}</option>
+          <option
+            v-for="alias in props.aliases"
+            :key="alias.name"
+            :value="alias.name"
+          >{{ alias.name }} · {{ t(alias.source === 'external' ? 'variables.sourceExternal' : 'variables.sourceBuiltin') }}</option>
+        </select>
         <select
           v-if="f.enum || f.type === 'boolean'"
           class="app-control"

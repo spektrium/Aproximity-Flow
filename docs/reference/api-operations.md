@@ -5,6 +5,9 @@
 | Метод и путь | Операция | Назначение | Ответы в контракте |
 |---|---|---|---|
 | `GET /api/v1/admin/audit` | `auditEvents` | — | 200, 400, 401, 403 |
+| `GET /api/v1/admin/secret-provider-metrics` | `getSecretProviderMetrics` | Low-cardinality provider counters | 200 |
+| `GET /api/v1/admin/secret-provider-network-policy` | `getSecretProviderNetworkPolicy` | Platform outbound policy for secret providers | 200 |
+| `PUT /api/v1/admin/secret-provider-network-policy` | `setSecretProviderNetworkPolicy` | Replace the platform outbound policy | 200 |
 | `POST /api/v1/approvals/{id}` | `decideApproval` | Approve, reject, or revoke | 204 |
 | `GET /api/v1/auth/bootstrap` | `getBootstrap` | Whether first-run setup is still required | 200 |
 | `POST /api/v1/auth/bootstrap` | `bootstrap` | Create the first administrator | 201, 401, 403, 404, 409 |
@@ -52,6 +55,8 @@
 | `GET /api/v1/organizations/{id}/runner-metrics` | `runnerMetrics` | Read organization-scoped queue and runner gauges | 200, 404 |
 | `GET /api/v1/organizations/{id}/runners` | `listRunners` | List runners in a visible organization | 200, 401, 404 |
 | `POST /api/v1/organizations/{id}/runners` | `createRunner` | Create a runner and an enrollment token | 201, 403 |
+| `GET /api/v1/organizations/{id}/secret-providers` | `listSecretProviders` | Organization secret providers without credentials | 200 |
+| `POST /api/v1/organizations/{id}/secret-providers` | `createSecretProvider` | Create an Infisical connection. The client secret is write-only. | 201 |
 | `GET /api/v1/pipelines/{id}` | `getPipelineRun` | Get the run and its jobs with ordered attempt history | 200, 401, 404 |
 | `POST /api/v1/pipelines/{id}/rerun` | `rerunPipeline` | Queue a finished run's original snapshot and execution context | 200, 201, 403, 404, 409 |
 | `GET /api/v1/projects` | `listProjects` | Projects the caller can read | 200 |
@@ -77,6 +82,9 @@
 | `PUT /api/v1/projects/{id}/protected-refs` | `setProtectedRefs` | Replace the protected ref policy | 200, 400, 403, 404 |
 | `GET /api/v1/projects/{id}/runner-availability` | `projectRunnerAvailability` | Whether a standard runner is online in the project organization. Job eligibility is checked separately. | 200, 401, 404 |
 | `GET /api/v1/projects/{id}/schedules` | `listProjectSchedules` | List schedules saved from pipeline documents | 200, 404 |
+| `POST /api/v1/projects/{id}/secret-bindings/validate` | `validateSecretBinding` | Resolve a reference and discard the value | 200 |
+| `GET /api/v1/projects/{id}/secret-provider-mappings` | `listProjectSecretMappings` | Mappings visible to a project | 200 |
+| `GET /api/v1/projects/{id}/secret-provider-mappings/{mappingID}/browse` | `browseSecretMapping` | Metadata inside an allowed mapping. Values are omitted. | 200 |
 | `GET /api/v1/projects/{project}/storage` | `listProjectStorage` | — | 200 |
 | `POST /api/v1/projects/{project}/storage` | `createProjectStorageObject` | — | 201 |
 | `DELETE /api/v1/projects/{project}/storage/{id}` | `deleteProjectStorageObject` | — | 200, 409 |
@@ -102,6 +110,19 @@
 | `POST /api/v1/schedules/{id}/pause` | `pauseSchedule` | — | 204, 403, 404 |
 | `POST /api/v1/schedules/{id}/resume` | `resumeSchedule` | — | 204, 403, 404 |
 | `POST /api/v1/schedules/{id}/run` | `runSchedule` | — | 201, 403, 404 |
+| `POST /api/v1/secret-provider-mappings/{id}/delete` | `deleteSecretProviderMapping` | Delete an unused mapping | 204 |
+| `GET /api/v1/secret-provider-types` | `listSecretProviderTypes` | Compiled-in provider types | 200 |
+| `GET /api/v1/secret-providers/{id}` | `getSecretProvider` | Provider metadata without credentials | 200 |
+| `PATCH /api/v1/secret-providers/{id}` | `updateSecretProvider` | Update the public configuration. An empty credential is not accepted here. | 200 |
+| `POST /api/v1/secret-providers/{id}/delete` | `deleteSecretProvider` | Delete an unused provider | 204 |
+| `POST /api/v1/secret-providers/{id}/disable` | `disableSecretProvider` | Stop new secret resolutions | 200 |
+| `POST /api/v1/secret-providers/{id}/enable` | `enableSecretProvider` | Enable secret resolutions | 200 |
+| `GET /api/v1/secret-providers/{id}/external-projects` | `listExternalSecretProjects` | Projects visible to the machine identity | 200 |
+| `GET /api/v1/secret-providers/{id}/mappings` | `listSecretProviderMappings` | Project scope mappings | 200 |
+| `PUT /api/v1/secret-providers/{id}/mappings` | `putSecretProviderMapping` | Create or replace a project mapping | 200 |
+| `POST /api/v1/secret-providers/{id}/rotate` | `stageSecretProviderRotation` | Stage replacement credentials without activating them | 200 |
+| `POST /api/v1/secret-providers/{id}/rotate/activate` | `activateSecretProviderRotation` | Activate staged credentials after a successful test | 200 |
+| `POST /api/v1/secret-providers/{id}/test` | `testSecretProvider` | Authenticate and read identity details without reading a secret value | 200 |
 | `GET /api/v1/users` | `listUsers` | List users | 200, 403 |
 | `POST /api/v1/users` | `createUser` | Create a user with a one-time password | 201 |
 | `POST /api/v1/users/{id}/disable` | `disableUser` | — | 204, 409 |
