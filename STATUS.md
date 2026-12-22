@@ -5,7 +5,7 @@
 - База `9c4e3fc11423267f49bd7c9494e429130d365a67`. PR #91 уже в `main`. Тег, релиз и публикация не назначались.
 - Исправлены подтверждённые дефекты: поздний `finish` после отмены, 15-минутный срок масок внешних секретов, чтение уже сохранённого журнала после restart, ACL списка переменных окружения и кеша, weekly-разбор `FROM --platform`.
 - Локально прошли `go test ./...`, `go vet ./...`, race для engine/agent/secretprovider/variables, frontend typecheck/lint/68 Vitest/build, `scripts/docs/check.sh`, `scripts/github/test.sh` и `TestUpgradeFromV031TagKeepsHistory`. Полный integration run: `ok tests/integration 406.380s`. Playwright: 40 passed за 3.5 минуты. Production Compose smoke: PASS. Backup/restore `flow_e2e`: 5 users, 38 projects, 20 runs, схема 35. Self-hosted Infisical: адаптер PASS и пайплайн `77219917-3c6e-4bd9-b984-0dffa4b63cb3` доставил запрошенный секрет без значения в журнале.
-- Отчёт: `artifacts/audit/release-0.4.0/REPORT.md`. Обязательный CI этой ветки ещё не измерен. Публичная установка из опубликованных assets, перезагрузка гостевой ОС, Infisical Cloud и S3 не выполнены. Релиз 0.4.0: **NOT READY**.
+- Отчёт: `artifacts/audit/release-0.4.0/REPORT.md`. На `43c4ce7c559e9963afeb6c6b91435798c94fb9dd` обязательные GitHub Actions прошли. Стена обязательного CI: 9 мин 46 с. Публичная установка из опубликованных assets, перезагрузка гостевой ОС, Infisical Cloud и S3 не выполнены. Релиз 0.4.0: **NOT READY**.
 
 ## Точечные исправления раннера, схема 35
 

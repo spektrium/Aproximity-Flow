@@ -2,13 +2,13 @@
 
 Base SHA: `9c4e3fc11423267f49bd7c9494e429130d365a67`
 
-Head SHA: recorded in the pull request after this report is committed. The branch is `release/0.4.0-final-hardening`.
+Measured head SHA: `43c4ce7c559e9963afeb6c6b91435798c94fb9dd`. A later documentation commit may move the pull request head. The branch is `release/0.4.0-final-hardening`.
 
 PR #91 is already in that base. This change does not tag, publish, or merge.
 
 **Release status: NOT READY.**
 
-The code fixes below are in this branch. Public installation from published assets, guest reboot, Infisical Cloud, S3, and the required GitHub Actions for this head are not accepted yet.
+The code fixes below are in this branch. Required GitHub Actions on `43c4ce7` passed. Public installation from published assets, guest reboot, Infisical Cloud, and S3 are not accepted yet.
 
 ## Findings
 
@@ -67,8 +67,8 @@ v1 and v2 still resolve every secret allowed by attempt policy because those doc
 | Guest reboot | BLOCKED | this VM has no `/dev/kvm` |
 | Public install from published assets | BLOCKED | no published release currently contains installable assets |
 | Release scripts | PASS | `bash scripts/github/test.sh` exit 0. `v0.4.0` is stable and `v0.4.0-rc.1` is testing. No registry write and no tag. |
-| Required GitHub Actions for this head | NOT RUN | measured after the pull request is opened |
-| PR CI wall clock | NOT RUN | the last successful `main` CI on the base, run `51087135428`, finished in about 8m35s. That measurement is not this branch. |
+| Required GitHub Actions for `43c4ce7` | PASS | [ci 51102823883](https://github.com/spektrium/Aproximity-Flow/actions/runs/51102823883) and [documentation 51102823686](https://github.com/spektrium/Aproximity-Flow/actions/runs/51102823686). `go`, `web`, `browser`, `images`, `security`, `workflows`, and `verify` succeeded. Release-branch rehearsal jobs also succeeded and did not publish. |
+| PR CI wall clock | PASS | Required checks ran from 15:58:24Z to 16:08:10Z, 9m46s. Inside the 5–10 minute budget. `go` took 9m37s; integration inside it took 456.947s. `browser` took 5m29s after `web`. `web` 56s, `images` 2m10s, `security` 37s, `workflows` 50s, `verify` 6m43s. Go and npm caches hit. The documentation workflow, including native amd64/arm64 rehearsal, finished at 16:14:59Z, 16m35s. That rehearsal is not the ordinary required set. |
 
 ## Security
 

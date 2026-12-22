@@ -4,8 +4,8 @@ Do not tag or publish from this branch. Merge only after the required checks on 
 
 ## Before merge
 
-- [ ] Required checks on this head: `ci / go`, `ci / web`, `ci / browser`, `ci / images`, `ci / security`, `ci / workflows`, `documentation / verify`.
-- [ ] Record the wall-clock time of that CI run in the pull request. The local integration package took 406s. The last `main` run was about 8m35s and is not this head.
+- [x] Required checks on `43c4ce7`: `ci / go`, `ci / web`, `ci / browser`, `ci / images`, `ci / security`, `ci / workflows`, `documentation / verify`. All succeeded.
+- [x] Required CI wall clock on that head: 9m46s, from 15:58:24Z to 16:08:10Z. The `go` job took 9m37s. Integration inside CI took 456.947s.
 - [ ] Confirm the diff does not add a product feature, a new dependency, or a second versioning system.
 
 ## After merge, before a tag
