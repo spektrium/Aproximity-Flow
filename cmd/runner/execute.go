@@ -408,6 +408,9 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 			err = retryProtocol(workCtx, func(ctx context.Context) error { return uploadLogs(ctx, p, file, rec, path, true) })
 			file.file.Close()
 			if err != nil {
+				if isStale(err) {
+					return errLeaseLost
+				}
 				return fmt.Errorf("log replay: %s; result preserved locally", diagnostic(err))
 			}
 		} else {
@@ -649,6 +652,18 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		if err := rec.save(path); err != nil {
 			return err
 		}
+		if cause := context.Cause(runCtx); errors.Is(cause, errLeaseLost) {
+			return errLeaseLost
+		}
+		renewCtx, endRenew := context.WithTimeout(runCtx, 25*time.Second)
+		_, _, renewErr := renew(renewCtx, p, rec.Lease, rec.Epoch)
+		endRenew()
+		if isStale(renewErr) || errors.Is(context.Cause(runCtx), errLeaseLost) {
+			return errLeaseLost
+		}
+		if renewErr != nil {
+			return fmt.Errorf("renew: %s; assignment preserved locally", diagnostic(renewErr))
+		}
 		possiblyStarted, err := docker.Launch(prepareCtx, owner, spec)
 		stopPrepare()
 		if err != nil && !possiblyStarted && (runCtx.Err() == nil || errors.Is(context.Cause(runCtx), errCancelRequested)) {
@@ -793,6 +808,9 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				if errors.Is(context.Cause(runCtx), errCancelRequested) {
 					break
 				}
+				if isStale(err) {
+					return errLeaseLost
+				}
 				if runCtx.Err() == nil && artifactRejected(err) {
 					fmt.Fprintf(stderr, "artifact rejected: %s\n", diagnostic(err))
 					result = "failed"
@@ -817,6 +835,9 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		return err
 	}
 	if uploadErr != nil {
+		if isStale(uploadErr) {
+			return errLeaseLost
+		}
 		return errors.New("log delivery failed; local logs and result were preserved")
 	}
 	return nil

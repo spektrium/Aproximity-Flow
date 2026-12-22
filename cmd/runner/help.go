@@ -38,7 +38,8 @@ Commands:
 
 Global options:
   --config PATH              Identity file. Default: AFLOW_RUNNER_CONFIG, then
-                             /etc/aflow/runner.json, then ./runner.json
+                             /etc/aflow/runner.json. An unprivileged process
+                             outside systemd may use ./runner.json
   --data-dir DIR             State directory. Default: AFLOW_RUNNER_DATA_DIR, then
                              /var/lib/aflow for the packaged config, otherwise <config>.data
   --ca-file FILE             Extra CA bundle for HTTPS
@@ -221,10 +222,14 @@ Usage:
 
 Usage:
   aproximity-runner update --file FILE --sha256 HEX [--target PATH] [--wait]
+  aproximity-runner update --config PATH --public-key FILE [--target PATH] [--wait]
   aproximity-runner update --rollback --target PATH
 
-The command verifies the digest and optional signature. It does not restart
-the service and does not create a new identity.
+A local file is accepted only when its SHA-256 matches the digest the operator
+supplies. A server download is accepted only after the release manifest
+signature and the artifact digest are verified. The command does not call a
+package manager, restart the service, or create a new identity. Prefer apt for
+a DEB install and a new image for Docker.
 `
 	case "health":
 		return `aproximity-runner health — container probe

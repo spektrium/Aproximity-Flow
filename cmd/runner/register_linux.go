@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -23,11 +24,11 @@ func stdinTerminal() bool {
 	return err == nil
 }
 
-func promptRegistration(stdin io.Reader, stderr io.Writer) (registrationPrompt, error) {
+func promptRegistration(ctx context.Context, stdin io.Reader, stderr io.Writer) (registrationPrompt, error) {
 	fmt.Fprintln(stderr, "The server keeps the runner name, tags, executor, concurrency, and protection from the enrollment token.")
 	reader := bufio.NewReader(stdin)
 	fmt.Fprint(stderr, "Server URL: ")
-	server, err := reader.ReadString('\n')
+	server, err := readLineContext(ctx, reader)
 	if err != nil {
 		return registrationPrompt{}, interruptedRegistration(err)
 	}
@@ -38,7 +39,7 @@ func promptRegistration(stdin io.Reader, stderr io.Writer) (registrationPrompt, 
 	var allowHTTP bool
 	if strings.HasPrefix(server, "http://") {
 		fmt.Fprint(stderr, "Allow cleartext HTTP? [y/N] ")
-		answer, err := reader.ReadString('\n')
+		answer, err := readLineContext(ctx, reader)
 		if err != nil {
 			return registrationPrompt{}, interruptedRegistration(err)
 		}
@@ -48,18 +49,18 @@ func promptRegistration(stdin io.Reader, stderr io.Writer) (registrationPrompt, 
 		}
 	}
 	fmt.Fprint(stderr, "Enrollment token: ")
-	token, err := readSecretLine()
+	token, err := readSecretLine(ctx)
 	if err != nil || token == "" {
 		return registrationPrompt{}, interruptedRegistration(err)
 	}
 	fmt.Fprint(stderr, "CA file [skip]: ")
-	caFile, err := reader.ReadString('\n')
+	caFile, err := readLineContext(ctx, reader)
 	if err != nil {
 		return registrationPrompt{}, interruptedRegistration(err)
 	}
 	defaultConfig := defaultEnrollConfigPath()
 	fmt.Fprintf(stderr, "Config path [%s]: ", defaultConfig)
-	configPath, err := reader.ReadString('\n')
+	configPath, err := readLineContext(ctx, reader)
 	if err != nil {
 		return registrationPrompt{}, interruptedRegistration(err)
 	}
@@ -72,7 +73,7 @@ func promptRegistration(stdin io.Reader, stderr io.Writer) (registrationPrompt, 
 		defaultData = configPath + ".data"
 	}
 	fmt.Fprintf(stderr, "Data directory [%s]: ", defaultData)
-	dataDir, err := reader.ReadString('\n')
+	dataDir, err := readLineContext(ctx, reader)
 	if err != nil {
 		return registrationPrompt{}, interruptedRegistration(err)
 	}
@@ -83,7 +84,7 @@ func promptRegistration(stdin io.Reader, stderr io.Writer) (registrationPrompt, 
 	install := false
 	if os.Geteuid() == 0 {
 		fmt.Fprint(stderr, "Install and enable the systemd service after registration? [y/N] ")
-		answer, err := reader.ReadString('\n')
+		answer, err := readLineContext(ctx, reader)
 		if err != nil {
 			return registrationPrompt{}, interruptedRegistration(err)
 		}
@@ -106,7 +107,7 @@ func interruptedRegistration(err error) error {
 	return err
 }
 
-func readSecretLine() (string, error) {
+func readSecretLine(ctx context.Context) (string, error) {
 	fd := int(os.Stdin.Fd())
 	state, err := unix.IoctlGetTermios(fd, unix.TCGETS)
 	if err != nil {
@@ -119,7 +120,7 @@ func readSecretLine() (string, error) {
 	}
 	defer unix.IoctlSetTermios(fd, unix.TCSETS, state)
 	reader := bufio.NewReader(os.Stdin)
-	line, err := reader.ReadString('\n')
+	line, err := readLineContext(ctx, reader)
 	fmt.Fprintln(os.Stderr)
 	return strings.TrimSpace(line), err
 }

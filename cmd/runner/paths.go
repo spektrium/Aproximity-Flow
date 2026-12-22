@@ -15,6 +15,11 @@ func discoverConfigPath() string {
 	return discoverConfig(os.Getenv("AFLOW_RUNNER_CONFIG"), os.Geteuid(), os.Getenv("INVOCATION_ID") != "")
 }
 
+func configFilePresent(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
 func discoverConfig(env string, euid int, systemd bool) string {
 	if env != "" {
 		return env

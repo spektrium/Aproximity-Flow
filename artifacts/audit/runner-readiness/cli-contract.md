@@ -23,7 +23,7 @@ Binary: `aproximity-runner`.
 
 ## Configuration discovery
 
-`--config`, then `AFLOW_RUNNER_CONFIG`, then `/etc/aflow/runner.json`, then `./runner.json`.
+`--config`, then `AFLOW_RUNNER_CONFIG`, then `/etc/aflow/runner.json`. An unprivileged process outside systemd may use `./runner.json`. Root and a systemd unit do not load a working-directory file. A configuration symlink is rejected.
 
 Packaged data directory is `/var/lib/aflow`. Compose uses `/var/lib/aflow/state`.
 

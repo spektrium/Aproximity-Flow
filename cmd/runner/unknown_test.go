@@ -1,12 +1,54 @@
 package main
 
 import (
+	"bufio"
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+func TestRegistrationPromptStopsWhenInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	reader := bufio.NewReader(strings.NewReader(""))
+	done := make(chan error, 1)
+	go func() {
+		_, err := readLineContext(ctx, reader)
+		done <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("interrupted prompt returned success")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("interrupted prompt stayed blocked")
+	}
+}
+
+func TestMissingConfiguredPathIsNotTreatedAsRegistered(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "runner.json")
+	if configFilePresent(missing) {
+		t.Fatal("a missing configuration path was treated as present")
+	}
+	dir := t.TempDir()
+	present := filepath.Join(dir, "runner.json")
+	if err := os.WriteFile(present, []byte(`{"server":"https://ci.example","token":"abc"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !configFilePresent(present) {
+		t.Fatal("an existing configuration path was treated as missing")
+	}
+}
 
 func TestDiscoverConfigIgnoresWorkingDirectoryForRootAndSystemd(t *testing.T) {
 	dir := t.TempDir()
@@ -58,6 +100,39 @@ func TestUnknownArchiveIsListedForTheOperator(t *testing.T) {
 	names, err := listUnknownArchives(dir)
 	if err != nil || len(names) != 1 || names[0] != "unknown-"+attempt.String()+".json" {
 		t.Fatalf("archives %v %v", names, err)
+	}
+}
+
+func TestStaleLogReplayIsLeaseLoss(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/runner/v1/logs" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"code":"stale"}`))
+	}))
+	defer server.Close()
+	protocol, err := newProtocol(configFile{Server: server.URL, AllowHTTP: true, Token: "token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "execution.json")
+	attempt := uuid.New()
+	rec := execution{
+		Claim: uuid.New(), Attempt: attempt, Runner: uuid.New(), Instance: uuid.New(), Lease: uuid.New(),
+		Epoch: 1, LogFormat: 1, Result: "succeeded",
+	}
+	if err := os.WriteFile(filepath.Join(dir, attempt.String()+".log"), []byte("done\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.save(path); err != nil {
+		t.Fatal(err)
+	}
+	err = processAssignment(context.Background(), context.Background(), protocol, configFile{DataDir: dir}, path, &rec, os.Stderr)
+	if !errors.Is(err, errLeaseLost) {
+		t.Fatalf("stale log replay = %v", err)
 	}
 }
 

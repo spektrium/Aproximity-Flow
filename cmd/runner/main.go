@@ -209,6 +209,9 @@ func registerUsesAutomation(args []string) bool {
 
 func launchDefault(stdout, stderr io.Writer) int {
 	path := discoverConfigPath()
+	if path != "" && !configFilePresent(path) {
+		path = ""
+	}
 	interactive := stdinTerminal() && stderrTerminal()
 	if path == "" {
 		if !interactive {
@@ -247,8 +250,9 @@ func interactiveRegister(ctx context.Context, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "register needs --server and --token-stdin when stdin is not a terminal")
 		return 2
 	}
-	prompt, err := promptRegistration(os.Stdin, stderr)
+	prompt, err := promptRegistration(ctx, os.Stdin, stderr)
 	if err != nil || prompt.Server == "" || prompt.Token == "" {
+		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "registration was not completed")
 		return 2
 	}
