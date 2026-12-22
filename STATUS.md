@@ -2,12 +2,12 @@
 
 ## Внешние секреты, схема 35
 
-- База `43918af75005d62f7535d18518310f241f94e856`. Миграции `00034_external_secret_providers.sql` и `00035_secret_provider_policy_revision.sql`. Сервер требует схему 35. Протокол раннера не менялся. Версия, тег и публикация не назначались. v3 разрешает только запрошенные внешние секреты. Отпечаток выдачи — HMAC. Сетевой клиент провайдера не использует HTTP-прокси окружения.
-- Первый внешний провайдер — Infisical (Cloud US, Cloud EU, self-hosted) через Machine Identity и Universal Auth. Встроенные секреты сохранены. Значения внешних секретов и access token в PostgreSQL не пишутся. Client Secret шифруется существующим AES-GCM.
-- Разрешение выполняется при выдаче attempt. Ошибка обязательного секрета завершает attempt и освобождает lease. Повтор того же attempt сравнивает HMAC и отказывает при смене значения.
-- Cloud acceptance: NOT RUN. Образ `infisical/infisical:v0.167.29` скачан, digest `sha256:f734ecff139662a9fe37af530706fda2cbef8510ddd35a360ef427a71385542a`. `TestInfisicalLiveContract` прошёл против этого экземпляра. Пайплайн Flow, раннер и UI к нему не подключались. Подробности в `artifacts/audit/external-secret-management/REAL-INFISICAL-E2E.md`.
-- `go test ./...` и `go vet ./...` прошли. Frontend typecheck, lint, 68 Vitest и production build прошли. Полный integration suite завершился с exit 1: Docker socket недоступен процессу без sudo. После правки миграционных ожиданий отдельно прошли `TestProtectedVariablesStayOffUnprotectedJobs`, `TestMigrationReadinessRollback` и `TestExternalSecretProviderLifecycle`. Визуальная приёмка всех вьюпортов в браузере не завершена.
-- Следующий шаг владельца: [чеклист](artifacts/audit/external-secret-management/OWNER-CHECKLIST.md). Общий релизный статус NOT READY.
+- База `43918af75005d62f7535d18518310f241f94e856`. Миграции `00034_external_secret_providers.sql` и `00035_secret_provider_policy_revision.sql`. Сервер требует схему 35. Протокол раннера не менялся. Версия, тег и публикация не назначались.
+- Повторный аудит закрыл гонки выдачи: отмена leased attempt, повторная проверка binding, отказ StageRotation при смене origin без нового Client Secret, запрет IPv6 documentation и discard, fail-closed чтение журнала после потери масок.
+- Реальный self-hosted Infisical `v0.167.29` прошёл через Flow Server и Runner: v1, v2, v3, env и file, ручной запуск после смены значения, reconnect, disable, outage, Ansible, OpenTofu и registry. Значения не найдены в дампе секретных полей, журналах и артефактах. Cloud US/EU: NOT RUN.
+- `go test -count=1 ./...`, `go vet ./...` и race-тесты прошли. Один integration run: 112 passed, 0 failed, 3 skipped. Пропуски S3 и soak не считаются PASS. Frontend typecheck, lint, 68 Vitest и build прошли. Нагрузка 10/50/100 завершилась без ошибок. Дамп базы с провайдером восстановлен, проверка соединения после restore вернула 200.
+- Визуальные дефекты списка, mapping, сетевой политики и drawer исправлены и перепроверены в браузере.
+- PR #90 и релиз 0.4.0: NOT READY. Открыты CI нового коммита, cloud, пропущенные S3/soak и ограничения из `artifacts/audit/external-secret-management/MERGE-READINESS.md`.
 
 ## Готовность диалога запуска в PR #88
 

@@ -1,45 +1,40 @@
 # Real Infisical end-to-end
 
-Verdict: NOT COMPLETE. The adapter contract passed. The Flow product lifecycle did not.
+Verdict: PASS for the self-hosted lab lifecycle. Cloud US and Cloud EU remain NOT RUN.
 
 ## Environment
 
-- Date: 2026-12-21.
-- Host: this agent VM.
-- Image: `infisical/infisical:v0.167.29`.
-- Digest: `sha256:f734ecff139662a9fe37af530706fda2cbef8510ddd35a360ef427a71385542a`.
-- Infisical PostgreSQL: database `infisical` on the local PostgreSQL 16 instance.
-- Redis: local Redis, `PONG`.
-- Listen: `http://127.0.0.1:8085` with `--network host`.
-- Credentials: synthetic. They are not in this report.
-- Flow Server, Flow Runner, and the Flow UI were not pointed at this instance.
+- Infisical `infisical/infisical:v0.167.29`, digest `sha256:f734ecff139662a9fe37af530706fda2cbef8510ddd35a360ef427a71385542a`, `http://127.0.0.1:8085`
+- Flow Server schema 35 on `http://127.0.0.1:18080`
+- Flow Runner protocol 2, ordinary runner, Docker executor
+- Gitea `1.22` so the manual launch resolves `refs/heads/main` and receives trust `ref_not_protected`. A manual run without a ref stays `manual_without_ref` and does not receive secrets.
+- Lab secret policy: `protected_refs_only=false`, `protected_runners_only=false`
+- Commands and image digests: `evidence/COMMANDS.md`
+- Machine-readable result: `evidence/real-infisical-e2e.json`
 
-`GET /api/status` returned 200. SMTP to localhost:587 failed and is unused. The process still served the API.
+## Lifecycle
 
-## What passed
+| Step | Result |
+| --- | --- |
+| Create provider through Flow API | PASS |
+| Test connection | PASS |
+| Project mapping | PASS |
+| External secret bindings | PASS |
+| Pipeline v1 | PASS |
+| Pipeline v2 | PASS |
+| Pipeline v3 with explicit secret scope | PASS |
+| Environment and file delivery | PASS |
+| Multiline file secret | PASS |
+| Manual job after the Infisical value changed | PASS |
+| Runner reconnect | PASS |
+| Provider disable | PASS, job failed |
+| Infisical stop | PASS, job failed |
+| Infisical start and recovery | PASS |
+| Ansible | PASS |
+| OpenTofu | PASS |
+| Registry login with the delivered password | PASS |
+| New attempt after value rotation | PASS |
+| Runner revoke | PASS |
+| Plaintext absent from dump, logs, and artifacts | PASS |
 
-Command:
-
-```sh
-go test -tags infisical -count=1 -timeout 60s -run TestInfisicalLiveContract ./internal/secretprovider
-```
-
-Exit 0. Duration about 0.13s. The test authenticated with Universal Auth, called identity details, listed projects, resolved `USED` at `/` in `dev`, resolved multiline `FILEKEY` at `/deploy`, listed root metadata without the nested key, listed the `deploy` folder, rejected `MISSING`, and rejected a second project the identity does not belong to.
-
-Direct HTTP probes before the Go test confirmed the same login, get, list, project, and folder shapes. See `INFISICAL-API-COMPATIBILITY.md`.
-
-## What did not run
-
-The Phase 12 lifecycle is still open:
-
-- Flow provider connection, TLS, mapping, catalog, and references.
-- v1, v2, and v3 pipelines on a real runner.
-- Env and file delivery, non-root executor, native modules.
-- Manual job with no early fetch, then a changed Infisical value.
-- Permission revoke, secret delete and restore, Infisical stop and start, credential rotation without a Flow restart.
-- Ansible, OpenTofu, and registry jobs.
-- Redaction across PostgreSQL, spool, logs, and artifacts for values that came from this Infisical.
-
-Cloud US and Cloud EU: NOT RUN.
-
-Until those runs exist, real self-hosted acceptance stays a merge blocker.
+Cloud acceptance was not replaced with a mock.

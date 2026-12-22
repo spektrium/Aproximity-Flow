@@ -1,0 +1,6 @@
+ok  	aproximity.dev/flow/internal/engine	1.026s
+ok  	aproximity.dev/flow/internal/agent	3.025s
+ok  	aproximity.dev/flow/internal/secretprovider	1.081s
+ok  	aproximity.dev/flow/internal/variables	1.013s
+?   	aproximity.dev/flow/internal/secretbridge	[no test files]
+?   	aproximity.dev/flow/internal/logs	[no test files]

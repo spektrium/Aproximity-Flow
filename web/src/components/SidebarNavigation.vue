@@ -123,7 +123,7 @@ const groups = computed(() => {
       path('runners', t('nav.runners'), 'runners', '/admin/runners', route.path.startsWith('/admin/runners')),
       path('distribution', t('distribution.title'), 'box', '/admin/distribution'),
       path('infrastructure', t('access.infrastructure'), 'settings', '/admin/infrastructure'),
-      path('provider-network', t('providers.networkTitle'), 'key', '/admin/secret-providers/network'),
+      path('provider-network', t('providers.networkNav'), 'key', '/admin/secret-providers/network'),
     ], t('access.infrastructure')),
   ]
   if (route.name === 'organization' || route.name === 'access') {

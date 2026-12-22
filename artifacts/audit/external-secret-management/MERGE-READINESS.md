@@ -4,28 +4,27 @@ PR: https://github.com/spektrium/Aproximity-Flow/pull/90
 
 Branch: `feature/external-secret-management`
 
-Baseline main: `43918af75005d62f7535d18518310f241f94e856`
-
 ## Verdicts
 
 PR #90 MERGE READINESS: NOT READY
 
 APROXIMITY FLOW 0.4.0 RELEASE READINESS: NOT READY
 
-Completing this PR would not make the 0.4.0 release ready. Runner hardening, runner packaging, and the final product audit are separate.
+The self-hosted Infisical lifecycle, barrier tests, ACL matrix, one full integration run, load run, backup restore, and visual pass are recorded in this directory. They do not close the items below.
 
-## Still blocking the PR
+## Still open
 
-- Flow pipelines have not run against the real Infisical instance. The adapter contract has. See `REAL-INFISICAL-E2E.md`.
-- Cloud acceptance is NOT RUN.
-- Barrier tests for cancel, lease expiry, runner revoke, session invalidation, protection changes, provider disable, credential rotation, mapping edits, policy edits, and permission loss during resolution are not written.
-- The full integration package has not passed in one run. Docker is available with `sudo` and not to the unprivileged test user.
-- Load runs at 10, 50, and 100 concurrent jobs were not executed.
-- The ACL matrix for two organizations and the listed roles was not executed.
-- Visual acceptance of the provider and secret screens was not executed.
-- Backup, restore, and rollback of a database that contains providers were not executed.
-- GitHub Actions on the commit that contains schema 35 have not finished.
+- GitHub Actions on the new commit are not finished. The previous remote head `4deb8ad` was green, and that result does not cover this commit.
+- Infisical Cloud US and Cloud EU are NOT RUN. No real cloud account was available. Mock cloud tests were not substituted.
+- `TestReleaseS3TLSUploadAndLocalMigration`, `TestManagedStateS3`, and `TestRunnerSoak` were skipped. Those skips are NOT RUN.
+- This VM ran Node 22.24.0 and PostgreSQL 16. CI uses Node 24 and PostgreSQL 18.7.
+- After a Flow Server restart, logs of attempts that already delivered an external secret return HTTP 500. The response does not include the secret. The masks are memory-only.
+- Saving an unchanged pipeline digest returns the earlier snapshot and does not make that snapshot current. The lab avoided this by changing a YAML comment. This is existing compiler behavior, not a new secret path.
+- Release 0.4.0 still needs the separate runner, packaging, and owner checks.
 
-## Closed enough to keep
+## Closed in this pass
 
-Selective v3 resolution, disabled process proxy, broader denied address classes, HMAC delivery fingerprints, compare-and-swap rotation, token-cache generation, builtin-only mask SQL, and schema 35 policy revision are in the working tree with the tests named in `FINDINGS-AND-REMEDIATION.md`. Those tests do not close the list above.
+- Real self-hosted Infisical jobs through Flow Server and Runner, including v1, v2, v3, file delivery, manual start, reconnect, disable, outage, recovery, rotation, Ansible, OpenTofu, and registry.
+- Deterministic barrier tests and the two-organization ACL matrix.
+- `go test ./...`, `go vet ./...`, race tests, frontend checks, Playwright, migration tests, provider database restore, and 10/50/100 concurrent secret jobs.
+- Visual defects found on the provider and secret screens were fixed and rechecked.

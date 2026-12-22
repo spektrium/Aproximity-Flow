@@ -129,6 +129,7 @@ watch(() => props.open, (open, _previous, onCleanup) => {
       if (!current) return
       if (result.status === 200 && Array.isArray(result.body?.items)) {
         mappings.value = result.body.items
+        if (!mappingID.value && mappings.value.length === 1) mappingID.value = mappings.value[0].id
         mappingStatus.value = 'ready'
       } else mappingStatus.value = 'unavailable'
     }).catch(() => {
@@ -681,7 +682,7 @@ async function save() {
                 <dd>{{ new Date(item.updated_at).toLocaleString(locale) }}</dd>
                 <template v-if="secret">
                   <dt>{{ t('variables.value') }}</dt>
-                  <dd>{{ t(item.has_value ? 'variables.hidden' : 'variables.noValue') }}</dd>
+                  <dd>{{ item.source === 'external' ? t('variables.externalHeld') : t(item.has_value ? 'variables.hidden' : 'variables.noValue') }}</dd>
                 </template>
               </template>
             </dl>

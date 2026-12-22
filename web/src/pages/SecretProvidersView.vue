@@ -110,6 +110,7 @@ async function act(id: string, action: 'test' | 'disable' | 'enable') {
         <RouterLink
           v-if="enabled && manageable()"
           class="btn"
+          data-variant="primary"
           to="/secret-providers/new"
         >
           {{ t('providers.add') }}
@@ -169,7 +170,7 @@ async function act(id: string, action: 'test' | 'disable' | 'enable') {
       </p>
       <div
         v-if="enabled && items.length"
-        class="table-wrap panel"
+        class="table-wrap panel provider-table"
       >
         <table>
           <thead>
@@ -199,7 +200,7 @@ async function act(id: string, action: 'test' | 'disable' | 'enable') {
                 <span class="caption">{{ stamp(item.last_test_at) }}</span>
               </td>
               <td>{{ item.linked_projects }}</td>
-              <td>
+              <td class="provider-actions">
                 <AppButton
                   variant="secondary"
                   :disabled="pending !== ''"
@@ -222,3 +223,23 @@ async function act(id: string, action: 'test' | 'disable' | 'enable') {
     </section>
   </AuthGate>
 </template>
+
+<style scoped>
+.provider-table :is(th, td) { white-space: normal; }
+.provider-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 700px) {
+  .provider-table,
+  .provider-table table,
+  .provider-table tbody,
+  .provider-table tr,
+  .provider-table td { display: block; width: 100%; }
+  .provider-table thead { display: none; }
+  .provider-table tr { padding: 8px 0; border-bottom: 1px solid var(--af-border); }
+  .provider-table td { height: auto; border-bottom: 0; }
+  .provider-table td:nth-child(2),
+  .provider-table td:nth-child(4),
+  .provider-table td:nth-child(5) { display: none; }
+  .provider-actions { display: flex; flex-direction: column; align-items: stretch; }
+  .provider-actions .btn { width: 100%; }
+}
+</style>

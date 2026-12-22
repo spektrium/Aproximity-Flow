@@ -1,0 +1,147 @@
+[
+  {
+    "name": "infisical-secrets",
+    "status": "PASS",
+    "detail": "lab secrets upserted"
+  },
+  {
+    "name": "git-bind",
+    "status": "PASS",
+    "detail": "verified ref refs/heads/main"
+  },
+  {
+    "name": "provider-create",
+    "status": "PASS",
+    "detail": "4cf6fd5b-1d09-4ca4-b529-e50527973af7"
+  },
+  {
+    "name": "provider-test",
+    "status": "PASS",
+    "detail": "ok"
+  },
+  {
+    "name": "mapping",
+    "status": "PASS",
+    "detail": "8a76c507-568e-43c6-a985-ac5207c55b7b"
+  },
+  {
+    "name": "bindings",
+    "status": "PASS",
+    "detail": "six external aliases"
+  },
+  {
+    "name": "pipeline-v1",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "pipeline-v2",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "pipeline-v3",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "pipeline-v3-log",
+    "status": "PASS",
+    "detail": "marker present, value absent"
+  },
+  {
+    "name": "env-and-file",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "multiline-file",
+    "status": "PASS",
+    "detail": "file secret checked inside job"
+  },
+  {
+    "name": "manual-job",
+    "status": "PASS",
+    "detail": "succeeded"
+  },
+  {
+    "name": "runner-reconnect",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "provider-disable",
+    "status": "PASS",
+    "detail": "status=failed leaked=False"
+  },
+  {
+    "name": "infisical-outage",
+    "status": "PASS",
+    "detail": "status=failed leaked=False"
+  },
+  {
+    "name": "infisical-recovery",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "ansible",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "ansible-marker",
+    "status": "PASS",
+    "detail": "ansible ping"
+  },
+  {
+    "name": "opentofu",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "opentofu-marker",
+    "status": "PASS",
+    "detail": "tofu plan used the delivered variable"
+  },
+  {
+    "name": "registry-secret",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "registry-marker",
+    "status": "PASS",
+    "detail": "registry accepted the delivered password"
+  },
+  {
+    "name": "value-rotation",
+    "status": "PASS",
+    "detail": "status=succeeded leaked=False"
+  },
+  {
+    "name": "value-rotation-marker",
+    "status": "PASS",
+    "detail": "new attempt saw rotated value"
+  },
+  {
+    "name": "runner-revoke",
+    "status": "PASS",
+    "detail": "revoke accepted"
+  },
+  {
+    "name": "no-plaintext-db",
+    "status": "PASS",
+    "detail": "pg_dump scanned"
+  },
+  {
+    "name": "no-plaintext-logs",
+    "status": "PASS",
+    "detail": "server and runner logs scanned"
+  },
+  {
+    "name": "no-plaintext-artifacts",
+    "status": "PASS",
+    "detail": "hits=0"
+  }
+]

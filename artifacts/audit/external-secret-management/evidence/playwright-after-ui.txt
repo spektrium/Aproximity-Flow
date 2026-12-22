@@ -1,0 +1,80 @@
+
+Running 40 tests using 2 workers
+
+(node:307443) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:307444) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 [preview] › e2e/preview.spec.ts:23:1 › pipeline detail at three resolutions and both themes (1.1s)
+  ✓   3 [preview] › e2e/preview.spec.ts:41:1 › catalog screens, empty state, and a validated form (894ms)
+  ✓   4 [preview] › e2e/preview.spec.ts:62:1 › keyboard, permissions, and confirmation (1.2s)
+(node:307815) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   2 [identity] › e2e/identity.spec.ts:16:1 › first run, access screens, and both themes (4.5s)
+  ✓   6 [identity] › e2e/identity.spec.ts:115:1 › guest routing, keyboard, pending and sanitized errors (1.3s)
+  ✓   7 [identity] › e2e/identity.spec.ts:157:1 › 403 preserves the session and concurrent 401 responses expire it once (1.4s)
+  ✓   8 [identity] › e2e/identity.spec.ts:181:1 › an organization owner without platform access cannot issue runner tokens (930ms)
+  ✓   5 [polish] › e2e/workspace-polish.spec.ts:17:1 › workspace contexts, all pipelines, and denied administration (25.8s)
+(node:308267) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:308266) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  10 [status] › e2e/status.spec.ts:20:1 › system status light and dark (1.5s)
+(node:308581) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   9 [compiler] › e2e/compiler.spec.ts:26:1 › validate and store a pipeline snapshot (4.4s)
+(node:308740) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  11 [engine] › e2e/engine.spec.ts:6:1 › run a saved snapshot and cancel it (2.7s)
+  ✓  13 [engine] › e2e/engine.spec.ts:47:1 › shows resolved values from the execution snapshot (1.7s)
+  ✓  14 [engine] › e2e/engine.spec.ts:83:1 › searches and changes multi-choice inputs by keyboard in the launch dialog (2.1s)
+  ✓  12 [runner] › e2e/runner.spec.ts:7:1 › registers a runner, verifies the heartbeat and revokes it (3.9s)
+(node:309061) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+  ✓  15 [engine] › e2e/engine.spec.ts:136:1 › filtered matrix play confirms only visible manual jobs (2.4s)
+{"size":1,"navigationMs":189,"expandSelectMs":0,"searchMs":54,"heap":10457045}
+  ✓  17 [engine] › e2e/engine.spec.ts:188:3 › graph with 1 jobs can find its last member (543ms)
+{"size":10,"navigationMs":338,"expandSelectMs":111,"searchMs":33,"heap":12799682}
+  ✓  18 [engine] › e2e/engine.spec.ts:188:3 › graph with 10 jobs can find its last member (991ms)
+{"size":50,"navigationMs":361,"expandSelectMs":169,"searchMs":28,"heap":18075641}
+  ✓  19 [engine] › e2e/engine.spec.ts:188:3 › graph with 50 jobs can find its last member (1.0s)
+{"size":128,"navigationMs":361,"expandSelectMs":218,"searchMs":47,"heap":17371848}
+  ✓  20 [engine] › e2e/engine.spec.ts:188:3 › graph with 128 jobs can find its last member (1.1s)
+{"size":160,"navigationMs":397,"expandSelectMs":250,"searchMs":50,"heap":27524411}
+  ✓  21 [engine] › e2e/engine.spec.ts:188:3 › graph with 160 jobs can find its last member (1.1s)
+  ✓  22 [engine] › e2e/engine.spec.ts:226:1 › workspace history and project resources retain explicit context (13.9s)
+(node:310006) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  23 [logs] › e2e/logs.spec.ts:4:1 › keeps logs scoped to the selected job and searches real output (8.8s)
+(node:310208) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  24 [git] › e2e/git.spec.ts:12:1 › shows an empty git connection list (2.2s)
+(node:310648) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  16 [logs] › e2e/live-execution.spec.ts:97:3 › streams real shell output and catches up after an SSE disconnect (33.7s)
+
+  ✓  25 [artifacts] › e2e/artifacts.spec.ts:13:1 › lists project artifacts and keeps an empty project empty (1.4s)
+(node:311031) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  27 [states] › e2e/project-storage.spec.ts:4:1 › uploads project versions and restores an immutable file (2.7s)
+  ✓  28 [states] › e2e/states.spec.ts:4:1 › manages state credentials and displays real state history (2.4s)
+(node:311237) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  29 [redesign] › e2e/redesign.spec.ts:28:1 › matches the production layout across themes, locales and widths (2.7s)
+  ✓  30 [redesign] › e2e/redesign.spec.ts:112:1 › manages variables and protected secrets through the drawer (2.1s)
+  ✓  31 [redesign] › e2e/redesign.spec.ts:246:1 › keeps production pages within the viewport in English and Russian (13.8s)
+  ✓  32 [redesign] › e2e/redesign.spec.ts:286:1 › file secret policy is editable and values stay hidden (2.6s)
+  ✓  33 [redesign] › e2e/redesign.spec.ts:355:1 › DAG keeps parallel, implicit and explicit dependencies from the published run (620ms)
+  ✓  34 [redesign] › e2e/redesign.spec.ts:394:1 › hierarchy gate and access review follow the server configuration (365ms)
+  ✓  35 [redesign] › e2e/ux.spec.ts:8:1 › catalog validates a v3 step and requires explicit insertion before the graph changes (933ms)
+  ✓  36 [redesign] › e2e/ux.spec.ts:46:1 › three aligned metrics, period switch and mobile width (420ms)
+  ✓  37 [redesign] › e2e/ux.spec.ts:58:1 › infrastructure deep links isolate instance forms (428ms)
+  ✓  38 [redesign] › e2e/ux.spec.ts:69:1 › mobile YAML keeps edits across diagnostics and graph, supports undo (637ms)
+  ✓  26 [logs] › e2e/live-execution.spec.ts:97:3 › streams real matrix output and catches up after an SSE disconnect (37.6s)
+
+  ✓  39 [logs] › e2e/live-execution.spec.ts:97:3 › streams real ansible output and catches up after an SSE disconnect (37.2s)
+
+  ✓  40 [logs] › e2e/live-execution.spec.ts:217:1 › matrix deployment history, held lock and pending approval use the selected environment (25.1s)
+
+  40 passed (3.1m)

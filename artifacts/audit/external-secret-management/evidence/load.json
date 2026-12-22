@@ -1,0 +1,29 @@
+[
+  {
+    "jobs": 10,
+    "succeeded": 10,
+    "failed": 0,
+    "unfinished": 0,
+    "enqueue_seconds": 0.377,
+    "elapsed_seconds": 14.735,
+    "log_leak": false
+  },
+  {
+    "jobs": 50,
+    "succeeded": 50,
+    "failed": 0,
+    "unfinished": 0,
+    "enqueue_seconds": 2.565,
+    "elapsed_seconds": 36.127,
+    "log_leak": false
+  },
+  {
+    "jobs": 100,
+    "succeeded": 100,
+    "failed": 0,
+    "unfinished": 0,
+    "enqueue_seconds": 3.888,
+    "elapsed_seconds": 70.567,
+    "log_leak": false
+  }
+]

@@ -220,7 +220,10 @@ async function remove() {
             >
               {{ t('variables.description') }}
             </th>
-            <th scope="col">
+            <th
+              scope="col"
+              class="variable-value"
+            >
               {{ t('variables.value') }}
             </th>
             <th
@@ -261,9 +264,9 @@ async function remove() {
                 :title="item.name"
               >{{ item.name }}</span>
               <span
-                class="variable-compact caption variable-cell"
+                class="variable-compact caption variable-cell variable-type-text"
                 :title="item.description"
-              >{{ item.description || access(item) }}</span>
+              >{{ item.description || access(item) }}<template v-if="secret"> · {{ item.source === 'external' ? t('variables.externalHeld') : t(item.has_value ? 'variables.hidden' : 'variables.noValue') }}</template></span>
             </th>
             <td class="variable-extra">
               <span
@@ -271,11 +274,11 @@ async function remove() {
                 :title="item.description"
               >{{ item.description || '—' }}</span>
             </td>
-            <td>
+            <td class="variable-value">
               <span
                 v-if="secret"
-                class="variable-cell caption"
-              >{{ t(item.has_value ? 'variables.hidden' : 'variables.noValue') }}</span>
+                class="variable-cell variable-type-text caption"
+              >{{ item.source === 'external' ? t('variables.externalHeld') : t(item.has_value ? 'variables.hidden' : 'variables.noValue') }}</span>
               <button
                 v-else
                 type="button"
@@ -289,8 +292,8 @@ async function remove() {
             </td>
             <td class="variable-extra">
               <span
-                class="variable-cell"
-                :title="delivery(item)"
+                class="variable-cell variable-type-text"
+                :title="`${delivery(item)} · ${t(item.source === 'external' ? 'variables.sourceExternal' : 'variables.sourceBuiltin')}`"
               >{{ delivery(item) }} · {{ t(item.source === 'external' ? 'variables.sourceExternal' : 'variables.sourceBuiltin') }}</span>
             </td>
             <td class="variable-extra">
@@ -301,7 +304,7 @@ async function remove() {
             </td>
             <td class="variable-extra">
               <span
-                class="variable-cell"
+                class="variable-cell variable-type-text"
                 :title="access(item)"
               >{{ access(item) }}</span>
             </td>
@@ -414,17 +417,20 @@ async function remove() {
 .variable-table :is(th, td) { padding: 4px 8px; text-align: left; height: 44px; border-bottom: 1px solid var(--af-border); }
 .variable-table thead th { background: var(--af-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .variable-table thead th:first-child { width: 18%; }
-.variable-table .variable-type { width: 13%; }
+.variable-table .variable-type { width: 22%; }
 .variable-table .variable-actions { width: 110px; text-align: right; }
 .variable-actions > div { display: flex; justify-content: flex-end; gap: 2px; }
 .variable-cell { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.variable-type-text { white-space: normal; overflow-wrap: break-word; }
 .variable-value-button { width: 100%; color: var(--af-primary); text-align: left; background: none; border: 0; padding: 3px 0; cursor: pointer; }
 .variable-value-button:hover { text-decoration: underline; }
 .variable-table .variable-compact { display: none; }
 
 @container (max-width: 680px) {
   .variable-table .variable-extra { display: none; }
-  .variable-table thead th:first-child { width: 34%; }
+  .variable-table .variable-value { display: none; }
+  .variable-table thead th:first-child { width: auto; }
   .variable-table .variable-compact { display: block; font-weight: normal; }
+  .variable-table .variable-cell.mono { white-space: normal; overflow-wrap: anywhere; }
 }
 </style>

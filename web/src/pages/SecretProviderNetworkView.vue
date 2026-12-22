@@ -77,7 +77,7 @@ async function save() {
       </p>
       <form
         v-else-if="loaded"
-        class="panel"
+        class="panel provider-policy"
         @submit.prevent="save"
       >
         <label class="variable-policy-option">
@@ -122,3 +122,21 @@ async function save() {
     </section>
   </AuthGate>
 </template>
+
+<style scoped>
+.provider-policy {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+.provider-policy .variable-policy-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.4;
+}
+.provider-policy .variable-policy-option input {
+  margin-top: 3px;
+  flex: none;
+}
+</style>

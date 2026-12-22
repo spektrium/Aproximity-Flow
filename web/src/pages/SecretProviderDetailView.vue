@@ -42,8 +42,8 @@ const description = ref('')
 const rotateSecret = ref('')
 const projectID = ref('')
 const externalProjectID = ref('')
-const environments = ref('prod')
-const prefixes = ref('/infrastructure')
+const environments = ref('')
+const prefixes = ref('')
 const loaded = ref(false)
 
 const id = computed(() => String(route.params.id || ''))
@@ -70,6 +70,7 @@ async function load() {
     projectID.value ||= projects.value[0]?.id ?? ''
     const catalog = await listExternalProjects(id.value)
     if (catalog.status === 200 && Array.isArray(catalog.body?.items)) externalProjects.value = catalog.body.items
+    if (!externalProjectID.value && externalProjects.value.length === 1) externalProjectID.value = externalProjects.value[0].id
   } catch {
     error.value = errorText('network')
   } finally {
@@ -79,6 +80,19 @@ async function load() {
 
 onMounted(() => { void load() })
 watch(id, () => { loaded.value = false; void load() })
+
+function projectName(id: string) {
+  return projects.value.find(project => project.id === id)?.name || id
+}
+
+function externalName(id: string) {
+  return externalProjects.value.find(project => project.id === id)?.name || id
+}
+
+function testLabel(result?: string) {
+  if (result === 'ok' || result === 'failed') return t(`providers.result.${result}`)
+  return result || t('providers.neverTested')
+}
 
 function stamp(value?: string) {
   return value ? new Date(value).toLocaleString(locale.value) : t('providers.neverTested')
@@ -162,7 +176,7 @@ async function remove() {
       <template v-if="item">
         <p class="summary">
           {{ t(item.enabled ? 'providers.enabled' : 'providers.disabled') }}
-          · {{ t('providers.lastTest') }}: {{ item.last_test_result || t('providers.neverTested') }}
+          · {{ t('providers.lastTest') }}: {{ testLabel(item.last_test_result) }}
           · {{ stamp(item.last_test_at) }}
         </p>
         <p
@@ -335,7 +349,7 @@ async function remove() {
         </form>
         <div
           v-if="mappings.length"
-          class="table-wrap panel"
+          class="table-wrap panel provider-table"
         >
           <table>
             <thead>
@@ -352,8 +366,8 @@ async function remove() {
                 v-for="mapping in mappings"
                 :key="mapping.id"
               >
-                <td>{{ mapping.project_id }}</td>
-                <td>{{ mapping.external_project_id }}</td>
+                <td>{{ projectName(mapping.project_id) }}</td>
+                <td>{{ externalName(mapping.external_project_id) }}</td>
                 <td>{{ mapping.allowed_environments.join(', ') }}</td>
                 <td>{{ mapping.allowed_path_prefixes.join(', ') }}</td>
                 <td>
@@ -373,3 +387,7 @@ async function remove() {
     </section>
   </AuthGate>
 </template>
+
+<style scoped>
+.provider-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+</style>
