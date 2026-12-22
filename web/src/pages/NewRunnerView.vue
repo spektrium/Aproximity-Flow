@@ -29,7 +29,6 @@ const manageable = computed(() => organizations.value.filter(org => canManage(or
 const organizationID = ref('')
 const name = ref('')
 const tags = ref('')
-const concurrency = ref(1)
 const isProtected = ref(false)
 const pending = ref('')
 const error = ref('')
@@ -145,7 +144,7 @@ async function generate() {
     const result = await createRunner(session.csrf, organizationID.value, {
       name: name.value.trim(),
       tags: [...new Set(tags.value.split(',').map(tag => tag.trim()).filter(Boolean))],
-      concurrency: concurrency.value,
+      concurrency: 1,
       protected: isProtected.value,
       server_url: endpoint.value.trim(),
       custom_ca: !usesHTTP.value && customCA.value,
@@ -311,17 +310,9 @@ async function copy(value: string) {
         v-model="tags"
         placeholder="linux, docker"
       ></label>
-      <label
-        class="field"
-        for="new-runner-slots"
-      ><span>{{ t('runners.slots') }}</span><input
-        id="new-runner-slots"
-        v-model.number="concurrency"
-        type="number"
-        min="1"
-        max="20"
-        required
-      ></label>
+      <p class="caption">
+        {{ t('runners.oneJob') }}
+      </p>
       <label class="check"><input
         v-model="isProtected"
         type="checkbox"
@@ -433,6 +424,12 @@ async function copy(value: string) {
     >
       <p class="caption">
         {{ t('runners.tokenStdin') }}
+      </p>
+      <p class="caption">
+        {{ t('runners.interactiveHint') }}
+      </p>
+      <p class="caption">
+        {{ t('runners.automatedHint') }}
       </p>
       <label
         class="field"

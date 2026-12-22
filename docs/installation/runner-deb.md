@@ -12,4 +12,10 @@ sudo apt-get install ./aproximity-runner.deb
 
 Ожидаемый результат: `dpkg -l aproximity-runner` показывает запрошенную версию, бинарник лежит в `/usr/bin/aproximity-runner`, юнит установлен, служба не запущена.
 
-Регистрация — отдельный шаг. Пакет раннер не регистрирует и сервер во время `apt-get install` не требует.
+Регистрация — отдельный шаг. Пакет раннер не регистрирует и сервер во время `apt-get install` не требует. После установки на терминале:
+
+```sh
+sudo aproximity-runner
+```
+
+Команда запускает интерактивную регистрацию, если `/etc/aflow/runner.json` ещё нет. Для автоматизации используйте `aproximity-runner enroll --token-stdin`.

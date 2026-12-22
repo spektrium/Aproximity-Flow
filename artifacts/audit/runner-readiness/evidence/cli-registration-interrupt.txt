@@ -1,0 +1,7 @@
+Earlier PTY captures on this branch ended an interrupted registration with:
+
+registration was not completed
+
+Those captures were `pty-eof-final.txt`, `pty-ctrl-c-final.txt`, and `pty-first-run-final.txt`. The repeated CLI dumps were removed from the pull request after this defect was recorded.
+
+Current code returns the prompt error, or `registration was interrupted` when the prompt has no more specific error. `TestRegistrationPromptStopsWhenInterrupted` covers the interrupted prompt.

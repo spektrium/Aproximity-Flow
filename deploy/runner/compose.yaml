@@ -7,7 +7,6 @@ name: aproximity-runner
 services:
   runner:
     image: ${AFLOW_RUNNER_IMAGE:?Set AFLOW_RUNNER_IMAGE}
-    command: ["run", "--config", "/etc/aflow/runner.json", "--data-dir", "/var/lib/aflow/state"]
     environment:
       AFLOW_JOB_NETWORK: bridge
       AFLOW_JOB_MEMORY: 1g
@@ -15,15 +14,26 @@ services:
       AFLOW_CHECKOUT_IMAGE: ${AFLOW_CHECKOUT_IMAGE:-alpine:3.22}
       AFLOW_RUNNER_SERVER: ${AFLOW_RUNNER_SERVER:-}
       AFLOW_RUNNER_CA_FILE: ${AFLOW_RUNNER_CA_FILE:-}
+      AFLOW_RUNNER_ALLOW_HTTP: ${AFLOW_RUNNER_ALLOW_HTTP:-}
+      AFLOW_RUNNER_TOKEN_FILE: ${AFLOW_RUNNER_TOKEN_FILE:-}
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-}
-    restart: "on-failure:5"
+    restart: unless-stopped
     stop_grace_period: 75s
+    healthcheck:
+      test: ["CMD", "aproximity-runner", "health", "--live", "--config", "/etc/aflow/runner.json", "--data-dir", "/var/lib/aflow/state"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - runner-state:/var/lib/aflow
       - runner-config:/etc/aflow
+      # First start only. Mount a private token file and set AFLOW_RUNNER_TOKEN_FILE
+      # to that path. An existing /etc/aflow/runner.json is never replaced.
+      # - ./enroll.token:/run/secrets/enroll.token:ro
 
 volumes:
   runner-state:

@@ -81,12 +81,16 @@ Defaults сервера прочитаны из Go. Compose может зада�
 | `AFLOW_JOB_NETWORK` | Строка | `bridge` | Профиль Docker раннера: bridge или none |
 | `AFLOW_JOB_PIDS` | Целое | `512` | Лимит PID задачи |
 | `AFLOW_RUNNER_ALLOW_HTTP` | Boolean | `См. конфигурацию` | Допускает HTTP при разрешении сервера |
+| `AFLOW_RUNNER_ASCII` | Строка | `Не задан` | Принудительный ASCII-вывод CLI |
 | `AFLOW_RUNNER_CA_FILE` | Путь | `Не задан` | CA для TLS до сервера, параметр --ca-file |
 | `AFLOW_RUNNER_CONFIG` | Путь | `См. CLI` | Файл конфигурации, параметр --config |
 | `AFLOW_RUNNER_DATA_DIR` | Путь | `См. CLI` | Каталог identity и локального журнала, параметр --data-dir |
 | `AFLOW_RUNNER_ENROLLMENT_TOKEN` | Строка | `Не задан` | Одноразовый токен, параметр --token |
+| `AFLOW_RUNNER_LOG_LEVEL` | Строка | `info` | Уровень журнала процесса: debug, info, warn, error |
+| `AFLOW_RUNNER_NO_COLOR` | Строка | `Не задан` | Отключает цвет CLI вместе с NO_COLOR |
 | `AFLOW_RUNNER_SERVER` | URL | `Не задан` | Адрес при регистрации, параметр --server |
 | `AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE` | Путь | `Не задан` | Ключ проверки обновления, параметр --public-key |
+| `AFLOW_RUNNER_TOKEN_FILE` | Путь | `Не задан` | Файл одноразового токена, параметр --token-file |
 | `AFLOW_TRUSTED_DOCKER` | Boolean | `false` | Учитывать отдельный серверный grant на сокет |
 
 [Файл конфигурации раннера](../runners/configuration.md)

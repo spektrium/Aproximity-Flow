@@ -28,6 +28,7 @@ test('registers a runner, verifies the heartbeat and revokes it', async ({ page 
   const secret = await token.textContent()
   await wizard.getByRole('button', { name: 'Installation', exact: true }).click()
   await expect(wizard.locator('pre')).toContainText('aproximity-runner enroll')
+  await expect(wizard.locator('pre')).toContainText('/etc/aflow/runner.json')
   await wizard.getByRole('button', { name: 'Verify', exact: true }).click()
   await expect(wizard.getByText('Waiting for the first runner heartbeat.')).toBeVisible()
   await expect(token).toHaveCount(0)

@@ -1,0 +1,134 @@
+{
+  "steps": [
+    {
+      "name": "token-not-retained",
+      "result": "PASS",
+      "detail": {
+        "env_has_token": false,
+        "mounts": [
+          "/etc/aflow",
+          "/var/lib/aflow",
+          "/var/run/docker.sock"
+        ]
+      }
+    },
+    {
+      "name": "health-no-credentials",
+      "result": "PASS",
+      "detail": {
+        "live": "live",
+        "ready": "ready",
+        "interval_s": 30
+      }
+    },
+    {
+      "name": "unregistered-not-ready",
+      "result": "PASS",
+      "detail": {
+        "state": "exited 2",
+        "ready_exit": 1,
+        "ready_out": "runner is not configured",
+        "log": "runner is not registered; mount a persistent config volume or supply AFLOW_RUNNER_TOKEN_FILE"
+      }
+    },
+    {
+      "name": "job-artifacts",
+      "result": "PASS",
+      "detail": {
+        "status": "succeeded",
+        "runner": "systemd-guest",
+        "attempts": 1,
+        "pipeline": "900dbf48-db7d-41fb-968e-e544b5325013"
+      }
+    },
+    {
+      "name": "job-no-docker-socket",
+      "result": "PASS",
+      "detail": {
+        "container": "aflow-job-a7a28d3e-775e-4588-b3e6-29080d871ba2",
+        "inspect": {
+          "user": "",
+          "mounts": [
+            "/workspace"
+          ],
+          "privileged": false
+        },
+        "status": "succeeded"
+      }
+    },
+    {
+      "name": "job-uid",
+      "result": "PASS",
+      "detail": {
+        "status": "succeeded",
+        "pipeline": "2e7e1240-0a44-4fd2-ada6-0c6adc300a37"
+      }
+    },
+    {
+      "name": "second-instance",
+      "result": "PASS",
+      "detail": {
+        "healthy": true,
+        "job": "succeeded",
+        "runner": "docker-second-1797947982",
+        "identity_kept": true,
+        "token_removed_on_recreate": true,
+        "runner_id": "01ab6b01-2135-47b7-ad1a-39e7941f003c"
+      }
+    },
+    {
+      "name": "graceful-restart",
+      "result": "PASS",
+      "detail": {
+        "exit": "0",
+        "healthy": true,
+        "runner_id": "dea4e93c-994f-4d44-97fd-4aeb86f1bbad"
+      }
+    },
+    {
+      "name": "liveness-during-server-outage",
+      "result": "PASS",
+      "detail": {
+        "live_exit": 0,
+        "live": "live",
+        "ready_exit": 1,
+        "ready": "connection refused",
+        "server_returned": true
+      }
+    },
+    {
+      "name": "job-uid-log",
+      "result": "PASS",
+      "detail": {
+        "pipeline": "2e7e1240-0a44-4fd2-ada6-0c6adc300a37",
+        "attempt": "661de53b-9ae4-4708-aa59-86775256a05e",
+        "runner": "docker-ready",
+        "log": "0\\n0\\n",
+        "note": "alpine:3.22 default user"
+      }
+    },
+    {
+      "name": "daemon-restart",
+      "result": "PASS",
+      "detail": {
+        "runner_id": "dea4e93c-994f-4d44-97fd-4aeb86f1bbad",
+        "healthy_after_restart": true,
+        "followup_pipeline": "b3683522-f860-40b2-bbff-b003bcab45de",
+        "followup_status": "succeeded",
+        "followup_runner": "systemd-guest",
+        "note": "dockerd was restarted on this VM; containers without restart policy were started again"
+      }
+    },
+    {
+      "name": "image-recreate",
+      "result": "PASS",
+      "detail": {
+        "runner_id": "dea4e93c-994f-4d44-97fd-4aeb86f1bbad",
+        "version": "0.0.12-dev",
+        "token_env": false,
+        "dirs": "0700"
+      }
+    }
+  ],
+  "failed": []
+}

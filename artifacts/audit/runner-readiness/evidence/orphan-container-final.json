@@ -1,0 +1,20 @@
+{
+  "scenario": "runner process stopped during a leased secret job",
+  "pipeline": "c18e9863-f9a8-45d5-9cdc-144a8f43a0d3",
+  "attempt": "6921ac17-f97a-48b0-a069-84da50abc55d",
+  "runner": "16073d9b-984f-4a18-8ef8-54eaf60d63b9",
+  "while_runner_down": {
+    "pipeline": "unknown",
+    "container": "running",
+    "observed_until": "2026-12-22T13:10:32Z"
+  },
+  "after_same_identity_restart": {
+    "container": "removed",
+    "pipeline": "unknown",
+    "attempt_status": "lost",
+    "attempt_count": 1,
+    "unknown_archive": "unknown-6921ac17-f97a-48b0-a069-84da50abc55d.json",
+    "runner_busy": false
+  },
+  "note": "The server cannot stop Docker on the runner host. The same runner quarantines the stale container when it starts again. The job is not retried."
+}

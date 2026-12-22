@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -20,6 +21,21 @@ func TestRecoveryDoesNotReadAMissingGrant(t *testing.T) {
 	}
 	if version3Plan(&engine.Grant{}, &execution{}) {
 		t.Fatal("version 1 must not enter the version 3 plan")
+	}
+}
+
+func TestPreLaunchRenewalHonorsCancellationAndLeaseLoss(t *testing.T) {
+	if err := preLaunchDecision(engine.Renewal{CancelRequested: true}, nil, false); err != errCancelRequested {
+		t.Fatalf("cancel %v", err)
+	}
+	if err := preLaunchDecision(engine.Renewal{}, nil, true); err != errLeaseLost {
+		t.Fatalf("lease %v", err)
+	}
+	if err := preLaunchDecision(engine.Renewal{}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := preLaunchDecision(engine.Renewal{CancelRequested: true}, errors.New("renew failed"), false); err == nil || err == errCancelRequested {
+		t.Fatalf("a failed renew must not be treated as a cancel: %v", err)
 	}
 }
 

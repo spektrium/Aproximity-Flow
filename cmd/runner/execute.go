@@ -114,6 +114,10 @@ func runAgent(signalCtx context.Context, cfg configFile, stderr io.Writer) error
 	if cfg.AllowHTTP && p.server.Scheme == "http" {
 		fmt.Fprintln(stderr, "warning: runner credentials travel over cleartext HTTP")
 	}
+	slog.New(runnerLogHandler(stderr)).Info("runner starting",
+		"version", buildinfo.Version, "revision", buildinfo.Revision, "runner_id", cfg.RunnerID,
+		"server", cfg.Server, "data_dir", cfg.DataDir, "protocol", engine.CurrentProtocolVersion,
+	)
 	p.session = uuid.New()
 	var heartbeatInterval time.Duration
 	if err := retryProtocol(signalCtx, func(ctx context.Context) error {
@@ -210,7 +214,13 @@ func runAgent(signalCtx context.Context, cfg configFile, stderr io.Writer) error
 			if signalCtx.Err() != nil {
 				return nil
 			}
-			return err
+			if errors.Is(err, errLeaseLost) {
+				if quarantineErr := quarantineLostAssignment(cfg, path, rec, stderr); quarantineErr != nil {
+					return quarantineErr
+				}
+			} else {
+				return err
+			}
 		}
 		if err := os.Remove(path); err != nil {
 			return errors.New("could not clear completed runner state")
@@ -357,9 +367,15 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 			grant, err = p.acquire(ctx, rec.Claim, true)
 			return err
 		}); err != nil {
+			if isStale(err) {
+				return errLeaseLost
+			}
 			return fmt.Errorf("credential masks for replay: %s", diagnostic(err))
 		}
-		if grant == nil || rec.Instance != grant.InstanceID || rec.Runner != grant.RunnerID || rec.Attempt != grant.AttemptID ||
+		if grant == nil {
+			return errLeaseLost
+		}
+		if rec.Instance != grant.InstanceID || rec.Runner != grant.RunnerID || rec.Attempt != grant.AttemptID ||
 			rec.Lease != grant.LeaseID || rec.Epoch != grant.FencingEpoch {
 			return errors.New("could not confirm credential replay belongs to this assignment")
 		}
@@ -392,6 +408,9 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 			err = retryProtocol(workCtx, func(ctx context.Context) error { return uploadLogs(ctx, p, file, rec, path, true) })
 			file.file.Close()
 			if err != nil {
+				if isStale(err) {
+					return errLeaseLost
+				}
 				return fmt.Errorf("log replay: %s; result preserved locally", diagnostic(err))
 			}
 		} else {
@@ -413,6 +432,9 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 				return err
 			}
 			err = retryProtocol(workCtx, finish)
+		}
+		if isStale(err) {
+			return errLeaseLost
 		}
 		if err != nil {
 			return fmt.Errorf("finish: %s; result preserved locally", diagnostic(err))
@@ -448,6 +470,9 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 	})
 	endRenew()
 	if err != nil {
+		if isStale(err) {
+			return errLeaseLost
+		}
 		return fmt.Errorf("renew: %s; assignment preserved locally", diagnostic(err))
 	}
 	if initial.CancelRequested && !rec.LaunchIntent {
@@ -627,6 +652,22 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		if err := rec.save(path); err != nil {
 			return err
 		}
+		if cause := context.Cause(runCtx); errors.Is(cause, errLeaseLost) {
+			return errLeaseLost
+		}
+		renewCtx, endRenew := context.WithTimeout(runCtx, 25*time.Second)
+		renewal, _, renewErr := renew(renewCtx, p, rec.Lease, rec.Epoch)
+		endRenew()
+		if err := preLaunchDecision(renewal, renewErr, errors.Is(context.Cause(runCtx), errLeaseLost)); err != nil {
+			if errors.Is(err, errCancelRequested) {
+				rec.Result = "canceled"
+				return rec.save(path)
+			}
+			if errors.Is(err, errLeaseLost) {
+				return errLeaseLost
+			}
+			return fmt.Errorf("renew: %s; assignment preserved locally", diagnostic(err))
+		}
 		possiblyStarted, err := docker.Launch(prepareCtx, owner, spec)
 		stopPrepare()
 		if err != nil && !possiblyStarted && (runCtx.Err() == nil || errors.Is(context.Cause(runCtx), errCancelRequested)) {
@@ -771,6 +812,9 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 				if errors.Is(context.Cause(runCtx), errCancelRequested) {
 					break
 				}
+				if isStale(err) {
+					return errLeaseLost
+				}
 				if runCtx.Err() == nil && artifactRejected(err) {
 					fmt.Fprintf(stderr, "artifact rejected: %s\n", diagnostic(err))
 					result = "failed"
@@ -795,6 +839,9 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 		return err
 	}
 	if uploadErr != nil {
+		if isStale(uploadErr) {
+			return errLeaseLost
+		}
 		return errors.New("log delivery failed; local logs and result were preserved")
 	}
 	return nil
@@ -903,6 +950,14 @@ func waitContainer(parent, leased context.Context, docker executor.Docker, owner
 	for {
 		cause := context.Cause(leased)
 		if cause != nil && !errors.Is(cause, errCancelRequested) {
+			if errors.Is(cause, errLeaseLost) {
+				stopCtx, stop := context.WithTimeout(context.Background(), 20*time.Second)
+				observed, stopErr := docker.Stop(stopCtx, owner)
+				stop()
+				if stopErr != nil || (observed != nil && observed.Running) {
+					return executor.Container{}, cause, errors.New("assignment ownership could not be confirmed and Docker could not stop the job")
+				}
+			}
 			return executor.Container{}, cause, cause
 		}
 		inspectCtx, stop := context.WithTimeout(ctx, 8*time.Second)
@@ -986,6 +1041,19 @@ func waitContainer(parent, leased context.Context, docker executor.Docker, owner
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+func preLaunchDecision(renewal engine.Renewal, renewErr error, leaseLost bool) error {
+	if leaseLost || isStale(renewErr) {
+		return errLeaseLost
+	}
+	if renewErr != nil {
+		return renewErr
+	}
+	if renewal.CancelRequested {
+		return errCancelRequested
+	}
+	return nil
 }
 
 func renew(ctx context.Context, p *protocol, lease uuid.UUID, epoch int64) (engine.Renewal, time.Time, error) {

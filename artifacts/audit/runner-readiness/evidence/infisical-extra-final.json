@@ -1,0 +1,128 @@
+[
+  {
+    "id": "INF2-LOGIN",
+    "scenario": "reuse session",
+    "expected": "200",
+    "actual": "status 200",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-PROJECT",
+    "scenario": "create project",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-GIT",
+    "scenario": "bind repository",
+    "expected": "204",
+    "actual": "status 204",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-MAP",
+    "scenario": "map project",
+    "expected": "200",
+    "actual": "status 200",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-BIND-ENV",
+    "scenario": "bind env secret",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-BIND-FILE",
+    "scenario": "bind file secret",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-BIND-LOCKED",
+    "scenario": "bind protected-ref secret",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-ENROLL",
+    "scenario": "enroll two runners",
+    "expected": "0",
+    "actual": "a 0 b 0",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-YAML",
+    "scenario": "save v3 pipeline",
+    "expected": "201",
+    "actual": "status 201",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-V3",
+    "scenario": "explicit v3 secret delivery",
+    "expected": "succeeded",
+    "actual": "status succeeded trust ref_not_protected",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-MASK",
+    "scenario": "v3 logs hide secret values",
+    "expected": "no plaintext",
+    "actual": "leaked False",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-RECONNECT",
+    "scenario": "secret delivery after runner reconnect",
+    "expected": "succeeded",
+    "actual": "status succeeded",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-CLEANUP",
+    "scenario": "file secret absent from runner state after the job",
+    "expected": "absent",
+    "actual": "leftover 0",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-ISOLATION",
+    "scenario": "other runner state has no delivered secret",
+    "expected": "absent",
+    "actual": "hit False",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-PROTECTED",
+    "scenario": "protected-ref secret stays off an unprotected ref",
+    "expected": "denied",
+    "actual": "status failed trust ref_not_protected present False",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-LEASE",
+    "scenario": "lease expiry marks the secret job unknown and stops the container",
+    "expected": "unknown",
+    "actual": "status unknown archives 0 running none",
+    "result": "PASS"
+  },
+  {
+    "id": "INF2-LEASE-NEXT",
+    "scenario": "later secret job succeeds and the unknown attempt is not repeated",
+    "expected": "succeeded",
+    "actual": "next running unknown_attempts 1 unknown_status unknown",
+    "result": "FAIL"
+  },
+  {
+    "id": "INF2-REVOKE",
+    "scenario": "revoke marks the leased secret job unknown",
+    "expected": "unknown",
+    "actual": "revoke 404 status running",
+    "result": "FAIL"
+  }
+]

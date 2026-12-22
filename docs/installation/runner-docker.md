@@ -24,7 +24,16 @@ docker compose up -d
 docker compose logs --tail=80 runner
 ```
 
-Повторный `up` использует `runner-config` для identity и `runner-state` для журнала. При смене образа сохраните оба тома и используйте тот же Compose project. Для собственного CA примонтируйте сертификат только для чтения и запишите путь внутри контейнера в `AFLOW_RUNNER_CA_FILE`.
+Повторный `up` использует `runner-config` для identity и `runner-state` для журнала. Контейнер не создаёт новую identity, если `/etc/aflow/runner.json` уже есть. Для первой регистрации без отдельной команды смонтируйте файл токена только для чтения, задайте `AFLOW_RUNNER_TOKEN_FILE` путём внутри контейнера и укажите `AFLOW_RUNNER_SERVER`. При смене образа сохраните оба тома и используйте тот же Compose project. Для собственного CA примонтируйте сертификат только для чтения и запишите путь внутри контейнера в `AFLOW_RUNNER_CA_FILE`.
+
+Проверка процесса:
+
+```sh
+docker compose exec runner aproximity-runner health --live --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
+docker compose exec runner aproximity-runner health --ready --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
+```
+
+`--live` проверяет, что процесс раннера удерживает lock, конфигурация читается и Docker отвечает. Временная недоступность сервера не делает процесс неготовым. `--ready` дополнительно проверяет регистрацию, связь с сервером и совместимость протокола. Compose использует `restart: unless-stopped`, чтобы контейнер вернулся после перезапуска Docker daemon или хоста.
 
 Образ checkout по умолчанию — `alpine:3.22`. Для зеркала задайте `AFLOW_CHECKOUT_IMAGE`.
 

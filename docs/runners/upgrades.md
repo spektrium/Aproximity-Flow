@@ -9,7 +9,7 @@ sudo /usr/local/bin/aproximity-runner update --file ./aproximity-runner --sha256
   --target /usr/local/bin/aproximity-runner --data-dir /var/lib/aflow
 ```
 
-Скачивание с сервера требует доверенный ключ:
+Локальный файл принимается только вместе с SHA-256, который оператор получил из доверенного источника. Скачивание с сервера требует доверенный ключ:
 
 ```sh
 sudo /usr/local/bin/aproximity-runner update --public-key /etc/aflow/release.pem \

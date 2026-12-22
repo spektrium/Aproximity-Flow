@@ -7,7 +7,7 @@ services:
   runner:
     image: ${AFLOW_RUNNER_IMAGE:?Set AFLOW_RUNNER_IMAGE}
     command: ["run", "--config", "/etc/aflow/runner.json", "--data-dir", "/var/lib/aflow/state"]
-    restart: "on-failure:5"
+    restart: unless-stopped
     stop_grace_period: 75s
     volumes:
       - runner-state:/var/lib/aflow

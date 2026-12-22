@@ -82,7 +82,8 @@ sudo apt-get install '%s=%s'
 # machine %s
 # login READ_ONLY_USER
 # password READ_ONLY_PASSWORD
-# Register with the command from the runner wizard. The token is read from stdin.
+# After installation run sudo aproximity-runner for interactive setup,
+# or use the automated enroll command from the runner wizard.
 sudo systemctl enable --now aproximity-runner
 systemctl status aproximity-runner --no-pager
 sudo apt-get install --only-upgrade '%s'
@@ -105,7 +106,8 @@ func debMethod(view View, arch string) Method {
 # Expected SHA-256: %s
 # Then:
 sudo apt-get install ./aproximity-runner.deb
-# Register with the command from the runner wizard before enabling the service.
+# After installation run sudo aproximity-runner for interactive setup,
+# or use the automated command from the runner wizard.
 sudo systemctl enable --now aproximity-runner
 `, artifact.SHA256)
 	return Method{Available: true, Text: text}
@@ -158,8 +160,7 @@ func composeMethod(resolved Resolved, view View) Method {
 	compose := fmt.Sprintf(`services:
   runner:
     image: %s
-    command: ["run", "--config", "/etc/aflow/runner.json", "--data-dir", "/var/lib/aflow/state"]
-    restart: "on-failure:5"
+    restart: unless-stopped
     stop_grace_period: 75s
     group_add:
       - "${AFLOW_DOCKER_GID}"

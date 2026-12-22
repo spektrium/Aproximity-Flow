@@ -30,7 +30,7 @@ const actionError = ref('')
 const pending = ref(false)
 const confirm = ref<'rotate' | 'archive'>()
 const enrollment = ref<Pick<Enrollment, 'enrollment_token' | 'expires_at' | 'install'>>()
-const doctorCommand = 'aproximity-runner doctor --config runner.json --json'
+const doctorCommand = 'aproximity-runner doctor --config /etc/aflow/runner.json --data-dir /var/lib/aflow --json'
 const availableVersion = ref('')
 const manageable = computed(() => canManage(workspace.organizations.find(item => item.id === runner.value?.organization_id)?.role ?? ''))
 const tabs = ['overview', 'jobs', 'configuration', 'connection', 'activity', 'diagnostics'] as const

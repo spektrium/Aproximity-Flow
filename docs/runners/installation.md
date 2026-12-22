@@ -37,7 +37,7 @@ Production-файл берёт готовый образ из `AFLOW_RUNNER_IMAG
 
 ## Linux и systemd
 
-Установите Docker на хост и скопируйте проверенный бинарник в `/usr/local/bin/aproximity-runner`. `service install` создаёт системного пользователя `aflow`, если он отсутствует, и обновляет конфигурацию systemd. Убедитесь, что пользователь может обращаться к Docker. Для стандартного сокета с группой `docker` это можно настроить явно командой `sudo usermod -aG docker aflow`. Такой доступ позволяет управлять контейнерами на хосте.
+Установите Docker на хост и скопируйте проверенный бинарник в `/usr/local/bin/aproximity-runner`. Для пакета Debian `service install` использует `/usr/bin/aproximity-runner` и юнит пакета. Для отдельного бинарника команда копирует его в `/usr/local/bin/aproximity-runner` и записывает юнит в `/etc/systemd/system`. Команда создаёт системного пользователя `aflow`, если он отсутствует. Убедитесь, что пользователь может обращаться к Docker. Для стандартного сокета с группой `docker` это можно настроить явно командой `sudo usermod -aG docker aflow`. Такой доступ позволяет управлять контейнерами на хосте.
 
 ```sh
 sudo /usr/local/bin/aproximity-runner service install
@@ -68,12 +68,18 @@ StartLimitBurst=5
 WorkingDirectory=/var/lib/aflow
 ExecStart=/usr/local/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow
 KillSignal=SIGTERM
-StateDirectory=aflow
-StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=75
 User=aflow
+Group=aflow
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/aflow /etc/aflow
+RestrictSUIDSGID=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target

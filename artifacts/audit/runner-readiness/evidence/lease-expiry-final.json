@@ -1,0 +1,10 @@
+{
+  "pipeline": "b0ece0ac-3d3d-44d2-a50f-1cd88be393e6",
+  "attempt": "cac9af65-1d6d-4035-824d-aa69862cdfd8",
+  "runner": "docker-ready",
+  "unknown": true,
+  "container_stopped": true,
+  "next_status": "succeeded",
+  "original_attempts": 1,
+  "original_attempt_status": "lost"
+}

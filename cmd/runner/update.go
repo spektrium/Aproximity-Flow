@@ -46,7 +46,14 @@ func updateCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		}
 		target = path
 	}
+	if managedBinary(target) {
+		fmt.Fprintln(stderr, "this binary is managed by the Debian package; use apt to upgrade or reinstall it")
+		return 1
+	}
 	var cfg configFile
+	if configPath == "" {
+		configPath = discoverConfigPath()
+	}
 	if configPath != "" {
 		var err error
 		cfg, err = loadConfig(options{path: configPath, dataDir: dataDir})
@@ -55,6 +62,10 @@ func updateCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 			return 1
 		}
 		dataDir = cfg.DataDir
+	}
+	if dataDir == "" {
+		fmt.Fprintln(stderr, "update needs --data-dir or a runner configuration so an active job can be checked")
+		return 1
 	}
 	if rollback {
 		if err := waitUntilIdle(ctx, dataDir, wait); err != nil {
@@ -71,7 +82,7 @@ func updateCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	var payload []byte
 	var err error
 	switch {
-	case file == "" && configPath != "":
+	case file == "" && cfg.Server != "":
 		payload, sum, err = downloadRelease(ctx, cfg, publicKey, stderr)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -102,24 +113,56 @@ func installPayload(ctx context.Context, target, dataDir string, payload []byte,
 	if err := waitUntilIdle(ctx, dataDir, wait); err != nil {
 		return err
 	}
+	// Recheck immediately before replacement so a job claimed after the idle
+	// check is not interrupted by swapping the binary.
+	if err := waitUntilIdle(ctx, dataDir, false); err != nil {
+		return err
+	}
 	if err := replaceFile(target, payload); err != nil {
 		return fmt.Errorf("could not replace the runner binary: %w", err)
 	}
 	return nil
 }
 
+func managedBinary(target string) bool {
+	clean := filepath.Clean(target)
+	if clean == "/usr/bin/aproximity-runner" {
+		return true
+	}
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil && resolved == "/usr/bin/aproximity-runner" {
+		return true
+	}
+	return false
+}
+
 func waitUntilIdle(ctx context.Context, dataDir string, wait bool) error {
 	if dataDir == "" {
-		return ctx.Err()
+		return errors.New("update needs a data directory to check for an active job")
+	}
+	if runnerProcessAlive(dataDir) && !drainRequested(dataDir) {
+		return errors.New("runner process is running; drain it and wait until it is idle before replacing the binary")
 	}
 	deadline, stop := context.WithTimeout(ctx, 2*time.Minute)
 	defer stop()
 	for {
+		if runnerProcessAlive(dataDir) && !drainRequested(dataDir) {
+			return errors.New("runner process is running; drain it and wait until it is idle before replacing the binary")
+		}
 		busy, err := runnerBusy(dataDir)
 		if err != nil {
 			return err
 		}
 		if !busy {
+			if runnerProcessAlive(dataDir) && !drainRequested(dataDir) {
+				return errors.New("runner process is running; drain it and wait until it is idle before replacing the binary")
+			}
+			busy, err = runnerBusy(dataDir)
+			if err != nil {
+				return err
+			}
+			if busy {
+				continue
+			}
 			return ctx.Err()
 		}
 		if !wait {

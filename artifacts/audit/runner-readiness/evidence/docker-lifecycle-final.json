@@ -1,0 +1,59 @@
+{
+  "steps": [
+    {
+      "name": "unregistered-ready",
+      "result": "PASS",
+      "detail": {
+        "exit": 1,
+        "stderr": "runner is not configured"
+      }
+    },
+    {
+      "name": "register",
+      "result": "PASS",
+      "detail": {
+        "exit": 0,
+        "stdout": "enrolled\nname docker-life-1797949195\nexecutor docker\nprotected false\nconcurrency 1\ntags dock-1797949195"
+      }
+    },
+    {
+      "name": "health-after-start",
+      "result": "PASS",
+      "detail": {
+        "live": "live",
+        "ready": "ready"
+      }
+    },
+    {
+      "name": "restart-keeps-identity",
+      "result": "PASS",
+      "detail": {
+        "ready": true,
+        "runner_id": "26582997-5354-4e42-9c93-e25f664a84a2",
+        "restart_policy": "unless-stopped",
+        "container_changed": false
+      }
+    },
+    {
+      "name": "pipeline-after-restart",
+      "result": "PASS",
+      "detail": {
+        "status": "succeeded",
+        "runner": "docker-life-1797949195",
+        "attempts": 1,
+        "pipeline": "42e5533e-e232-420b-9a1a-fdc624808bf3",
+        "expected_runner": "docker-life-1797949195"
+      }
+    },
+    {
+      "name": "token-not-retained",
+      "result": "PASS",
+      "detail": {
+        "token_env": false,
+        "socket_mounted_on_runner": true
+      }
+    }
+  ],
+  "runner_id": "26582997-5354-4e42-9c93-e25f664a84a2",
+  "tag": "dock-1797949195"
+}

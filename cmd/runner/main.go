@@ -24,36 +24,6 @@ import (
 	"aproximity.dev/flow/internal/platform/buildinfo"
 )
 
-const helpText = `Aproximity Flow runner
-
-The runner opens outbound connections to the server and executes leased jobs with Docker.
-Jobs use bridge networking unless AFLOW_JOB_NETWORK=none. AFLOW_DOCKER_SOCKET is mounted only into jobs tagged docker-socket.
-
-Usage:
-  aproximity-runner --help
-  aproximity-runner version [--json]
-  aproximity-runner enroll --server URL --token-stdin --config runner.json
-  aproximity-runner register
-  aproximity-runner run --config runner.json
-  aproximity-runner verify --config runner.json
-  aproximity-runner doctor --config runner.json [--json]
-  aproximity-runner status --config runner.json [--json]
-  aproximity-runner drain --config runner.json
-  aproximity-runner resume --config runner.json
-  aproximity-runner service install [--root DIR] [--print]
-  aproximity-runner service start|stop|restart|status|uninstall
-  aproximity-runner update --file FILE --sha256 HEX [--target PATH] [--data-dir DIR] [--wait]
-  aproximity-runner update --rollback --target PATH
-  aproximity-runner unregister --config runner.json
-
-register is enroll. With no flags on a terminal it asks for the server URL and enrollment token.
-The server keeps the runner name, tags, executor, and protection status.
-Options: --token-stdin, --token-file FILE, --allow-insecure-http, --ca-file FILE, --data-dir DIR, --force, --json
-Exit 0 on success, 2 on invalid arguments, 1 on failure.
-A repeated enroll keeps the existing identity unless --force is set.
-drain asks this process to stop taking new jobs. It does not change server RBAC.
-`
-
 type configFile struct {
 	Server    string    `json:"server"`
 	Token     string    `json:"token"`
@@ -89,15 +59,19 @@ func parseOptions(command string, args []string) (options, error) {
 	case "enroll":
 		flags.StringVar(&opts.server, "server", os.Getenv("AFLOW_RUNNER_SERVER"), "")
 		flags.StringVar(&opts.token, "token", os.Getenv("AFLOW_RUNNER_ENROLLMENT_TOKEN"), "")
-		flags.StringVar(&opts.tokenFile, "token-file", "", "")
+		flags.StringVar(&opts.tokenFile, "token-file", os.Getenv("AFLOW_RUNNER_TOKEN_FILE"), "")
 		flags.BoolVar(&opts.tokenStdin, "token-stdin", false, "")
 		flags.BoolVar(&opts.force, "force", false, "")
 		flags.BoolVar(&opts.jsonOutput, "json", false, "")
-	case "doctor", "status":
+	case "doctor", "status", "config":
 		flags.BoolVar(&opts.jsonOutput, "json", false, "")
 	}
-	if err := flags.Parse(args); err != nil || opts.path == "" || flags.NArg() != 0 {
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return options{}, errors.New("invalid runner arguments")
+	}
+	opts, err := resolveCommandPath(command, opts)
+	if err != nil {
+		return options{}, err
 	}
 	flags.Visit(func(value *flag.Flag) {
 		if value.Name == "allow-insecure-http" {
@@ -105,6 +79,9 @@ func parseOptions(command string, args []string) (options, error) {
 		}
 	})
 	if command == "enroll" {
+		if opts.server == "" {
+			return options{}, errors.New("enrollment needs --server")
+		}
 		sources := 0
 		if opts.token != "" {
 			sources++
@@ -127,20 +104,30 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 {
 		switch args[0] {
-		case "--help", "-h", "help":
-			fmt.Fprint(stdout, helpText)
-			return 0
+		case "--help", "-h":
+			return writeHelp(stdout, "")
+		case "help":
+			return writeHelp(stdout, "")
 		case "--version":
 			fmt.Fprintln(stdout, buildinfo.Version)
 			return 0
 		}
 	}
+	if len(args) > 0 && (args[0] == "help" || args[0] == "--help") {
+		command := ""
+		if len(args) > 1 {
+			command = args[1]
+		}
+		return writeHelp(stdout, command)
+	}
+	if len(args) > 1 && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") {
+		return writeHelp(stdout, args[0])
+	}
 	if len(args) > 0 && args[0] == "version" {
 		return versionCommand(args[1:], stdout, stderr)
 	}
 	if len(args) == 0 {
-		fmt.Fprint(stderr, helpText)
-		return 2
+		return launchDefault(stdout, stderr)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -149,27 +136,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return serviceCommand(args[1:], stdout, stderr)
 	case "update":
 		return updateCommand(ctx, args[1:], stdout, stderr)
+	case "config":
+		return configCommand(args[1:], stdout, stderr)
+	case "logs":
+		return logsCommand(args[1:], stdout, stderr)
+	case "health":
+		return healthCommand(ctx, args[1:], stdout, stderr)
 	case "register":
-		if len(args) == 1 {
-			if !stdinTerminal() {
-				fmt.Fprintln(stderr, "register needs --server and --token-stdin when stdin is not a terminal")
-				return 2
-			}
-			prompt, err := promptRegistration(os.Stdin, stderr)
-			if err != nil || prompt.Server == "" || prompt.Token == "" {
-				fmt.Fprintln(stderr, "registration was not completed")
-				return 2
-			}
-			path := prompt.ConfigPath
-			if path == "" {
-				path = "runner.json"
-			}
-			err = enroll(ctx, options{path: path, server: prompt.Server, token: prompt.Token, caFile: prompt.CAFile, dataDir: prompt.DataDir, allowHTTP: prompt.AllowHTTP, allowHTTPSet: prompt.AllowHTTP}, os.Stdin, stdout)
-			if err != nil {
-				fmt.Fprintln(stderr, err.Error())
-				return 1
-			}
-			return 0
+		if !registerUsesAutomation(args[1:]) {
+			return interactiveRegister(ctx, stdout, stderr)
 		}
 		args[0] = "enroll"
 	case "unregister":
@@ -180,7 +155,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return drainCommand(args[0], args[1:], stdout, stderr)
 	}
 	if args[0] != "enroll" && args[0] != "run" && args[0] != "doctor" && args[0] != "verify" {
-		fmt.Fprint(stderr, helpText)
+		fmt.Fprintf(stderr, "unknown command %q\nRun aproximity-runner help for usage.\n", args[0])
 		return 2
 	}
 	command := args[0]
@@ -189,28 +164,133 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	opts, err := parseOptions(command, args[1:])
 	if err != nil {
+		if (args[0] == "doctor" || args[0] == "verify") && errors.Is(err, errConfigRequired) {
+			return doctor(ctx, options{}, configFile{}, err, false, stdout)
+		}
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
 	if args[0] == "enroll" {
 		err = enroll(ctx, opts, os.Stdin, stdout)
 	} else {
+		if args[0] == "doctor" || args[0] == "verify" {
+			cfg, loadErr := loadConfig(opts)
+			return doctor(ctx, opts, cfg, loadErr, opts.jsonOutput, stdout)
+		}
 		cfg, loadErr := loadConfig(opts)
 		if loadErr != nil {
 			fmt.Fprintln(stderr, loadErr)
 			return 1
-		}
-		if args[0] == "doctor" {
-			return doctor(ctx, cfg, opts.jsonOutput, stdout)
-		}
-		if args[0] == "verify" {
-			return verifyRunner(ctx, cfg, stdout)
 		}
 		err = runAgent(ctx, cfg, stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	return 0
+}
+
+func hasEnrollFlags(args []string) bool {
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "-") {
+			return true
+		}
+	}
+	return false
+}
+
+func registerUsesAutomation(args []string) bool {
+	if hasEnrollFlags(args) {
+		return true
+	}
+	if os.Getenv("AFLOW_RUNNER_SERVER") == "" {
+		return false
+	}
+	return os.Getenv("AFLOW_RUNNER_ENROLLMENT_TOKEN") != "" || os.Getenv("AFLOW_RUNNER_TOKEN_FILE") != ""
+}
+
+func launchDefault(stdout, stderr io.Writer) int {
+	path := discoverConfigPath()
+	if path != "" && !configFilePresent(path) {
+		path = ""
+	}
+	interactive := stdinTerminal() && stderrTerminal()
+	if path == "" {
+		if !interactive {
+			fmt.Fprintln(stderr, "runner is not configured; pass --config or run aproximity-runner register")
+			return 2
+		}
+		writeBanner(stderr)
+		fmt.Fprintln(stderr, "Aproximity Flow Runner "+buildinfo.Version)
+		fmt.Fprintln(stderr, "This runner is not registered yet.")
+		fmt.Fprintln(stderr, "Starting interactive registration.")
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		return interactiveRegister(ctx, stdout, stderr)
+	}
+	opts, err := resolveCommandPath("status", options{path: path})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if !interactive {
+		return statusCommand([]string{"--config", opts.path}, stdout, stderr)
+	}
+	writeBanner(stderr)
+	fmt.Fprintln(stderr, "Aproximity Flow Runner "+buildinfo.Version)
+	fmt.Fprintln(stderr, "This runner is already registered. Registration was not repeated.")
+	code := statusCommand([]string{"--config", opts.path}, stdout, stderr)
+	fmt.Fprintln(stderr, "Next: aproximity-runner run")
+	fmt.Fprintln(stderr, "      aproximity-runner doctor")
+	fmt.Fprintln(stderr, "      aproximity-runner status")
+	fmt.Fprintln(stderr, "      aproximity-runner service start")
+	return code
+}
+
+func interactiveRegister(ctx context.Context, stdout, stderr io.Writer) int {
+	if !stdinTerminal() {
+		fmt.Fprintln(stderr, "register needs --server and --token-stdin when stdin is not a terminal")
+		return 2
+	}
+	prompt, err := promptRegistration(ctx, os.Stdin, stderr)
+	if err != nil || prompt.Server == "" || prompt.Token == "" {
+		fmt.Fprintln(stderr)
+		if err != nil {
+			fmt.Fprintln(stderr, err.Error())
+		} else {
+			fmt.Fprintln(stderr, "registration needs a server URL and an enrollment token")
+		}
+		return 2
+	}
+	path := prompt.ConfigPath
+	if path == "" {
+		path = defaultEnrollConfigPath()
+	}
+	dataDir := prompt.DataDir
+	if dataDir == "" {
+		dataDir = defaultDataDir(path)
+	}
+	if prompt.InstallService && (path != packagedConfigPath || dataDir != packagedDataDir) {
+		fmt.Fprintln(stderr, "the systemd service uses /etc/aflow/runner.json and /var/lib/aflow; registration was not started")
+		return 2
+	}
+	err = enroll(ctx, options{path: path, server: prompt.Server, token: prompt.Token, caFile: prompt.CAFile, dataDir: dataDir, allowHTTP: prompt.AllowHTTP, allowHTTPSet: prompt.AllowHTTP}, os.Stdin, stdout)
+	if err != nil {
+		fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+	if prompt.InstallService {
+		if code := serviceCommand([]string{"install"}, stdout, stderr); code != 0 {
+			fmt.Fprintln(stderr, "registration succeeded, but the service was not installed")
+			return 1
+		}
+		if err := enableAndStartService(); err != nil {
+			fmt.Fprintln(stderr, "registration succeeded, but the service was not enabled and started")
+			fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+		fmt.Fprintln(stdout, "service enabled and started")
 	}
 	return 0
 }
@@ -280,6 +360,9 @@ func enroll(ctx context.Context, opts options, stdin io.Reader, stdout io.Writer
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(opts.path), 0o700); err != nil {
+		return errors.New("could not create the configuration directory")
+	}
 	p, err := newProtocol(cfg)
 	if err != nil {
 		return err
@@ -329,10 +412,18 @@ func enroll(ctx context.Context, opts options, stdin io.Reader, stdout io.Writer
 	}
 	cfg.Token, cfg.RunnerID = reply.Token, reply.Runner.ID
 	if err := writePrivateJSON(opts.path, cfg); err != nil {
-		return errors.New("could not persist runner credentials")
+		recovery := filepath.Join(cfg.DataDir, "runner.recovered.json")
+		if writePrivateJSON(recovery, cfg) == nil {
+			return fmt.Errorf("server registered this runner, but %s could not be saved; credentials are in %s; copy that file to the config path or retry the same register command with the same token", opts.path, recovery)
+		}
+		return errors.New("server registered this runner, but local credentials could not be saved; retry the same register command with the same token and the same data directory; do not create a second runner")
 	}
 	if err := os.Remove(pendingPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("credentials saved but pending enrollment could not be removed")
+	}
+	_ = os.Remove(filepath.Join(cfg.DataDir, "runner.recovered.json"))
+	if err := adoptPackagedIdentity(opts.path, cfg.DataDir); err != nil {
+		return err
 	}
 	return reportEnrollment(stdout, "enrolled", cfg, reply.Runner, opts.jsonOutput)
 }
@@ -378,6 +469,9 @@ func readTokenFile(path string) (string, error) {
 
 func loadConfig(opts options) (configFile, error) {
 	data, err := readPrivateLimit(opts.path, 64<<10, true)
+	if errors.Is(err, os.ErrNotExist) {
+		return configFile{}, errors.New("runner is not configured")
+	}
 	if err != nil {
 		return configFile{}, errors.New("could not read runner config with private permissions (0600)")
 	}
@@ -394,9 +488,15 @@ func resolveConfigPaths(opts options, cfg configFile) (configFile, error) {
 	}
 	if opts.dataDir != "" {
 		cfg.DataDir = opts.dataDir
+	} else if value := os.Getenv("AFLOW_RUNNER_DATA_DIR"); value != "" {
+		cfg.DataDir = value
 	}
 	if cfg.DataDir == "" {
-		cfg.DataDir = opts.path + ".data"
+		if fallback := defaultDataDir(opts.path); fallback != "" {
+			cfg.DataDir = fallback
+		} else {
+			cfg.DataDir = opts.path + ".data"
+		}
 	}
 	if opts.caFile != "" {
 		cfg.CAFile = opts.caFile
@@ -413,7 +513,14 @@ func resolveConfigPaths(opts options, cfg configFile) (configFile, error) {
 }
 
 func readPrivateLimit(path string, limit int64, private bool) ([]byte, error) {
-	file, err := os.Open(path)
+	link, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if link.Mode()&os.ModeSymlink != 0 || !link.Mode().IsRegular() {
+		return nil, errors.New("expected a regular file with safe permissions")
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
 	}

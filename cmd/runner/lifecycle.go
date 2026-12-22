@@ -51,22 +51,48 @@ func statusCommand(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	busy, busyErr := runnerBusy(cfg.DataDir)
+	unknown, unknownErr := listUnknownArchives(cfg.DataDir)
 	body := map[string]any{
-		"version":   buildinfo.Version,
-		"revision":  buildinfo.Revision,
-		"runner_id": cfg.RunnerID.String(),
-		"server":    cfg.Server,
-		"draining":  drainRequested(cfg.DataDir),
-		"busy":      busyErr == nil && busy,
-		"data_dir":  cfg.DataDir,
+		"version":             buildinfo.Version,
+		"revision":            buildinfo.Revision,
+		"runner_id":           cfg.RunnerID.String(),
+		"server":              cfg.Server,
+		"draining":            drainRequested(cfg.DataDir),
+		"data_dir":            cfg.DataDir,
+		"unknown_assignments": len(unknown),
+		"unknown_archives":    unknown,
+	}
+	if busyErr != nil {
+		body["busy"] = nil
+		body["busy_error"] = "could not read runner execution state"
+	} else {
+		body["busy"] = busy
+	}
+	if unknownErr != nil {
+		body["unknown_assignments"] = -1
 	}
 	if opts.jsonOutput {
 		if err := json.NewEncoder(stdout).Encode(body); err != nil {
 			return 1
 		}
+		if busyErr != nil {
+			fmt.Fprintln(stderr, "could not read runner execution state")
+			return 1
+		}
 		return 0
 	}
-	fmt.Fprintf(stdout, "version %s\nrunner %s\nserver %s\ndraining %t\nbusy %t\n", body["version"], body["runner_id"], body["server"], body["draining"], body["busy"])
+	if busyErr != nil {
+		fmt.Fprintf(stdout, "version %s\nrunner %s\nserver %s\ndraining %t\nbusy unknown\nunknown_assignments %d\n", body["version"], body["runner_id"], body["server"], body["draining"], body["unknown_assignments"])
+		fmt.Fprintln(stderr, "could not read runner execution state")
+		return 1
+	}
+	fmt.Fprintf(stdout, "version %s\nrunner %s\nserver %s\ndraining %t\nbusy %t\nunknown_assignments %d\n", body["version"], body["runner_id"], body["server"], body["draining"], body["busy"], body["unknown_assignments"])
+	if len(unknown) > 0 {
+		fmt.Fprintln(stdout, "inspect the unknown job in the UI and confirm retry only after checking the external system")
+		for _, name := range unknown {
+			fmt.Fprintln(stdout, name)
+		}
+	}
 	return 0
 }
 

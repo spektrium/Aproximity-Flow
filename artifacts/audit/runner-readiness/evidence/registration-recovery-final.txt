@@ -1,0 +1,13 @@
+concurrency 2 rejected earlier on this head: HTTP 400 invalid
+persist failure on binary 0.0.8-dev:
+first register exit 1
+server registered this runner, but /tmp/persist-final/cfg/runner.json could not be saved; credentials are in /tmp/persist-final/state/runner.recovered.json; copy that file to the config path or retry the same register command with the same token
+runner.recovered.json mode 0600
+runner.json absent
+
+retry with the same token while the config directory stayed unwritable: exit 1, same recovery message
+
+retry after restoring directory write permission: exit 0, enrolled, runner.json mode 0600, recovery file removed
+
+reuse of the consumed token from a different data directory: exit 1, enrollment: expired token or runner already registered
+the recovered runner was revoked after the check

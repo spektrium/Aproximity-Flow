@@ -1,0 +1,2531 @@
+{
+  "duration_s": 1803.2,
+  "project_id": "ef90795b-3d61-441a-89b9-1ddca80da0a3",
+  "results": {
+    "succeeded": 547,
+    "failed": 34,
+    "canceled": 41,
+    "other": 0,
+    "launched": 622,
+    "timeout_failed": 34,
+    "unexpected_failed": 0,
+    "wrong_job": 0,
+    "runners": {
+      "systemd-guest": 291,
+      "docker-ready": 331
+    }
+  },
+  "start": {
+    "runners": [
+      "1443384 13916  0.0    9 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+      "1446285 13232  0.2    9 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+    ],
+    "fds": {
+      "1443384": 9,
+      "1446285": 8
+    },
+    "threads": {
+      "1443384": 9,
+      "1446285": 9
+    },
+    "jobs": [
+      "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+    ],
+    "aflow_volumes": 4,
+    "docker_stats": [
+      "aflow-runner-ready 5.551MiB / 15.63GiB 0.00%",
+      "buildx_buildkit_aflow-oci0 541.3MiB / 15.63GiB 0.01%",
+      "aflow-systemd 63.16MiB / 2GiB 0.08%",
+      "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+      "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.01%",
+      "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.01%",
+      "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+      "gitea-lab 89.74MiB / 15.63GiB 0.08%",
+      "aflow-infisical-lab-infisical-1 773.1MiB / 15.63GiB 0.27%",
+      "aflow-infisical-lab-db-1 67.68MiB / 15.63GiB 4.38%",
+      "aflow-infisical-lab-redis-1 8.031MiB / 15.63GiB 0.46%"
+    ],
+    "docker_df": [
+      "Images 6.593GB 3.737GB (56%)",
+      "Containers 576.9MB 0B (0%)",
+      "Local Volumes 2.731GB 391.9MB (14%)",
+      "Build Cache 3.539GB 3.014GB"
+    ],
+    "time": 1797945406.3529358
+  },
+  "end": {
+    "runners": [
+      "1443384 16616  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+      "1455427 16296  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+    ],
+    "fds": {
+      "1443384": 9,
+      "1455427": 9
+    },
+    "threads": {
+      "1443384": 13,
+      "1455427": 11
+    },
+    "jobs": [
+      "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 4 hours ago"
+    ],
+    "aflow_volumes": 4,
+    "docker_stats": [
+      "aflow-runner-ready 9.059MiB / 15.63GiB 7.07%",
+      "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+      "aflow-systemd 66.31MiB / 2GiB 0.06%",
+      "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+      "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+      "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+      "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+      "gitea-lab 88.53MiB / 15.63GiB 0.02%",
+      "aflow-infisical-lab-infisical-1 773.9MiB / 15.63GiB 0.64%",
+      "aflow-infisical-lab-db-1 65.57MiB / 15.63GiB 0.00%",
+      "aflow-infisical-lab-redis-1 8.074MiB / 15.63GiB 0.67%"
+    ],
+    "docker_df": [
+      "Images 6.593GB 3.737GB (56%)",
+      "Containers 576.9MB 0B (0%)",
+      "Local Volumes 2.731GB 391.9MB (14%)",
+      "Build Cache 3.539GB 3.014GB"
+    ],
+    "time": 1797947209.5457532
+  },
+  "samples": [
+    {
+      "runners": [
+        "1443384 13916  0.0    9 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1446285 13232  0.2    9 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1446285": 8
+      },
+      "threads": {
+        "1443384": 9,
+        "1446285": 9
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 5.551MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541.3MiB / 15.63GiB 0.01%",
+        "aflow-systemd 63.16MiB / 2GiB 0.08%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.01%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.01%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.74MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-infisical-1 773.1MiB / 15.63GiB 0.27%",
+        "aflow-infisical-lab-db-1 67.68MiB / 15.63GiB 4.38%",
+        "aflow-infisical-lab-redis-1 8.031MiB / 15.63GiB 0.46%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945406.3529358
+    },
+    {
+      "runners": [
+        "1443384 15572  0.1   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1446285 15464  0.5   10 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1446285": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1446285": 10
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.148MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541.6MiB / 15.63GiB 0.00%",
+        "aflow-systemd 64.68MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.74MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 774.7MiB / 15.63GiB 0.22%",
+        "aflow-infisical-lab-db-1 67.68MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.039MiB / 15.63GiB 0.43%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945419.0498652
+    },
+    {
+      "runners": [
+        "1443384 16004  0.1   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1446285 15656  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1446285": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1446285": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.375MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541.6MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.38MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.74MiB / 15.63GiB 0.11%",
+        "aflow-infisical-lab-infisical-1 775.2MiB / 15.63GiB 0.35%",
+        "aflow-infisical-lab-db-1 67.68MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.035MiB / 15.63GiB 0.63%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945458.762589
+    },
+    {
+      "runners": [
+        "1443384 15920  0.2   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15324  0.3   10 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1455427": 10
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.008MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.7MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.3MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.74MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 773MiB / 15.63GiB 0.72%",
+        "aflow-infisical-lab-db-1 90.58MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.035MiB / 15.63GiB 0.66%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945491.5803092
+    },
+    {
+      "runners": [
+        "1443384 15860  0.2   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15596  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.246MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.7MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.31MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.74MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 773.3MiB / 15.63GiB 0.71%",
+        "aflow-infisical-lab-db-1 90.58MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.035MiB / 15.63GiB 0.63%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945521.2492468
+    },
+    {
+      "runners": [
+        "1443384 15848  0.2   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15728  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.383MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.3MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.74MiB / 15.63GiB 0.06%",
+        "aflow-infisical-lab-infisical-1 773.3MiB / 15.63GiB 0.18%",
+        "aflow-infisical-lab-db-1 90.58MiB / 15.63GiB 0.05%",
+        "aflow-infisical-lab-redis-1 8.031MiB / 15.63GiB 0.40%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945545.8053157
+    },
+    {
+      "runners": [
+        "1443384 15856  0.2   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15788  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.453MiB / 15.63GiB 4.62%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.32MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.74MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 772.8MiB / 15.63GiB 0.12%",
+        "aflow-infisical-lab-db-1 90.58MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.031MiB / 15.63GiB 0.48%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945585.4705687
+    },
+    {
+      "runners": [
+        "1443384 15984  0.2   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16036  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.711MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.39MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.74MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 773.1MiB / 15.63GiB 0.37%",
+        "aflow-infisical-lab-db-1 90.58MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.031MiB / 15.63GiB 0.67%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945613.0770137
+    },
+    {
+      "runners": [
+        "1443384 16160  0.2   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16236  0.4   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.922MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.57MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.74MiB / 15.63GiB 0.02%",
+        "aflow-infisical-lab-infisical-1 774.4MiB / 15.63GiB 0.10%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.043MiB / 15.63GiB 2.55%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945637.6795988
+    },
+    {
+      "runners": [
+        "1443384 16164  0.2   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16120  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.82MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.57MiB / 2GiB 0.38%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 773.5MiB / 15.63GiB 0.65%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.039MiB / 15.63GiB 2.41%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945677.3282335
+    },
+    {
+      "runners": [
+        "1443384 16260  0.2   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16172  0.4   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 10,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.891MiB / 15.63GiB 2.30%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.68MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.01%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.07%",
+        "aflow-infisical-lab-infisical-1 773MiB / 15.63GiB 0.06%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 4.24%",
+        "aflow-infisical-lab-redis-1 8.055MiB / 15.63GiB 0.43%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945689.9049866
+    },
+    {
+      "runners": [
+        "1443384 16352  0.2   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16220  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 8
+      },
+      "threads": {
+        "1443384": 11,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.941MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.73MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 773.3MiB / 15.63GiB 0.47%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.051MiB / 15.63GiB 0.52%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945729.5447755
+    },
+    {
+      "runners": [
+        "1443384 16376  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16220  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.078MiB / 15.63GiB 2.35%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.78MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 774.8MiB / 15.63GiB 2.22%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.043MiB / 15.63GiB 0.35%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945769.2842739
+    },
+    {
+      "runners": [
+        "1443384 16380  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16036  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.867MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.79MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.50%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.04%",
+        "aflow-infisical-lab-infisical-1 775.5MiB / 15.63GiB 0.17%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 4.28%",
+        "aflow-infisical-lab-redis-1 8.051MiB / 15.63GiB 0.35%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945781.8189554
+    },
+    {
+      "runners": [
+        "1443384 16380  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16232  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.074MiB / 15.63GiB 0.01%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.8MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 773.6MiB / 15.63GiB 0.12%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.047MiB / 15.63GiB 0.37%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945821.4937146
+    },
+    {
+      "runners": [
+        "1443384 16384  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16264  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.109MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.82MiB / 2GiB 0.07%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.11%",
+        "aflow-infisical-lab-infisical-1 773.2MiB / 15.63GiB 0.29%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 0.07%",
+        "aflow-infisical-lab-redis-1 8.043MiB / 15.63GiB 0.46%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945846.1074383
+    },
+    {
+      "runners": [
+        "1443384 16420  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16328  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.18MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.86MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.01%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.02%",
+        "aflow-infisical-lab-infisical-1 772.8MiB / 15.63GiB 1.03%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.043MiB / 15.63GiB 2.63%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945873.7489533
+    },
+    {
+      "runners": [
+        "1443384 16380  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16196  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.062MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.83MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 772.5MiB / 15.63GiB 0.84%",
+        "aflow-infisical-lab-db-1 90.59MiB / 15.63GiB 4.22%",
+        "aflow-infisical-lab-redis-1 8.047MiB / 15.63GiB 0.40%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945913.3837123
+    },
+    {
+      "runners": [
+        "1443384 16456  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16196  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.074MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.91MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.05%",
+        "aflow-infisical-lab-infisical-1 773.1MiB / 15.63GiB 0.79%",
+        "aflow-infisical-lab-db-1 92.52MiB / 15.63GiB 4.31%",
+        "aflow-infisical-lab-redis-1 7.98MiB / 15.63GiB 0.39%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945939.002039
+    },
+    {
+      "runners": [
+        "1443384 16456  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16216  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.105MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.96MiB / 2GiB 2.24%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.01%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.07%",
+        "aflow-infisical-lab-infisical-1 773.1MiB / 15.63GiB 0.40%",
+        "aflow-infisical-lab-db-1 65.11MiB / 15.63GiB 0.12%",
+        "aflow-infisical-lab-redis-1 7.996MiB / 15.63GiB 0.44%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945966.616728
+    },
+    {
+      "runners": [
+        "1443384 16468  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16252  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.18MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.93MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.57%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 774.8MiB / 15.63GiB 0.18%",
+        "aflow-infisical-lab-db-1 65.14MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.039MiB / 15.63GiB 0.37%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797945991.2251353
+    },
+    {
+      "runners": [
+        "1443384 16440  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16244  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.281MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.91MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-infisical-1 773MiB / 15.63GiB 0.11%",
+        "aflow-infisical-lab-db-1 65.41MiB / 15.63GiB 4.27%",
+        "aflow-infisical-lab-redis-1 8.039MiB / 15.63GiB 0.39%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946030.8434534
+    },
+    {
+      "runners": [
+        "1443384 16448  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16244  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.297MiB / 15.63GiB 0.01%",
+        "buildx_buildkit_aflow-oci0 540.9MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.93MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 774.1MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-db-1 65.39MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.047MiB / 15.63GiB 0.41%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946043.3916948
+    },
+    {
+      "runners": [
+        "1443384 16452  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16244  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.297MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.02%",
+        "aflow-systemd 65.94MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.22%",
+        "aflow-infisical-lab-infisical-1 773.7MiB / 15.63GiB 0.07%",
+        "aflow-infisical-lab-db-1 65.39MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.035MiB / 15.63GiB 0.44%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946083.0059009
+    },
+    {
+      "runners": [
+        "1443384 16484  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15704  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.84MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.98MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.75MiB / 15.63GiB 0.07%",
+        "aflow-infisical-lab-infisical-1 772.7MiB / 15.63GiB 0.17%",
+        "aflow-infisical-lab-db-1 65.4MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.039MiB / 15.63GiB 0.36%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946122.6270165
+    },
+    {
+      "runners": [
+        "1443384 16520  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15712  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 8,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 7.98MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.03MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.56MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 774MiB / 15.63GiB 0.16%",
+        "aflow-infisical-lab-db-1 65.39MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.043MiB / 15.63GiB 2.25%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946137.4999542
+    },
+    {
+      "runners": [
+        "1443384 16520  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15744  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.027MiB / 15.63GiB 0.01%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.03MiB / 2GiB 0.08%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.56MiB / 15.63GiB 0.16%",
+        "aflow-infisical-lab-infisical-1 774.9MiB / 15.63GiB 0.33%",
+        "aflow-infisical-lab-db-1 65.4MiB / 15.63GiB 4.42%",
+        "aflow-infisical-lab-redis-1 8.047MiB / 15.63GiB 2.41%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946162.2050357
+    },
+    {
+      "runners": [
+        "1443384 15956  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15896  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.184MiB / 15.63GiB 4.64%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.49MiB / 2GiB 2.31%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.56MiB / 15.63GiB 0.11%",
+        "aflow-infisical-lab-infisical-1 772.7MiB / 15.63GiB 0.27%",
+        "aflow-infisical-lab-db-1 65.39MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.035MiB / 15.63GiB 0.52%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946186.8591273
+    },
+    {
+      "runners": [
+        "1443384 15964  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15916  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.207MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.51MiB / 2GiB 0.10%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.56MiB / 15.63GiB 0.11%",
+        "aflow-infisical-lab-infisical-1 772.7MiB / 15.63GiB 0.24%",
+        "aflow-infisical-lab-db-1 65.39MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.035MiB / 15.63GiB 0.50%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946214.4808407
+    },
+    {
+      "runners": [
+        "1443384 16260  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16164  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.395MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.8MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.01%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.56MiB / 15.63GiB 0.09%",
+        "aflow-infisical-lab-infisical-1 774.4MiB / 15.63GiB 0.25%",
+        "aflow-infisical-lab-db-1 65.5MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.039MiB / 15.63GiB 0.48%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946254.179698
+    },
+    {
+      "runners": [
+        "1443384 16388  0.2   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16196  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 12,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.438MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.94MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.56MiB / 15.63GiB 0.10%",
+        "aflow-infisical-lab-infisical-1 774.7MiB / 15.63GiB 2.48%",
+        "aflow-infisical-lab-db-1 65.5MiB / 15.63GiB 4.35%",
+        "aflow-infisical-lab-redis-1 8.047MiB / 15.63GiB 0.59%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946278.795049
+    },
+    {
+      "runners": [
+        "1443384 16440  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16196  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.453MiB / 15.63GiB 4.58%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.95MiB / 2GiB 2.23%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.01%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.56MiB / 15.63GiB 0.10%",
+        "aflow-infisical-lab-infisical-1 773MiB / 15.63GiB 0.38%",
+        "aflow-infisical-lab-db-1 65.53MiB / 15.63GiB 0.06%",
+        "aflow-infisical-lab-redis-1 8.059MiB / 15.63GiB 0.47%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946306.463826
+    },
+    {
+      "runners": [
+        "1443384 16380  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16204  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.461MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.91MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 89.56MiB / 15.63GiB 0.06%",
+        "aflow-infisical-lab-infisical-1 773.6MiB / 15.63GiB 0.74%",
+        "aflow-infisical-lab-db-1 65.58MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.055MiB / 15.63GiB 0.66%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946331.1130617
+    },
+    {
+      "runners": [
+        "1443384 16368  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16244  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.52MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.9MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.54MiB / 15.63GiB 0.09%",
+        "aflow-infisical-lab-infisical-1 774.6MiB / 15.63GiB 0.84%",
+        "aflow-infisical-lab-db-1 65.61MiB / 15.63GiB 0.33%",
+        "aflow-infisical-lab-redis-1 8.059MiB / 15.63GiB 0.58%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946370.7678902
+    },
+    {
+      "runners": [
+        "1443384 16360  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16328  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.613MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.9MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.54MiB / 15.63GiB 0.09%",
+        "aflow-infisical-lab-infisical-1 773.6MiB / 15.63GiB 0.12%",
+        "aflow-infisical-lab-db-1 87.96MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.059MiB / 15.63GiB 0.44%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946398.4473143
+    },
+    {
+      "runners": [
+        "1443384 16432  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16328  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.617MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.02%",
+        "aflow-systemd 65.92MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-infisical-1 773.1MiB / 15.63GiB 0.07%",
+        "aflow-infisical-lab-db-1 87.96MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.051MiB / 15.63GiB 0.39%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946423.0601947
+    },
+    {
+      "runners": [
+        "1443384 16508  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16324  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.621MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.09%",
+        "aflow-infisical-lab-infisical-1 773.8MiB / 15.63GiB 0.21%",
+        "aflow-infisical-lab-db-1 87.96MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.055MiB / 15.63GiB 0.42%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946462.725296
+    },
+    {
+      "runners": [
+        "1443384 16532  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16392  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.699MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.02%",
+        "aflow-systemd 66.02MiB / 2GiB 0.07%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.01%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 772.9MiB / 15.63GiB 0.11%",
+        "aflow-infisical-lab-db-1 87.96MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.055MiB / 15.63GiB 0.47%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946475.4085186
+    },
+    {
+      "runners": [
+        "1443384 16568  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16404  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.723MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.09%",
+        "aflow-systemd 66.07MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.09%",
+        "aflow-infisical-lab-infisical-1 773.2MiB / 15.63GiB 0.11%",
+        "aflow-infisical-lab-db-1 87.96MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.078MiB / 15.63GiB 0.48%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946515.061359
+    },
+    {
+      "runners": [
+        "1443384 16600  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16320  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.652MiB / 15.63GiB 2.65%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.11MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.03%",
+        "aflow-infisical-lab-infisical-1 773.8MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-db-1 87.97MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.18MiB / 15.63GiB 2.26%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946539.714759
+    },
+    {
+      "runners": [
+        "1443384 16664  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16320  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.664MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.02%",
+        "aflow-systemd 66.18MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 773.1MiB / 15.63GiB 0.67%",
+        "aflow-infisical-lab-db-1 87.97MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.074MiB / 15.63GiB 0.68%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946567.2971299
+    },
+    {
+      "runners": [
+        "1443384 16668  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16320  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.711MiB / 15.63GiB 0.01%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.19MiB / 2GiB 0.08%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.10%",
+        "aflow-infisical-lab-infisical-1 772.8MiB / 15.63GiB 0.18%",
+        "aflow-infisical-lab-db-1 87.97MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.078MiB / 15.63GiB 0.46%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946606.9405472
+    },
+    {
+      "runners": [
+        "1443384 16652  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16320  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.719MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.18MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.02%",
+        "aflow-infisical-lab-infisical-1 773.3MiB / 15.63GiB 0.30%",
+        "aflow-infisical-lab-db-1 87.97MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.113MiB / 15.63GiB 2.25%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946631.5837038
+    },
+    {
+      "runners": [
+        "1443384 16652  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16324  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 9.023MiB / 15.63GiB 2.33%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.19MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.04%",
+        "aflow-infisical-lab-infisical-1 772.8MiB / 15.63GiB 0.27%",
+        "aflow-infisical-lab-db-1 87.97MiB / 15.63GiB 4.30%",
+        "aflow-infisical-lab-redis-1 8.062MiB / 15.63GiB 0.68%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946659.2424016
+    },
+    {
+      "runners": [
+        "1443384 16688  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16324  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.75MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.23MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.02%",
+        "aflow-infisical-lab-infisical-1 772.8MiB / 15.63GiB 0.29%",
+        "aflow-infisical-lab-db-1 87.97MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.074MiB / 15.63GiB 0.47%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946683.8385754
+    },
+    {
+      "runners": [
+        "1443384 16068  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16328  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.766MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 65.63MiB / 2GiB 0.07%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.02%",
+        "aflow-infisical-lab-infisical-1 774.4MiB / 15.63GiB 0.73%",
+        "aflow-infisical-lab-db-1 87.97MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.066MiB / 15.63GiB 0.66%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946723.5547104
+    },
+    {
+      "runners": [
+        "1443384 16268  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16336  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.777MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 65.84MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.06%",
+        "aflow-infisical-lab-infisical-1 774.4MiB / 15.63GiB 0.11%",
+        "aflow-infisical-lab-db-1 87.97MiB / 15.63GiB 4.27%",
+        "aflow-infisical-lab-redis-1 8.07MiB / 15.63GiB 0.42%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946751.2051349
+    },
+    {
+      "runners": [
+        "1443384 16488  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16336  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.789MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.05MiB / 2GiB 0.08%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.02%",
+        "aflow-infisical-lab-infisical-1 772.8MiB / 15.63GiB 0.21%",
+        "aflow-infisical-lab-db-1 87.99MiB / 15.63GiB 4.36%",
+        "aflow-infisical-lab-redis-1 8.102MiB / 15.63GiB 0.36%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946775.826743
+    },
+    {
+      "runners": [
+        "1443384 16572  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16336  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.797MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.14MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 773.4MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-db-1 87.97MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.105MiB / 15.63GiB 0.45%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946815.4956455
+    },
+    {
+      "runners": [
+        "1443384 16684  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16292  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.77MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.32MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.02%",
+        "aflow-infisical-lab-infisical-1 775.5MiB / 15.63GiB 0.12%",
+        "aflow-infisical-lab-db-1 89.9MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.359MiB / 15.63GiB 0.41%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946828.0608191
+    },
+    {
+      "runners": [
+        "1443384 16612  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16332  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.816MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.2MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.02%",
+        "aflow-infisical-lab-infisical-1 774.6MiB / 15.63GiB 0.41%",
+        "aflow-infisical-lab-db-1 65.11MiB / 15.63GiB 4.22%",
+        "aflow-infisical-lab-redis-1 8.109MiB / 15.63GiB 0.45%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946867.7010634
+    },
+    {
+      "runners": [
+        "1443384 16568  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16300  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.801MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.16MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.44%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.06%",
+        "aflow-infisical-lab-infisical-1 774.8MiB / 15.63GiB 0.12%",
+        "aflow-infisical-lab-db-1 65.14MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.102MiB / 15.63GiB 0.47%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946892.2957325
+    },
+    {
+      "runners": [
+        "1443384 16568  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16316  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.82MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.02%",
+        "aflow-systemd 66.17MiB / 2GiB 0.09%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.01%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.09%",
+        "aflow-infisical-lab-infisical-1 773.5MiB / 15.63GiB 0.13%",
+        "aflow-infisical-lab-db-1 65.14MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.105MiB / 15.63GiB 2.58%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946904.895216
+    },
+    {
+      "runners": [
+        "1443384 16536  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16316  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.828MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.15MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-infisical-1 774.6MiB / 15.63GiB 0.76%",
+        "aflow-infisical-lab-db-1 65.4MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.055MiB / 15.63GiB 0.42%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946944.5295143
+    },
+    {
+      "runners": [
+        "1443384 16604  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16328  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 9.309MiB / 15.63GiB 4.53%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.23MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-infisical-1 774.7MiB / 15.63GiB 2.13%",
+        "aflow-infisical-lab-db-1 65.43MiB / 15.63GiB 4.27%",
+        "aflow-infisical-lab-redis-1 8.078MiB / 15.63GiB 2.43%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946969.1050336
+    },
+    {
+      "runners": [
+        "1443384 16664  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16340  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 12
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 5,
+      "docker_stats": [
+        "aflow-runner-ready 8.875MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.3MiB / 2GiB 0.07%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.01%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.10%",
+        "aflow-infisical-lab-infisical-1 772.8MiB / 15.63GiB 0.31%",
+        "aflow-infisical-lab-db-1 65.43MiB / 15.63GiB 0.06%",
+        "aflow-infisical-lab-redis-1 8.074MiB / 15.63GiB 0.42%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797946996.7329326
+    },
+    {
+      "runners": [
+        "1443384 16600  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15800  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.355MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.25MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.06%",
+        "aflow-infisical-lab-infisical-1 773.7MiB / 15.63GiB 0.15%",
+        "aflow-infisical-lab-db-1 65.43MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.066MiB / 15.63GiB 0.68%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797947021.3689144
+    },
+    {
+      "runners": [
+        "1443384 16628  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15704  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.281MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.28MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.11%",
+        "aflow-infisical-lab-infisical-1 773.7MiB / 15.63GiB 0.59%",
+        "aflow-infisical-lab-db-1 65.43MiB / 15.63GiB 0.05%",
+        "aflow-infisical-lab-redis-1 8.066MiB / 15.63GiB 2.90%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797947061.0466914
+    },
+    {
+      "runners": [
+        "1443384 16632  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 15768  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.355MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.29MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.01%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-infisical-1 774MiB / 15.63GiB 2.17%",
+        "aflow-infisical-lab-db-1 65.43MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.07MiB / 15.63GiB 0.41%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797947088.6666567
+    },
+    {
+      "runners": [
+        "1443384 16632  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16240  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 3 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.926MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.02%",
+        "aflow-systemd 66.3MiB / 2GiB 0.05%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.09%",
+        "aflow-infisical-lab-infisical-1 774MiB / 15.63GiB 0.19%",
+        "aflow-infisical-lab-db-1 65.43MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.016MiB / 15.63GiB 0.46%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797947113.2935028
+    },
+    {
+      "runners": [
+        "1443384 16664  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16244  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 4 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.938MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.02%",
+        "aflow-systemd 66.34MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.07%",
+        "aflow-infisical-lab-infisical-1 774.2MiB / 15.63GiB 0.12%",
+        "aflow-infisical-lab-db-1 65.54MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.086MiB / 15.63GiB 0.36%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797947152.959652
+    },
+    {
+      "runners": [
+        "1443384 16664  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16260  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 4 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 8.965MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.01%",
+        "aflow-systemd 66.34MiB / 2GiB 0.07%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.01%",
+        "aflow-infisical-lab-infisical-1 773.9MiB / 15.63GiB 0.73%",
+        "aflow-infisical-lab-db-1 65.54MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.059MiB / 15.63GiB 0.72%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797947165.5125008
+    },
+    {
+      "runners": [
+        "1443384 16616  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16296  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 4 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 9.008MiB / 15.63GiB 0.00%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.31MiB / 2GiB 0.04%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.09%",
+        "aflow-infisical-lab-infisical-1 773.4MiB / 15.63GiB 0.08%",
+        "aflow-infisical-lab-db-1 65.57MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.035MiB / 15.63GiB 0.37%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797947205.1456802
+    },
+    {
+      "runners": [
+        "1443384 16616  0.2   13 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "1455427 16296  0.3   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "1443384": 9,
+        "1455427": 9
+      },
+      "threads": {
+        "1443384": 13,
+        "1455427": 11
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 4 hours ago"
+      ],
+      "aflow_volumes": 4,
+      "docker_stats": [
+        "aflow-runner-ready 9.059MiB / 15.63GiB 7.07%",
+        "buildx_buildkit_aflow-oci0 541MiB / 15.63GiB 0.00%",
+        "aflow-systemd 66.31MiB / 2GiB 0.06%",
+        "aflow-ready-itest-db 55.76MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-58f5fa09a090a0c7 22.09MiB / 15.63GiB 0.00%",
+        "aflow-ci-db-bbb0955d04f4abb2 22.05MiB / 15.63GiB 0.00%",
+        "aflow-tls-proxy 4.168MiB / 15.63GiB 0.00%",
+        "gitea-lab 88.53MiB / 15.63GiB 0.02%",
+        "aflow-infisical-lab-infisical-1 773.9MiB / 15.63GiB 0.64%",
+        "aflow-infisical-lab-db-1 65.57MiB / 15.63GiB 0.00%",
+        "aflow-infisical-lab-redis-1 8.074MiB / 15.63GiB 0.67%"
+      ],
+      "docker_df": [
+        "Images 6.593GB 3.737GB (56%)",
+        "Containers 576.9MB 0B (0%)",
+        "Local Volumes 2.731GB 391.9MB (14%)",
+        "Build Cache 3.539GB 3.014GB"
+      ],
+      "time": 1797947209.5457532
+    }
+  ],
+  "server_restarted": true,
+  "running_job_containers_at_end": [],
+  "note": "Each source includes a unique comment. Re-saving an identical digest returns the earlier snapshot and does not make it current."
+}

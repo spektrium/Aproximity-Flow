@@ -1,0 +1,25 @@
+head b03b628defb5c60c4c3ad30f83d9178041bf34a1
+revision b03b628defb5
+mkdir -p dist/release/binaries/linux-amd64 dist/release/binaries/linux-arm64
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=0.0.8-dev -X aproximity.dev/flow/internal/platform/buildinfo.Revision=b03b628defb5 -X aproximity.dev/flow/internal/platform/buildinfo.Channel=stable -X aproximity.dev/flow/internal/platform/buildinfo.Source=https://github.com/spektrium/Aproximity-Flow " -o dist/release/binaries/linux-amd64/aproximity-runner ./cmd/runner
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=0.0.8-dev -X aproximity.dev/flow/internal/platform/buildinfo.Revision=b03b628defb5 -X aproximity.dev/flow/internal/platform/buildinfo.Channel=stable -X aproximity.dev/flow/internal/platform/buildinfo.Source=https://github.com/spektrium/Aproximity-Flow " -o dist/release/binaries/linux-arm64/aproximity-runner ./cmd/runner
+VERSION=0.0.8-dev TARGET_ARCH=amd64 BINARY=/agent/repos/Aproximity-Flow/dist/release/binaries/linux-amd64/aproximity-runner sh scripts/build-deb.sh
+/agent/repos/Aproximity-Flow/dist/release/deb/aproximity-runner_0.0.8-dev_amd64.deb
+VERSION=0.0.8-dev TARGET_ARCH=arm64 BINARY=/agent/repos/Aproximity-Flow/dist/release/binaries/linux-arm64/aproximity-runner sh scripts/build-deb.sh
+/agent/repos/Aproximity-Flow/dist/release/deb/aproximity-runner_0.0.8-dev_arm64.deb
+go run ./cmd/release sbom --version 0.0.8-dev --revision b03b628defb5 --out dist/release/sbom.spdx.json
+dist/release/sbom.spdx.json
+dist/release/manifest.json
+--- checksums ---
+6a320fa63376ce93a29b61319c92bbac1da9a637c8fa6a2b1cd1882594a73789  dist/release/binaries/linux-amd64/aproximity-runner
+761bfd96931e3dc9ddd16d28d7932f2d0616ec01858f7563a918067bae367921  dist/release/binaries/linux-arm64/aproximity-runner
+41ae98ae253771b410e2e75b81374099309b8694ee9433fdfc45850ee63c8e76  dist/release/deb/aproximity-runner_0.0.8-dev_amd64.deb
+79aaf46f318cf933b0714341d418b29e3b2272fcce56a81c2880379a142cd3e7  dist/release/deb/aproximity-runner_0.0.8-dev_arm64.deb
+62924c1a2be5937bd7d630f3fe9dcc7d4f74b41c0fced7bffff2d479ceb9fd90  dist/release/sbom.spdx.json
+--- manifest ---
+version 0.0.8-dev channel stable artifacts 5
+None 6a320fa63376ce93 https://releases.example/aproximity-flow/releases/0.0.8-dev/binaries/linux-amd64
+None 41ae98ae253771b4 https://releases.example/aproximity-flow/releases/0.0.8-dev/deb/aproximity-runne
+None 761bfd96931e3dc9 https://releases.example/aproximity-flow/releases/0.0.8-dev/binaries/linux-arm64
+None 79aaf46f318cf933 https://releases.example/aproximity-flow/releases/0.0.8-dev/deb/aproximity-runne
+None 62924c1a2be5937b https://releases.example/aproximity-flow/releases/0.0.8-dev/sbom.spdx.json
