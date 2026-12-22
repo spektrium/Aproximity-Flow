@@ -31,4 +31,4 @@ Result: exit 0, 115 passed, 0 failed, 0 skipped. Elapsed 435.087 seconds. Raw ev
 
 The S3 endpoint was SeaweedFS 3.80 on loopback, digest `sha256:1055999e08eed1789b0ae45d235126e4495e23d3fb9d6396293fd42539b1ae6a`, behind nginx TLS. This is a lab S3-compatible service, not a cloud bucket.
 
-CI on `f7fbb24` ran the integration package and reported `ok` in 462.080s. That job did not enable S3 or soak. See `evidence/ci-f7fbb24.txt`.
+CI on `b430648` ran the integration package and reported `ok` in 446.551s. That job did not enable S3 or soak. See `evidence/ci-b430648.txt`.

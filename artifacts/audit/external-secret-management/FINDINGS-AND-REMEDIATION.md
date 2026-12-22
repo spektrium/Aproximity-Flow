@@ -30,6 +30,6 @@ Commit `24c9fe937d40183a0ebb536e0df14002f946f2c2` closed the remaining delivery 
 
 ## Still open
 
-GitHub Actions on `f7fbb249e58d429f8e49a834def6b3140e4bff87` passed, including browser. The local full integration run passed 115 tests with 0 skips, including S3 TLS and runner soak. The empty provider list was checked in the browser. Infisical Cloud US and Cloud EU are NOT RUN. See `MERGE-READINESS.md`.
+GitHub Actions on `b4306482341e52771e6ef3e89ef1fe8e85875980` passed, including browser. The local full integration run passed 115 tests with 0 skips, including S3 TLS and runner soak. The empty provider list was checked in the browser. Infisical Cloud US and Cloud EU are NOT RUN. See `MERGE-READINESS.md`.
 
 PR merge readiness stays NOT READY. Release 0.4.0 stays NOT READY.

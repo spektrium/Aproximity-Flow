@@ -4,9 +4,10 @@ Baseline SHA: `43918af75005d62f7535d18518310f241f94e856`.
 
 ## Current result
 
-Code under test: `f7fbb249e58d429f8e49a834def6b3140e4bff87`.
+Head checked: `b4306482341e52771e6ef3e89ef1fe8e85875980`.
 
-- GitHub Actions on that commit: CI and release rehearsal succeeded. Browser: 40 passed. `evidence/ci-f7fbb24.txt`.
+- GitHub Actions on that commit: CI and release rehearsal succeeded. Browser: 40 passed. Integration: ok in 446.551s. `evidence/ci-b430648.txt`.
+- The previous code commit `f7fbb249e58d429f8e49a834def6b3140e4bff87` also passed the same checks. `evidence/ci-f7fbb24.txt`.
 - Local full integration run with S3 TLS and soak enabled: exit 0, 115 passed, 0 failed, 0 skipped, 435.087s. `evidence/integration.json`.
 - Empty provider list: PASS. `VISUAL-ACCEPTANCE.md`.
 - Infisical Cloud US/EU: NOT RUN.

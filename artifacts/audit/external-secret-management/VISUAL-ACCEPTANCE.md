@@ -36,4 +36,4 @@ A direct provider URL for a project reader returns the existing not-in-scope mes
 
 No client secret or secret value appeared on the checked screens.
 
-CI browser on `f7fbb249e58d429f8e49a834def6b3140e4bff87` passed 40 Playwright tests, including the viewport check. See `evidence/ci-f7fbb24.txt`.
+CI browser on `b4306482341e52771e6ef3e89ef1fe8e85875980` passed 40 Playwright tests, including the viewport check. See `evidence/ci-b430648.txt`.
