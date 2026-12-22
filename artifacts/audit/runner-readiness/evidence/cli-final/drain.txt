@@ -1,0 +1,3 @@
+$ /agent/repos/Aproximity-Flow/bin/aproximity-runner drain --config /tmp/cli-final/runner.json --data-dir /tmp/cli-final/state
+draining
+exit:0

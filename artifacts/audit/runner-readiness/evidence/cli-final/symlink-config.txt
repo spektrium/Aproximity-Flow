@@ -1,0 +1,2 @@
+could not read runner config with private permissions (0600)
+exit:1

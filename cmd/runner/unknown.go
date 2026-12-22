@@ -24,11 +24,11 @@ func listUnknownArchives(dataDir string) ([]string, error) {
 	entries, err := os.ReadDir(dataDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+			return []string{}, nil
 		}
 		return nil, err
 	}
-	var names []string
+	names := []string{}
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasPrefix(name, "unknown-") || !strings.HasSuffix(name, ".json") {

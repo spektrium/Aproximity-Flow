@@ -1,0 +1,3 @@
+$ /agent/repos/Aproximity-Flow/bin/aproximity-runner status --config /tmp/cli-final/runner.json --data-dir /tmp/cli-final/state --json
+{"busy":false,"data_dir":"/tmp/cli-final/state","draining":false,"revision":"6aabb7b8a53e","runner_id":"5e4650aa-682b-4408-b972-b8fa1a0bfb10","server":"http://127.0.0.1:18080","unknown_archives":null,"unknown_assignments":0,"version":"dev"}
+exit:0

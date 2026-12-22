@@ -1,0 +1,3 @@
+$ /agent/repos/Aproximity-Flow/bin/aproximity-runner resume --config /tmp/cli-final/runner.json --data-dir /tmp/cli-final/state
+resumed
+exit:0

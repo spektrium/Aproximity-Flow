@@ -1,0 +1,10 @@
+$ /agent/repos/Aproximity-Flow/bin/aproximity-runner help update
+aproximity-runner update — replace the runner binary
+
+Usage:
+  aproximity-runner update --file FILE --sha256 HEX [--target PATH] [--wait]
+  aproximity-runner update --rollback --target PATH
+
+The command verifies the digest and optional signature. It does not restart
+the service and does not create a new identity.
+exit:0

@@ -1,0 +1,3 @@
+$ /agent/repos/Aproximity-Flow/bin/aproximity-runner health --ready --config /tmp/cli-final/runner.json
+ready
+exit:0

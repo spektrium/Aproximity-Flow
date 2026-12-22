@@ -1,0 +1,3 @@
+$ /agent/repos/Aproximity-Flow/bin/aproximity-runner update
+update needs --file and --sha256, or --config and a signing public key
+exit:2

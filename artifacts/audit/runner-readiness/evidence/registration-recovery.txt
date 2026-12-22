@@ -1,0 +1,15 @@
+concurrency 4 rejected: HTTP 400 invalid
+concurrency 1 accepted: HTTP 201, stored concurrency 1
+
+persist failure:
+first register exit 1
+server registered this runner, but /tmp/persist-recovery/cfg/runner.json could not be saved; credentials are in /tmp/persist-recovery/state/runner.recovered.json; copy that file to the config path or retry the same register command with the same token
+runner.recovered.json mode 0600
+enrollment.json retained
+runner.json absent
+
+retry with the same token while the config directory stayed unwritable: exit 1, same recovery message, no second runner
+
+retry after restoring directory write permission: exit 0, enrolled, runner.json mode 0600, recovery file removed
+
+reuse of the consumed token from a different data directory: exit 1, enrollment: expired token or runner already registered
