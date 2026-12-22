@@ -167,8 +167,8 @@ func (r maskErrorResolver) ResolveBinding(context.Context, uuid.UUID, variables.
 func (r maskErrorResolver) CheckDelivery(context.Context, uuid.UUID, string, string) error {
 	return nil
 }
-func (r maskErrorResolver) RememberMasks(uuid.UUID, []string)         {}
-func (r maskErrorResolver) AttemptMasks(uuid.UUID) []string           { return nil }
+func (r maskErrorResolver) RememberMasks(uuid.UUID, []string) {}
+func (r maskErrorResolver) AttemptMasks(uuid.UUID) []string   { return nil }
 func (r maskErrorResolver) DeliveryMasks(context.Context, uuid.UUID) ([]string, error) {
 	return nil, r.err
 }
