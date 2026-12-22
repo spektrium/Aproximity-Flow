@@ -1,6 +1,6 @@
 # Requirements traceability
 
-Security and barrier fixes: `24c9fe937d40183a0ebb536e0df14002f946f2c2`. UI fixes and this evidence: `dcc95e6a4566596fff5d34092e442d96f30999b3`.
+Security and barrier fixes: `24c9fe937d40183a0ebb536e0df14002f946f2c2`. UI fixes: `dcc95e6a4566596fff5d34092e442d96f30999b3`. Heading fix and green CI: `f7fbb249e58d429f8e49a834def6b3140e4bff87`.
 
 | Requirement | Result | Evidence |
 | --- | --- | --- |
@@ -19,13 +19,13 @@ Security and barrier fixes: `24c9fe937d40183a0ebb536e0df14002f946f2c2`. UI fixes
 | Ansible, OpenTofu, registry | PASS | same file |
 | Two organizations and listed roles | PASS | `TestExternalSecretACLMatrix` |
 | `go test ./...`, `go vet ./...`, race | PASS | `evidence/go-test.txt`, `evidence/go-vet.txt`, `evidence/go-race.txt` |
-| Full integration suite, one run | PASS with skips | 112 passed, 0 failed, 3 skipped. Skips are not PASS |
-| Frontend typecheck, lint, Vitest, build | PASS | `evidence/frontend-*.txt`; 68 Vitest tests |
-| Playwright | PASS | `evidence/playwright.txt` and `evidence/playwright-after-ui.txt`, 40 passed in each run |
+| Full integration suite, one run | PASS | 115 passed, 0 failed, 0 skipped. `evidence/integration.json` |
+| Frontend typecheck, lint, Vitest, build | PASS | `evidence/frontend-*.txt`; 68 Vitest tests. CI web job on `f7fbb24` also passed |
+| Playwright | PASS | local 40 passed; CI browser on `f7fbb24` 40 passed. `evidence/ci-f7fbb24.txt` |
 | Migration upgrade and rollback | PASS | `TestMigrationReadinessRollback`, `TestUpgradeFromV031TagKeepsHistory`, `TestSchema31UpgradeAndHierarchyRestore` |
 | Backup and restore of a database with providers | PASS | Restored server on `127.0.0.1:18081` logged in, listed 1 provider, and `POST .../test` returned 200. Dump did not contain the lab secret values or the client secret |
 | Load 10/50/100 | PASS | `evidence/load.json` |
-| Visual acceptance | PASS after fixes | `VISUAL-ACCEPTANCE.md` and `evidence/screens/` |
+| Visual acceptance | PASS after fixes | `VISUAL-ACCEPTANCE.md` and `evidence/screens/`, including the empty provider list |
 | Infisical Cloud US/EU | NOT RUN | No real cloud account |
-| S3 upload and managed state | NOT RUN | `AFLOW_TEST_S3_ENDPOINT` unset; tests skipped |
-| Runner soak | NOT RUN | `AFLOW_SOAK_RUNNERS` unset; test skipped |
+| S3 upload and managed state | PASS | `TestReleaseS3TLSUploadAndLocalMigration`, `TestManagedStateS3` |
+| Runner soak | PASS | `TestRunnerSoak`, 1 runner, 10 runs |

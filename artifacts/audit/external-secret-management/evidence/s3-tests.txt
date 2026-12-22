@@ -1,0 +1,6 @@
+=== RUN   TestReleaseS3TLSUploadAndLocalMigration
+--- PASS: TestReleaseS3TLSUploadAndLocalMigration (0.75s)
+=== RUN   TestManagedStateS3
+--- PASS: TestManagedStateS3 (0.47s)
+PASS
+ok  	aproximity.dev/flow/tests/integration	1.231s

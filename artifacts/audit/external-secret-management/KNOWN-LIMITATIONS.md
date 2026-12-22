@@ -5,7 +5,7 @@
 - Version pinning is not exposed on bindings.
 - Optional secret semantics were not added.
 - In-memory server masks are kept for 15 minutes and are lost on process restart. Job outputs then fail closed if a delivery fingerprint exists and the masks are gone. Runner-side masking still applies to the runner's own logs.
-- GitHub Actions on the current head are not recorded as finished. Skipped S3 and soak tests are NOT RUN. The empty provider list screen was NOT RUN in the visual pass.
+- GitHub Actions on `f7fbb249e58d429f8e49a834def6b3140e4bff87` passed. The later evidence commit still needs its own CI result. Infisical Cloud US and Cloud EU remain NOT RUN.
 - Go memory is not guaranteed to be wiped.
 - A trusted pipeline can exfiltrate secrets it is allowed to receive.
 - One shared machine identity has the blast radius of every Infisical permission it holds.

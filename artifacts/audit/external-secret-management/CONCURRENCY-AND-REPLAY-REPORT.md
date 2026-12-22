@@ -17,7 +17,7 @@ The barrier tests stop a real resolution on a blocking HTTP server. They do not 
 | Partial delivery | `TestExternalSecretPartialDeliveryKeepsNoGrant` | PASS |
 | Redact after mask loss | `TestExternalSecretRedactFailsClosedAfterMaskLoss` | PASS |
 
-The full integration run exited 0. See `evidence/integration.json`.
+The full integration run exited 0 with 115 passed and 0 skipped. See `evidence/integration.json`.
 
 Real runner reconnect after process restart is `runner-reconnect` in `evidence/real-infisical-e2e.json`.
 

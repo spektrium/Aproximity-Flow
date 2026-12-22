@@ -1,6 +1,6 @@
 # Commands and versions
 
-Date: 2026-12-21. Commit under test before the UI follow-up: `24c9fe937d40183a0ebb536e0df14002f946f2c2`. The UI fixes are in the later commit on this branch.
+Date: 2026-12-22. Code under test: `f7fbb249e58d429f8e49a834def6b3140e4bff87`. Earlier commands below were first recorded on 2026-12-21.
 
 ## Versions
 
@@ -13,6 +13,8 @@ Date: 2026-12-21. Commit under test before the UI follow-up: `24c9fe937d40183a0e
 - OpenTofu: `ghcr.io/opentofu/opentofu:1.8`, digest `sha256:5201379f7d79cdce8c475a0b2bb0c0aef742604c6a6ae3cd64c62a797d043714`
 - Alpine: `alpine:3.22`, digest `sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f`
 - Ansible image: `aflow-ssh:ci`, id `sha256:d7f9c77168f85bc3cf6c0eee776302f0432e7d08c3a452f988e3689bba40bae2`
+- SeaweedFS: `chrislusf/seaweedfs:3.80`, digest `sha256:1055999e08eed1789b0ae45d235126e4495e23d3fb9d6396293fd42539b1ae6a`
+- nginx TLS proxy: `nginx:1.27-alpine`, digest `sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10`
 
 ## Commands
 
@@ -31,6 +33,15 @@ python3 /tmp/flow-infisical-e2e.py
 python3 /tmp/flow-load.py
 pg_dump --format=custom flow_e2e
 pg_restore --dbname=flow_restore flow_e2e.dump
+AFLOW_TEST_DATABASE_URL=postgres://flow:flow@127.0.0.1:5432/flow?sslmode=disable \
+AFLOW_TEST_ANSIBLE_IMAGE=aflow-ssh:ci \
+AFLOW_TEST_S3_ENDPOINT=https://127.0.0.1:9443 \
+AFLOW_TEST_S3_BUCKET=flow-lab \
+AFLOW_TEST_S3_CA_FILE=/tmp/flow-s3/certs/ca.crt \
+AFLOW_SOAK_RUNNERS=1 \
+go test -timeout 40m -tags=integration -count=1 -json ./tests/integration
 ```
+
+The S3 access key and secret key were loaded from a file outside the repository.
 
 Secret values, client secrets, and tokens are not recorded here.

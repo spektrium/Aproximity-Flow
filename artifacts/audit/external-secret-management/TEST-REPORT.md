@@ -2,7 +2,16 @@
 
 Baseline SHA: `43918af75005d62f7535d18518310f241f94e856`.
 
-The current acceptance run is recorded in `REQUIREMENTS-TRACEABILITY.md`, `INTEGRATION-MATRIX.md`, and `evidence/`. The notes below are the earlier baseline run and are not the current verdict.
+## Current result
+
+Code under test: `f7fbb249e58d429f8e49a834def6b3140e4bff87`.
+
+- GitHub Actions on that commit: CI and release rehearsal succeeded. Browser: 40 passed. `evidence/ci-f7fbb24.txt`.
+- Local full integration run with S3 TLS and soak enabled: exit 0, 115 passed, 0 failed, 0 skipped, 435.087s. `evidence/integration.json`.
+- Empty provider list: PASS. `VISUAL-ACCEPTANCE.md`.
+- Infisical Cloud US/EU: NOT RUN.
+
+The current acceptance run is also recorded in `REQUIREMENTS-TRACEABILITY.md`, `INTEGRATION-MATRIX.md`, and `evidence/`. The notes below are the earlier baseline run and are not the current verdict.
 
 Commands run in this environment:
 

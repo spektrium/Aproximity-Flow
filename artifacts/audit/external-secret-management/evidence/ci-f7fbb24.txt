@@ -1,0 +1,27 @@
+Commit: f7fbb249e58d429f8e49a834def6b3140e4bff87
+Checked: 2026-12-22
+
+CI workflow: https://github.com/spektrium/Aproximity-Flow/actions/runs/50941395982
+Conclusion: success
+- go: success. go test ./... ok. go vet ./... completed in a successful job. go test -race ./internal/engine ./internal/agent ok. integration: ok aproximity.dev/flow/tests/integration 462.080s
+  https://github.com/spektrium/Aproximity-Flow/actions/runs/50941395982/job/157258096061
+- web: success. typecheck, lint, Vitest 16 files / 68 tests, production build.
+  https://github.com/spektrium/Aproximity-Flow/actions/runs/50941395982/job/157258096292
+- browser: success. Playwright 40 passed (3.5m). The viewport test keeps production pages within the viewport in English and Russian passed in 1.2m.
+  https://github.com/spektrium/Aproximity-Flow/actions/runs/50941395982/job/157258524165
+- images: success
+  https://github.com/spektrium/Aproximity-Flow/actions/runs/50941395982/job/157258095676
+- security: success
+  https://github.com/spektrium/Aproximity-Flow/actions/runs/50941395982/job/157258096016
+- workflows: success
+  https://github.com/spektrium/Aproximity-Flow/actions/runs/50941395982/job/157258096095
+
+Release rehearsal: https://github.com/spektrium/Aproximity-Flow/actions/runs/50941396048
+Conclusion: success
+- verify: success
+- rehearsal / build: success
+- rehearsal / native (amd64, ubuntu-24.04): success
+- rehearsal / native (arm64, ubuntu-24.04-arm): success
+- stable-rehearsal: skipped
+
+The CI integration job did not set AFLOW_TEST_S3_ENDPOINT or AFLOW_SOAK_RUNNERS. Those tests were executed later in the local full suite recorded in integration.json.

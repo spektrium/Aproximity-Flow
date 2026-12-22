@@ -21,7 +21,7 @@ After the Flow Server restart, log read for an attempt with recorded deliveries 
 
 ## UI
 
-Browser checks of the provider list, detail, mapping, network policy, and secret drawer found no client secret and no secret value. API responses exposed `has_credentials` and `has_value`, not the secret.
+Browser checks of the provider list, empty list, create form, detail, mapping, network policy, and secret drawer found no client secret and no secret value. API responses exposed `has_credentials` and `has_value`, not the secret.
 
 ## Restore
 
