@@ -16,7 +16,7 @@ ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
 ARG TARGETARCH
 RUN CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED} -X aproximity.dev/flow/internal/platform/buildinfo.Source=${SOURCE}" -o /out/aproximity-server ./cmd/server
 
-FROM --platform=$BUILDPLATFORM node:24-bookworm AS web
+FROM --platform=$BUILDPLATFORM node:26-bookworm AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=secret,id=build-ca \
