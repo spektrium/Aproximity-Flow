@@ -271,7 +271,8 @@ test('keeps production pages within the viewport in English and Russian', async 
       await page.goto(path)
       await expect(page.locator('html')).toHaveAttribute('lang', locale)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-      await expect(page.locator('#content h1')).toBeVisible()
+      await expect(page.locator('#content h1'), `${path} -> ${page.url()}`).toBeVisible()
+      await expect(page.locator('#content .skeleton'), `${path} stayed in a loading state`).toHaveCount(0)
       for (const [width,height] of [[1920,1080],[1440,900],[1280,720],[1024,768],[768,900],[390,844]]) {
         await page.setViewportSize({ width, height })
         await expect.poll(async () => page.evaluate(() => {

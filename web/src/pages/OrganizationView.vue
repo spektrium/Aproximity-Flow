@@ -171,6 +171,17 @@ async function addProject() {
 <template>
   <AuthGate>
     <section :aria-busy="pending !== '' || loading">
+      <header class="page-head">
+        <div>
+          <h1>{{ organization?.name || t('identity.orgsTitle') }}</h1>
+          <p
+            v-if="organization"
+            class="summary"
+          >
+            {{ organization.slug }} · {{ t(`identity.roles.${organization.role}`) }}
+          </p>
+        </div>
+      </header>
       <SkeletonBlock v-if="loading && !organization" />
       <p
         v-else-if="missing"
@@ -194,14 +205,6 @@ async function addProject() {
         </button>
       </p>
       <template v-else-if="organization">
-        <header class="page-head">
-          <div>
-            <h1>{{ organization.name }}</h1>
-            <p class="summary">
-              {{ organization.slug }} · {{ t(`identity.roles.${organization.role}`) }}
-            </p>
-          </div>
-        </header>
         <p
           v-if="error"
           class="alert"

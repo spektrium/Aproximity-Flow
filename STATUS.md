@@ -7,7 +7,8 @@
 - Реальный self-hosted Infisical `v0.167.29` прошёл через Flow Server и Runner: v1, v2, v3, env и file, ручной запуск после смены значения, reconnect, disable, outage, Ansible, OpenTofu и registry. Значения не найдены в дампе секретных полей, журналах и артефактах. Cloud US/EU: NOT RUN.
 - `go test -count=1 ./...`, `go vet ./...` и race-тесты прошли. Один integration run: 112 passed, 0 failed, 3 skipped. Пропуски S3 и soak не считаются PASS. Frontend typecheck, lint, 68 Vitest и build прошли. Нагрузка 10/50/100 завершилась без ошибок. Дамп базы с провайдером восстановлен, проверка соединения после restore вернула 200.
 - Визуальные дефекты списка, mapping, сетевой политики и drawer исправлены и перепроверены в браузере.
-- PR #90 и релиз 0.4.0: NOT READY. Открыты CI нового коммита, cloud, пропущенные S3/soak и ограничения из `artifacts/audit/external-secret-management/MERGE-READINESS.md`.
+- На `e10374f` проверка browser упала: `keeps production pages within the viewport` не нашла `#content h1`. Страницы организации, настроек проекта, переменных и секретов теперь сохраняют `h1` во время загрузки и ошибки. Локально после этого прошли typecheck, lint, 68 Vitest, build и 40 Playwright.
+- PR #90 и релиз 0.4.0: NOT READY. CI исправления browser ещё не завершён. Открыты cloud, пропущенные S3/soak и ограничения из `artifacts/audit/external-secret-management/MERGE-READINESS.md`.
 
 ## Готовность диалога запуска в PR #88
 

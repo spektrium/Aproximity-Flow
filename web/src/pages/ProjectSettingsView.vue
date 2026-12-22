@@ -115,6 +115,17 @@ async function confirmRevoke() {
       class="project-settings"
       :aria-busy="pending !== ''"
     >
+      <header class="page-head">
+        <div>
+          <h1>{{ project?.name || t('polish.projectSettings') }}</h1>
+          <p
+            v-if="project"
+            class="summary"
+          >
+            {{ project.organization_name }} · {{ project.slug }}
+          </p>
+        </div>
+      </header>
       <p
         v-if="missing"
         class="summary"
@@ -128,14 +139,6 @@ async function confirmRevoke() {
       />
       <SkeletonBlock v-else-if="!project" />
       <template v-else>
-        <header class="page-head">
-          <div>
-            <h1>{{ project.name }}</h1>
-            <p class="summary">
-              {{ project.organization_name }} · {{ project.slug }}
-            </p>
-          </div>
-        </header>
         <p
           v-if="error"
           class="alert"
