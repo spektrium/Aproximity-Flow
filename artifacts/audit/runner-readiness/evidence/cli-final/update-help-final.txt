@@ -1,0 +1,12 @@
+aproximity-runner update — replace the runner binary
+
+Usage:
+  aproximity-runner update --file FILE --sha256 HEX [--target PATH] [--wait]
+  aproximity-runner update --config PATH --public-key FILE [--target PATH] [--wait]
+  aproximity-runner update --rollback --target PATH
+
+A local file is accepted only when its SHA-256 matches the digest the operator
+supplies. A server download is accepted only after the release manifest
+signature and the artifact digest are verified. The command does not call a
+package manager, restart the service, or create a new identity. Prefer apt for
+a DEB install and a new image for Docker.

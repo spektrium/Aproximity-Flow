@@ -236,18 +236,23 @@ func doctor(ctx context.Context, opts options, cfg configFile, loadErr error, as
 	}
 	if cfg.RunnerID != uuid.Nil {
 		probe, stop = context.WithTimeout(ctx, 5*time.Second)
-		leftover, listErr := runningRunnerJobs(probe, cfg.RunnerID.String())
+		containers, volumes, listErr := runnerJobResources(probe, cfg.RunnerID.String())
 		stop()
 		active := err == nil && state != nil && state.LaunchIntent && !state.Acknowledged
+		owned := ""
+		if active && state.Attempt != uuid.Nil {
+			owned = state.Attempt.String()
+		}
+		leftover := leftoverRunnerResources(containers, volumes, owned)
 		switch {
 		case listErr != nil:
-			add("job_containers", "SKIP", "Running job containers could not be listed", "")
+			add("job_containers", "SKIP", "Job containers and workspace volumes could not be listed", "")
+		case len(leftover) == 0 && owned != "":
+			add("job_containers", "PASS", "Owned job resources belong to the current assignment", "")
 		case len(leftover) == 0:
-			add("job_containers", "PASS", "No leftover job container for this runner", "")
-		case active:
-			add("job_containers", "PASS", "Owned job container is running for the current assignment", "")
+			add("job_containers", "PASS", "No leftover job container or workspace volume for this runner", "")
 		default:
-			add("job_containers", "WARN", "A job container for this runner is still running", "Inspect the external system, then stop only that container; do not retry the job until the outcome is confirmed")
+			add("job_containers", "WARN", "Leftover job resources remain: "+strings.Join(leftover, ", "), "Inspect the unknown job, then remove only the labeled container and volume for that attempt; do not retry until the outcome is confirmed")
 		}
 	}
 	if err == nil && state != nil && state.LaunchIntent {
@@ -302,8 +307,37 @@ func dockerEngine(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func runningRunnerJobs(ctx context.Context, runnerID string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "docker", "ps", "--filter", "label=aflow.resource=job", "--filter", "label=aflow.runner="+runnerID, "--format", "{{.Names}}")
+func runnerJobResources(ctx context.Context, runnerID string) ([]string, []string, error) {
+	containers, err := dockerLines(ctx, "ps", "-a", "--filter", "label=aflow.resource=job", "--filter", "label=aflow.runner="+runnerID, "--format", "{{.Names}}")
+	if err != nil {
+		return nil, nil, err
+	}
+	volumes, err := dockerLines(ctx, "volume", "ls", "--filter", "label=aflow.runner="+runnerID, "--filter", "label=aflow.resource=workspace", "--format", "{{.Name}}")
+	if err != nil {
+		return nil, nil, err
+	}
+	return containers, volumes, nil
+}
+
+func leftoverRunnerResources(containers, volumes []string, ownedAttempt string) []string {
+	leftover := []string{}
+	for _, name := range containers {
+		if ownedAttempt != "" && strings.Contains(name, ownedAttempt) {
+			continue
+		}
+		leftover = append(leftover, name)
+	}
+	for _, name := range volumes {
+		if ownedAttempt != "" && name == "aflow-"+ownedAttempt {
+			continue
+		}
+		leftover = append(leftover, name)
+	}
+	return leftover
+}
+
+func dockerLines(ctx context.Context, args ...string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, err

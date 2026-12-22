@@ -8,6 +8,11 @@
 | purge, idle | — | idle identity removed | PASS |
 | Docker image recreate | same volumes | runner id `dea4e93c-994f-4d44-97fd-4aeb86f1bbad` kept | PASS |
 | systemd guest `0.0.2~dev` | `0.0.3~dev` | package upgrade | PASS |
+| systemd guest `0.0.8-dev` | `0.0.9-dev` idle | identity checksum unchanged, unit active | PASS |
+| systemd guest `0.0.9-dev` | `0.0.10-dev` during a 45 s job | job finished during stop, one attempt | PASS |
+| systemd guest `0.0.10-dev` | `0.0.11-dev` during a 100 s job | same attempt recovered and succeeded | PASS |
+| purge during a 100 s job | identity kept | job `unknown`, one attempt | PASS |
+| clean purge | no execution state | identity removed | PASS |
 
 ## Semantics
 

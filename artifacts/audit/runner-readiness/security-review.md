@@ -19,6 +19,8 @@ No Critical or High defect was confirmed in the runner changes. Server-side ACL,
 - The runner process needs Docker daemon access. That access is equivalent to host control.
 - `--token` remains available for compatibility.
 - Live symlink, archive traversal, and ACL-bypass attempts were not all re-executed as a separate host matrix. Existing integration tests cover protection, fencing, and secret scope; those results belong in the integration evidence.
+- `update` installs a local binary only after a matching SHA-256, or a server binary only after a signed manifest and matching digest. It does not call a package manager.
+- Root and systemd do not load `./runner.json` from the working directory. A configuration symlink is rejected.
 - Infisical Cloud was not run.
 - systemd hardening was reviewed in the unit files and exercised in a privileged Ubuntu guest where PID 1 is systemd. Host reboot was not executed.
 - A built-in file secret was delivered on a verified Git ref. The value was absent from the job log. A manual launch without a verified ref refused secret delivery.

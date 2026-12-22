@@ -1,35 +1,82 @@
 # Final readiness
 
-Status: **NOT READY**
+PR: https://github.com/spektrium/Aproximity-Flow/pull/91
 
 Base: `37ae0fc054687dbb08534a7b2a01560b61273c41`
 
-The runner CLI, diagnostics, Docker persistence, DEB upgrade, live pipelines, and self-hosted Infisical delivery were exercised. The Definition of Done is not fully met.
+This report covers the final-acceptance pass. GitHub Actions on the pushed head must be read from the pull request after that push. Do not merge, tag, or publish from this report alone.
 
-## Done
+## Status split
 
-- Interactive and non-interactive registration, including token file and environment.
-- Doctor against a live server and Docker.
-- DEB upgrade kept identity. Remove kept config. Purge removed idle identity.
-- Docker restart and recreate kept identity. Jobs used host-visible volumes.
-- YAML v1/v2/v3, artifacts, project storage, cancel, timeout, two runners.
-- Runner crash and server restart during a job.
-- Infisical self-hosted delivery and log masking.
-- Local release dry-run without tag or publish.
-- Integration rerun: 128 passed, 0 failed, 10 skipped. Follow-up Ansible, Terraform, and OpenTofu tests passed.
-- systemd guest: install, missing-config skip, enroll, start, restart, stop, job, and guest restart.
-- Live Ansible and OpenTofu pipelines succeeded.
-- Network interruption during a job recovered. Lease expiry left the job `unknown`.
-- Job container kill and a 16 MiB memory cap failed the job. A filled runner filesystem made doctor fail and blocked execution-state persistence.
-- Built-in file secret delivery succeeded on a verified ref. Private data moved from the systemd guest runner to the Docker runner.
-- The arm64 package installed in an arm64 Docker container.
-- Docker daemon restart kept runner `dea4e93c` and a later job succeeded.
+- TECHNICAL MERGE READINESS: pending the GitHub Actions run on the final pushed head. Local `go test ./...`, `go vet ./...`, frontend typecheck/lint/Vitest/build, docs check, and the integration suite passed.
+- EXTERNAL ACCEPTANCE: INCOMPLETE. Guest OS reboot, native ARM64 hardware, and Infisical Cloud were not executed.
+- RELEASE 0.4.0 READINESS: NOT READY. No tag, release, or publication was created.
 
-## Blockers
+## Defects found in this pass
 
-- Host reboot was not executed. The VM PID 1 is `tini`.
-- Native arm64 hardware install was not executed.
-- Infisical Cloud was not run.
-- GitHub Actions must pass on the pull request before merge can be considered.
+| Severity | Defect | Fix |
+|---|---|---|
+| High | A lost lease could leave the runner blocked and the job container running. | Quarantine stops the owned container, keeps `unknown-<attempt>.json`, and does not retry. Evidence: `evidence/lease-expiry-final.json`, `evidence/recovery-final.json`, `evidence/orphan-container-final.json`. |
+| Medium | `service status` discarded `systemctl` output. | `cmd/runner/service.go` prints the unit status. Capture: `evidence/cli-final/service-status-final.txt`. |
+| Medium | A missing config was reported as a permission failure. | `cmd/runner/main.go` returns `runner is not configured`. |
+| Medium | Package upgrade left an enabled unit stopped. | `packaging/debian/prerm` and `postinst` restart an enabled unit that has an identity. |
+| Medium | After purge during a job, an exited container and workspace volume remained, and `doctor` looked only at running containers. | `doctor` now warns about leftover job containers and workspace volumes. Live WARN then PASS: `evidence/doctor-leftover-final.json`, `evidence/doctor-clean-final.json`. |
+| Low | OpenAPI still advertised runner concurrency up to 20, while the server rejects any value other than 1. | `schemas/openapi.yaml` now allows only 1. Live create with concurrency 2 returned HTTP 400. |
 
-Do not merge on this report alone. Do not create a release or tag from this branch.
+No unresolved Critical or High security defect was confirmed in this pass.
+
+## Lease recovery
+
+After lease expiry the job becomes `unknown`. The runner does not retry it. A running or restarted process with the same identity stops the owned container, cleans owned resources when the attempt is fenced, and can take a later job. The original attempt stays lost and is not started again. Retry requires operator confirmation.
+
+If the runner process is down, the job container can keep running until that runner returns or an operator stops the labeled container. The server cannot reach Docker on the runner host.
+
+Crash restart recovered the same attempt. Pause across lease expiry left the job `unknown` and stopped the container. A dead runner left the container running until the same identity restarted and quarantined it.
+
+## Concurrency
+
+One protocol 2 process runs one job. The UI wizard sends concurrency 1. The server rejects any other value. The scheduler gives a protocol 2 runner one slot. Scale-out is separate runner instances with distinct identity, configuration, and data directories. A second Docker instance was registered, ran a tagged job, and kept its identity after recreate without the token mount.
+
+## Update command
+
+`aproximity-runner update` does not call apt, replace a Docker image, or restart systemd. A local file is installed only when `--sha256` matches. A server download requires `--public-key`, a verified manifest signature, a matching protocol, and the artifact digest. Replacement is atomic and keeps the previous binary for `--rollback`. Unsigned download is refused.
+
+## Checks executed
+
+- `go test ./...`: PASS
+- `go vet ./...`: PASS
+- frontend typecheck, lint, Vitest 68, build: PASS
+- `bash scripts/docs/check.sh`: PASS
+- Integration on PostgreSQL 18.7 with Ansible, Terraform, OpenTofu, S3, and soak enabled: 115 top-level PASS, 0 FAIL, 0 SKIP. Evidence: `evidence/integration-head.json`.
+- `TestRunnerSoak` workers=3 runs=100: PASS, 2m18s, 400 attempts, 0 duplicate attempts.
+- Live 30-minute soak: 1803.2 s, 622 launched, 547 succeeded, 34 expected timeout failures, 41 canceled, 0 unexpected failures, both `docker-ready` and `systemd-guest`, server restart, Docker runner restart, no running job container at the end. Evidence: `evidence/soak-30m-final.json`.
+- Self-hosted Infisical: 16/16 PASS on the rerun. Evidence: `evidence/infisical-e2e-head.txt`.
+- DEB guest checks: idle upgrade, short and long active upgrade, remove, reinstall, purge with execution state, purge during a long job, clean purge. Evidence: `evidence/deb-final.json`.
+- Docker checks: token absent, health without credentials, unregistered exit, job without socket, second instance, graceful restart, liveness during server outage, daemon restart. Evidence: `evidence/docker-final.json`.
+
+## Previously skipped integration tests
+
+The earlier suite recorded 10 skips. None of those skips is counted as success. Each was rerun on this head:
+
+| Test | Earlier skip reason | Environment used now | Result |
+|---|---|---|---|
+| `TestAnsibleFileSecretAndKnownHost` | `AFLOW_TEST_ANSIBLE_IMAGE` unset | `aflow-ssh:ci` | PASS, 37.45 s |
+| `TestManagedInfrastructurePlanApproval/tofu` | tofu CLI unavailable | `/usr/local/bin/tofu` | PASS |
+| `TestManagedInfrastructurePlanApproval/terraform` | terraform CLI unavailable | `/usr/local/bin/terraform` | PASS |
+| `TestManagedInfrastructurePlanApproval/tofu-stale` | tofu CLI unavailable | `/usr/local/bin/tofu` | PASS |
+| `TestManagedInfrastructurePlanApproval/tofu-manual` | tofu CLI unavailable | `/usr/local/bin/tofu` | PASS |
+| `TestReleaseS3TLSUploadAndLocalMigration` | `AFLOW_TEST_S3_ENDPOINT` unset | TLS MinIO on `127.0.0.1:9443` | PASS |
+| `TestRunnerSoak` | `AFLOW_SOAK_RUNNERS` unset | 3 workers, 100 runs | PASS |
+| `TestManagedStateCLI/terraform` | terraform CLI not installed | `/usr/local/bin/terraform` | PASS |
+| `TestManagedStateCLI/tofu` | tofu CLI not installed | `/usr/local/bin/tofu` | PASS |
+| `TestManagedStateS3` | `AFLOW_TEST_S3_ENDPOINT` unset | TLS MinIO on `127.0.0.1:9443` | PASS |
+
+## External blockers
+
+- Guest OS reboot: BLOCKED. This VM has PID 1 `tini` and no `/dev/kvm`. The privileged systemd guest is not a reboot. Harness: `reboot-acceptance-harness.md`.
+- Native ARM64 hardware: BLOCKED. arm64 packages and images were built and checked under emulation only.
+- Infisical Cloud US/EU: NOT RUN. No Cloud credentials were available. Self-hosted Infisical was exercised.
+
+## Soak resources
+
+Guest runner RSS moved from 13916 KiB to 16616 KiB and then stayed near 16.6 MiB. Docker runner RSS after its restart stayed near 16.3 MiB. File descriptors stayed at 9. Workspace volume count returned to 4. Docker disk usage was unchanged between the start and end samples. One RSS sample is not a leak proof; the sample series shows a warmup plateau rather than continued growth. A pre-existing exited container from an earlier runner, `aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9`, was already present before the soak and was left in place.

@@ -1,0 +1,4 @@
+$ ./bin/aproximity-runner definitely-not-a-command
+unknown command "definitely-not-a-command"
+Run aproximity-runner help for usage.
+exit:2

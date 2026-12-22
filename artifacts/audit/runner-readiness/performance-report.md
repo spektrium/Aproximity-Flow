@@ -1,24 +1,34 @@
 # Performance report
 
-No benchmark numbers are invented. These are the measurements taken on this VM.
+No benchmark numbers are invented.
 
-## Earlier soak
+## Integration soak
 
-`TestRunnerSoak` with `AFLOW_SOAK_RUNNERS=1` and 10 runs: PASS, 39.882 s, 40 attempts, 0 duplicate attempts, 0 duplicate markers, runner RSS 17980 KiB.
+`TestRunnerSoak` with `AFLOW_SOAK_RUNNERS=3` and `AFLOW_SOAK_RUNS=100`: PASS, `workers=3 runs=100 elapsed=2m18.022s attempts=400 duplicate_attempts=0 duplicate_markers=0`. Evidence: `evidence/integration-head.json`.
 
-## Live sequential jobs
+## Live 30-minute soak
 
-Eight sequential v1 jobs on one runner: 8/8 succeeded.
+Evidence: `evidence/soak-30m-final.json`.
 
-| Sample | RSS KiB | CPU | FDs |
-|---|---|---|---|
-| Before the 8 jobs | 15268 | 0.0 | 7 |
-| After the 8 jobs | 15288 | 0.0 | 7 |
+- Duration: 1803.2 s
+- Launched: 622
+- Succeeded: 547
+- Timeout failures: 34, all expected
+- Canceled: 41
+- Unexpected failures: 0
+- Wrong job: 0
+- Runners: `systemd-guest` 291, `docker-ready` 331
+- Server restarted during the run
+- Docker runner restarted at job 20
+- Running job containers at the end: none
 
-RSS change: +20 KiB. FD count unchanged.
+| Sample | Guest RSS KiB | Docker RSS KiB | Guest FDs | Docker FDs | aflow volumes |
+|---|---|---|---|---|---|
+| Start | 13916 | 13232 | 9 | 8 | 4 |
+| About 10 min | 16456 | 16216 | 9 | 9 | 4 |
+| About 20 min | 16668 | 16320 | 9 | 9 | 4 |
+| End | 16616 | 16296 | 9 | 9 | 4 |
 
-Leftover Docker volumes named `aflow-*` after the run were the persistent runner volumes `aflow-ready-config` and `aflow-ready-state`, not job workspaces.
+RSS rose during warmup and then stayed near 16–17 MiB. File descriptors did not grow. Docker `system df` was the same at start and end. This is not a proof of zero leaks; it is the measured series for this run.
 
-## Limits
-
-This is a short soak, not a multi-hour load test. Goroutine counts were not sampled from a pprof endpoint. Host reboot and systemd restart loops were not measured.
+The soak script did not inject lease expiry. Lease expiry was proven separately.

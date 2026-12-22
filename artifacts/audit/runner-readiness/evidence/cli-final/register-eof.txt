@@ -1,0 +1,3 @@
+$ /agent/repos/Aproximity-Flow/bin/aproximity-runner register
+register needs --server and --token-stdin when stdin is not a terminal
+exit:2

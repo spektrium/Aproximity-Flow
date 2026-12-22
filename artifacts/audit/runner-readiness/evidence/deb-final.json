@@ -1,0 +1,75 @@
+{
+  "environment": "privileged systemd guest; not a guest OS reboot",
+  "identity_sha256": "78b35defc050d8ff5848f141bf2b58ad5adf173edc2f71ded436f487b39c6bf0",
+  "runner_id": "2e9b10c1-83ee-4ff5-9865-79890a23527f",
+  "reboot": "BLOCKED: VM PID 1 is tini and /dev/kvm is absent",
+  "steps": [
+    {
+      "name": "idle-upgrade",
+      "result": "PASS",
+      "from": "0.0.8-dev",
+      "to": "0.0.9-dev",
+      "service": "active",
+      "identity_unchanged": true,
+      "owner": "600 aflow:aflow"
+    },
+    {
+      "name": "idle-upgrade-job",
+      "result": "PASS",
+      "runner": "systemd-guest",
+      "attempts": 1
+    },
+    {
+      "name": "active-upgrade-short-job",
+      "result": "PASS",
+      "status": "succeeded",
+      "attempts": 1,
+      "note": "45s job completed inside TimeoutStopSec=75"
+    },
+    {
+      "name": "active-upgrade-long-job",
+      "result": "PASS",
+      "pipeline": "6f5f9919-d739-4fdd-a95e-ee252d7e96bc",
+      "attempt": "29869e66-c997-4aa6-a489-2966ba93c94b",
+      "status": "succeeded",
+      "attempts": 1,
+      "behavior": "stop waited about 60s; restarted 0.0.11-dev runner recovered the same attempt"
+    },
+    {
+      "name": "remove-keeps-identity",
+      "result": "PASS"
+    },
+    {
+      "name": "reinstall",
+      "result": "PASS"
+    },
+    {
+      "name": "purge-idle-keeps-execution-state",
+      "result": "PASS"
+    },
+    {
+      "name": "purge-during-long-job",
+      "result": "PASS",
+      "pipeline": "135e8904-9471-4880-ad51-2cddbe59d149",
+      "attempt": "74046013-873b-4542-a7c3-29e3684289b2",
+      "status": "unknown",
+      "attempts": 1,
+      "identity_kept": true
+    },
+    {
+      "name": "purge-clean-removes-identity",
+      "result": "PASS",
+      "note": "clean purge also removed the aflow service account"
+    },
+    {
+      "name": "restore-identity-after-clean-purge",
+      "result": "PASS",
+      "pipeline": "58d7a5b8-2108-4bdd-b8be-5c6df7539333",
+      "status": "succeeded",
+      "runner": "systemd-guest",
+      "attempts": 1,
+      "identity_unchanged": true
+    }
+  ],
+  "failed": []
+}

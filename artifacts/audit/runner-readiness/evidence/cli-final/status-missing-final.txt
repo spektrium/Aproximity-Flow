@@ -1,0 +1,3 @@
+$ ./bin/aproximity-runner status --config /tmp/does-not-exist-runner.json
+runner is not configured
+exit:1

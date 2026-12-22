@@ -1,0 +1,29 @@
+$ docker exec aflow-runner-ready aproximity-runner verify --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
+PASS version: 0.0.8-dev linux/amd64 protocol 2
+PASS config: Runner configuration loaded from /etc/aflow/runner.json
+PASS config_permissions: Configuration permissions are private
+WARN cleartext_http: Cleartext HTTP is enabled
+  Use HTTPS unless this is an isolated lab
+PASS transport_config: Cleartext HTTP explicitly enabled
+PASS dns: Server hostname resolved
+PASS tcp: TCP connection succeeded
+SKIP tls: TLS is not used for cleartext HTTP
+PASS api_authentication: Runner API accepted the credential
+PASS protocol: Server supports 1-2; runner uses 2
+PASS identity: Runner identity is present
+PASS registration: Runner identity dea4e93c-994f-4d44-97fd-4aeb86f1bbad is stored locally
+SKIP heartbeat: Doctor does not send a heartbeat or claim a runner session
+PASS disk: Workspace disk has free space
+PASS data_directory: Data directory writable
+PASS temp_directory: Temporary directory is writable
+PASS docker: Docker engine reachable: 29.1.3 1.52
+PASS docker_api: Docker API 29.1.3 1.52
+PASS docker_socket_grant: Job containers do not receive the Docker socket by default
+PASS clock: Local clock is within 30 seconds of the server
+PASS helper_image: Checkout image is present locally
+SKIP systemd: systemctl is not available
+PASS drain: Runner is not locally draining
+PASS local_state: Local execution state is readable
+WARN unknown_assignment: A previous attempt lost ownership and remains unknown
+  Inspect the job in the UI, check the external system, then confirm retry; do not start a second runner to repeat the job
+exit:0

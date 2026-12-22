@@ -1,0 +1,256 @@
+{
+  "duration_s": 1815.0,
+  "results": {
+    "succeeded": 15,
+    "failed": 102,
+    "canceled": 8,
+    "other": 0,
+    "launched": 125
+  },
+  "start": {
+    "runners": [
+      "311115 13924  0.0   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+      "338524 13704  0.0    9 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+    ],
+    "fds": {
+      "311115": null,
+      "338524": null
+    },
+    "jobs": [
+      "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 36 minutes ago"
+    ],
+    "time": 1797936740.8104768
+  },
+  "end": {
+    "runners": [
+      "311115 16456  0.0   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+      "509176 16240  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+    ],
+    "fds": {
+      "311115": null,
+      "509176": null
+    },
+    "jobs": [
+      "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) About an hour ago"
+    ],
+    "time": 1797938555.8413763
+  },
+  "samples": [
+    {
+      "runners": [
+        "311115 13924  0.0   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "338524 13704  0.0    9 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "338524": null
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 36 minutes ago"
+      ],
+      "time": 1797936740.8104768
+    },
+    {
+      "runners": [
+        "311115 14848  0.0   10 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "338524 15892  0.0   10 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "338524": null
+      },
+      "jobs": [
+        "aflow-job-429a5bb9-6c92-48d0-a1a6-e8877768388c Created",
+        "aflow-job-1d7bfde4-28cf-47d6-9d3f-a3954af50ffb Up Less than a second",
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 37 minutes ago"
+      ],
+      "time": 1797936751.1306531
+    },
+    {
+      "runners": [
+        "311115 16024  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "338524 16016  0.0   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "338524": null
+      },
+      "jobs": [
+        "aflow-job-e4927208-f940-452e-85ad-408dcf147b44 Exited (0) Less than a second ago",
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 39 minutes ago"
+      ],
+      "time": 1797936876.0413556
+    },
+    {
+      "runners": [
+        "311115 16208  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 15696  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state",
+        "531416  1948  0.0    1 /bin/sh /tmp/docker-wrap/docker build --pull=false --platform linux/arm64 --file deploy/runner/Dockerfile --build-arg VERSION=0.0.4-dev --build-arg REVISION=4045e223b5f4 --tag aproximity-runner:0.0.4-dev-arm64 .",
+        "531417 27444  0.0    9 /usr/bin/docker build --pull=false --platform linux/arm64 --file deploy/runner/Dockerfile --build-arg VERSION=0.0.4-dev --build-arg REVISION=4045e223b5f4 --tag aproximity-runner:0.0.4-dev-arm64 .",
+        "531439 62364  3.5    9 /usr/libexec/docker/cli-plugins/docker-buildx buildx build --pull=false --platform linux/arm64 --file deploy/runner/Dockerfile --build-arg VERSION=0.0.4-dev --build-arg REVISION=4045e223b5f4 --tag aproximity-runner:0.0.4-dev-arm64 .",
+        "531532  1716  0.2    1 /bin/sh -c : \"${VITE_AFLOW_SOURCE_URL:-}\"  && CGO_ENABLED=0 GOARCH=\"$TARGETARCH\" go build -trimpath -ldflags=\"-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Revision=${REVISION} -X aproximity.dev/flow/internal/platform/buildinfo.Channel=${CHANNEL} -X aproximity.dev/flow/internal/platform/buildinfo.Created=${CREATED} -X aproximity.dev/flow/internal/platform/buildinfo.Source=${SOURCE}\" -o /out/aproximity-runner ./cmd/runner",
+        "531568 34660  9.6   10 go build -trimpath -ldflags=-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=0.0.4-dev -X aproximity.dev/flow/internal/platform/buildinfo.Revision=4045e223b5f4 -X aproximity.dev/flow/internal/platform/buildinfo.Channel=dev -X aproximity.dev/flow/internal/platform/buildinfo.Created= -X aproximity.dev/flow/internal/platform/buildinfo.Source=https://github.com/spektrium/Aproximity-Flow -o /out/aproximity-runner ./cmd/runner"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null,
+        "531416": 4,
+        "531417": 8,
+        "531439": 12,
+        "531532": null,
+        "531568": null
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 41 minutes ago"
+      ],
+      "time": 1797937040.9725692
+    },
+    {
+      "runners": [
+        "311115 16412  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 15924  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 44 minutes ago"
+      ],
+      "time": 1797937203.922805
+    },
+    {
+      "runners": [
+        "311115 16456  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 16072  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-dfddb4a1-1bb8-41c6-a771-45e016b153a4 Created",
+        "aflow-job-5e91ad4b-88cf-4292-96af-ecca6f4b9ebd Exited (0) Less than a second ago",
+        "aflow-job-0a480aa6-37a0-457e-abad-bcda763b88bc Exited (137) Less than a second ago",
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 47 minutes ago"
+      ],
+      "time": 1797937361.861117
+    },
+    {
+      "runners": [
+        "311115 16420  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 16112  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 49 minutes ago"
+      ],
+      "time": 1797937521.85172
+    },
+    {
+      "runners": [
+        "311115 15996  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 16180  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 52 minutes ago"
+      ],
+      "time": 1797937682.5900009
+    },
+    {
+      "runners": [
+        "311115 16496  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 16188  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-d79e77ba-bc2f-4b92-a08a-55d76ea67b28 Up 1 second",
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 55 minutes ago"
+      ],
+      "time": 1797937840.2983065
+    },
+    {
+      "runners": [
+        "311115 16404  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 15892  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) 57 minutes ago"
+      ],
+      "time": 1797937998.0404072
+    },
+    {
+      "runners": [
+        "311115 16448  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 16168  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-16714661-0f2b-480a-8f02-f1e3e66e12e8 Up Less than a second",
+        "aflow-job-e9881290-ce17-49ab-b481-34cd07894499 Up Less than a second",
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) About an hour ago"
+      ],
+      "time": 1797938159.8904548
+    },
+    {
+      "runners": [
+        "311115 16512  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 16232  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) About an hour ago"
+      ],
+      "time": 1797938317.8276827
+    },
+    {
+      "runners": [
+        "311115 16452  0.0   11 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 16240  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) About an hour ago"
+      ],
+      "time": 1797938475.4983113
+    },
+    {
+      "runners": [
+        "311115 16456  0.0   12 /usr/bin/aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow",
+        "509176 16240  0.1   11 aproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state"
+      ],
+      "fds": {
+        "311115": null,
+        "509176": null
+      },
+      "jobs": [
+        "aflow-job-6f8c1f82-5d76-4df5-b0fd-d086f3fd21d9 Exited (0) About an hour ago"
+      ],
+      "time": 1797938555.8413763
+    }
+  ],
+  "running_job_containers_at_end": []
+}

@@ -87,18 +87,35 @@ Evidence lives in `evidence/`.
 
 ## Integration suite
 
-`go test -json -count=1 -timeout 40m -tags=integration ./tests/integration` against PostgreSQL 18.7: **128 passed, 0 failed, 10 skipped**, 357 s.
+The earlier suite recorded 128 passed, 0 failed, and 10 skipped. Those skips are not successes. The final rerun on PostgreSQL 18.7 enabled Ansible, Terraform, OpenTofu, S3, and soak: **115 top-level PASS, 0 FAIL, 0 SKIP**. Evidence: `evidence/integration-head.json`.
 
-Skipped, with the reason printed by the test:
+| Test | Earlier skip | Final result |
+|---|---|---|
+| `TestAnsibleFileSecretAndKnownHost` | `AFLOW_TEST_ANSIBLE_IMAGE` unset | PASS |
+| `TestManagedInfrastructurePlanApproval/tofu` | tofu CLI unavailable | PASS |
+| `TestManagedInfrastructurePlanApproval/terraform` | terraform CLI unavailable | PASS |
+| `TestManagedInfrastructurePlanApproval/tofu-stale` | tofu CLI unavailable | PASS |
+| `TestManagedInfrastructurePlanApproval/tofu-manual` | tofu CLI unavailable | PASS |
+| `TestReleaseS3TLSUploadAndLocalMigration` | S3 endpoint unset | PASS |
+| `TestRunnerSoak` | `AFLOW_SOAK_RUNNERS` unset | PASS, 3 workers, 100 runs |
+| `TestManagedStateCLI/terraform` | terraform CLI not installed | PASS |
+| `TestManagedStateCLI/tofu` | tofu CLI not installed | PASS |
+| `TestManagedStateS3` | S3 endpoint unset | PASS |
 
-The earlier full suite skipped Ansible, OpenTofu/Terraform, S3, and soak. Follow-up runs on the same tree:
+## Final live rows
 
-- `TestAnsibleFileSecretAndKnownHost` with `AFLOW_TEST_ANSIBLE_IMAGE=aflow-ssh:ci`: PASS, 35.85 s
-- `TestManagedInfrastructurePlanApproval` for tofu, terraform, stale, and manual: PASS
-- `TestManagedStateCLI` for terraform and tofu: PASS
-- S3 tests remain skipped because `AFLOW_TEST_S3_ENDPOINT` is unset
-- `TestRunnerSoak` was skipped in the full suite; a separate soak run passed earlier
+| Test ID | Environment | Scenario | Result | Evidence |
+|---|---|---|---|---|
+| LEASE-QUARANTINE | docker | lease expiry | PASS, job `unknown`, container stopped, next job succeeded, one attempt | lease-expiry-final.json |
+| CRASH-RECOVER | docker | kill runner during job | PASS, same attempt recovered | recovery-final.json |
+| ORPHAN-CONTAINER | docker | runner down across lease expiry | PASS, restart quarantined the container | orphan-container-final.json |
+| SOAK-30M | docker + systemd guest | 30 minutes, cancel, timeout, artifacts, logs, restarts | PASS | soak-30m-final.json |
+| DEB-UPGRADE-ACTIVE | systemd guest | upgrade during a long job | PASS, same attempt succeeded | deb-final.json |
+| DEB-PURGE-ACTIVE | systemd guest | purge during a long job | PASS, identity kept, job `unknown`, one attempt | deb-final.json |
+| DEB-REBOOT | real VM | guest OS reboot | BLOCKED | reboot-acceptance-harness.md |
+| DOCKER-FINAL | docker | token, health, second instance, daemon restart | PASS | docker-final.json |
+| INF-SELFHOST | Infisical self-hosted | delivery and masking | PASS, 16/16 | infisical-e2e-head.txt |
+| INFISICAL-CLOUD | Cloud US/EU | live delivery | BLOCKED | no Cloud credentials |
+| ARM64-NATIVE | native arm64 host | package install | BLOCKED | emulation only |
 
-The first suite run failed restore tests because host `pg_dump` 16 cannot dump PostgreSQL 18, and `TestTrustedDockerBuildPushAndRun` because Docker Hub refused `registry:2`. Those environment faults were corrected and the suite was rerun. The rerun is the recorded result.
-
-Network interruption, lease expiry, job-container kill, memory-cap failure, filled runner filesystem, a missing Docker socket, and a Docker daemon restart were reproduced on the live lab. Host reboot was not executed.
+Host reboot was not executed.

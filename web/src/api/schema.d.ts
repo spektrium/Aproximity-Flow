@@ -4498,6 +4498,7 @@ export interface operations {
                 "application/json": {
                     name: string;
                     tags?: string[];
+                    /** @description Protocol 2 runners execute one job per process. Any other value is rejected. */
                     concurrency?: number;
                     protected?: boolean;
                     /** Format: uri */

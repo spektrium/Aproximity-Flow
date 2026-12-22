@@ -144,6 +144,39 @@ func TestStaleLogReplayIsLeaseLoss(t *testing.T) {
 	}
 }
 
+func TestLeftoverRunnerResourcesIgnoreTheCurrentAttempt(t *testing.T) {
+	owned := "74046013-873b-4542-a7c3-29e3684289b2"
+	leftover := leftoverRunnerResources(
+		[]string{"aflow-job-" + owned, "aflow-job-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"},
+		[]string{"aflow-" + owned, "aflow-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"},
+		owned,
+	)
+	if len(leftover) != 2 || leftover[0] != "aflow-job-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" || leftover[1] != "aflow-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" {
+		t.Fatalf("leftover = %v", leftover)
+	}
+	if got := leftoverRunnerResources(nil, nil, ""); len(got) != 0 {
+		t.Fatalf("empty resources = %v", got)
+	}
+}
+
+func TestDoctorListsExitedJobResources(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "docker")
+	script := "#!/bin/sh\ncase \"$1\" in\n  ps) printf 'aflow-job-74046013-873b-4542-a7c3-29e3684289b2\\n' ;;\n  volume) printf 'aflow-74046013-873b-4542-a7c3-29e3684289b2\\n' ;;\n  *) exit 1 ;;\nesac\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	containers, volumes, err := runnerJobResources(context.Background(), "2e9b10c1-83ee-4ff5-9865-79890a23527f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leftover := leftoverRunnerResources(containers, volumes, "")
+	if len(leftover) != 2 {
+		t.Fatalf("listed %v %v leftover %v", containers, volumes, leftover)
+	}
+}
+
 func TestQuarantineWithoutLaunchKeepsOperatorRecord(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "execution.json")

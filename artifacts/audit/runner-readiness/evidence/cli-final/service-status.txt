@@ -1,0 +1,3 @@
+$ /agent/repos/Aproximity-Flow/bin/aproximity-runner service status --print
+systemctl status aproximity-runner
+exit:0

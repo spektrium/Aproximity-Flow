@@ -10,9 +10,9 @@ Binary: `aproximity-runner`.
 | `register` / `enroll` | Registration. `register` without flags is interactive on a Linux TTY. Flags or `AFLOW_RUNNER_SERVER` plus a token source make `register` non-interactive. |
 | `run` | Foreground execution. |
 | `status` | Local identity and drain. No credential. |
-| `doctor` / `verify` | Read-only PASS/WARN/FAIL/SKIP. Exit 1 on FAIL. |
+| `doctor` / `verify` | Read-only PASS/WARN/FAIL/SKIP. Exit 1 on FAIL. Warns when a job container or workspace volume for this runner remains after the assignment ended. |
 | `config show` / `config path` | Masked identity. Token is `********`. |
-| `service` | Wrapper over systemd. |
+| `service` | Wrapper over systemd. `service status` prints `systemctl` output. |
 | `logs` | journalctl or local spool names. |
 | `unregister` | Revoke credential. Local file kept. |
 | `drain` / `resume` | Local drain. |

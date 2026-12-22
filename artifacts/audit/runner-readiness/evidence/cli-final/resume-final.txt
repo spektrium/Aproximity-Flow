@@ -1,0 +1,3 @@
+$ docker exec aflow-runner-ready aproximity-runner resume --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
+resumed
+exit:0

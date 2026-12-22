@@ -1,4 +1,4 @@
-$ /agent/repos/Aproximity-Flow/bin/aproximity-runner help
+$ /agent/repos/Aproximity-Flow/bin/aproximity-runner --help
 Aproximity Flow Runner
 
 The runner opens outbound connections to the server and executes leased jobs with Docker.
@@ -31,7 +31,8 @@ Commands:
 
 Global options:
   --config PATH              Identity file. Default: AFLOW_RUNNER_CONFIG, then
-                             /etc/aflow/runner.json, then ./runner.json
+                             /etc/aflow/runner.json. An unprivileged process
+                             outside systemd may use ./runner.json
   --data-dir DIR             State directory. Default: AFLOW_RUNNER_DATA_DIR, then
                              /var/lib/aflow for the packaged config, otherwise <config>.data
   --ca-file FILE             Extra CA bundle for HTTPS

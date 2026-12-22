@@ -19,7 +19,7 @@
 | `register` / `enroll` | Регистрация |
 | `run` | Foreground-исполнение |
 | `status` | Локальное состояние без секретов |
-| `doctor` / `verify` | Диагностика PASS/WARN/FAIL/SKIP, включая Docker API и расхождение часов |
+| `doctor` / `verify` | Диагностика PASS/WARN/FAIL/SKIP, включая Docker API, расхождение часов и оставшиеся контейнеры или тома задач |
 | `config show` / `config path` | Маскированная конфигурация и путь |
 | `service` | Обёртка над systemd |
 | `logs` | journalctl или имена локальных spool-файлов |

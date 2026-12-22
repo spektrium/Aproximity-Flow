@@ -19,7 +19,7 @@ Without a TTY the CLI never prompts. Missing configuration exits 2. Existing con
 | `register` / `enroll` | Registration |
 | `run` | Foreground execution |
 | `status` | Local state without secrets |
-| `doctor` / `verify` | PASS/WARN/FAIL/SKIP diagnostics, including Docker API and clock skew |
+| `doctor` / `verify` | PASS/WARN/FAIL/SKIP diagnostics, including Docker API, clock skew, and leftover job containers or workspace volumes |
 | `config show` / `config path` | Masked configuration and path |
 | `service` | Wrapper over systemd |
 | `logs` | journalctl or local spool names |

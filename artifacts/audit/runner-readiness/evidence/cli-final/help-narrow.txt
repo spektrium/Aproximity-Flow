@@ -30,7 +30,8 @@ Commands:
 
 Global options:
   --config PATH              Identity file. Default: AFLOW_RUNNER_CONFIG, then
-                             /etc/aflow/runner.json, then ./runner.json
+                             /etc/aflow/runner.json. An unprivileged process
+                             outside systemd may use ./runner.json
   --data-dir DIR             State directory. Default: AFLOW_RUNNER_DATA_DIR, then
                              /var/lib/aflow for the packaged config, otherwise <config>.data
   --ca-file FILE             Extra CA bundle for HTTPS
@@ -64,3 +65,4 @@ Rights: registration writes the identity file. The packaged service runs as aflo
 Interactive setup needs a Linux terminal. Automation must not wait for a prompt.
 
 Exit codes: 0 success, 1 operation or diagnostic failure, 2 invalid arguments.
+exit:0

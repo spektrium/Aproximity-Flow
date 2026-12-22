@@ -1197,7 +1197,7 @@ paths:
               properties:
                 name: { type: string, maxLength: 80 }
                 tags: { type: array, items: { type: string } }
-                concurrency: { type: integer, minimum: 1, maximum: 20 }
+                concurrency: { type: integer, minimum: 1, maximum: 1, description: Protocol 2 runners execute one job per process. Any other value is rejected. }
                 protected: { type: boolean }
                 server_url: { type: string, format: uri }
                 custom_ca: { type: boolean }

@@ -1,0 +1,15 @@
+{
+  "pause_pipeline": "9bdcb3da-ada3-4c9c-9c66-44fb81068d9a",
+  "pause_attempt": "eafaf940-f677-479a-a03b-edb45081e81f",
+  "pause_runner": "docker-ready",
+  "pause_status": "unknown",
+  "pause_container_stopped": true,
+  "pause_attempts": 1,
+  "crash_pipeline": "2d921543-e902-4195-915d-356011aad172",
+  "crash_attempt": "06f93279-7e3a-4b3a-8bec-86547a750028",
+  "crash_runner": "docker-ready",
+  "crash_status": "succeeded",
+  "crash_attempts": 1,
+  "crash_attempt_status": "succeeded",
+  "crash_note": "Runner restart waited for the previous session heartbeat to expire, then recovered the same attempt and acknowledged success. The job was not started again."
+}
