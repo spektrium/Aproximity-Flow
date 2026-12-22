@@ -1156,7 +1156,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** List environment variables without secret values */
+        /** List environment variable names. Values are returned only with environment or secret manage permission. Protected values are never returned */
         get: operations["listEnvironmentVariables"];
         /** Store a scoped environment variable */
         put: operations["putEnvironmentVariable"];
@@ -5175,7 +5175,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description List environment variables without secret values. */
+            /** @description List environment variable names. Values are returned only with environment or secret manage permission. Protected values are never returned. */
             200: {
                 headers: {
                     [name: string]: unknown;

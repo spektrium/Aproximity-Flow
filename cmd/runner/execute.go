@@ -335,6 +335,9 @@ func processAssignment(pollCtx, workCtx context.Context, p *protocol, cfg config
 			return err
 		})
 		if isStale(err) || (err == nil && grant == nil) {
+			if resume && rec.Attempt != uuid.Nil {
+				return errLeaseLost
+			}
 			return nil
 		}
 		if err != nil {

@@ -1,5 +1,14 @@
 # Состояние
 
+## Финальная подготовка 0.4.0, схема 35
+
+- База `9c4e3fc11423267f49bd7c9494e429130d365a67`. PR #91 уже в `main`. Тег, релиз и публикация не назначались.
+- Исправлены подтверждённые дефекты: поздний `finish` после отмены, 15-минутный срок масок внешних секретов, чтение уже сохранённого журнала после restart, ACL списка переменных окружения и кеша, weekly-разбор `FROM --platform`.
+- Закрывающая проверка: маски снимаются только после commit терминального состояния. Rollback, cancel и ещё не зафиксированная потеря lease маски не снимают. `RedactStored` пропускает повторную внешнюю маскировку только когда масок уже нет; ошибка чтения масок остаётся отказом. Документы v1 и v2 получают секреты, разрешённые политикой попытки, без явного списка. v3 получает только названные секреты.
+- Локально прошли `go test ./...`, `go vet ./...`, race для engine/agent/secretprovider/variables, frontend typecheck/lint/68 Vitest/build, `scripts/docs/check.sh`, `scripts/github/test.sh` и `TestUpgradeFromV031TagKeepsHistory`. Полный integration run: `ok tests/integration 406.380s`. Playwright: 40 passed за 3.5 минуты. Production Compose smoke: PASS. Backup/restore `flow_e2e`: 5 users, 38 projects, 20 runs, схема 35. Self-hosted Infisical: адаптер PASS и пайплайн `77219917-3c6e-4bd9-b984-0dffa4b63cb3` доставил запрошенный секрет без значения в журнале.
+- Закрывающий прогон: `TestExternalSecretMasksFollowTerminalCommit`, `TestExternalSecretMasksClearedAfterLostLease`, `TestExternalSecretRedactFailsClosedAfterMaskLoss`, `scripts/docs/check.sh`. S3-compatible smoke на локальном SeaweedFS 3.80 с TLS: `TestReleaseS3TLSUploadAndLocalMigration` 0.91s и `TestManagedStateS3` 0.58s, включая отказ чужому пользователю. MinIO в этой среде не скачался.
+- Отчёт: `artifacts/audit/release-0.4.0/REPORT.md`. Проверенный CI SHA до закрывающего коммита: `958f0577426056b14a713bfb8381a6421ffc9b70`. Обязательные проверки на нём прошли за 10 мин 14 с. Превышение на 14 секунд не считается блокером. Публичная установка из assets `v0.4.0` — приёмка после публикации. Перезагрузка гостевой ОС и Infisical Cloud US/EU не выполнялись.
+
 ## Точечные исправления раннера, схема 35
 
 - PR #91. База `37ae0fc054687dbb08534a7b2a01560b61273c41`. Тег, релиз и публикация не назначались.

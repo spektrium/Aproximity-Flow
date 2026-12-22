@@ -1,6 +1,6 @@
 # Install a public release
 
-This channel is being prepared. Only use these steps when a [release](https://github.com/spektrium/Aproximity-Flow/releases) lists the files below and the GHCR packages are public. `v0.3.3` and `v0.3.5` currently have no assets. For evaluation today use the [source build](../development/local-build.md).
+This channel is being prepared. Only use these steps when a [release](https://github.com/spektrium/Aproximity-Flow/releases) lists the files below and the GHCR packages are public. Published releases `v0.3.3`, `v0.3.5` and `v0.3.6` have no assets. The `v0.3.7` GitHub Release is still a draft. For evaluation today use the [source build](../development/local-build.md).
 
 Published image names, when a release exists:
 

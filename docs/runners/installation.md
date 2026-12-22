@@ -37,6 +37,8 @@ Production-файл берёт готовый образ из `AFLOW_RUNNER_IMAG
 
 ## Linux и systemd
 
+Для пакета Debian сначала выполните `sudo aproximity-runner`: мастер регистрирует раннер и может включить службу. Ручные команды ниже нужны для отдельного бинарника или автоматизации. Диагностика после установки: `aproximity-runner doctor`, `aproximity-runner health --ready`, `aproximity-runner config show` и `aproximity-runner logs`.
+
 Установите Docker на хост и скопируйте проверенный бинарник в `/usr/local/bin/aproximity-runner`. Для пакета Debian `service install` использует `/usr/bin/aproximity-runner` и юнит пакета. Для отдельного бинарника команда копирует его в `/usr/local/bin/aproximity-runner` и записывает юнит в `/etc/systemd/system`. Команда создаёт системного пользователя `aflow`, если он отсутствует. Убедитесь, что пользователь может обращаться к Docker. Для стандартного сокета с группой `docker` это можно настроить явно командой `sudo usermod -aG docker aflow`. Такой доступ позволяет управлять контейнерами на хосте.
 
 ```sh

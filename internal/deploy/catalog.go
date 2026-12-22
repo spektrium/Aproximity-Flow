@@ -347,9 +347,11 @@ func (s *Service) PutVariable(ctx context.Context, actor, id uuid.UUID, name, va
 }
 
 func (s *Service) ListVariables(ctx context.Context, actor, id uuid.UUID) ([]Variable, error) {
-	if _, err := s.visibleEnvironment(ctx, actor, id); err != nil {
+	current, err := s.visibleEnvironment(ctx, actor, id)
+	if err != nil {
 		return nil, err
 	}
+	reveal := current.allows(identity.PermSecretManage) || current.allows(identity.PermEnvironmentManage)
 	rows, err := s.Pool.Query(ctx, `SELECT name, value, protected, updated_at FROM environment_variables WHERE environment_id = $1 ORDER BY name`, id)
 	if err != nil {
 		return nil, err
@@ -361,7 +363,7 @@ func (s *Service) ListVariables(ctx context.Context, actor, id uuid.UUID) ([]Var
 		if err := rows.Scan(&item.Name, &item.Value, &item.Protected, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
-		if item.Protected {
+		if item.Protected || !reveal {
 			item.Value = ""
 		}
 		items = append(items, item)

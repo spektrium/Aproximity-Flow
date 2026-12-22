@@ -30,6 +30,7 @@ const history = ref<{ id: string; number: number; status: string; trigger: strin
 const loading = ref(true)
 const pending = ref('')
 const failed = ref(false)
+const actionError = ref('')
 const missing = ref(false)
 const projectID = computed(() => String(route.params.id || route.query.project || ''))
 const canManage = computed(() => project.value?.permissions?.includes('schedule.manage') ?? false)
@@ -69,12 +70,13 @@ async function load() {
 async function act(id: string, action: 'pause' | 'resume' | 'run') {
   if (pending.value) return
   pending.value = id + action
+  actionError.value = ''
   try {
     const res = await sendJSON(`/api/v1/schedules/${id}/${action}`, 'POST', {}, session.csrf)
-    if (res.status !== 204 && res.status !== 201) failed.value = true
+    if (res.status !== 204 && res.status !== 201) actionError.value = t('schedules.actionError')
     else await load()
   } catch {
-    failed.value = true
+    actionError.value = t('schedules.actionError')
   } finally {
     pending.value = ''
   }
@@ -122,13 +124,20 @@ watch(projectID, load)
       </AppButton>
     </p>
     <p
-      v-else-if="items.length === 0"
+      v-if="actionError && !failed && !missing && projectID"
+      class="alert"
+      role="alert"
+    >
+      {{ actionError }}
+    </p>
+    <p
+      v-if="!failed && !missing && projectID && !loading && items.length === 0"
       class="summary"
     >
       {{ t('schedules.empty') }}
     </p>
     <div
-      v-else
+      v-if="!failed && !missing && projectID && !loading && items.length"
       class="card table-wrap"
     >
       <table class="recent-table">
@@ -219,7 +228,7 @@ watch(projectID, load)
           :key="run.id"
         >
           <RouterLink :to="`/pipelines/${run.id}`">
-            #{{ run.number }} · {{ run.status }} · {{ run.trigger }}
+            #{{ run.number }} · {{ t(`engine.state.${run.status}`, run.status) }} · {{ run.trigger }}
           </RouterLink>
           · {{ new Date(run.created_at).toLocaleString(locale) }}
         </li>

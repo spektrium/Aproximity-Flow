@@ -105,12 +105,16 @@ func (s *Store) PutCache(ctx context.Context, actor, projectID uuid.UUID, name, 
 }
 
 func (s *Store) OpenCache(ctx context.Context, actor, projectID uuid.UUID, name string) (Cache, io.ReadCloser, error) {
-	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
 		return Cache{}, nil, err
+	}
+	if !project.Allows(identity.PermArtifactRead) {
+		return Cache{}, nil, identity.ErrForbidden
 	}
 	var item Cache
 	var key, backend string
-	err := s.Pool.QueryRow(ctx, `SELECT coalesce(nullif(object_key,''),id::text),name,bytes,sha256,backend FROM caches
+	err = s.Pool.QueryRow(ctx, `SELECT coalesce(nullif(object_key,''),id::text),name,bytes,sha256,backend FROM caches
 		WHERE project_id=$1 AND name=$2 AND expires_at>$3`, projectID, name, s.now()).Scan(&key, &item.Name, &item.Bytes, &item.SHA256, &backend)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Cache{}, nil, ErrNotFound

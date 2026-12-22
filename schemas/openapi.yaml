@@ -1571,10 +1571,10 @@ paths:
       security: [{sessionAuth: []}]
       operationId: listEnvironmentVariables
       tags: [deployments]
-      summary: List environment variables without secret values
+      summary: List environment variable names. Values are returned only with environment or secret manage permission. Protected values are never returned
       responses:
         "200":
-          description: List environment variables without secret values.
+          description: List environment variable names. Values are returned only with environment or secret manage permission. Protected values are never returned.
     put:
       security: [{sessionAuth: []}]
       parameters: [{$ref: '#/components/parameters/CSRFHeader'}]

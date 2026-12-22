@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,6 +56,9 @@ type Store struct {
 	// ScheduleFault runs inside the schedule transaction after the occurrence is reserved
 	// and before the run is inserted. A returned error rolls the reservation back.
 	ScheduleFault func(context.Context) error
+	// AttemptClosed drops process-local attempt state after a terminal transition.
+	AttemptClosed func(uuid.UUID)
+	closing       sync.Map
 }
 
 func (s *Store) now() time.Time {
@@ -1515,6 +1519,13 @@ func (s *Store) FinishWithOutputs(ctx context.Context, token string, attemptID u
 			}
 			return commitResult{ErrStale}
 		}
+		// A cancel that arrived while the job was running wins over a late
+		// succeeded or failed report. Unknown stays unknown: the outcome is
+		// not confirmed. Outputs from a canceled attempt are not published.
+		if attempt.CancelRequested && result != "canceled" && result != "unknown" {
+			result = "canceled"
+			outputs = nil
+		}
 		if result == "succeeded" {
 			if err := s.recordOutputs(ctx, tx, attempt, outputs); err != nil {
 				return err
@@ -1551,6 +1562,7 @@ func (s *Store) finishLocked(ctx context.Context, tx pgx.Tx, attempt attemptRow,
 	if err := s.settle(ctx, tx, attempt.PipelineID, now); err != nil {
 		return err
 	}
+	s.closeAttempt(tx, attempt.ID)
 	return s.outbox(ctx, tx, attempt.PipelineID, "job.finished", now)
 }
 
@@ -1596,7 +1608,7 @@ func (s *Store) lose(ctx context.Context, tx pgx.Tx, attempt attemptRow, now tim
 	if attempt.Status != "leased" && attempt.Status != "running" {
 		return ErrStale
 	}
-	if _, err := tx.Exec(ctx, `UPDATE job_attempts SET status = 'lost', finished_at = $2 WHERE id = $1`, attempt.ID, now); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE job_attempts SET status = 'lost', result = 'unknown', finished_at = $2 WHERE id = $1`, attempt.ID, now); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE leases SET released_at = $2 WHERE attempt_id = $1 AND released_at IS NULL`, attempt.ID, now); err != nil {
@@ -1613,7 +1625,33 @@ func (s *Store) lose(ctx context.Context, tx pgx.Tx, attempt attemptRow, now tim
 	if err := s.settle(ctx, tx, attempt.PipelineID, now); err != nil {
 		return err
 	}
+	s.closeAttempt(tx, attempt.ID)
 	return s.outbox(ctx, tx, attempt.PipelineID, "job.lost", now)
+}
+
+func (s *Store) closeAttempt(tx pgx.Tx, id uuid.UUID) {
+	if bag, ok := s.closing.Load(tx); ok {
+		bag.(*closeBag).add(id)
+		return
+	}
+	s.forgetAttempt(id)
+}
+
+func (s *Store) forgetAttempt(id uuid.UUID) {
+	if s.AttemptClosed != nil {
+		s.AttemptClosed(id)
+	}
+}
+
+type closeBag struct {
+	mu  sync.Mutex
+	ids []uuid.UUID
+}
+
+func (b *closeBag) add(id uuid.UUID) {
+	b.mu.Lock()
+	b.ids = append(b.ids, id)
+	b.mu.Unlock()
 }
 
 type attemptRow struct {
@@ -2739,18 +2777,35 @@ func (s *Store) tx(ctx context.Context, fn func(pgx.Tx) error) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	bag := &closeBag{}
+	s.closing.Store(tx, bag)
+	defer s.closing.Delete(tx)
 	err = fn(tx)
 	var done commitResult
 	if errors.As(err, &done) {
 		if cerr := tx.Commit(ctx); cerr != nil {
 			return cerr
 		}
+		s.forgetClosed(bag)
 		return done.err
 	}
 	if err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.forgetClosed(bag)
+	return nil
+}
+
+func (s *Store) forgetClosed(bag *closeBag) {
+	bag.mu.Lock()
+	ids := append([]uuid.UUID(nil), bag.ids...)
+	bag.mu.Unlock()
+	for _, id := range ids {
+		s.forgetAttempt(id)
+	}
 }
 
 func (s *Store) notify(ctx context.Context, pipelineID uuid.UUID) {

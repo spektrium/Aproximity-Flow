@@ -97,6 +97,14 @@ func TestReleaseS3TLSUploadAndLocalMigration(t *testing.T) {
 	if readErr != nil || uploaded.Backend != "s3" || !bytes.Equal(content, large) {
 		t.Fatal("multipart object did not round-trip from S3")
 	}
+	outsider, _, err := queue.Accounts.CreateUser(ctx, actor, "s3-outsider", "s3-outsider@example.test", "S3", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, body, err := blobs.Open(ctx, outsider.ID, uploaded.ID); err == nil {
+		body.Close()
+		t.Fatal("another user read an S3 artifact")
+	}
 }
 
 func cleanS3Fixture(t *testing.T, remote *artifacts.S3, id uuid.UUID) {

@@ -2,7 +2,7 @@
 
 ## GitHub
 
-A version tag push is the release. `workflow_dispatch` builds the same packaging path and writes a plan. It does not push to GHCR, create a GitHub Release, or move documentation. The candidate for that rehearsal is `v<changelog>-rc.1`. While the changelog starts at 0.3.5, the candidate is `v0.3.5-rc.1`. That string is not the next product version. The owner inserts the next heading with `scripts/github/prepare-changelog.sh`, replaces the placeholder notes, and runs `scripts/github/prepare-release.sh X.Y.Z` before tagging. This repository does not assign that number here. Do not create an empty GitHub Release by hand. The pipeline creates or completes a draft after the quality gate.
+A version tag push is the release. `workflow_dispatch` builds the same packaging path and writes a plan. It does not push to GHCR, create a GitHub Release, or move documentation. The candidate for that rehearsal is `v<changelog>-rc.1`. While the changelog starts at 0.4.0, the candidate is `v0.4.0-rc.1`. That string is not a published product version until the owner tags it. The owner inserts the next heading with `scripts/github/prepare-changelog.sh`, replaces the placeholder notes, and runs `scripts/github/prepare-release.sh X.Y.Z` before tagging. This repository does not assign that number here. Do not create an empty GitHub Release by hand. The pipeline creates or completes a draft after the quality gate.
 
 Supported tags are `vX.Y.Z`, `vX.Y.Z-rc.N` and `vX.Y.Z-beta.N`. Debian orders them as `X.Y.Z~beta.N`, then `X.Y.Z~rc.N`, then `X.Y.Z`. Alpha and build metadata are not release channels.
 
