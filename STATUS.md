@@ -9,7 +9,8 @@
 - В systemd guest мастер `sudo aproximity-runner` довёл службу до enabled/active, пайплайн `850ed907-27a6-4588-be5d-87493d7cdf7f` выполнил этот раннер. После обновления процесс совпал с установленным пакетом. Перезагрузка гостевой ОС не выполнялась.
 - Docker-раннер с отдельной меткой после `docker restart` выполнил пайплайн `42e5533e-e232-420b-9a1a-fdc624808bf3`.
 - `logs` учитывает выбранный config и data dir. `health` для отсутствующей регистрации отвечает `runner is not registered`. Doctor при HTTP proxy не требует прямого DNS.
-- TECHNICAL MERGE READINESS зависит от GitHub Actions финального head. EXTERNAL ACCEPTANCE: INCOMPLETE. RELEASE 0.4.0: NOT READY.
+- GitHub Actions на `e3155274782c8b94cc505d7c3b69481159bf115e`: `go`, `web`, `images`, `security`, `workflows`, `browser`, `verify`, `rehearsal / build` и native amd64/arm64 прошли. `stable-rehearsal` пропущен, потому что ветка не `release/`.
+- TECHNICAL MERGE READINESS: READY для этого code head. Коммит отчёта должен пройти те же проверки. EXTERNAL ACCEPTANCE: INCOMPLETE. RELEASE 0.4.0: NOT READY.
 
 ## Финальная приёмка раннера, схема 35
 

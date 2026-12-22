@@ -4,12 +4,12 @@ PR: https://github.com/spektrium/Aproximity-Flow/pull/91
 
 Base: `37ae0fc054687dbb08534a7b2a01560b61273c41`
 
-This report covers the final-acceptance pass. GitHub Actions on the pushed head must be read from the pull request after that push. Do not merge, tag, or publish from this report alone.
+This report covers the final-acceptance pass. Do not merge, tag, or publish from this report alone.
 
 ## Status split
 
-- TECHNICAL MERGE READINESS: pending the GitHub Actions run on the final pushed head. Local `go test ./...`, `go vet ./...`, frontend typecheck/lint/Vitest/build, docs check, and the integration suite passed.
-- EXTERNAL ACCEPTANCE: INCOMPLETE. Guest OS reboot, native ARM64 hardware, and Infisical Cloud were not executed.
+- TECHNICAL MERGE READINESS: READY for code head `e3155274782c8b94cc505d7c3b69481159bf115e`. Required GitHub Actions on that head succeeded. This report commit is documentation only and must itself pass the same checks before merge.
+- EXTERNAL ACCEPTANCE: INCOMPLETE. Guest OS reboot and Infisical Cloud were not executed. The GitHub `ubuntu-24.04-arm` rehearsal installed the arm64 DEB and passed the registered service check.
 - RELEASE 0.4.0 READINESS: NOT READY. No tag, release, or publication was created.
 
 ## Targeted fixes after review
@@ -73,6 +73,7 @@ One protocol 2 process runs one job. The UI wizard sends concurrency 1. The serv
 - Self-hosted Infisical: 16/16 PASS on the rerun. Evidence: `evidence/infisical-e2e-head.txt`.
 - DEB guest checks: idle upgrade, short and long active upgrade, remove, reinstall, purge with execution state, purge during a long job, clean purge. Evidence: `evidence/deb-final.json`.
 - Docker checks: token absent, health without credentials, unregistered exit, job without socket, second instance, graceful restart, liveness during server outage, daemon restart. Evidence: `evidence/docker-final.json`.
+- GitHub Actions on `e3155274782c8b94cc505d7c3b69481159bf115e`: `go`, `web`, `images`, `security`, `workflows`, `browser`, `verify`, `rehearsal / build`, `rehearsal / native (amd64, ubuntu-24.04)`, and `rehearsal / native (arm64, ubuntu-24.04-arm)` succeeded. `stable-rehearsal` was skipped because the branch is not `release/`. The arm64 job printed `registered-service=PASS`. Workflows: https://github.com/spektrium/Aproximity-Flow/actions/runs/51081264009 and https://github.com/spektrium/Aproximity-Flow/actions/runs/51081264069.
 
 ## Previously skipped integration tests
 
@@ -94,7 +95,7 @@ The earlier suite recorded 10 skips. None of those skips is counted as success. 
 ## External blockers
 
 - Guest OS reboot: BLOCKED. This VM has PID 1 `tini` and no `/dev/kvm`. The privileged systemd guest is not a reboot. Harness: `reboot-acceptance-harness.md`.
-- Native ARM64 hardware: BLOCKED. arm64 packages and images were built and checked under emulation only.
+- Native ARM64: the GitHub `ubuntu-24.04-arm` rehearsal installed the arm64 DEB and printed `registered-service=PASS`. A separate hardware install outside that runner was not executed.
 - Infisical Cloud US/EU: NOT RUN. No Cloud credentials were available. Self-hosted Infisical was exercised.
 
 ## Soak resources

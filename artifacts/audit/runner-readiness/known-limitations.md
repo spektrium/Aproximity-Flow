@@ -13,7 +13,7 @@
 - `update` refuses to replace `/usr/bin/aproximity-runner`. A Debian install is upgraded with apt.
 - Purge keeps identity when execution state or spool logs remain.
 - This agent VM has PID 1 `tini` and no `/dev/kvm`. A privileged systemd guest is not a guest OS reboot. The reboot harness is `reboot-acceptance-harness.md`.
-- Native arm64 hardware installation was not executed. The arm64 package and image were built and checked under emulation.
+- The GitHub `ubuntu-24.04-arm` rehearsal installed the arm64 DEB and passed the registered service check. A separate hardware install outside that runner was not executed.
 - Infisical Cloud US and EU were not run. Self-hosted Infisical was exercised.
 - `update` replaces a local binary only after a supplied SHA-256 or a signed distribution download. It does not call apt or replace a Docker image.
 - Help text is not reflowed to the terminal width. A narrow terminal wraps the lines.
