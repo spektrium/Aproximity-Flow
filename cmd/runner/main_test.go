@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -32,6 +33,9 @@ func TestPreLaunchRenewalHonorsCancellationAndLeaseLoss(t *testing.T) {
 	}
 	if err := preLaunchDecision(engine.Renewal{}, nil, false); err != nil {
 		t.Fatal(err)
+	}
+	if err := preLaunchDecision(engine.Renewal{CancelRequested: true}, errors.New("renew failed"), false); err == nil || err == errCancelRequested {
+		t.Fatalf("a failed renew must not be treated as a cancel: %v", err)
 	}
 }
 

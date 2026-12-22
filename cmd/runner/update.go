@@ -113,6 +113,11 @@ func installPayload(ctx context.Context, target, dataDir string, payload []byte,
 	if err := waitUntilIdle(ctx, dataDir, wait); err != nil {
 		return err
 	}
+	// Recheck immediately before replacement so a job claimed after the idle
+	// check is not interrupted by swapping the binary.
+	if err := waitUntilIdle(ctx, dataDir, false); err != nil {
+		return err
+	}
 	if err := replaceFile(target, payload); err != nil {
 		return fmt.Errorf("could not replace the runner binary: %w", err)
 	}

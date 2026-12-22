@@ -38,6 +38,10 @@ func healthCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	}
 	cfg, err := loadConfig(opts)
 	if err != nil {
+		if err.Error() == "runner is not configured" {
+			fmt.Fprintln(stderr, "runner is not registered")
+			return 1
+		}
 		fmt.Fprintln(stderr, err)
 		return 1
 	}

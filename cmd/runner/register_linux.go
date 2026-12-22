@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/user"
 	"strings"
 
@@ -131,7 +130,7 @@ func confirmServiceDockerAccess(reader *bufio.Reader, stderr io.Writer) error {
 	if _, err := user.LookupGroup("docker"); err != nil {
 		return errors.New("the docker group does not exist")
 	}
-	if err := exec.Command("usermod", "-aG", "docker", "aflow").Run(); err != nil {
+	if err := runAccountCommand("usermod", "-aG", "docker", "aflow"); err != nil {
 		return errors.New("could not add aflow to the docker group")
 	}
 	if !dockerAccessAs("aflow") {

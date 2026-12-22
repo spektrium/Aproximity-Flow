@@ -190,4 +190,17 @@ func TestQuarantineWithoutLaunchKeepsOperatorRecord(t *testing.T) {
 	if _, err := os.Stat(unknownArchivePath(dir, rec.Attempt)); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := os.ReadFile(unknownArchivePath(dir, rec.Attempt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(archive), rec.Attempt.String()) || strings.Contains(string(archive), "secret-value") {
+		t.Fatalf("archive %s", archive)
+	}
+	if _, err := os.Stat(unknownArchivePath(dir, rec.Attempt)); err != nil {
+		t.Fatal("operator evidence was removed with the live execution record")
+	}
 }

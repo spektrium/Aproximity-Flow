@@ -1,7 +1,0 @@
-$ docker exec aflow-runner-ready aproximity-runner config show --config /etc/aflow/runner.json
-config /etc/aflow/runner.json
-server http://127.0.0.1:18080
-token ********
-runner dea4e93c-994f-4d44-97fd-4aeb86f1bbad
-data_dir /var/lib/aflow/state
-exit:0

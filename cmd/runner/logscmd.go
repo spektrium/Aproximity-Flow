@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func logsCommand(args []string, stdout, stderr io.Writer) int {
@@ -26,18 +28,17 @@ func logsCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "logs --lines must be between 1 and 10000")
 		return 2
 	}
-	explicitConfig := false
-	flags.Visit(func(item *flag.Flag) {
-		if item.Name == "config" || item.Name == "data-dir" {
-			explicitConfig = true
-		}
-	})
-	if !explicitConfig {
+	// A flag or AFLOW_RUNNER_CONFIG / AFLOW_RUNNER_DATA_DIR selects the local spool.
+	// The unit journal is used only when no configuration was selected.
+	if *configPath == "" && *dataDir == "" {
 		if _, err := exec.LookPath("journalctl"); err == nil {
-			cmd := exec.Command("journalctl", "-u", "aproximity-runner", "-n", strconv.Itoa(lines), "--no-pager")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			cmd := exec.CommandContext(ctx, "journalctl", "-u", "aproximity-runner", "-n", strconv.Itoa(lines), "--no-pager")
 			cmd.Stdout = stdout
 			cmd.Stderr = stderr
-			if err := cmd.Run(); err == nil {
+			err := cmd.Run()
+			cancel()
+			if err == nil {
 				return 0
 			}
 		}

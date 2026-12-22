@@ -1,6 +1,0 @@
-$ docker exec aflow-runner-ready aproximity-runner logs --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
-/var/lib/aflow/state/cac9af65-1d6d-4035-824d-aa69862cdfd8.log
-/var/lib/aflow/state/eafaf940-f677-479a-a03b-edb45081e81f.log
-/var/lib/aflow/state/unknown-cac9af65-1d6d-4035-824d-aa69862cdfd8.json
-/var/lib/aflow/state/unknown-eafaf940-f677-479a-a03b-edb45081e81f.json
-exit:0

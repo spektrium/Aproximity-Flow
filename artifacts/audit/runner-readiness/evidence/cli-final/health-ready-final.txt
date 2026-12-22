@@ -1,3 +1,0 @@
-$ docker exec aflow-runner-ready aproximity-runner health --ready --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
-ready
-exit:0

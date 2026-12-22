@@ -1,3 +1,0 @@
-$ ./bin/aproximity-runner version
-0.0.8-dev
-exit:0

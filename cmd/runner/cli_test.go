@@ -242,4 +242,61 @@ func TestLogsHonorAnExplicitConfig(t *testing.T) {
 	if strings.Contains(stdout.String(), "journal-should-not-run") || !strings.Contains(stdout.String(), "no local runner log spool files") {
 		t.Fatal(stdout.String())
 	}
+	stdout.Reset()
+	t.Setenv("AFLOW_RUNNER_CONFIG", path)
+	if code := run([]string{"logs"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("logs env %d %s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "journal-should-not-run") || !strings.Contains(stdout.String(), "no local runner log spool files") {
+		t.Fatal(stdout.String())
+	}
+}
+
+func TestEnvironmentDataDirOverridesTheSavedDirectory(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "runner.json")
+	saved := filepath.Join(dir, "saved-state")
+	override := filepath.Join(dir, "env-state")
+	if err := os.Mkdir(saved, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"server":"https://ci.example","token":"abc","runner_id":"` + uuid.NewString() + `","data_dir":"` + saved + `"}`)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AFLOW_RUNNER_DATA_DIR", override)
+	cfg, err := loadConfig(options{path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DataDir != override {
+		t.Fatalf("data dir %s", cfg.DataDir)
+	}
+}
+
+func TestHealthReportsAnUnregisteredRunner(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "docker")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("AFLOW_RUNNER_CONFIG", filepath.Join(dir, "missing.json"))
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"health", "--ready"}, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "runner is not registered") {
+		t.Fatalf("health %d %s", code, stderr.String())
+	}
+}
+
+func TestDoctorReportsAFullyUnconfiguredRunner(t *testing.T) {
+	if configFilePresent(packagedConfigPath) {
+		t.Skip("packaged runner configuration is present")
+	}
+	t.Setenv("AFLOW_RUNNER_CONFIG", "")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"doctor"}, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stdout.String(), "FAIL config") {
+		t.Fatalf("doctor %d %s %s", code, stdout.String(), stderr.String())
+	}
 }

@@ -1,3 +1,0 @@
-The server keeps the runner name, tags, executor, concurrency, and protection from the enrollment token.
-Server URL: ^C
-registration was not completed

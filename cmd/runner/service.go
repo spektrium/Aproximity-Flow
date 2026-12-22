@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const serviceUnit = `[Unit]
@@ -213,7 +215,7 @@ func ensureServiceAccount() error {
 		if !errors.As(err, &missing) {
 			return fmt.Errorf("could not look up the aflow service group: %w", err)
 		}
-		if err := exec.Command("groupadd", "--system", "aflow").Run(); err != nil {
+		if err := runAccountCommand("groupadd", "--system", "aflow"); err != nil {
 			return fmt.Errorf("could not create the aflow service group: %w", err)
 		}
 	}
@@ -222,7 +224,7 @@ func ensureServiceAccount() error {
 		if !errors.As(err, &missing) {
 			return fmt.Errorf("could not look up the aflow service account: %w", err)
 		}
-		if err := exec.Command("useradd", "--system", "--gid", "aflow", "--home-dir", "/var/lib/aflow", "--shell", "/usr/sbin/nologin", "aflow").Run(); err != nil {
+		if err := runAccountCommand("useradd", "--system", "--gid", "aflow", "--home-dir", "/var/lib/aflow", "--shell", "/usr/sbin/nologin", "aflow"); err != nil {
 			return fmt.Errorf("could not create the aflow service account: %w", err)
 		}
 	}
@@ -277,11 +279,19 @@ func ownServicePaths(configDir, stateDir, config string) error {
 	return nil
 }
 
+func runAccountCommand(name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, name, args...).Run()
+}
+
 func systemctl(root string, stdout, stderr io.Writer, args ...string) error {
 	if root != "/" || runtime.GOOS != "linux" {
 		return errors.New("systemd is not available for this root")
 	}
-	cmd := exec.Command("systemctl", args...)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "systemctl", args...)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {

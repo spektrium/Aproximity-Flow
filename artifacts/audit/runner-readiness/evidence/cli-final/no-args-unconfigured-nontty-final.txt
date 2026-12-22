@@ -1,3 +1,0 @@
-$ env -u AFLOW_RUNNER_CONFIG ./bin/aproximity-runner
-runner is not configured; pass --config or run aproximity-runner register
-exit:2

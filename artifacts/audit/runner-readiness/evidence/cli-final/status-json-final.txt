@@ -1,3 +1,0 @@
-$ docker exec aflow-runner-ready aproximity-runner status --json --config /etc/aflow/runner.json --data-dir /var/lib/aflow/state
-{"busy":false,"data_dir":"/var/lib/aflow/state","draining":false,"revision":"f2165d18afe3","runner_id":"dea4e93c-994f-4d44-97fd-4aeb86f1bbad","server":"http://127.0.0.1:18080","unknown_archives":["unknown-cac9af65-1d6d-4035-824d-aa69862cdfd8.json","unknown-eafaf940-f677-479a-a03b-edb45081e81f.json"],"unknown_assignments":2,"version":"0.0.8-dev"}
-exit:0

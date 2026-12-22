@@ -1,7 +1,0 @@
-     /\     APROXIMITY
-    /  \    F L O W
-   / /\ \   Runner
-  /_/  \_\  v0.0.8-dev
-Aproximity Flow Runner 0.0.8-dev
-This runner is not registered yet.
-Starting interactive registration.

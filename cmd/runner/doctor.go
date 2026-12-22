@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,15 +65,19 @@ func doctor(ctx context.Context, opts options, cfg configFile, loadErr error, as
 			mode = "Cleartext HTTP explicitly enabled"
 		}
 		add("transport_config", "PASS", mode, "")
-		probe, stop := context.WithTimeout(ctx, 5*time.Second)
-		_, err := net.DefaultResolver.LookupHost(probe, p.server.Hostname())
-		stop()
-		if err != nil {
-			add("dns", "FAIL", "Server hostname did not resolve", "Check DNS or the HTTP proxy configuration")
+		if serverUsesProxy(p.server) {
+			add("dns", "SKIP", "Direct DNS is not used; the runner transport follows the HTTP proxy", "")
 		} else {
-			add("dns", "PASS", "Server hostname resolved", "")
+			probe, stop := context.WithTimeout(ctx, 5*time.Second)
+			_, err := net.DefaultResolver.LookupHost(probe, p.server.Hostname())
+			stop()
+			if err != nil {
+				add("dns", "FAIL", "Server hostname did not resolve", "Check DNS or the HTTP proxy configuration")
+			} else {
+				add("dns", "PASS", "Server hostname resolved", "")
+			}
 		}
-		probe, stop = context.WithTimeout(ctx, 8*time.Second)
+		probe, stop := context.WithTimeout(ctx, 8*time.Second)
 		err = probeServerHTTP(probe, p)
 		stop()
 		if err != nil {
@@ -79,10 +86,13 @@ func doctor(ctx context.Context, opts options, cfg configFile, loadErr error, as
 			add("http", "PASS", "HTTP request reached the server through the runner transport", "")
 		}
 		if p.server.Scheme == "https" {
-			if err != nil {
-				add("tls", "FAIL", "TLS certificate verification failed", "Install the issuing CA with --ca-file; do not disable verification")
-			} else {
+			switch {
+			case err == nil:
 				add("tls", "PASS", "TLS certificate verified", "")
+			case certificateFailure(err):
+				add("tls", "FAIL", "TLS certificate verification failed", "Install the issuing CA with --ca-file; do not disable verification")
+			default:
+				add("tls", "SKIP", "TLS was not verified because the HTTP request failed", "")
 			}
 		} else {
 			add("tls", "SKIP", "TLS is not used for cleartext HTTP", "")
@@ -338,6 +348,21 @@ func dockerLines(ctx context.Context, args ...string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+func serverUsesProxy(server *url.URL) bool {
+	if server == nil {
+		return false
+	}
+	proxy, err := http.ProxyFromEnvironment(&http.Request{URL: server})
+	return err == nil && proxy != nil
+}
+
+func certificateFailure(err error) bool {
+	var unknown x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	return errors.As(err, &unknown) || errors.As(err, &hostname) || errors.As(err, &invalid) || strings.Contains(err.Error(), "x509:")
 }
 
 func serverClockSkew(ctx context.Context, cfg configFile) (time.Duration, error) {

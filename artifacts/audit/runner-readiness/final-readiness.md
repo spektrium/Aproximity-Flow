@@ -26,7 +26,7 @@ This report covers the final-acceptance pass. GitHub Actions on the pushed head 
 | Medium | `health --live` did not check that the runner process was running. | Liveness requires the process lock. Readiness distinguishes missing registration, server loss, and protocol mismatch. |
 | Medium | `update` skipped the idle check when `--data-dir` was absent, and it could replace the package binary. | Update requires a data directory, refuses a running runner that is not draining, and refuses `/usr/bin/aproximity-runner`. |
 | Medium | The renew immediately before `docker.Launch` ignored `CancelRequested`. | A cancel on that renew records `canceled` and does not launch. |
-| Low | `status` reported `busy false` when execution state could not be read. `logs` ignored bad arguments when `journalctl` existed. Registration hid the prompt error. Doctor refused an unconfigured runner before printing checks. Preflight dialed TCP directly and ignored the HTTP proxy. | Those commands now report the real failure. |
+| Low | `status` reported `busy false` when execution state could not be read. `logs` ignored bad arguments when `journalctl` existed. Registration hid the prompt error. Doctor refused an unconfigured runner before printing checks. Preflight dialed TCP directly and ignored the HTTP proxy. | Those commands now report the real failure. `logs` follows `--config`, `--data-dir`, and the matching environment variables. Doctor skips direct DNS when the runner transport uses a proxy. |
 
 Guest lifecycle evidence: `evidence/lifecycle-final.json`. The wizard ran as `sudo aproximity-runner` in the systemd guest. The service became enabled and active, the lock and config were `0600 aflow`, the pipeline ran on that runner, and the upgraded process executable matched the installed package. This guest is not a reboot.
 
@@ -39,7 +39,7 @@ Docker restart evidence: `evidence/docker-lifecycle-final.json`. After `docker r
 | High | A lost lease could leave the runner blocked and the job container running. | Quarantine stops the owned container, keeps `unknown-<attempt>.json`, and does not retry. Evidence: `evidence/lease-expiry-final.json`, `evidence/recovery-final.json`, `evidence/orphan-container-final.json`. |
 | Medium | `service status` discarded `systemctl` output. | `cmd/runner/service.go` prints the unit status. Capture: `evidence/cli-final/service-status-final.txt`. |
 | Medium | A missing config was reported as a permission failure. | `cmd/runner/main.go` returns `runner is not configured`. |
-| Medium | Package upgrade left an enabled unit stopped. | `packaging/debian/prerm` and `postinst` restart an enabled unit that has an identity. |
+| Medium | Package upgrade left an enabled unit stopped. | `packaging/debian/prerm` records `was-active` only when the unit is active. `postinst` starts that unit and leaves a manually stopped enabled unit stopped. |
 | Medium | After purge during a job, an exited container and workspace volume remained, and `doctor` looked only at running containers. | `doctor` now warns about leftover job containers and workspace volumes. Live WARN then PASS: `evidence/doctor-leftover-final.json`, `evidence/doctor-clean-final.json`. |
 | Low | OpenAPI still advertised runner concurrency up to 20, while the server rejects any value other than 1. | `schemas/openapi.yaml` now allows only 1. Live create with concurrency 2 returned HTTP 400. |
 

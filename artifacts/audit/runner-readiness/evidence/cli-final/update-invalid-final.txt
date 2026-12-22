@@ -1,3 +1,0 @@
-$ ./bin/aproximity-runner update --nope
-invalid update arguments
-exit:2

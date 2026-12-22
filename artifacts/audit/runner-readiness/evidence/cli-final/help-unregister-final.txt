@@ -1,9 +1,0 @@
-$ ./bin/aproximity-runner unregister --help
-aproximity-runner unregister — revoke the runner credential
-
-Usage:
-  aproximity-runner unregister [--config PATH]
-
-The server rejects unregister while a job lease is active. The local
-configuration file is kept so the operator can inspect or delete it.
-exit:0

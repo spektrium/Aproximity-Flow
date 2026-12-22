@@ -1,3 +1,0 @@
-$ ./bin/aproximity-runner version --json
-{"arch":"amd64","channel":"dev","created":"","os":"linux","protocol":2,"protocol_min":1,"revision":"f2165d18afe3","version":"0.0.8-dev"}
-exit:0

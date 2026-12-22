@@ -1,3 +1,0 @@
-$ docker exec aflow-runner-ready aproximity-runner config path --config /etc/aflow/runner.json
-/etc/aflow/runner.json
-exit:0
