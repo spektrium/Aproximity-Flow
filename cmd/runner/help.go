@@ -109,8 +109,9 @@ Environment:
 
 A repeated registration keeps the existing identity unless --force is set.
 If the server accepts the token and the local write fails, retry the same
-command. enrollment.json reuses the registration request and does not create
-a second runner.
+command with the same token. enrollment.json reuses the registration request
+and does not create a second runner. When the data directory is writable, the
+credential is also saved as runner.recovered.json.
 
 register with AFLOW_RUNNER_SERVER and a token source is non-interactive.
 Without a terminal, register needs --server and --token-stdin or --token-file.
@@ -143,8 +144,9 @@ and the Docker entrypoint.
 Usage:
   aproximity-runner status [--config PATH] [--json]
 
-Prints version, runner id, server, drain and busy flags. The credential is
-never printed.
+Prints version, runner id, server, drain, busy and unknown-assignment flags.
+The credential is never printed. An unknown assignment stays on disk until
+an operator inspects the job; the runner does not retry it.
 `
 	case "doctor", "verify":
 		return `aproximity-runner doctor — read-only diagnostics

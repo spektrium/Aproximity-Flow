@@ -60,5 +60,10 @@ func logsCommand(args []string, stdout, stderr io.Writer) int {
 	if found == 0 {
 		fmt.Fprintln(stdout, "no local runner log spool files")
 	}
+	if archives, archiveErr := listUnknownArchives(cfg.DataDir); archiveErr == nil {
+		for _, name := range archives {
+			fmt.Fprintln(stdout, filepath.Join(cfg.DataDir, name))
+		}
+	}
 	return 0
 }

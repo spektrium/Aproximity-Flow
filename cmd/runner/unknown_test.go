@@ -1,0 +1,77 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+func TestDiscoverConfigIgnoresWorkingDirectoryForRootAndSystemd(t *testing.T) {
+	dir := t.TempDir()
+	local := filepath.Join(dir, localConfigName)
+	if err := os.WriteFile(local, []byte(`{"server":"https://ci.example","token":"abc"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(cwd) })
+	if got := discoverConfig("", 0, false); got == localConfigName {
+		t.Fatal("root loaded a working-directory runner.json")
+	}
+	if got := discoverConfig("", 1000, true); got == localConfigName {
+		t.Fatal("systemd discovery loaded a working-directory runner.json")
+	}
+	if got := discoverConfig("", 1000, false); got != localConfigName {
+		t.Fatalf("unprivileged discovery = %q", got)
+	}
+}
+
+func TestConfigRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.json")
+	link := filepath.Join(dir, "runner.json")
+	if err := os.WriteFile(target, []byte(`{"server":"https://ci.example","token":"abc","runner_id":"`+uuid.NewString()+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadConfig(options{path: link}); err == nil {
+		t.Fatal("symlink configuration was accepted")
+	}
+}
+
+func TestUnknownArchiveIsListedForTheOperator(t *testing.T) {
+	dir := t.TempDir()
+	attempt := uuid.New()
+	rec := execution{Claim: uuid.New(), Attempt: attempt, Runner: uuid.New(), Lease: uuid.New(), Epoch: 1, LaunchIntent: true}
+	if err := rec.save(unknownArchivePath(dir, attempt)); err != nil {
+		t.Fatal(err)
+	}
+	names, err := listUnknownArchives(dir)
+	if err != nil || len(names) != 1 || names[0] != "unknown-"+attempt.String()+".json" {
+		t.Fatalf("archives %v %v", names, err)
+	}
+}
+
+func TestQuarantineWithoutLaunchKeepsOperatorRecord(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "execution.json")
+	rec := execution{Claim: uuid.New(), Attempt: uuid.New(), Runner: uuid.New(), Instance: uuid.New(), Lease: uuid.New(), Epoch: 3}
+	if err := rec.save(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := quarantineLostAssignment(configFile{DataDir: dir}, path, &rec, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(unknownArchivePath(dir, rec.Attempt)); err != nil {
+		t.Fatal(err)
+	}
+}

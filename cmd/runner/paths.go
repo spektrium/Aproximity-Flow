@@ -12,11 +12,21 @@ const (
 )
 
 func discoverConfigPath() string {
-	if value := os.Getenv("AFLOW_RUNNER_CONFIG"); value != "" {
-		return value
+	return discoverConfig(os.Getenv("AFLOW_RUNNER_CONFIG"), os.Geteuid(), os.Getenv("INVOCATION_ID") != "")
+}
+
+func discoverConfig(env string, euid int, systemd bool) string {
+	if env != "" {
+		return env
 	}
-	for _, candidate := range []string{packagedConfigPath, localConfigName} {
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+	candidates := []string{packagedConfigPath}
+	// A privileged process or a systemd unit must not load a working-directory file.
+	if euid != 0 && !systemd {
+		candidates = append(candidates, localConfigName)
+	}
+	for _, candidate := range candidates {
+		info, err := os.Lstat(candidate)
+		if err == nil && info.Mode().IsRegular() {
 			return candidate
 		}
 	}

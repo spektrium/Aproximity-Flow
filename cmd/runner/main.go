@@ -391,11 +391,17 @@ func enroll(ctx context.Context, opts options, stdin io.Reader, stdout io.Writer
 	}
 	cfg.Token, cfg.RunnerID = reply.Token, reply.Runner.ID
 	if err := writePrivateJSON(opts.path, cfg); err != nil {
-		return errors.New("server registered this runner, but local credentials could not be saved; retry the same register command to recover the identity")
+		recovery := filepath.Join(cfg.DataDir, "runner.recovered.json")
+		if writePrivateJSON(recovery, cfg) == nil {
+			return fmt.Errorf("server registered this runner, but %s could not be saved; credentials are in %s; copy that file to the config path or retry the same register command with the same token", opts.path, recovery)
+		}
+		return errors.New("server registered this runner, but local credentials could not be saved; retry the same register command with the same token and the same data directory; do not create a second runner")
 	}
 	if err := os.Remove(pendingPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("credentials saved but pending enrollment could not be removed")
 	}
+	_ = os.Remove(filepath.Join(cfg.DataDir, "runner.recovered.json"))
+	adoptPackagedIdentity(opts.path, cfg.DataDir)
 	return reportEnrollment(stdout, "enrolled", cfg, reply.Runner, opts.jsonOutput)
 }
 
@@ -475,7 +481,14 @@ func resolveConfigPaths(opts options, cfg configFile) (configFile, error) {
 }
 
 func readPrivateLimit(path string, limit int64, private bool) ([]byte, error) {
-	file, err := os.Open(path)
+	link, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if link.Mode()&os.ModeSymlink != 0 || !link.Mode().IsRegular() {
+		return nil, errors.New("expected a regular file with safe permissions")
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
 	}

@@ -227,6 +227,13 @@ func doctor(ctx context.Context, opts options, cfg configFile, loadErr error, as
 	} else {
 		add("local_state", "PASS", "Local execution state is readable", "")
 	}
+	if archives, archiveErr := listUnknownArchives(cfg.DataDir); archiveErr != nil {
+		add("unknown_assignment", "FAIL", "Unknown assignment records could not be read", "Inspect the runner data directory")
+	} else if len(archives) > 0 {
+		add("unknown_assignment", "WARN", "A previous attempt lost ownership and remains unknown", "Inspect the job in the UI, check the external system, then confirm retry; do not start a second runner to repeat the job")
+	} else {
+		add("unknown_assignment", "PASS", "No quarantined unknown assignment", "")
+	}
 	if err == nil && state != nil && state.LaunchIntent {
 		owner := executor.Ownership{Instance: state.Instance, Runner: state.Runner, Attempt: state.Attempt, Lease: state.Lease}
 		probe, stop = context.WithTimeout(ctx, 5*time.Second)

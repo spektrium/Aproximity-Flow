@@ -49,7 +49,7 @@ func (s *Store) CreateEnrollmentForEndpoint(ctx context.Context, actor, orgID uu
 	if err := s.runnerWriteAccess(ctx, actor, orgID, requestID); err != nil {
 		return Runner{}, "", time.Time{}, err
 	}
-	if concurrency < 1 || concurrency > 20 || name == "" || len(name) > 80 {
+	if concurrency != 1 || name == "" || len(name) > 80 {
 		return Runner{}, "", time.Time{}, ErrInvalid
 	}
 	token, err := identity.RandomToken(32)
@@ -184,7 +184,8 @@ func (s *Store) EnrollWithProof(ctx context.Context, token, version string, prot
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE runners SET status = $2, version = $3, last_heartbeat = $4,
-			session_id = NULL, session_draining = false, protocol_floor = $5, executor_healthy = NULL WHERE id = $1`, runnerID, status, version, lastHeartbeat, protocol); err != nil {
+			session_id = NULL, session_draining = false, protocol_floor = $5, executor_healthy = NULL,
+			concurrency = CASE WHEN $5 >= $6 THEN 1 ELSE concurrency END WHERE id = $1`, runnerID, status, version, lastHeartbeat, protocol, CurrentProtocolVersion); err != nil {
 			return err
 		}
 		runner, err = s.runnerByID(ctx, tx, runnerID)

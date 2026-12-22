@@ -29,10 +29,12 @@ Without a TTY the CLI never prompts. Missing configuration exits 2. Existing con
 | `health --live` / `--ready` | Container probes |
 | `version` | Build version |
 
-`--config` is optional. The CLI reads `AFLOW_RUNNER_CONFIG`, then `/etc/aflow/runner.json`, then `./runner.json`.
+`--config` is optional. The CLI reads `AFLOW_RUNNER_CONFIG`, then `/etc/aflow/runner.json`. An unprivileged process outside systemd may use `./runner.json`. Root and a systemd unit do not load a working-directory file. A configuration symlink is rejected.
 
 Prefer `--token-stdin` or `--token-file` for the registration token. `--token` remains for compatibility and can leak into shell history and the process list.
 
 Exit codes: 0 success, 1 operation failure or a doctor FAIL, 2 invalid arguments.
 
 `doctor --json` prints the check array without ANSI and without secrets. Heartbeat is SKIP because doctor does not open a runner session.
+
+If registration succeeds on the server and the local write fails, retry the same command with the same token. Do not create a second runner. A lost lease leaves the job `unknown`. The runner stops its container, keeps `unknown-<attempt>.json`, and can take a later job. Retry requires an operator confirmation. One protocol 2 process runs one job; scale with separate runner instances.
