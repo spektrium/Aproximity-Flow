@@ -1,6 +1,6 @@
 # Requirements traceability
 
-Commit with the security and barrier fixes: `24c9fe937d40183a0ebb536e0df14002f946f2c2`. UI fixes are in the following commit on `feature/external-secret-management`.
+Security and barrier fixes: `24c9fe937d40183a0ebb536e0df14002f946f2c2`. UI fixes and this evidence: `dcc95e6a4566596fff5d34092e442d96f30999b3`.
 
 | Requirement | Result | Evidence |
 | --- | --- | --- |

@@ -14,7 +14,8 @@ The self-hosted Infisical lifecycle, barrier tests, ACL matrix, one full integra
 
 ## Still open
 
-- GitHub Actions on the new commit are not finished. The previous remote head `4deb8ad` was green, and that result does not cover this commit.
+- GitHub Actions on `dcc95e6a4566596fff5d34092e442d96f30999b3` are not recorded as finished. The previous remote head `4deb8ad` was green, and that result does not cover this commit.
+- The empty provider list screen was NOT RUN. The lab organization already had a provider.
 - Infisical Cloud US and Cloud EU are NOT RUN. No real cloud account was available. Mock cloud tests were not substituted.
 - `TestReleaseS3TLSUploadAndLocalMigration`, `TestManagedStateS3`, and `TestRunnerSoak` were skipped. Those skips are NOT RUN.
 - This VM ran Node 22.24.0 and PostgreSQL 16. CI uses Node 24 and PostgreSQL 18.7.

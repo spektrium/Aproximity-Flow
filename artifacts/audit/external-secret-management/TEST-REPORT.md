@@ -2,6 +2,8 @@
 
 Baseline SHA: `43918af75005d62f7535d18518310f241f94e856`.
 
+The current acceptance run is recorded in `REQUIREMENTS-TRACEABILITY.md`, `INTEGRATION-MATRIX.md`, and `evidence/`. The notes below are the earlier baseline run and are not the current verdict.
+
 Commands run in this environment:
 
 - `go test ./...` exit 0. `go vet ./...` exit 0.

@@ -20,14 +20,16 @@ The findings below were rechecked on `e82f2220a271a997675dbe8e1c08be3e356a7b6c` 
 
 Network policy changes increment schema 35 `revision` and drop cached sessions.
 
-## Partially checked against Infisical v0.167.29
+## Later delivery fixes
 
-`sudo docker pull infisical/infisical:v0.167.29` succeeded. Digest `sha256:f734ecff139662a9fe37af530706fda2cbef8510ddd35a360ef427a71385542a`. A lab instance answered `/api/status` and `/api/docs/json`. `go test -tags infisical -run TestInfisicalLiveContract ./internal/secretprovider` exited 0 against that instance: Universal Auth, identity details, project list, one root secret, one multiline secret under `/deploy`, folder listing, a missing key, and a project the identity cannot access. Metadata listing uses `viewSecretValue=false`. This instance returns the placeholder `<hidden-by-infisical>` rather than the value.
+Commit `24c9fe937d40183a0ebb536e0df14002f946f2c2` closed the remaining delivery races: cancel and lease recheck before grant, binding recheck, StageRotation refusal when origin or CA changes without a new client secret, denial of IPv6 `2001:db8::/32` and `100::/64`, and fail-closed log reads after in-memory masks are gone. Barrier and ACL tests are listed in `CONCURRENCY-AND-REPLAY-REPORT.md`.
 
-That run does not create a Flow provider, mapping, or pipeline, and it does not execute a runner job. It is not the Phase 12 merge gate.
+## Checked against Infisical v0.167.29
 
-## Not closed
+`sudo docker pull infisical/infisical:v0.167.29` succeeded. Digest `sha256:f734ecff139662a9fe37af530706fda2cbef8510ddd35a360ef427a71385542a`. The adapter contract and a Flow Server plus Runner lifecycle against that instance are recorded in `REAL-INFISICAL-E2E.md` and `evidence/real-infisical-e2e.json`.
 
-The Flow product end-to-end against Infisical, Infisical Cloud, the full integration package in one run, load tests at 10/50/100 jobs, visual acceptance, the full ACL matrix, and barrier tests for every revoke race are not done. Those remain merge blockers. See `KNOWN-LIMITATIONS.md`, `REAL-INFISICAL-E2E.md`, and `OWNER-CHECKLIST.md`.
+## Still open
+
+Infisical Cloud US and Cloud EU are NOT RUN. GitHub Actions on the current head are not recorded as finished. Skipped S3 and soak tests are NOT RUN. See `MERGE-READINESS.md`.
 
 PR merge readiness stays NOT READY. Release 0.4.0 stays NOT READY.
