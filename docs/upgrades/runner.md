@@ -7,7 +7,7 @@ Identity, `runner.json`, журнал `execution.json` и локальный spo
 1. `aproximity-runner drain --config /etc/aflow/runner.json`.
 2. Дождитесь, пока `status` покажет `busy false`.
 3. Установите новую версию: `apt-get install --only-upgrade aproximity-runner` или замените бинарник командой `update`.
-4. `systemctl restart aproximity-runner`.
+4. Если служба была активна, пакет запускает её после установки. Для замены бинарника командой `update` выполните `systemctl restart aproximity-runner`.
 5. Проверьте heartbeat в интерфейсе.
 6. `aproximity-runner resume --config /etc/aflow/runner.json`.
 

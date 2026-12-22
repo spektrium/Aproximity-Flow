@@ -41,4 +41,4 @@ password REPLACE
 systemctl status aproximity-runner --no-pager
 ```
 
-Обновление: `sudo apt-get install --only-upgrade aproximity-runner`.
+Обновление: `sudo apt-get install --only-upgrade aproximity-runner`. Если служба включена и identity сохранена, пакет запускает её снова. Журнал остаётся на диске.

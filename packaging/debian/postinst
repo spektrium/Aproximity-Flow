@@ -12,6 +12,12 @@ install -d -o aflow -g aflow -m 0750 /var/cache/aproximity-runner
 # An existing runner.json is the live identity. Do not replace it.
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
+    # Older prerm scripts stop the unit and do not record that it was running.
+    # An enabled unit with a stored identity is started again after the upgrade.
+    if [ -f /etc/aflow/runner.json ] && systemctl is-enabled --quiet aproximity-runner; then
+        rm -f /run/aproximity-runner.was-active
+        systemctl start aproximity-runner || true
+    fi
 fi
 
 if [ ! -f /etc/aflow/runner.json ]; then

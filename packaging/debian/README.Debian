@@ -5,4 +5,4 @@ Job workspaces are Docker volumes. /var/lib/aflow/workspaces is local scratch an
 
 Docker is required to execute jobs. Membership of the docker group is administrative access to the Docker host. It is not added by this package. Rootless Docker is not claimed by this build.
 
-The unit does not start until /etc/aflow/runner.json exists. apt upgrade stops the service with SIGTERM. The process drains for up to 60 seconds and then exits. The identity and journal stay on disk. apt remove keeps them. apt purge removes them only when no execution journal or log spool is present. Docker is not pruned.
+The unit does not start until /etc/aflow/runner.json exists. apt upgrade stops the service with SIGTERM. The process drains for up to 60 seconds and then exits. If the unit was active, the package starts it again after the new binary is installed. The identity and journal stay on disk. apt remove keeps them. apt purge removes them only when no execution journal or log spool is present. Docker is not pruned.
