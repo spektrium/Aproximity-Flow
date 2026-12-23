@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { apiCode } from '../api/identity'
 import { previewLaunch, type LaunchInput, type LaunchPreview, type PipelineDefinition } from '../api/definitions'
 import { createRun } from '../api/engine'
-import { useIdentityText } from '../composables/identityText'
+import { useApiFailure } from '../composables/apiFailure'
 import { useSessionStore } from '../stores/session'
+import { useToasts } from '../stores/toasts'
 import AppButton from './AppButton.vue'
 import AppModal from './AppModal.vue'
+import type { Diagnostic } from '../api/errors'
 const AppMultiSelect = defineAsyncComponent(() => import('./AppMultiSelect.vue'))
 
 const props = defineProps<{
@@ -17,8 +18,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:open': [boolean]; started: [id: string] }>()
 const { t } = useI18n()
-const { errorText } = useIdentityText()
+const { describe } = useApiFailure()
 const session = useSessionStore()
+const toasts = useToasts()
 
 const definitionID = ref('')
 const kind = ref<'branch' | 'tag'>('branch')
@@ -28,6 +30,8 @@ const preview = ref<LaunchPreview | null>(null)
 const previewKey = ref('')
 const pending = ref('')
 const error = ref('')
+const diagnostics = ref<Diagnostic[]>([])
+const diagnosticCopy = ref('')
 
 const usable = computed(() => props.definitions.filter(item => item.enabled && !item.missing))
 const selected = computed(() => usable.value.find(item => item.id === definitionID.value))
@@ -47,6 +51,8 @@ watch([() => props.open, () => props.projectId], ([open]) => {
   pending.value = ''
   if (!open) return
   error.value = ''
+  diagnostics.value = []
+  diagnosticCopy.value = ''
   preview.value = null
   previewKey.value = ''
   definitionID.value = usable.value[0]?.id ?? ''
@@ -82,6 +88,8 @@ async function resolve() {
   }
   pending.value = 'resolve'
   error.value = ''
+  diagnostics.value = []
+  diagnosticCopy.value = ''
   const key = currentKey.value
   const active = ++request
   const ref = gitDocument.value ? refName.value : ''
@@ -89,7 +97,10 @@ async function resolve() {
     const result = await previewLaunch(session.csrf, props.projectId, selected.value.id, ref)
     if (active !== request || key !== currentKey.value) return
     if (result.status !== 200 || !result.body) {
-      error.value = errorText(apiCode(result.body) || 'unknown')
+      const described = describe(result.status, result.body, result.requestID)
+      error.value = described.text
+      diagnostics.value = described.failure.diagnostics
+      diagnosticCopy.value = described.copy
       return
     }
     preview.value = result.body
@@ -98,10 +109,19 @@ async function resolve() {
     for (const input of result.body.inputs) next[input.name] = input.type === 'multi_choice' && Array.isArray(input.value) ? [...input.value] : input.value
     values.value = next
   } catch {
-    if (active === request) error.value = errorText('network')
+    if (active === request) {
+      error.value = describe(0, null).text
+      diagnostics.value = []
+    }
   } finally {
     if (active === request) pending.value = ''
   }
+}
+
+async function copyDiagnostics() {
+  if (!diagnosticCopy.value) return
+  await navigator.clipboard.writeText(diagnosticCopy.value)
+  toasts.push('success', t('ops.copied'))
 }
 
 async function submit() {
@@ -109,6 +129,8 @@ async function submit() {
   pending.value = 'run'
   const active = ++request
   error.value = ''
+  diagnostics.value = []
+  diagnosticCopy.value = ''
   const inputs: Record<string, unknown> = {}
   for (const input of resolved.value.inputs) {
     if (Object.prototype.hasOwnProperty.call(values.value, input.name)) inputs[input.name] = values.value[input.name]
@@ -125,11 +147,13 @@ async function submit() {
       emit('started', result.body.id)
       return
     }
-    const code = apiCode(result.body)
-    if (code === 'conflict' || code === 'launch_changed') preview.value = null
-    error.value = code === 'launch_changed' ? t('engine.launch.changed') : errorText(code || 'unknown')
+    const described = describe(result.status, result.body, result.requestID)
+    if (described.failure.code === 'conflict' || described.failure.code === 'launch_changed') preview.value = null
+    error.value = described.failure.code === 'launch_changed' ? t('engine.launch.changed') : described.text
+    diagnostics.value = described.failure.diagnostics
+    diagnosticCopy.value = described.copy
   } catch {
-    if (active === request) error.value = errorText('network')
+    if (active === request) error.value = describe(0, null).text
   } finally {
     if (active === request) pending.value = ''
   }
@@ -202,13 +226,37 @@ async function submit() {
           >
         </label>
       </div>
-      <p
+      <div
         v-if="error"
-        class="alert"
+        class="alert launch-alert"
         role="alert"
       >
-        {{ error }}
-      </p>
+        <p>{{ error }}</p>
+        <ul
+          v-if="diagnostics.length"
+          class="launch-diagnostics"
+        >
+          <li
+            v-for="(item, index) in diagnostics"
+            :key="index"
+          >
+            <strong v-if="item.file || item.field">{{ [item.file, item.field].filter(Boolean).join(' · ') }}</strong>
+            <span v-if="item.line"> · {{ item.line }}{{ item.column ? ':' + item.column : '' }}</span>
+            <div>{{ item.message }}</div>
+            <div v-if="item.suggestion">
+              {{ item.suggestion }}
+            </div>
+          </li>
+        </ul>
+        <AppButton
+          v-if="diagnosticCopy"
+          type="button"
+          variant="secondary"
+          @click="copyDiagnostics"
+        >
+          {{ t('ops.copyDiagnostics') }}
+        </AppButton>
+      </div>
       <div class="row-actions">
         <AppButton
           variant="secondary"
@@ -254,8 +302,8 @@ async function submit() {
             v-for="input in resolved.inputs"
             :key="input.name"
             class="launch-input"
+            :class="{ boolean: input.type === 'boolean' }"
           >
-            <label :for="launchInputPrefix + input.name">{{ input.label || input.name }}</label>
             <input
               v-if="input.type === 'boolean'"
               :id="launchInputPrefix + input.name"
@@ -263,47 +311,60 @@ async function submit() {
               :checked="values[input.name] === true"
               @change="setValue(input, ($event.target as HTMLInputElement).checked)"
             >
-            <input
-              v-else-if="input.type === 'integer' || input.type === 'number'"
-              :id="launchInputPrefix + input.name"
-              class="app-control"
-              type="number"
-              :step="input.type === 'integer' ? 1 : 'any'"
-              :value="Number(values[input.name] ?? 0)"
-              :required="input.required"
-              @input="setValue(input, ($event.target as HTMLInputElement).value === '' ? undefined : ($event.target as HTMLInputElement).valueAsNumber)"
-            >
-            <select
-              v-else-if="input.type === 'choice'"
-              :id="launchInputPrefix + input.name"
-              class="app-control"
-              :value="String(values[input.name] ?? '')"
-              @change="setValue(input, ($event.target as HTMLSelectElement).value)"
-            >
-              <option
-                v-for="option in input.options"
-                :key="option"
-                :value="option"
+            <div class="launch-input-copy">
+              <label :for="launchInputPrefix + input.name">{{ input.label || input.name }}</label>
+              <p
+                v-if="input.description"
+                class="caption"
               >
-                {{ option }}
-              </option>
-            </select>
-            <AppMultiSelect
-              v-else-if="input.type === 'multi_choice'"
-              :id="launchInputPrefix + input.name"
-              :label="input.label || input.name"
-              :model-value="selectedOptions(input)"
-              :options="input.options ?? []"
-              :disabled="pending !== ''"
-              @update:model-value="setValue(input, $event)"
-            />
-            <input
-              v-else
-              :id="launchInputPrefix + input.name"
-              class="app-control"
-              :value="String(values[input.name] ?? '')"
-              @input="setValue(input, ($event.target as HTMLInputElement).value)"
-            >
+                {{ input.description }}
+              </p>
+              <details>
+                <summary>{{ t('ops.technicalName') }}</summary>
+                <code>{{ input.name }}</code>
+              </details>
+              <input
+                v-if="input.type === 'integer' || input.type === 'number'"
+                :id="launchInputPrefix + input.name"
+                class="app-control"
+                type="number"
+                :step="input.type === 'integer' ? 1 : 'any'"
+                :value="Number(values[input.name] ?? 0)"
+                :required="input.required"
+                @input="setValue(input, ($event.target as HTMLInputElement).value === '' ? undefined : ($event.target as HTMLInputElement).valueAsNumber)"
+              >
+              <select
+                v-else-if="input.type === 'choice'"
+                :id="launchInputPrefix + input.name"
+                class="app-control"
+                :value="String(values[input.name] ?? '')"
+                @change="setValue(input, ($event.target as HTMLSelectElement).value)"
+              >
+                <option
+                  v-for="option in input.options"
+                  :key="option"
+                  :value="option"
+                >
+                  {{ option }}
+                </option>
+              </select>
+              <AppMultiSelect
+                v-else-if="input.type === 'multi_choice'"
+                :id="launchInputPrefix + input.name"
+                :label="input.label || input.name"
+                :model-value="selectedOptions(input)"
+                :options="input.options ?? []"
+                :disabled="pending !== ''"
+                @update:model-value="setValue(input, $event)"
+              />
+              <input
+                v-else-if="input.type !== 'boolean'"
+                :id="launchInputPrefix + input.name"
+                class="app-control"
+                :value="String(values[input.name] ?? '')"
+                @input="setValue(input, ($event.target as HTMLInputElement).value)"
+              >
+            </div>
           </div>
         </fieldset>
         <div class="row-actions">
@@ -336,6 +397,11 @@ fieldset { display: grid; min-width: 0; gap: 8px; margin: 0; padding: 12px; bord
   .launch-ref, .launch-facts { grid-template-columns: minmax(0, 1fr); }
 }
 label { display: grid; gap: 0.25rem; }
+.launch-alert { display: grid; justify-items: start; align-items: start; color: var(--af-text); }
+.launch-alert .launch-diagnostics, .launch-alert .launch-diagnostics div { color: var(--af-text); }
 .launch-input { display: grid; min-width: 0; gap: 4px; }
-.launch-input:has(> input[type="checkbox"]) { grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
+.launch-input.boolean { grid-template-columns: auto 1fr; align-items: start; gap: 8px; }
+.launch-input-copy { display: grid; min-width: 0; gap: 4px; }
+.launch-diagnostics { margin: 8px 0; padding-left: 1.2rem; }
+.launch-diagnostics li { margin: 6px 0; }
 </style>

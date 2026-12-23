@@ -230,6 +230,31 @@ jobs:
 	if gitID == "" {
 		t.Fatal("git definition missing")
 	}
+	files[shaA+":.flow/pipelines/release.yaml"] = "version: 2\nname: release\njobs:\n  configure_after_apply:\n    image: alpine:3.22\n    run: echo bad\n"
+	broken := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/definitions/discover", map[string]string{"ref": "refs/heads/main"}, cookies, csrf)
+	if broken.Code != http.StatusOK || !strings.Contains(broken.Body.String(), "configure_after_apply") {
+		t.Fatalf("partial discovery %d %s", broken.Code, broken.Body.String())
+	}
+	listedBroken := call(t, handler, http.MethodGet, "/api/v1/projects/"+project+"/definitions", nil, cookies)
+	if listedBroken.Code != http.StatusOK || strings.Contains(listedBroken.Body.String(), `"path":".flow/pipelines/release.yaml","name":"release.yaml"`) {
+		t.Fatalf("invalid document renamed or missing from list %d %s", listedBroken.Code, listedBroken.Body.String())
+	}
+	var releaseMissing bool
+	if err := pool.QueryRow(ctx, `SELECT missing FROM pipeline_definitions WHERE project_id = $1 AND path = '.flow/pipelines/release.yaml'`, project).Scan(&releaseMissing); err != nil || releaseMissing {
+		t.Fatalf("invalid document marked missing: %v %v", releaseMissing, err)
+	}
+	var releaseID string
+	if err := pool.QueryRow(ctx, `SELECT id FROM pipeline_definitions WHERE project_id = $1 AND path = '.flow/pipelines/release.yaml'`, project).Scan(&releaseID); err != nil {
+		t.Fatal(err)
+	}
+	badPreview := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/launch-preview", map[string]string{"definition_id": releaseID, "ref": "refs/heads/main"}, cookies, csrf)
+	if badPreview.Code == http.StatusOK || !strings.Contains(badPreview.Body.String(), "configure_after_apply") || !strings.Contains(badPreview.Body.String(), ".flow/pipelines/release.yaml") {
+		t.Fatalf("invalid launch preview %d %s", badPreview.Code, badPreview.Body.String())
+	}
+	files[shaA+":.flow/pipelines/release.yaml"] = releaseYAML
+	if restored := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/definitions/discover", map[string]string{"ref": "refs/heads/main"}, cookies, csrf); restored.Code != http.StatusOK {
+		t.Fatalf("restore discovery %d %s", restored.Code, restored.Body.String())
+	}
 	admin := userFrom(t, handler, session)
 	reader, _, err := accounts.CreateUser(ctx, admin, "reader", "reader@example.com", "Reader", "member", "test")
 	if err != nil {

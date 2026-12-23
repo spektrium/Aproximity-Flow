@@ -91,7 +91,7 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 	}
 	snapshot, err := h.Store.Documents.Lint(r.Context(), actor, projectID, source)
 	if err != nil {
-		h.fail(w, r, err)
+		h.fail(w, r, compiler.WithFile(err, def.Path))
 		return
 	}
 	protected, reason, err := h.Store.PreviewTrust(r.Context(), actor, projectID, meta)

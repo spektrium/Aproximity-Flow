@@ -850,12 +850,8 @@ func bearer(w http.ResponseWriter, r *http.Request) (string, bool) {
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *compiler.Invalid
 	if errors.As(err, &invalid) {
-		fields := make([]httpx.FieldError, len(invalid.Failures))
-		for i, failure := range invalid.Failures {
-			fields[i] = httpx.FieldError{Field: failure.Field, Code: failure.Code, Message: failure.Message}
-		}
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.ErrorBody{
-			Code: "invalid", Message: "The pipeline inputs are not valid.", RequestID: httpx.RequestID(r.Context()), FieldErrors: fields,
+			Code: "invalid", Message: "The pipeline document is not valid.", RequestID: httpx.RequestID(r.Context()), FieldErrors: compiler.FieldErrors(invalid.Failures),
 		})
 		return
 	}

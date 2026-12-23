@@ -205,13 +205,13 @@ type Warning struct {
 
 // Failure is one schema or graph error.
 type Failure struct {
-	Field      string
-	File       string
-	Line       int
-	Column     int
-	Code       string
-	Message    string
-	Suggestion string
+	Field      string `json:"field"`
+	File       string `json:"file,omitempty"`
+	Line       int    `json:"line,omitempty"`
+	Column     int    `json:"column,omitempty"`
+	Code       string `json:"code"`
+	Message    string `json:"message"`
+	Suggestion string `json:"suggestion,omitempty"`
 }
 
 // Invalid is a set of compiler failures.

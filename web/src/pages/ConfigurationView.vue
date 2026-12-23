@@ -18,11 +18,13 @@ import {
   type PipelineSnapshot,
 } from '../api/compiler'
 import { allows, listProjects, type Project } from '../api/identity'
+import { useApiFailure } from '../composables/apiFailure'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
 const { t } = useI18n()
 const { errorText, fieldText } = useIdentityText()
+const { describe } = useApiFailure()
 const session = useSessionStore()
 const { csrf } = storeToRefs(session)
 const route = useRoute()
@@ -201,12 +203,10 @@ async function validate() {
       return
     }
     snapshot.value = null
-    error.value = errorText(apiCode(result.body) || 'unknown')
-    fields.value = fieldNames(result.body).map((name) => `${name}: ${fieldText(name)}`)
-    const raw = result.body as { field_errors?: { field: string; message: string }[] } | null
-    if (raw?.field_errors?.length) {
-      fields.value = raw.field_errors.map((item) => `${item.field}: ${item.message}`)
-    }
+    const described = describe(result.status, result.body, result.requestID)
+    error.value = described.text
+    fields.value = described.failure.diagnostics.map(item => [item.file, item.field, item.line ? String(item.line) : '', item.message, item.suggestion].filter(Boolean).join(' · '))
+    if (!fields.value.length) fields.value = fieldNames(result.body).map((name) => `${name}: ${fieldText(name)}`)
   } catch {
     error.value = errorText('network')
   } finally {
@@ -230,7 +230,9 @@ async function store() {
       saved.value = true
       return
     }
-    error.value = errorText(apiCode(result.body) || 'unknown')
+    const described = describe(result.status, result.body, result.requestID)
+    error.value = described.text
+    fields.value = described.failure.diagnostics.map(item => [item.file, item.field, item.line ? String(item.line) : '', item.message, item.suggestion].filter(Boolean).join(' · '))
   } catch {
     error.value = errorText('network')
   } finally {

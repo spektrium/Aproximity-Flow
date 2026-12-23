@@ -137,23 +137,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *Invalid
 	switch {
 	case errors.As(err, &invalid):
-		fields := make([]httpx.FieldError, len(invalid.Failures))
-		for i, failure := range invalid.Failures {
-			message := failure.Message
-			if failure.Line > 0 {
-				message = message + " Line " + itoa(failure.Line)
-				if failure.Column > 0 {
-					message += ", column " + itoa(failure.Column)
-				}
-				message += "."
-			}
-			if failure.Suggestion != "" {
-				message += " " + failure.Suggestion
-			}
-			fields[i] = httpx.FieldError{Field: failure.Field, Code: failure.Code, Message: message}
-		}
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.ErrorBody{
-			Code: "invalid", Message: "The pipeline document is not valid.", RequestID: httpx.RequestID(r.Context()), FieldErrors: fields,
+			Code: "invalid", Message: "The pipeline document is not valid.", RequestID: httpx.RequestID(r.Context()), FieldErrors: FieldErrors(invalid.Failures),
 		})
 	case errors.Is(err, identity.ErrNotFound):
 		httpx.NotFound(w, r)
@@ -208,16 +193,4 @@ func actorFrom(r *http.Request) (uuid.UUID, bool) {
 		return uuid.Nil, false
 	}
 	return value.UserID, true
-}
-
-func itoa(value int) string {
-	if value == 0 {
-		return "0"
-	}
-	var digits []byte
-	for value > 0 {
-		digits = append([]byte{byte('0' + value%10)}, digits...)
-		value /= 10
-	}
-	return string(digits)
 }
