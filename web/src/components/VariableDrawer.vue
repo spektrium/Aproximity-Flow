@@ -507,6 +507,12 @@ async function save() {
                   </option>
                 </select>
               </FormField>
+              <p
+                v-if="mode === 'create' && secret"
+                class="caption"
+              >
+                {{ t('ops.fileSecretHint') }}
+              </p>
               <label class="variable-policy-option">
                 <input
                   v-model="refsOnly"

@@ -44,14 +44,19 @@ type Store struct {
 }
 
 type State struct {
-	ID       uuid.UUID  `json:"id"`
-	Name     string     `json:"name"`
-	Created  time.Time  `json:"created_at"`
-	Current  *uuid.UUID `json:"current_version,omitempty"`
-	Serial   *int64     `json:"serial,omitempty"`
-	Locked   bool       `json:"locked"`
-	Archived *time.Time `json:"archived_at,omitempty"`
-	LockID   *string    `json:"lock_id,omitempty"`
+	ID             uuid.UUID  `json:"id"`
+	Name           string     `json:"name"`
+	Created        time.Time  `json:"created_at"`
+	Current        *uuid.UUID `json:"current_version,omitempty"`
+	Serial         *int64     `json:"serial,omitempty"`
+	Locked         bool       `json:"locked"`
+	Archived       *time.Time `json:"archived_at,omitempty"`
+	LockID         *string    `json:"lock_id,omitempty"`
+	LockWho        string     `json:"lock_who,omitempty"`
+	LockOperation  string     `json:"lock_operation,omitempty"`
+	LockCreated    *time.Time `json:"lock_created,omitempty"`
+	LockPipelineID *uuid.UUID `json:"lock_pipeline_id,omitempty"`
+	LockJob        string     `json:"lock_job,omitempty"`
 }
 
 type Version struct {
@@ -142,8 +147,13 @@ func (s *Store) List(ctx context.Context, actor, project uuid.UUID) ([]State, er
 	if err := s.project(ctx, actor, project, identity.PermStateRead); err != nil {
 		return nil, err
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT id, name, created_at, current_id, serial, lock_id, archived_at
-		FROM infrastructure_states WHERE project_id=$1 ORDER BY name`, project)
+	rows, err := s.Pool.Query(ctx, `SELECT s.id, s.name, s.created_at, s.current_id, s.serial, s.lock_id, s.archived_at, s.lock_payload,
+		j.pipeline_id, coalesce(j.name, '')
+		FROM infrastructure_states s
+		LEFT JOIN infrastructure_state_credentials c ON c.id = s.lock_credential_id
+		LEFT JOIN job_attempts a ON a.id = c.attempt_id
+		LEFT JOIN job_runs j ON j.id = a.job_id
+		WHERE s.project_id=$1 ORDER BY s.name`, project)
 	if err != nil {
 		return nil, err
 	}
@@ -151,13 +161,39 @@ func (s *Store) List(ctx context.Context, actor, project uuid.UUID) ([]State, er
 	items := []State{}
 	for rows.Next() {
 		var item State
-		if err := rows.Scan(&item.ID, &item.Name, &item.Created, &item.Current, &item.Serial, &item.LockID, &item.Archived); err != nil {
+		var payload []byte
+		if err := rows.Scan(&item.ID, &item.Name, &item.Created, &item.Current, &item.Serial, &item.LockID, &item.Archived, &payload, &item.LockPipelineID, &item.LockJob); err != nil {
 			return nil, err
 		}
 		item.Locked = item.LockID != nil
+		applyLockContext(&item, payload)
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func applyLockContext(item *State, payload []byte) {
+	if len(payload) == 0 {
+		return
+	}
+	var lock struct {
+		Who       string    `json:"Who"`
+		Operation string    `json:"Operation"`
+		Created   time.Time `json:"Created"`
+	}
+	if json.Unmarshal(payload, &lock) != nil {
+		return
+	}
+	if lock.Who != "" && len(lock.Who) <= 200 {
+		item.LockWho = lock.Who
+	}
+	if lock.Operation != "" && len(lock.Operation) <= 80 {
+		item.LockOperation = lock.Operation
+	}
+	if !lock.Created.IsZero() {
+		created := lock.Created.UTC()
+		item.LockCreated = &created
+	}
 }
 
 func lookup(ctx context.Context, q rowQuery, project uuid.UUID, name string) (uuid.UUID, error) {

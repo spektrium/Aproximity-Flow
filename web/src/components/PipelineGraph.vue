@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { JobRun } from '../api/engine'
 import { runningDuration, formatDuration } from '../composables/runTime'
-import { aggregate, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
+import { aggregate, dagColumns, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
 import AppIcon from './AppIcon.vue'
 import AppButton from './AppButton.vue'
 import IconButton from './IconButton.vue'
@@ -25,11 +25,18 @@ const statusFilter = ref('')
 const gap = 36
 const header = 37
 const open = ref(new Set<string>())
-const columns = computed(() => props.stages.map(name => ({
-  name,
-  rows: stageRows(props.jobs.filter(job => job.stage === name), query.value, statusFilter.value),
-})).filter(stage => stage.rows.length))
-const width = computed(() => Math.max(168, Math.min(290, Math.floor((available.value - 40 - (columns.value.length - 1) * gap) / Math.max(1, columns.value.length)))))
+const columns = computed(() => {
+  if (mode.value === 'dag') return dagColumns(props.jobs, query.value, statusFilter.value)
+  return props.stages.map(name => ({
+    name,
+    rows: stageRows(props.jobs.filter(job => job.stage === name), query.value, statusFilter.value),
+  })).filter(stage => stage.rows.length)
+})
+const width = computed(() => {
+  const floor = mode.value === 'dag' ? 220 : 220
+  if (!available.value) return floor
+  return Math.max(floor, Math.min(290, Math.floor((available.value - 40 - (columns.value.length - 1) * gap) / Math.max(1, columns.value.length))))
+})
 const layout = computed(() => {
   const nodes = new Map<string, { x: number; y: number; stage: number; ids: string[] }>()
   let height = header + 44
@@ -93,6 +100,11 @@ onMounted(() => {
 })
 onUnmounted(() => observer?.disconnect())
 watch(() => props.storageKey, () => { open.value = readOpen(storageId()) })
+watch([() => props.jobs.map(job => job.id).join(), mode, available], async () => {
+  if (mode.value !== 'dag' || !available.value) return
+  await nextTick()
+  fit(false)
+})
 
 function storageId() {
   return `aflow.graph.open.${props.storageKey || 'default'}`
@@ -119,8 +131,10 @@ function setOpen(key: string) {
   open.value = next
   persist(next)
 }
-function fit() {
-  scale.value = Math.max(.32, Math.min(1, (available.value - 44) / boardWidth.value))
+function fit(shrink = true) {
+  const fitted = (available.value - 44) / Math.max(1, boardWidth.value)
+  // Keep short DAG names readable. The fit control can still shrink the board.
+  scale.value = !shrink && fitted < .8 ? 1 : Math.max(.72, Math.min(1, fitted))
   viewport.value?.scrollTo({ left: 0, top: 0 })
 }
 function finished(jobs: JobRun[]) {
@@ -287,7 +301,7 @@ function onKey(event: KeyboardEvent) {
             icon="fit"
             :label="t('redesign.graphFit')"
             :disabled="mode === 'stages'"
-            @click="fit"
+            @click="fit()"
           />
           <IconButton
             size="sm"

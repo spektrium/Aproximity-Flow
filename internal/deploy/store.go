@@ -301,7 +301,8 @@ func (s *Service) finishGate(ctx context.Context, tx pgx.Tx, jobID, envID uuid.U
 func (s *Service) Credentials(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (Credential, error) {
 	row, err := loadGate(ctx, tx, jobID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Credential{}, nil
+		// Ordinary jobs have no gate. Instance trust is not an environment secret.
+		return s.instanceTrust(ctx, tx)
 	}
 	if err != nil {
 		return Credential{}, err
@@ -336,23 +337,16 @@ func (s *Service) Credentials(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (
 		}
 		out.InfrastructurePlan = plan
 	}
-	var trust Trust
-	var updated *time.Time
-	err = tx.QueryRow(ctx, `
-		SELECT ca_pem, http_proxy, https_proxy, no_proxy, registry_ca_pem, git_ca_pem, job_ca_pem, ssh_known_hosts, private_dns, updated_at
-		FROM instance_trust WHERE id = 1`).Scan(&trust.CA, &trust.HTTPProxy, &trust.HTTPSProxy, &trust.NoProxy, &trust.RegistryCA, &trust.GitCA, &trust.JobCA, &trust.SSHKnownHosts, &trust.PrivateDNS, &updated)
-	if err == nil {
-		out.JobCA = trust.JobCA
-		out.HTTPProxy = trust.HTTPProxy
-		out.HTTPSProxy = trust.HTTPSProxy
-		out.NoProxy = trust.NoProxy
-		out.KnownHosts = trust.SSHKnownHosts
-		if net := strings.TrimSpace(trust.PrivateDNS); net != "" {
-			out.DNS = []string{net}
-		}
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	trust, err := s.instanceTrust(ctx, tx)
+	if err != nil {
 		return Credential{}, err
 	}
+	out.JobCA = trust.JobCA
+	out.HTTPProxy = trust.HTTPProxy
+	out.HTTPSProxy = trust.HTTPSProxy
+	out.NoProxy = trust.NoProxy
+	out.KnownHosts = trust.KnownHosts
+	out.DNS = trust.DNS
 	if row.EnvironmentID == uuid.Nil {
 		if len(row.Services) > 0 && string(row.Services) != "[]" {
 			if err := json.Unmarshal(row.Services, &out.Services); err != nil {
@@ -426,6 +420,25 @@ func (s *Service) Credentials(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (
 				out.Services[i].Env[name] = value
 			}
 		}
+	}
+	return out, nil
+}
+
+func (s *Service) instanceTrust(ctx context.Context, tx pgx.Tx) (Credential, error) {
+	var trust Trust
+	var updated *time.Time
+	err := tx.QueryRow(ctx, `
+		SELECT ca_pem, http_proxy, https_proxy, no_proxy, registry_ca_pem, git_ca_pem, job_ca_pem, ssh_known_hosts, private_dns, updated_at
+		FROM instance_trust WHERE id = 1`).Scan(&trust.CA, &trust.HTTPProxy, &trust.HTTPSProxy, &trust.NoProxy, &trust.RegistryCA, &trust.GitCA, &trust.JobCA, &trust.SSHKnownHosts, &trust.PrivateDNS, &updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Credential{}, nil
+	}
+	if err != nil {
+		return Credential{}, err
+	}
+	out := Credential{JobCA: trust.JobCA, HTTPProxy: trust.HTTPProxy, HTTPSProxy: trust.HTTPSProxy, NoProxy: trust.NoProxy, KnownHosts: trust.SSHKnownHosts}
+	if net := strings.TrimSpace(trust.PrivateDNS); net != "" {
+		out.DNS = []string{net}
 	}
 	return out, nil
 }

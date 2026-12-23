@@ -103,6 +103,7 @@ type Call struct {
 	Workdir       string
 	Context       runctx.Context
 	ExecuteLogged func(context.Context, runctx.Context, runctx.Exec, bool) (runctx.Result, error)
+	Note          func(string)
 	Attempt       string
 	Plugins       string
 	Files         Artifacts

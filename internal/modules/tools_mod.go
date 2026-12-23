@@ -14,9 +14,16 @@ import (
 	pathpkg "path"
 	"strconv"
 	"strings"
+	"time"
 
 	"aproximity.dev/flow/internal/runctx"
 )
+
+func notePlan(call Call, line string) {
+	if call.Note != nil {
+		call.Note(line + "\n")
+	}
+}
 
 func dockerLogin(ctx context.Context, call Call) (Result, error) {
 	password, err := secretValue(call, call.Inputs["password"])
@@ -290,6 +297,9 @@ func ansibleRun(ctx context.Context, call Call) (Result, error) {
 			if err != nil {
 				return Result{}, err
 			}
+			if err := validatePrivateKeyFile(ctx, call, file); err != nil {
+				return Result{}, err
+			}
 			argv = append(argv, "--private-key", file)
 		}
 		return ansiblePlaybook(ctx, call, argv, env)
@@ -418,7 +428,32 @@ func iacPlan(ctx context.Context, call Call, argv []string) (Result, error) {
 	for _, file := range stringList(call.Inputs["var_files"]) {
 		argv = append(argv, "-var-file="+file)
 	}
+	started := time.Now()
+	notePlan(call, "Flow: starting "+call.Module.ID()+". Planning is running; a percentage is not available.")
+	done := make(chan struct{})
+	if call.Note != nil {
+		go func() {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					notePlan(call, "Flow: "+call.Module.ID()+" is still running after "+time.Since(started).Truncate(time.Second).String()+".")
+				}
+			}
+		}()
+	}
 	ran, err := call.execute(ctx, call.Context, runctx.Exec{Argv: argv, Dir: call.Workdir, Env: commandEnv(call, iacEnv(call))}, false)
+	close(done)
+	if err != nil || ran.Unknown || (ran.ExitCode != 0 && ran.ExitCode != 2) {
+		notePlan(call, "Flow: "+call.Module.ID()+" finished with an error.")
+	} else {
+		notePlan(call, "Flow: "+call.Module.ID()+" finished.")
+	}
 	logs := ""
 	if call.ExecuteLogged == nil {
 		logs = mask(string(ran.Stderr), call.Secrets)
