@@ -3,7 +3,10 @@ import { getJSON, sendJSON } from './client'
 export interface Environment {
   latest?: DeploymentRecord
   last_success?: DeploymentRecord
-  approval_policy?: { required_count: number; prevent_self: boolean }
+  approval_policy?: { required_count: number; prevent_self: boolean; separation_of_duties?: boolean; ttl_seconds?: number; users?: string[]; groups?: string[] }
+  allowed_refs?: string[]
+  required_capabilities?: string[]
+  deployment_policy?: unknown
   id: string
   project_id: string
   name: string
@@ -37,18 +40,35 @@ export interface InfrastructurePlanReview {
   sha256: string
   published_at: string
   expires_at: string
-  report: { tool: string; version: string; create: number; update: number; delete: number; replace: number }
+  report: {
+    tool: string
+    version: string
+    create: number
+    update: number
+    delete: number
+    replace: number
+    provider_lock_sha256?: string
+    resources?: { type: string; address: string; action: string }[]
+    truncated?: boolean
+  }
 }
 
 export interface ApprovalRecord {
   can_approve: boolean
   can_reject: boolean
+  deny_reason?: string
+  received_count?: number
+  already_decided?: boolean
+  environment_name?: string
+  initiator_id?: string
   infrastructure_plan?: InfrastructurePlanReview
   id: string
   job_id: string
   pipeline_id: string
   environment_id: string
+  snapshot_id?: string
   commit_sha: string
+  payload_digest?: string
   status: string
   required_count: number
   expires_at?: string
@@ -58,8 +78,13 @@ export interface LockRecord {
   environment_id?: string
   id: string
   lock_key: string
+  kind?: string
   state: string
-  holder_job_id: string
+  holder_job_id?: string
+  pipeline_id?: string
+  job_name?: string
+  reason?: string
+  acquired_at?: string
 }
 
 export interface JobContext {
@@ -119,6 +144,20 @@ export function decideApproval(csrf: string, id: string, decision: string, comme
 
 export function listLocks(projectID: string) {
   return getJSON<{ items: LockRecord[] }>(`/api/v1/projects/${projectID}/locks`)
+}
+
+export interface EnvironmentAccess {
+  subject_kind: string
+  subject_id: string
+  permission: string
+}
+
+export function listEnvironmentAccess(id: string) {
+  return getJSON<{ items: EnvironmentAccess[] }>(`/api/v1/environments/${id}/access`)
+}
+
+export function setEnvironmentAccess(csrf: string, id: string, items: EnvironmentAccess[]) {
+  return sendJSON<null>(`/api/v1/environments/${id}/access`, 'PUT', { items }, csrf)
 }
 
 export function releaseLock(csrf: string, id: string) {

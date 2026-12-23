@@ -137,3 +137,11 @@ export function connectManual(csrf: string, organizationID: string, body: { proj
 export function listDeliveries(id: string) {
   return getJSON<{ items: GitDelivery[] }>(`/api/v1/integrations/${id}/deliveries`)
 }
+
+export function getProtectedRefs(projectID: string) {
+  return getJSON<{ refs: string[] }>(`/api/v1/projects/${projectID}/protected-refs`)
+}
+
+export function setProtectedRefs(csrf: string, projectID: string, refs: string[]) {
+  return sendJSON<{ refs: string[] }>(`/api/v1/projects/${projectID}/protected-refs`, 'PUT', { refs }, csrf)
+}

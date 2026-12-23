@@ -6,6 +6,7 @@ import type { JobRun } from '../api/engine'
 import { listArtifacts, type ArtifactFile } from '../api/artifacts'
 import { jobContext, type JobContext } from '../api/deployments'
 import { formatDuration, formatStamp, runningDuration } from '../composables/runTime'
+import ApprovalPanel from './ApprovalPanel.vue'
 import AppIcon from './AppIcon.vue'
 import IconButton from './IconButton.vue'
 import LogPanel from './LogPanel.vue'
@@ -31,16 +32,18 @@ const loading = ref(false)
 const failed = ref(false)
 const context = ref<JobContext | null>(null)
 
-watch([() => props.job.id, () => props.job.status, () => props.job.attempts.length], async ([id], _, onCleanup) => {
+async function loadContext(id: string) {
   context.value = null
-  let current = true
-  onCleanup(() => { current = false })
   try {
     const result = await jobContext(id)
-    if (current && result.status === 200) context.value = result.body
+    if (id === props.job.id && result.status === 200) context.value = result.body
   } catch {
-    if (current) context.value = null
+    if (id === props.job.id) context.value = null
   }
+}
+
+watch([() => props.job.id, () => props.job.status, () => props.job.attempts.length], ([id]) => {
+  void loadContext(id)
 }, { immediate: true })
 
 watch(() => props.job.attempts, attempts => {
@@ -253,7 +256,14 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
             <dt>{{ t('deployments.network') }}</dt><dd>{{ context.network }} · {{ context.network_enforced || 'runner' }}</dd>
           </div>
           <div v-if="context?.approval">
-            <dt>{{ t('deployments.approvals') }}</dt><dd>{{ context.approval.status }}</dd>
+            <dt>{{ t('deployments.approvals') }}</dt>
+            <dd>
+              <ApprovalPanel
+                :item="context.approval"
+                :project-id="projectId"
+                @decided="loadContext(job.id)"
+              />
+            </dd>
           </div>
           <div v-if="context?.deployment">
             <dt>{{ t('deployments.result') }}</dt><dd>{{ context.deployment.result }} · {{ context.deployment.health }}</dd>

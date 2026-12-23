@@ -8,6 +8,7 @@ import AppButton from '../components/AppButton.vue'
 import AppIcon from '../components/AppIcon.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
+import ApprovalPanel from '../components/ApprovalPanel.vue'
 import JobInspector from '../components/JobInspector.vue'
 import PipelineJobs from '../components/PipelineJobs.vue'
 import PipelineGraph from '../components/PipelineGraph.vue'
@@ -16,7 +17,9 @@ import StatusBadge from '../components/StatusBadge.vue'
 import StatusIcon from '../components/StatusIcon.vue'
 import { listArtifacts, type ArtifactFile } from '../api/artifacts'
 import { cancelRun, getRun, playJob, rerunPipeline, retryJob, type JobRun, type PipelineRun } from '../api/engine'
+import { listApprovals, type ApprovalRecord } from '../api/deployments'
 import { allows, apiCode, getProject, type Project } from '../api/identity'
+import { pipelineWaitKey } from '../features/waitReason'
 import { useIdentityText } from '../composables/identityText'
 import { elapsedSeconds, formatDuration, formatStamp, runningDuration } from '../composables/runTime'
 import { shellProject } from '../composables/shell'
@@ -49,6 +52,7 @@ const unknownBody = 'polish.unknownRetryBody'
 const artifacts = ref<ArtifactFile[]>([])
 const artifactsLoading = ref(false)
 const artifactsError = ref('')
+const approvals = ref<ApprovalRecord[]>([])
 const tabs = ['overview', 'jobs', 'logs', 'artifacts'] as const
 const tab = computed(() => tabs.find(item => item === route.query.tab) ?? 'overview')
 const selectedJob = computed(() => orderedJobs.value.find(job => job.id === route.query.job) ?? orderedJobs.value[0])
@@ -101,6 +105,8 @@ const orderedJobs = computed(() => stages.value.flatMap(stage => {
   return ordered
 }))
 const criticalBanner = computed(() => ['failed', 'blocked', 'unknown', 'canceled'].includes(run.value?.status ?? ''))
+const bannerText = computed(() => run.value ? t(pipelineWaitKey(run.value.status, run.value.jobs)) : '')
+const runApprovals = computed(() => approvals.value.filter(item => item.pipeline_id === run.value?.id && item.status === 'pending'))
 let generation = 0
 let timer: number | undefined
 let artifactGeneration = 0
@@ -158,6 +164,8 @@ async function refresh(id: string, current: number) {
       const details = await getProject(result.body.project_id)
       if (current === generation && details.status === 200) project.value = details.body.project
     }
+    const gates = await listApprovals(result.body.project_id)
+    if (current === generation && gates.status === 200) approvals.value = gates.body.items ?? []
   } catch {
     if (current === generation) loadError.value = errorText('network')
   } finally {
@@ -482,6 +490,18 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
             </template>
           </dl>
         </details>
+        <section
+          v-if="runApprovals.length"
+          class="panel"
+        >
+          <h2>{{ t('deployments.approvals') }}</h2>
+          <ApprovalPanel
+            v-for="item in runApprovals"
+            :key="item.id"
+            :item="item"
+            @decided="refresh(run.id, generation)"
+          />
+        </section>
         <TabsRoot
           class="pipeline-tabs"
           :model-value="tab"
@@ -516,7 +536,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
               class="pipeline-banner"
               :data-status="run.status"
             >
-              <StatusIcon :status="run.status" />{{ t(`engine.banner.${run.status}`) }}
+              <StatusIcon :status="run.status" />{{ bannerText }}
             </div>
             <PipelineGraph
               v-if="tab === 'overview' && run.jobs.length"
