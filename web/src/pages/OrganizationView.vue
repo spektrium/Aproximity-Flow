@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppDrawer from '../components/AppDrawer.vue'
 import AppModal from '../components/AppModal.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import AuthGate from '../components/AuthGate.vue'
@@ -16,11 +17,13 @@ import {
   fieldNames,
   getOrganization,
   listProjects,
+  listUsers,
   removeMember,
   setMemberRole,
   type Member,
   type Organization,
   type Project,
+  type User,
 } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
@@ -42,6 +45,15 @@ const loading = ref(true)
 const fields = ref<Record<string, string>>({})
 const removeID = ref('')
 const manage = computed(() => canManage(organization.value?.role ?? ''))
+const hierarchyOn = computed(() => session.can('hierarchy.enabled'))
+const directory = ref<User[]>([])
+const memberFilter = ref('')
+const inviteOpen = ref(false)
+const inviteChoices = computed(() => {
+  const taken = new Set(members.value.map(item => item.username))
+  const needle = memberFilter.value.trim().toLowerCase()
+  return directory.value.filter(item => !taken.has(item.username) && (!needle || item.username.includes(needle) || item.display_name.toLowerCase().includes(needle)))
+})
 
 let generation = 0
 async function refresh() {
@@ -67,6 +79,10 @@ async function refresh() {
     organization.value = org.body.organization
     members.value = org.body.members ?? []
     projects.value = listed.status === 200 ? (listed.body?.items ?? []).filter((item) => item.organization_id === id) : []
+    if (session.can('platform.admin.access')) {
+      const users = await listUsers()
+      if (current === generation && users.status === 200) directory.value = users.body.items ?? []
+    } else directory.value = []
     if (route.hash === '#project-name' && manage.value) {
       await nextTick()
       document.getElementById('project-name')?.focus()
@@ -93,6 +109,7 @@ async function invite() {
     const result = await addMember(session.csrf, organization.value.id, username.value, role.value)
     if (result.status === 204) {
       username.value = ''
+      inviteOpen.value = false
       await refresh()
       return
     }
@@ -170,7 +187,10 @@ async function addProject() {
 
 <template>
   <AuthGate>
-    <section :aria-busy="pending !== '' || loading">
+    <section
+      class="organization-page"
+      :aria-busy="pending !== '' || loading"
+    >
       <header class="page-head">
         <div>
           <h1>{{ organization?.name || t('identity.orgsTitle') }}</h1>
@@ -212,89 +232,88 @@ async function addProject() {
         >
           {{ error }}
         </p>
+        <p class="summary">
+          {{ t(hierarchyOn ? 'ops.hierarchyOn' : 'ops.hierarchyOff') }}
+          <span v-if="!hierarchyOn">
+            {{ t('ops.hierarchyDocs') }}:
+            <a
+              href="https://github.com/spektrium/Aproximity-Flow/blob/main/docs/administration/hierarchical-access.md"
+              rel="noopener noreferrer"
+            >AFLOW_HIERARCHY=on</a>
+          </span>
+        </p>
         <section class="panel">
-          <h2>{{ t('identity.members') }}</h2>
-          <form
-            v-if="manage"
-            class="form-row"
-            @submit.prevent="invite"
+          <h2>{{ t('ops.orgMembership') }}</h2>
+          <p class="summary">
+            {{ t('ops.inviteHint') }}
+          </p>
+          <p
+            v-if="session.can('platform.admin.access')"
+            class="summary"
           >
-            <FormField
-              :label="t('identity.username')"
-              name="member-username"
-              :error="fields.username"
-            >
-              <input
-                id="member-username"
-                v-model="username"
-                required
-              >
-            </FormField>
-            <FormField
-              :label="t('identity.role')"
-              name="member-role"
-            >
-              <select
-                id="member-role"
-                v-model="role"
-              >
-                <option value="member">
-                  {{ t('identity.roles.member') }}
-                </option>
-                <option
-                  v-if="organization.role === 'owner'"
-                  value="admin"
+            <RouterLink to="/admin/users">{{ t('ops.createAccount') }}</RouterLink>
+          </p>
+          <AppButton
+            v-if="manage"
+            type="button"
+            @click="inviteOpen = true"
+          >
+            {{ t('identity.addMember') }}
+          </AppButton>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{{ t('identity.displayName') }}</th>
+                  <th>{{ t('identity.username') }}</th>
+                  <th>{{ t('identity.role') }}</th>
+                  <th>{{ t('ops.source') }}</th>
+                  <th>{{ t('ops.orgScope') }}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="member in members"
+                  :key="member.user_id"
                 >
-                  {{ t('identity.roles.admin') }}
-                </option>
-                <option
-                  v-if="organization.role === 'owner'"
-                  value="owner"
-                >
-                  {{ t('identity.roles.owner') }}
-                </option>
-              </select>
-            </FormField>
-            <AppButton
-              type="submit"
-              :pending="pending === 'invite'"
-            >
-              {{ t('identity.addMember') }}
-            </AppButton>
-          </form>
-          <ul class="plain-list">
-            <li
-              v-for="member in members"
-              :key="member.user_id"
-            >
-              <span>{{ member.display_name }} · {{ member.username }}</span>
-              <select
-                v-if="manage"
-                :value="member.role"
-                :aria-label="t('identity.role')"
-                :disabled="pending === member.user_id"
-                @change="onRole(member, $event)"
-              >
-                <option value="member">
-                  {{ t('identity.roles.member') }}
-                </option>
-                <option value="admin">
-                  {{ t('identity.roles.admin') }}
-                </option>
-                <option value="owner">
-                  {{ t('identity.roles.owner') }}
-                </option>
-              </select>
-              <span v-else>{{ t(`identity.roles.${member.role}`) }}</span>
-              <AppButton
-                v-if="manage"
-                variant="danger"
-                @click="removeID = member.user_id"
-              >
-                {{ t('identity.remove') }}
-              </AppButton>
-            </li>
-          </ul>
+                  <td>{{ member.display_name }}</td>
+                  <td>{{ member.username }}</td>
+                  <td>
+                    <select
+                      v-if="manage"
+                      :value="member.role"
+                      :aria-label="t('identity.role')"
+                      :disabled="pending === member.user_id"
+                      @change="onRole(member, $event)"
+                    >
+                      <option value="member">
+                        {{ t('identity.roles.member') }}
+                      </option>
+                      <option value="admin">
+                        {{ t('identity.roles.admin') }}
+                      </option>
+                      <option value="owner">
+                        {{ t('identity.roles.owner') }}
+                      </option>
+                    </select>
+                    <span v-else>{{ t(`identity.roles.${member.role}`) }}</span>
+                  </td>
+                  <td>{{ t('ops.orgAssignment') }}</td>
+                  <td>{{ t('ops.orgScope') }}</td>
+                  <td>
+                    <AppButton
+                      v-if="manage"
+                      variant="danger"
+                      @click="removeID = member.user_id"
+                    >
+                      {{ t('identity.remove') }}
+                    </AppButton>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
         <section class="panel">
           <h2>{{ t('identity.projects') }}</h2>
@@ -342,6 +361,88 @@ async function addProject() {
           />
         </section>
       </template>
+      <AppDrawer
+        :open="inviteOpen"
+        :title="t('ops.inviteTitle')"
+        :description="t('ops.inviteHint')"
+        @update:open="inviteOpen = $event"
+      >
+        <form
+          class="form-row"
+          @submit.prevent="invite"
+        >
+          <FormField
+            v-if="inviteChoices.length"
+            :label="t('ops.searchMembers')"
+            name="member-filter"
+          >
+            <input
+              id="member-filter"
+              v-model="memberFilter"
+            >
+          </FormField>
+          <FormField
+            :label="t('identity.username')"
+            name="member-username"
+            :error="fields.username"
+          >
+            <select
+              v-if="inviteChoices.length"
+              id="member-username"
+              v-model="username"
+              required
+            >
+              <option value="">
+                {{ t('ops.pickMember') }}
+              </option>
+              <option
+                v-for="user in inviteChoices"
+                :key="user.id"
+                :value="user.username"
+              >
+                {{ user.display_name }} · {{ user.username }}
+              </option>
+            </select>
+            <input
+              v-else
+              id="member-username"
+              v-model="username"
+              required
+            >
+          </FormField>
+          <FormField
+            :label="t('identity.role')"
+            name="member-role"
+          >
+            <select
+              id="member-role"
+              v-model="role"
+            >
+              <option value="member">
+                {{ t('identity.roles.member') }}
+              </option>
+              <option
+                v-if="organization?.role === 'owner'"
+                value="admin"
+              >
+                {{ t('identity.roles.admin') }}
+              </option>
+              <option
+                v-if="organization?.role === 'owner'"
+                value="owner"
+              >
+                {{ t('identity.roles.owner') }}
+              </option>
+            </select>
+          </FormField>
+          <AppButton
+            type="submit"
+            :pending="pending === 'invite'"
+          >
+            {{ t('identity.addMember') }}
+          </AppButton>
+        </form>
+      </AppDrawer>
       <AppModal
         :open="removeID !== ''"
         :title="t('identity.removeTitle')"
@@ -367,3 +468,9 @@ async function addProject() {
     </section>
   </AuthGate>
 </template>
+
+<style scoped>
+.organization-page .form-row .field { flex: 0 1 16rem; max-width: 20rem; }
+.organization-page .panel { display: grid; gap: 12px; }
+.organization-page .panel > .btn { justify-self: start; width: max-content; }
+</style>

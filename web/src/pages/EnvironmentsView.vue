@@ -13,14 +13,15 @@ import EmptyState from '../components/EmptyState.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { sendJSON } from '../api/client'
 import AppModal from '../components/AppModal.vue'
-import { formatStamp } from '../composables/runTime'
+import { formatDuration, formatStamp } from '../composables/runTime'
 import AppButton from '../components/AppButton.vue'
 import AuthGate from '../components/AuthGate.vue'
+import ApprovalPanel from '../components/ApprovalPanel.vue'
 import {
-  archiveEnvironment, createEnvironment, decideApproval, listApprovals, listDeployments, listEnvironments, listLocks, releaseLock, rollbackDeployment,
-  type ApprovalRecord, type DeploymentRecord, type Environment, type LockRecord,
+  archiveEnvironment, createEnvironment, listApprovals, listDeployments, listEnvironmentAccess, listEnvironments, listLocks, releaseLock, rollbackDeployment, setEnvironmentAccess,
+  type ApprovalRecord, type DeploymentRecord, type Environment, type EnvironmentAccess, type LockRecord,
 } from '../api/deployments'
-import { allows, apiCode, listProjects, type Project } from '../api/identity'
+import { allows, apiCode, getProject, listProjects, type Project, type ProjectMember } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 import { useToasts } from '../stores/toasts'
@@ -54,12 +55,26 @@ const kind = ref('production')
 const description = ref('')
 const url = ref('')
 const protectedEnv = ref(false)
-const comments = ref<Record<string, string>>({})
 const drawer = ref(false)
 const editing = ref<Environment>()
 const original = ref('')
 const ru = computed(() => locale.value === 'ru')
-const fields = computed(() => JSON.stringify([name.value,kind.value,url.value,description.value,protectedEnv.value]))
+const requiredCount = ref(0)
+const preventSelf = ref(true)
+const ttlSeconds = ref(0)
+const allowedRefs = ref('')
+const networkProfile = ref('standard')
+const separation = ref(false)
+const approverUsers = ref('')
+const approverGroups = ref('')
+const approverIDs = computed(() => approverUsers.value.split('\n').map(value => value.trim()).filter(Boolean))
+const extraApprovers = computed(() => approverIDs.value.filter(id => !members.value.some(item => item.user_id === id)))
+const releaseTarget = ref<LockRecord>()
+const members = ref<ProjectMember[]>([])
+const access = ref<EnvironmentAccess[]>([])
+const accessUser = ref('')
+const accessPermission = ref('approve')
+const fields = computed(() => JSON.stringify([name.value,kind.value,url.value,description.value,protectedEnv.value,requiredCount.value,preventSelf.value,ttlSeconds.value,allowedRefs.value,networkProfile.value,separation.value,approverUsers.value,approverGroups.value]))
 const gatesForSelection = computed(() => approvals.value.filter(item => item.environment_id === selected.value))
 const holds = computed(() => locks.value.filter(item => !item.environment_id || item.environment_id === selected.value))
 const search = ref('')
@@ -72,8 +87,22 @@ function openForm(item?: Environment) {
   description.value = item?.description ?? ''
   url.value = item?.url ?? ''
   protectedEnv.value = item?.protected ?? false
+  requiredCount.value = item?.approval_policy?.required_count ?? (protectedEnv.value ? 1 : 0)
+  preventSelf.value = item?.approval_policy?.prevent_self ?? protectedEnv.value
+  ttlSeconds.value = item?.approval_policy?.ttl_seconds ?? 0
+  allowedRefs.value = (item?.allowed_refs ?? []).join('\n')
+  networkProfile.value = item?.network_profile ?? 'standard'
+  separation.value = item?.approval_policy?.separation_of_duties ?? false
+  approverUsers.value = (item?.approval_policy?.users ?? []).join('\n')
+  approverGroups.value = (item?.approval_policy?.groups ?? []).join('\n')
   original.value = fields.value
   drawer.value = true
+}
+function toggleApprover(id: string, checked: boolean) {
+  const next = new Set(approverIDs.value)
+  if (checked) next.add(id)
+  else next.delete(id)
+  approverUsers.value = [...next].join('\n')
 }
 const dirty = () => original.value !== fields.value
 useResourceForm(drawer, dirty, closeForm)
@@ -127,8 +156,11 @@ async function refresh() {
     if (gates.status === 200 && Array.isArray(gates.body?.items)) approvals.value = gates.body.items
     if (held.status === 200 && Array.isArray(held.body?.items)) locks.value = held.body.items
     if (gates.status !== 200 || held.status !== 200) error.value ||= errorText(apiCode(gates.status !== 200 ? gates.body : held.body) || 'unknown')
-    selected.value = items.value.find(item => item.id === previous)?.id ?? items.value.find(item => item.name === route.query.environment)?.id ?? ''
+    selected.value = items.value.find(item => item.id === previous)?.id ?? items.value.find(item => item.name === route.query.environment)?.id ?? items.value[0]?.id ?? ''
     if (selected.value) await history()
+    const projectMembers = await getProject(id)
+    if (current !== refreshGeneration) return
+    members.value = projectMembers.status === 200 && Array.isArray(projectMembers.body?.members) ? projectMembers.body.members : []
   } catch {
     if (current === refreshGeneration) error.value = errorText('network')
   } finally {
@@ -144,15 +176,46 @@ async function history() {
   deployments.value = []
   if (!id) return
   try {
-    const result = await listDeployments(id)
+    const [result, grants] = await Promise.all([listDeployments(id), listEnvironmentAccess(id)])
     if (current !== historyGeneration) return
     if (result.status === 200 && Array.isArray(result.body?.items)) deployments.value = result.body.items
     else historyError.value = errorText(apiCode(result.body) || 'unknown')
+    access.value = grants.status === 200 && Array.isArray(grants.body?.items) ? grants.body.items : []
   } catch {
     if (current === historyGeneration) historyError.value = errorText('network')
   } finally {
     if (current === historyGeneration) historyLoading.value = false
   }
+}
+
+function memberName(id: string) {
+  return members.value.find(item => item.user_id === id)?.username || id
+}
+
+async function saveAccess(next: EnvironmentAccess[]) {
+  if (!manager.value || !selected.value || pending.value) return
+  pending.value = 'access'
+  error.value = ''
+  try {
+    const result = await setEnvironmentAccess(csrf.value, selected.value, next)
+    if (result.status !== 204) {
+      error.value = errorText(apiCode(result.body) || 'unknown')
+      return
+    }
+    access.value = next
+    toasts.push('success', t('redesign.actionDone'))
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+
+async function addAccess() {
+  if (!accessUser.value) return
+  const next = access.value.filter(item => !(item.subject_kind === 'user' && item.subject_id === accessUser.value && item.permission === accessPermission.value))
+  next.push({ subject_kind: 'user', subject_id: accessUser.value, permission: accessPermission.value })
+  await saveAccess(next)
 }
 
 async function create() {
@@ -163,8 +226,19 @@ async function create() {
     const item = editing.value
     const body = {
       ...item, latest: undefined, last_success: undefined, name: name.value, kind: kind.value, description: description.value, url: url.value,
-      protected: protectedEnv.value, network_profile: item?.network_profile ?? 'standard',
-      approval_policy: item?.approval_policy ?? { required_count: protectedEnv.value ? 1 : 0, prevent_self: protectedEnv.value },
+      protected: protectedEnv.value, network_profile: networkProfile.value || 'standard',
+      allowed_refs: allowedRefs.value.split('\n').map(value => value.trim()).filter(Boolean),
+      required_capabilities: item?.required_capabilities ?? [],
+      deployment_policy: item?.deployment_policy ?? {},
+      approval_policy: {
+        ...(item?.approval_policy ?? {}),
+        required_count: Number(requiredCount.value) || 0,
+        prevent_self: preventSelf.value,
+        ttl_seconds: Number(ttlSeconds.value) || 0,
+        separation_of_duties: separation.value,
+        users: approverUsers.value.split('\n').map(value => value.trim()).filter(Boolean),
+        groups: approverGroups.value.split('\n').map(value => value.trim()).filter(Boolean),
+      },
     }
     const result = item
       ? await sendJSON<{ environment: Environment }>(`/api/v1/environments/${item.id}`, 'PATCH', body, csrf.value)
@@ -204,23 +278,9 @@ async function archive(id: string) {
   }
 }
 
-async function decide(id: string, decision: 'approve' | 'reject') {
-  if (pending.value) return
-  pending.value = id
-  error.value = ''
-  try {
-    const result = await decideApproval(csrf.value, id, decision, comments.value[id] ?? '')
-    if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
-    else {
-      toasts.push('success', t('redesign.actionDone'))
-      delete comments.value[id]
-      await refresh()
-    }
-  } catch {
-    error.value = errorText('network')
-  } finally {
-    pending.value = ''
-  }
+function heldFor(value?: string) {
+  if (!value) return ''
+  return formatDuration(Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 1000)), locale.value)
 }
 
 async function unlock(id: string) {
@@ -228,6 +288,12 @@ async function unlock(id: string) {
   pending.value = id
   error.value = ''
   try {
+    const held = await listLocks(projectID.value)
+    if (held.status !== 200 || !held.body.items.some(item => item.id === id && (item.state === 'held' || item.state === 'unknown'))) {
+      error.value = t('states.conflict')
+      await refresh()
+      return
+    }
     const result = await releaseLock(csrf.value, id)
     if (result.status !== 204) error.value = errorText(apiCode(result.body) || 'unknown')
     else {
@@ -382,7 +448,70 @@ async function rollback(deploymentID: string) {
             v-model="protectedEnv"
             type="checkbox"
           >{{ t('deployments.protected') }}</label>
-          <small>{{ editing ? (ru ? 'Правила согласования и сетевой профиль сохранятся.' : 'Existing approval rules and network profile will be preserved.') : (ru ? 'Для нового защищённого окружения требуется согласование другим пользователем. Тип production сам по себе защиту не включает.' : 'A new protected environment requires approval from another user. Production alone does not enable protection.') }}</small>
+          <label>{{ t('ops.requiredApprovals') }}<input
+            v-model.number="requiredCount"
+            class="app-control"
+            type="number"
+            min="0"
+            max="20"
+          ></label>
+          <label class="resource-check"><input
+            v-model="preventSelf"
+            type="checkbox"
+          >{{ t('ops.preventSelf') }}</label>
+          <label class="resource-check"><input
+            v-model="separation"
+            type="checkbox"
+          >{{ t('ops.separation') }}</label>
+          <fieldset class="approver-picks">
+            <legend>{{ t('ops.allowedApprovers') }}</legend>
+            <label
+              v-for="item in members"
+              :key="item.user_id"
+              class="resource-check"
+            ><input
+              type="checkbox"
+              :checked="approverIDs.includes(item.user_id)"
+              @change="toggleApprover(item.user_id, ($event.target as HTMLInputElement).checked)"
+            >{{ item.username }} · {{ item.role }}</label>
+            <p
+              v-if="extraApprovers.length"
+              class="caption"
+            >
+              {{ extraApprovers.join(', ') }}
+            </p>
+            <p
+              v-if="!members.length"
+              class="caption"
+            >
+              {{ t('ops.approverMembersEmpty') }}
+            </p>
+          </fieldset>
+          <label>{{ t('ops.allowedGroups') }}<textarea
+            v-model="approverGroups"
+            class="app-control"
+            rows="3"
+          /></label>
+          <label>{{ t('ops.approvalTTL') }}<input
+            v-model.number="ttlSeconds"
+            class="app-control"
+            type="number"
+            min="0"
+          ></label>
+          <label>{{ t('ops.allowedRefs') }}<textarea
+            v-model="allowedRefs"
+            class="app-control"
+            rows="3"
+          /></label>
+          <label>{{ t('ops.networkProfile') }}<input
+            v-model="networkProfile"
+            class="app-control"
+          ></label>
+          <details v-if="editing?.deployment_policy">
+            <summary>{{ t('ops.deploymentPolicy') }}</summary>
+            <pre class="caption">{{ JSON.stringify(editing.deployment_policy, null, 2) }}</pre>
+          </details>
+          <small>{{ ru ? 'Тип окружения сам по себе не включает защиту. Неизвестные поля политики сохраняются.' : 'Environment kind does not enable protection by itself. Unknown policy fields are preserved.' }}</small>
           <p
             v-if="error"
             role="alert"
@@ -647,60 +776,87 @@ async function rollback(deploymentID: string) {
             v-for="item in gatesForSelection"
             :key="item.id"
           >
-            <div class="gate-context">
-              <RouterLink
-                class="link-button"
-                :to="{ name: 'pipeline', params: { id: item.pipeline_id }, query: { job: item.job_id } }"
-              >
-                {{ t('deployments.source') }} · {{ item.pipeline_id.slice(0,8) }} / {{ item.job_id.slice(0,8) }}
-              </RouterLink>
-              <code v-if="item.commit_sha">{{ item.commit_sha.slice(0,12) }}</code>
-              <span>{{ item.status === 'pending' ? t('engine.state.awaiting_approval') : item.status }}</span>
-            </div>
-            <div
-              v-if="item.infrastructure_plan"
-              class="plan-review"
-            >
-              <strong>{{ item.infrastructure_plan.state_name }} · {{ item.infrastructure_plan.producer_job }}</strong>
-              <p>
-                {{ item.infrastructure_plan.report.tool }} {{ item.infrastructure_plan.report.version }} ·
-                {{ t('planReview.counts', item.infrastructure_plan.report) }}
-              </p>
-              <p
-                v-if="item.infrastructure_plan.report.delete || item.infrastructure_plan.report.replace"
-                class="alert"
-                role="status"
-              >
-                {{ t('planReview.destructive') }}
-              </p>
-              <p><code :title="item.infrastructure_plan.sha256">{{ item.infrastructure_plan.sha256 }}</code></p>
-              <p>{{ t('planReview.published') }} {{ new Date(item.infrastructure_plan.published_at).toLocaleString() }}</p>
-              <p>{{ t('states.expires') }} {{ new Date(item.expires_at || item.infrastructure_plan.expires_at).toLocaleString() }}</p>
-            </div>
-            <label v-if="item.can_approve || item.can_reject">{{ t('deployments.comment') }}<input
-              v-model="comments[item.id]"
-              class="app-control"
-              maxlength="500"
-            ></label>
+            <ApprovalPanel
+              :item="item"
+              @decided="refresh"
+            />
+          </li>
+        </ul>
+      </section>
+      <section
+        v-if="selected"
+        class="panel"
+      >
+        <h2>{{ t('ops.environmentAccess') }} · {{ currentEnvironment?.name }}</h2>
+        <p class="summary">
+          {{ t('ops.environmentAccessHint') }}
+        </p>
+        <ul
+          v-if="access.length"
+          class="gate-list"
+        >
+          <li
+            v-for="item in access"
+            :key="item.subject_kind + item.subject_id + item.permission"
+          >
+            <strong>{{ item.subject_kind === 'user' ? memberName(item.subject_id) : item.subject_id }}</strong>
+            <span>{{ item.permission }}</span>
             <AppButton
-              v-if="item.can_approve"
+              v-if="manager"
               type="button"
-              :disabled="pending !== ''"
-              @click="decide(item.id, 'approve')"
-            >
-              {{ t('deployments.approve') }}
-            </AppButton>
-            <AppButton
-              v-if="item.can_reject"
               variant="outline"
-              type="button"
               :disabled="pending !== ''"
-              @click="decide(item.id, 'reject')"
+              @click="saveAccess(access.filter(grant => grant !== item))"
             >
-              {{ t('deployments.reject') }}
+              {{ t('ops.removeRef') }}
             </AppButton>
           </li>
         </ul>
+        <p
+          v-else
+          class="summary"
+        >
+          {{ t('ops.environmentAccessEmpty') }}
+        </p>
+        <form
+          v-if="manager"
+          class="resource-tools"
+          @submit.prevent="addAccess"
+        >
+          <label>{{ t('ops.pickProjectMember') }}
+            <select
+              v-model="accessUser"
+              class="app-control"
+            >
+              <option value="">
+                {{ t('ops.pickProjectMember') }}
+              </option>
+              <option
+                v-for="item in members"
+                :key="item.user_id"
+                :value="item.user_id"
+              >
+                {{ item.username }} · {{ item.role }}
+              </option>
+            </select>
+          </label>
+          <label>{{ t('ops.environmentPermission') }}
+            <select
+              v-model="accessPermission"
+              class="app-control"
+            >
+              <option value="approve">approve</option>
+              <option value="deploy">deploy</option>
+              <option value="manage">manage</option>
+            </select>
+          </label>
+          <AppButton
+            type="submit"
+            :disabled="pending !== '' || !accessUser"
+          >
+            {{ t('ops.grantEnvironmentAccess') }}
+          </AppButton>
+        </form>
       </section>
       <section
         v-if="holds.length"
@@ -712,14 +868,29 @@ async function rollback(deploymentID: string) {
             v-for="item in holds"
             :key="item.id"
           >
-            <strong>{{ item.environment_id ? currentEnvironment?.name : project?.name }}</strong>
-            <code>{{ item.lock_key }}</code>
+            <strong>{{ item.kind === 'environment' ? t('ops.lockTypeEnvironment') : t('ops.lockTypeConcurrency') }}</strong>
+            <span>{{ item.environment_id ? currentEnvironment?.name : project?.name }}</span>
+            <span>{{ item.job_name || '—' }}</span>
             <span>{{ item.state === 'held' ? t('states.locked') : t('engine.state.unknown') }}</span>
+            <span v-if="item.acquired_at">{{ formatStamp(item.acquired_at, locale) }}</span>
+            <span v-if="item.acquired_at">{{ t('ops.lockDuration') }} {{ heldFor(item.acquired_at) }}</span>
+            <span v-if="item.reason">{{ item.reason }}</span>
+            <details>
+              <summary>{{ t('ops.lockDetails') }}</summary>
+              <code>{{ item.lock_key }}</code>
+              <code>{{ item.id }}</code>
+              <RouterLink
+                v-if="item.pipeline_id"
+                :to="{ name: 'pipeline', params: { id: item.pipeline_id }, query: item.holder_job_id ? { job: item.holder_job_id } : {} }"
+              >
+                {{ t('deployments.source') }}
+              </RouterLink>
+            </details>
             <AppButton
               v-if="manager"
               type="button"
               :disabled="pending !== ''"
-              @click="confirmAction(t('deployments.release'),item.lock_key) && unlock(item.id)"
+              @click="releaseTarget = item"
             >
               {{ t('deployments.release') }}
             </AppButton>
@@ -727,6 +898,32 @@ async function rollback(deploymentID: string) {
         </ul>
       </section>
     </section>
+    <AppModal
+      :open="!!releaseTarget"
+      :title="t('deployments.release')"
+      :description="t('ops.forceReleaseBody')"
+      @update:open="!$event && (releaseTarget = undefined)"
+    >
+      <p v-if="releaseTarget">
+        {{ releaseTarget.kind === 'environment' ? t('ops.lockTypeEnvironment') : t('ops.lockTypeConcurrency') }}
+        · {{ releaseTarget.job_name || releaseTarget.lock_key }}
+      </p>
+      <div class="modal-actions">
+        <AppButton
+          variant="secondary"
+          @click="releaseTarget = undefined"
+        >
+          {{ t('identity.cancel') }}
+        </AppButton>
+        <AppButton
+          variant="danger"
+          :disabled="pending !== ''"
+          @click="releaseTarget && unlock(releaseTarget.id).then(() => { releaseTarget = undefined })"
+        >
+          {{ t('deployments.release') }}
+        </AppButton>
+      </div>
+    </AppModal>
   </AuthGate>
 </template>
 
@@ -744,4 +941,6 @@ async function rollback(deploymentID: string) {
 .deployment-history td { white-space: nowrap; }
 .deployment-history strong { display: block; color: var(--af-primary); font-size: 12px; }
 .plan-review { overflow-wrap: anywhere; margin-block: .5rem; }
+.approver-picks { display: grid; gap: 6px; margin: 0; padding: 8px 0 0; border: 0; }
+.approver-picks legend { padding: 0; font-weight: 600; }
 </style>

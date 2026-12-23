@@ -13,6 +13,8 @@ import { getJSON } from '../api/client'
 import { type PipelineRun } from '../api/engine'
 import LaunchDialog from '../components/LaunchDialog.vue'
 import { allows, apiCode, listProjects, type Project } from '../api/identity'
+import { readApiFailure, type Diagnostic } from '../api/errors'
+import { useApiFailure } from '../composables/apiFailure'
 import { useIdentityText } from '../composables/identityText'
 import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
@@ -21,6 +23,7 @@ import { useWorkspaceStore } from '../stores/workspace'
 
 const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
+const { describe } = useApiFailure()
 const session = useSessionStore()
 const toasts = useToasts()
 const workspace = useWorkspaceStore()
@@ -32,7 +35,9 @@ const pending = ref(false)
 const launchOpen = ref(false)
 const definitions = ref<PipelineDefinition[]>([])
 const definitionError = ref('')
-const discoveryFailures = ref<{ message: string; file?: string }[]>([])
+const discoveryFailures = ref<Diagnostic[]>([])
+const discoveryValid = ref(0)
+const discoveryInvalid = computed(() => new Set(discoveryFailures.value.map(item => item.file || item.field || item.message)).size)
 const discoverName = ref('main')
 const ready = ref(false)
 const loading = ref(false)
@@ -142,10 +147,12 @@ async function discover() {
     const result = await discoverDefinitions(session.csrf, id, `refs/heads/${discoverName.value.trim()}`)
     if (project.value?.id !== id) return
     if (result.status !== 200) {
-      definitionError.value = errorText(apiCode(result.body) || 'unknown')
+      definitionError.value = describe(result.status, result.body, result.requestID).text
       return
     }
-    discoveryFailures.value = result.body.failures ?? []
+    discoveryFailures.value = readApiFailure({ failures: result.body.failures ?? [] }).diagnostics
+    const failed = new Set(discoveryFailures.value.map(item => item.file).filter(Boolean))
+    discoveryValid.value = (result.body.definitions ?? []).filter(item => !failed.has(item.path)).length
     await refresh()
   } catch {
     if (project.value?.id === id) definitionError.value = errorText('network')
@@ -352,18 +359,27 @@ async function started(id: string) {
           >
             {{ definitionError }}
           </p>
-          <ul
+          <div
             v-if="discoveryFailures.length"
-            class="alert"
+            class="alert discovery-alert"
             role="status"
           >
-            <li
-              v-for="(failure, index) in discoveryFailures"
-              :key="index"
-            >
-              <strong v-if="failure.file">{{ failure.file }} · </strong>{{ failure.message }}
-            </li>
-          </ul>
+            <p>{{ t('ops.partialDiscovery', { valid: discoveryValid, invalid: discoveryInvalid }) }}</p>
+            <strong>{{ t('ops.invalidDocuments') }}</strong>
+            <ul class="discovery-failures">
+              <li
+                v-for="(failure, index) in discoveryFailures"
+                :key="index"
+              >
+                <strong>{{ [failure.file, failure.field].filter(Boolean).join(' · ') }}</strong>
+                <span v-if="failure.line"> · {{ failure.line }}{{ failure.column ? ':' + failure.column : '' }}</span>
+                <div>{{ failure.message }}</div>
+                <div v-if="failure.suggestion">
+                  {{ failure.suggestion }}
+                </div>
+              </li>
+            </ul>
+          </div>
           <p
             v-if="!loading && !definitions.length && !definitionError"
             class="dashboard-empty"

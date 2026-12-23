@@ -517,17 +517,12 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			})
 		}
 		if grant.JobCA != "" {
-			ca, err := os.CreateTemp("", "aflow-ca-*")
+			caPath, err := writeJobTrustFile("aflow-ca-*", grant.JobCA)
 			if err != nil {
 				return errors.New("could not store the job CA bundle")
 			}
-			if _, err := ca.WriteString(grant.JobCA); err != nil {
-				ca.Close()
-				return errors.New("could not store the job CA bundle")
-			}
-			ca.Close()
-			downloadedFiles = append(downloadedFiles, ca.Name())
-			spec.CAPath = ca.Name()
+			downloadedFiles = append(downloadedFiles, caPath)
+			spec.CAPath = caPath
 			if spec.Env == nil {
 				spec.Env = map[string]string{}
 			}
@@ -538,17 +533,12 @@ func observeAssignment(ctx context.Context, p *protocol, docker executor.Docker,
 			}
 		}
 		if grant.KnownHosts != "" {
-			hosts, err := os.CreateTemp("", "aflow-known-hosts-*")
+			hostsPath, err := writeJobTrustFile("aflow-known-hosts-*", grant.KnownHosts)
 			if err != nil {
 				return errors.New("could not store SSH known hosts")
 			}
-			if _, err := hosts.WriteString(grant.KnownHosts); err != nil {
-				hosts.Close()
-				return errors.New("could not store SSH known hosts")
-			}
-			hosts.Close()
-			downloadedFiles = append(downloadedFiles, hosts.Name())
-			spec.KnownHosts = hosts.Name()
+			downloadedFiles = append(downloadedFiles, hostsPath)
+			spec.KnownHosts = hostsPath
 		}
 		if spec.Env == nil {
 			spec.Env = map[string]string{}
@@ -1215,4 +1205,28 @@ func dockerHealthy(ctx context.Context) bool {
 	probe, stop := context.WithTimeout(ctx, 4*time.Second)
 	defer stop()
 	return exec.CommandContext(probe, "docker", "info", "--format", "{{.ServerVersion}}").Run() == nil
+}
+
+// writeJobTrustFile stores public trust material the job must read.
+// Job containers drop capabilities, so an owner-only file is unreadable even to root.
+func writeJobTrustFile(pattern, body string) (string, error) {
+	file, err := os.CreateTemp("", pattern)
+	if err != nil {
+		return "", err
+	}
+	name := file.Name()
+	if _, err := file.WriteString(body); err != nil {
+		file.Close()
+		os.Remove(name)
+		return "", err
+	}
+	if err := file.Close(); err != nil {
+		os.Remove(name)
+		return "", err
+	}
+	if err := os.Chmod(name, 0o644); err != nil {
+		os.Remove(name)
+		return "", err
+	}
+	return name, nil
 }

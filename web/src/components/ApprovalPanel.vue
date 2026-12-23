@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
+import AppButton from './AppButton.vue'
+import AppModal from './AppModal.vue'
+import { decideApproval, type ApprovalRecord } from '../api/deployments'
+import { useSessionStore } from '../stores/session'
+import { useToasts } from '../stores/toasts'
+
+const props = defineProps<{ item: ApprovalRecord; projectId?: string }>()
+const emit = defineEmits<{ decided: [] }>()
+const { t, te } = useI18n()
+const session = useSessionStore()
+const toasts = useToasts()
+const comment = ref('')
+const pending = ref('')
+const error = ref('')
+const confirm = ref<'approve' | 'reject' | ''>('')
+const plan = computed(() => props.item.infrastructure_plan)
+const counts = computed(() => plan.value?.report)
+const noop = computed(() => counts.value && counts.value.create + counts.value.update + counts.value.delete + counts.value.replace === 0)
+const deny = computed(() => {
+  switch (props.item.deny_reason) {
+    case 'self_approval': return t('ops.selfApproval')
+    case 'already_approved': return t('ops.alreadyApproved')
+    case 'missing_permission': return t('ops.missingApprove')
+    case 'expired': return t('ops.approvalExpired')
+    case 'stale': return t('ops.approvalStale')
+    default: return ''
+  }
+})
+const statusLabel = computed(() => {
+  if (props.item.status === 'pending') return t('engine.state.awaiting_approval')
+  const key = `engine.state.${props.item.status}`
+  return te(key) ? t(key) : props.item.status
+})
+
+async function decide(decision: 'approve' | 'reject') {
+  if (pending.value) return
+  pending.value = decision
+  confirm.value = ''
+  error.value = ''
+  try {
+    const result = await decideApproval(session.csrf, props.item.id, decision, comment.value)
+    if (result.status !== 204 && result.status !== 200) {
+      error.value = t('identity.errors.forbidden')
+      return
+    }
+    toasts.push('success', t('redesign.actionDone'))
+    emit('decided')
+  } catch {
+    error.value = t('errors.network')
+  } finally {
+    pending.value = ''
+  }
+}
+</script>
+
+<template>
+  <article class="approval-panel">
+    <header>
+      <strong>{{ item.environment_name || t('deployments.approvals') }}</strong>
+      <span>{{ statusLabel }}</span>
+    </header>
+    <p class="approval-source">
+      <RouterLink :to="{ name: 'pipeline', params: { id: item.pipeline_id }, query: { job: item.job_id } }">
+        {{ t('ops.openRun') }}
+      </RouterLink>
+      <code v-if="item.commit_sha">{{ item.commit_sha.slice(0, 12) }}</code>
+    </p>
+    <p>{{ t('ops.pipeline') }}: <code>{{ item.pipeline_id }}</code></p>
+    <p>{{ t('ops.job') }}: <code>{{ item.job_id }}</code></p>
+    <p v-if="item.snapshot_id">
+      {{ t('ops.snapshot') }}: <code>{{ item.snapshot_id }}</code>
+    </p>
+    <p v-if="item.payload_digest">
+      {{ t('ops.payloadDigest') }}: <code>{{ item.payload_digest }}</code>
+    </p>
+    <p>{{ t('ops.requiredApprovals') }}: {{ item.received_count ?? 0 }} / {{ item.required_count }}</p>
+    <p v-if="item.initiator_id">
+      {{ t('ops.initiator') }}: <code>{{ item.initiator_id }}</code>
+    </p>
+    <p>{{ t('deployments.title') }}: {{ item.environment_name || item.environment_id }}</p>
+    <p v-if="item.expires_at">
+      {{ t('states.expires') }} {{ new Date(item.expires_at).toLocaleString() }}
+    </p>
+    <div
+      v-if="plan"
+      class="plan-review"
+    >
+      <strong>{{ plan.state_name }} · {{ plan.producer_job }}</strong>
+      <p>{{ plan.report.tool }} {{ plan.report.version }} · {{ t('planReview.counts', plan.report) }}</p>
+      <p v-if="noop">
+        {{ t('ops.planNoop') }}
+      </p>
+      <p
+        v-if="plan.report.delete || plan.report.replace"
+        class="alert"
+        role="status"
+      >
+        {{ t('planReview.destructive') }}
+      </p>
+      <ul v-if="plan.report.resources?.length">
+        <li
+          v-for="resource in plan.report.resources"
+          :key="resource.address + resource.action"
+        >
+          <code>{{ resource.action }}</code> {{ resource.type }} · {{ resource.address }}
+        </li>
+      </ul>
+      <p><code :title="plan.sha256">{{ plan.sha256 }}</code></p>
+      <p v-if="plan.report.provider_lock_sha256">
+        lock {{ plan.report.provider_lock_sha256 }}
+      </p>
+      <p>{{ t('planReview.published') }} {{ new Date(plan.published_at).toLocaleString() }}</p>
+    </div>
+    <p
+      v-if="deny && item.status === 'pending'"
+      class="caption"
+    >
+      {{ deny }}
+    </p>
+    <p
+      v-if="error"
+      class="alert"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <label
+      v-if="item.can_approve || item.can_reject"
+      class="approval-comment"
+    >{{ t('deployments.comment') }}
+      <input
+        v-model="comment"
+        class="app-control"
+        maxlength="500"
+      >
+    </label>
+    <div class="row-actions">
+      <AppButton
+        v-if="item.can_approve"
+        type="button"
+        :pending="pending === 'approve'"
+        :disabled="pending !== ''"
+        @click="confirm = 'approve'"
+      >
+        {{ t('deployments.approve') }}
+      </AppButton>
+      <AppButton
+        v-if="item.can_reject"
+        variant="outline"
+        type="button"
+        :pending="pending === 'reject'"
+        :disabled="pending !== ''"
+        @click="confirm = 'reject'"
+      >
+        {{ t('deployments.reject') }}
+      </AppButton>
+    </div>
+    <AppModal
+      :open="confirm !== ''"
+      :title="confirm === 'reject' ? t('deployments.reject') : t('deployments.approve')"
+      :description="confirm === 'reject' ? t('ops.confirmReject') : t('ops.confirmApprove')"
+      @update:open="!$event && (confirm = '')"
+    >
+      <div class="row-actions">
+        <AppButton
+          variant="secondary"
+          @click="confirm = ''"
+        >
+          {{ t('identity.cancel') }}
+        </AppButton>
+        <AppButton
+          :variant="confirm === 'reject' ? 'danger' : 'primary'"
+          :pending="pending !== ''"
+          @click="confirm && decide(confirm)"
+        >
+          {{ confirm === 'reject' ? t('deployments.reject') : t('deployments.approve') }}
+        </AppButton>
+      </div>
+    </AppModal>
+  </article>
+</template>
+
+<style scoped>
+.approval-panel { display: grid; gap: 8px; min-width: 0; }
+.approval-panel header, .row-actions, .approval-source { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.approval-comment { display: grid; gap: 4px; }
+.approval-comment .app-control { width: 100%; }
+.plan-review { overflow-wrap: anywhere; }
+.plan-review ul { margin: 0; padding-left: 1.2rem; }
+</style>

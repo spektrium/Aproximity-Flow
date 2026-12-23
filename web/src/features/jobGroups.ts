@@ -12,6 +12,7 @@ export interface GroupableJob {
   display_name?: string
   environment?: string
   matrix?: Record<string, string>
+  needs?: string[]
 }
 
 export interface ClusterRow<T extends GroupableJob> {
@@ -21,7 +22,7 @@ export interface ClusterRow<T extends GroupableJob> {
   jobs: T[]
 }
 
-export const jobSpan = 44
+export const jobSpan = 52
 export const memberHeight = 32
 export const visibleMembers = 6
 
@@ -66,6 +67,43 @@ export function stageRows<T extends GroupableJob>(jobs: T[], query: string, stat
     rows.push(row)
   }
   return rows
+}
+
+export function dependencyDepth(jobs: { name: string; needs?: string[] }[]): Map<string, number> {
+  const byName = new Map(jobs.map(job => [job.name, job]))
+  const depth = new Map<string, number>()
+  const visiting = new Set<string>()
+  function walk(name: string): number {
+    const known = depth.get(name)
+    if (known !== undefined) return known
+    if (visiting.has(name)) return 0
+    visiting.add(name)
+    const job = byName.get(name)
+    let value = 0
+    for (const need of job?.needs ?? []) {
+      if (byName.has(need)) value = Math.max(value, walk(need) + 1)
+    }
+    visiting.delete(name)
+    depth.set(name, value)
+    return value
+  }
+  for (const job of jobs) walk(job.name)
+  return depth
+}
+
+export function dagColumns<T extends GroupableJob>(jobs: T[], query: string, status: string): { name: string; rows: ClusterRow<T>[] }[] {
+  const depth = dependencyDepth(jobs)
+  const buckets = new Map<number, T[]>()
+  for (const job of jobs) {
+    const column = depth.get(job.name) ?? 0
+    const list = buckets.get(column) ?? []
+    list.push(job)
+    buckets.set(column, list)
+  }
+  return [...buckets.keys()].sort((a, b) => a - b).map(column => ({
+    name: String(column + 1),
+    rows: stageRows(buckets.get(column) ?? [], query, status),
+  })).filter(column => column.rows.length)
 }
 
 export function aggregate(jobs: GroupableJob[]) {

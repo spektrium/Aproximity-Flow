@@ -310,13 +310,33 @@ async function previewMigration() {
         @submit.prevent="saveTrust"
       >
         <h2>{{ t('deployments.trust') }}</h2>
-        <p>{{ t('ux.proxy') }}</p>
         <fieldset :disabled="!!pending">
+          <legend>{{ t('ops.caSection') }}</legend>
+          <p>{{ t('ops.caScope') }}</p>
+          <label>{{ t('ops.instanceCA') }} <textarea
+            v-model="trust.ca_pem"
+            class="app-control"
+            rows="4"
+          /></label>
           <label>{{ t('ux.jobCA') }} <textarea
             v-model="trust.job_ca_pem"
             class="app-control"
-            rows="6"
+            rows="4"
           /></label>
+          <label>{{ t('ops.registryCA') }} <textarea
+            v-model="trust.registry_ca_pem"
+            class="app-control"
+            rows="4"
+          /></label>
+          <label>{{ t('ops.gitCA') }} <textarea
+            v-model="trust.git_ca_pem"
+            class="app-control"
+            rows="4"
+          /></label>
+        </fieldset>
+        <fieldset :disabled="!!pending">
+          <legend>{{ t('ops.proxySection') }}</legend>
+          <p>{{ t('ops.proxyScope') }}</p>
           <label>HTTP_PROXY <input
             v-model="trust.http_proxy"
             type="url"

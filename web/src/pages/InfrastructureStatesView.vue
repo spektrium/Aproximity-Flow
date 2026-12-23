@@ -55,7 +55,7 @@ const confirmTitle = computed(() => {
 const confirmBody = computed(() => {
   switch (confirmation.value?.kind) {
     case 'restore': return t('states.restoreBody')
-    case 'unlock': return t('states.unlockBody')
+    case 'unlock': return t('ops.forceUnlockBody')
     default: return t(state.value?.archived_at ? 'states.unarchiveBody' : 'states.archiveBody')
   }
 })
@@ -189,6 +189,13 @@ async function perform(action: 'create' | 'issue' | 'revoke' | 'restore' | 'unlo
       }
       case 'restore':
       case 'unlock': {
+        if (action === 'unlock') {
+          await refresh()
+          if (!state.value?.locked || state.value.lock_id !== id) {
+            error.value = t('states.conflict')
+            return
+          }
+        }
         const operation = action === 'restore' ? restoreState : forceUnlockState
         const result = await operation(...args, id, session.csrf)
         if (result.status !== 204) {
@@ -323,7 +330,7 @@ onMounted(() => { void setup() })
         >
           <table>
             <thead>
-              <tr><th>{{ t('states.state') }}</th><th>{{ t('states.serial') }}</th><th>{{ t('states.lock') }}</th></tr>
+              <tr><th>{{ t('states.state') }}</th><th>{{ t('states.serial') }}</th><th>{{ t('states.lock') }}</th><th>{{ t('ops.lockTypeState') }}</th></tr>
             </thead>
             <tbody>
               <tr
@@ -342,6 +349,29 @@ onMounted(() => { void setup() })
                 </td>
                 <td>{{ item.serial ?? '—' }}</td>
                 <td>{{ t(item.archived_at ? 'states.archived' : item.locked ? 'states.locked' : 'states.unlocked') }}</td>
+                <td>
+                  <template v-if="item.locked">
+                    {{ item.lock_job || item.lock_who || t('engine.state.unknown') }}
+                    <details>
+                      <summary>{{ t('ops.lockDetails') }}</summary>
+                      <div>{{ t('ops.lockTypeState') }}</div>
+                      <code v-if="item.lock_id">{{ item.lock_id }}</code>
+                      <div v-if="item.lock_operation">
+                        {{ item.lock_operation }}
+                      </div>
+                      <div v-if="item.lock_created">
+                        {{ date(item.lock_created) }}
+                      </div>
+                      <RouterLink
+                        v-if="item.lock_pipeline_id"
+                        :to="{ name: 'pipeline', params: { id: item.lock_pipeline_id } }"
+                      >
+                        {{ t('deployments.source') }}
+                      </RouterLink>
+                    </details>
+                  </template>
+                  <span v-else>—</span>
+                </td>
               </tr>
             </tbody>
           </table>

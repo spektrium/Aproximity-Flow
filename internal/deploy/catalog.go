@@ -399,8 +399,11 @@ func (s *Service) ListApprovals(ctx context.Context, actor, projectID uuid.UUID)
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT a.id,a.job_id,a.pipeline_id,a.environment_id,a.commit_sha,a.payload_digest,a.required_count,
-		       a.status,a.expires_at,a.created_at,a.plan_binding,(a.prevent_self OR a.separation) AND p.created_by=$2
+		SELECT a.id,a.job_id,a.pipeline_id,a.environment_id,a.snapshot_id,a.commit_sha,a.payload_digest,a.required_count,
+		       a.status,a.expires_at,a.created_at,a.plan_binding,(a.prevent_self OR a.separation) AND p.created_by=$2,
+		       e.name, p.created_by,
+		       (SELECT count(DISTINCT actor_id) FROM approval_decisions d WHERE d.approval_id=a.id AND d.decision='approve'),
+		       EXISTS(SELECT 1 FROM approval_decisions d WHERE d.approval_id=a.id AND d.actor_id=$2 AND d.decision='approve')
 		FROM approvals a JOIN environments e ON e.id=a.environment_id JOIN pipeline_runs p ON p.id=a.pipeline_id
 		WHERE e.project_id=$1 ORDER BY a.created_at DESC LIMIT 100`, projectID, actor)
 	if err != nil {
@@ -412,8 +415,9 @@ func (s *Service) ListApprovals(ctx context.Context, actor, projectID uuid.UUID)
 	for rows.Next() {
 		var item Approval
 		var deny bool
-		if err := rows.Scan(&item.ID, &item.JobID, &item.PipelineID, &item.EnvironmentID, &item.CommitSHA, &item.PayloadDigest,
-			&item.RequiredCount, &item.Status, &item.ExpiresAt, &item.CreatedAt, &item.InfrastructurePlan, &deny); err != nil {
+		if err := rows.Scan(&item.ID, &item.JobID, &item.PipelineID, &item.EnvironmentID, &item.SnapshotID, &item.CommitSHA, &item.PayloadDigest,
+			&item.RequiredCount, &item.Status, &item.ExpiresAt, &item.CreatedAt, &item.InfrastructurePlan, &deny,
+			&item.EnvironmentName, &item.InitiatorID, &item.ReceivedCount, &item.AlreadyDecided); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -439,7 +443,15 @@ func (s *Service) ListApprovals(ctx context.Context, actor, projectID uuid.UUID)
 			byEnvironment[item.EnvironmentID] = can
 		}
 		item.CanReject = can
-		item.CanApprove = can && !denySelf[i]
+		item.CanApprove = can && !denySelf[i] && !item.AlreadyDecided
+		switch {
+		case !can:
+			item.DenyReason = "missing_permission"
+		case denySelf[i]:
+			item.DenyReason = "self_approval"
+		case item.AlreadyDecided:
+			item.DenyReason = "already_approved"
+		}
 	}
 	return items, nil
 }
@@ -580,8 +592,10 @@ func (s *Service) ListLocks(ctx context.Context, actor, projectID uuid.UUID) ([]
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, project_id, lock_key, environment_id, holder_job_id, state, reason, acquired_at
-		FROM resource_locks WHERE project_id = $1 AND state IN ('held', 'unknown') ORDER BY acquired_at`, projectID)
+		SELECT l.id, l.project_id, l.lock_key, l.environment_id, l.holder_job_id, l.state, l.reason, l.acquired_at, j.pipeline_id, coalesce(j.name, '')
+		FROM resource_locks l
+		LEFT JOIN job_runs j ON j.id = l.holder_job_id
+		WHERE l.project_id = $1 AND l.state IN ('held', 'unknown') ORDER BY l.acquired_at`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -589,8 +603,12 @@ func (s *Service) ListLocks(ctx context.Context, actor, projectID uuid.UUID) ([]
 	items := []Lock{}
 	for rows.Next() {
 		var item Lock
-		if err := rows.Scan(&item.ID, &item.ProjectID, &item.Key, &item.EnvironmentID, &item.HolderJobID, &item.State, &item.Reason, &item.AcquiredAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.ProjectID, &item.Key, &item.EnvironmentID, &item.HolderJobID, &item.State, &item.Reason, &item.AcquiredAt, &item.PipelineID, &item.JobName); err != nil {
 			return nil, err
+		}
+		item.Kind = "concurrency"
+		if item.EnvironmentID != nil {
+			item.Kind = "environment"
 		}
 		items = append(items, item)
 	}
@@ -666,10 +684,39 @@ func (s *Service) JobContext(ctx context.Context, actor, jobID uuid.UUID) (JobCo
 		return JobContext{}, err
 	}
 	var approval Approval
+	var denySelf bool
 	err = s.Pool.QueryRow(ctx, `
-		SELECT id, job_id, pipeline_id, environment_id, commit_sha, payload_digest, required_count, status, expires_at, created_at, plan_binding
-		FROM approvals WHERE job_id = $1 ORDER BY created_at DESC LIMIT 1`, jobID).Scan(&approval.ID, &approval.JobID, &approval.PipelineID, &approval.EnvironmentID, &approval.CommitSHA, &approval.PayloadDigest, &approval.RequiredCount, &approval.Status, &approval.ExpiresAt, &approval.CreatedAt, &approval.InfrastructurePlan)
+		SELECT a.id, a.job_id, a.pipeline_id, a.environment_id, a.snapshot_id, a.commit_sha, a.payload_digest, a.required_count, a.status, a.expires_at, a.created_at, a.plan_binding,
+		       e.name, p.created_by, (a.prevent_self OR a.separation) AND p.created_by=$2,
+		       (SELECT count(DISTINCT actor_id) FROM approval_decisions d WHERE d.approval_id=a.id AND d.decision='approve'),
+		       EXISTS(SELECT 1 FROM approval_decisions d WHERE d.approval_id=a.id AND d.actor_id=$2 AND d.decision='approve')
+		FROM approvals a
+		JOIN environments e ON e.id=a.environment_id
+		JOIN pipeline_runs p ON p.id=a.pipeline_id
+		WHERE a.job_id = $1 ORDER BY a.created_at DESC LIMIT 1`, jobID, actor).Scan(&approval.ID, &approval.JobID, &approval.PipelineID, &approval.EnvironmentID, &approval.SnapshotID, &approval.CommitSHA, &approval.PayloadDigest, &approval.RequiredCount, &approval.Status, &approval.ExpiresAt, &approval.CreatedAt, &approval.InfrastructurePlan, &approval.EnvironmentName, &approval.InitiatorID, &denySelf, &approval.ReceivedCount, &approval.AlreadyDecided)
 	if err == nil {
+		if approval.Status == "pending" && approval.ExpiresAt != nil && !approval.ExpiresAt.After(s.now()) {
+			approval.Status = "expired"
+			approval.DenyReason = "expired"
+		} else if approval.Status == "pending" {
+			project, projectErr := s.Accounts.GetProject(ctx, actor, projectID)
+			if projectErr != nil {
+				return JobContext{}, projectErr
+			}
+			can := s.can(ctx, s.Pool, approval.EnvironmentID, actor, project.Role, "approve")
+			approval.CanReject = can
+			approval.CanApprove = can && !denySelf && !approval.AlreadyDecided
+			switch {
+			case !can:
+				approval.DenyReason = "missing_permission"
+			case denySelf:
+				approval.DenyReason = "self_approval"
+			case approval.AlreadyDecided:
+				approval.DenyReason = "already_approved"
+			}
+		} else if approval.Status != "pending" {
+			approval.DenyReason = "stale"
+		}
 		out.Approval = &approval
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return JobContext{}, err

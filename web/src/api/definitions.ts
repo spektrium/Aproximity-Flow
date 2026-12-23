@@ -42,7 +42,7 @@ export function listDefinitions(projectID: string) {
 }
 
 export function discoverDefinitions(csrf: string, projectID: string, ref: string) {
-  return sendJSON<{ sha: string; definitions: PipelineDefinition[]; failures: { message: string; file?: string }[] }>(
+  return sendJSON<{ sha: string; definitions: PipelineDefinition[]; failures: unknown[] }>(
     `/api/v1/projects/${projectID}/definitions/discover`,
     'POST',
     { ref },

@@ -426,6 +426,9 @@ func (run *planRun) module(ctx context.Context, step compiler.Step, started time
 	}
 	if run.plan.Log != nil {
 		call.ExecuteLogged = run.executeLogged
+		call.Note = func(line string) {
+			_, _ = io.WriteString(run.plan.Log, line)
+		}
 	}
 	timeout := time.Duration(step.StepTimeout) * time.Second
 	moduleCtx := ctx

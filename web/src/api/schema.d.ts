@@ -2048,6 +2048,13 @@ export interface components {
             archived_at?: string;
             /** Format: uuid */
             lock_id?: string;
+            lock_who?: string;
+            lock_operation?: string;
+            /** Format: date-time */
+            lock_created?: string;
+            /** Format: uuid */
+            lock_pipeline_id?: string;
+            lock_job?: string;
             /** Format: uuid */
             current_version?: string;
             serial?: number;
@@ -2245,6 +2252,10 @@ export interface components {
             field: string;
             code: string;
             message: string;
+            file?: string;
+            line?: number;
+            column?: number;
+            suggestion?: string;
         };
         /** @description Shared cursor page fields. Identity collections in this revision return the full list. */
         Cursor: {

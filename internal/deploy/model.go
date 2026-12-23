@@ -59,11 +59,17 @@ type approvalPolicy struct {
 type Approval struct {
 	CanApprove         bool                `json:"can_approve"`
 	CanReject          bool                `json:"can_reject"`
+	DenyReason         string              `json:"deny_reason,omitempty"`
+	ReceivedCount      int                 `json:"received_count"`
+	AlreadyDecided     bool                `json:"already_decided,omitempty"`
+	EnvironmentName    string              `json:"environment_name,omitempty"`
+	InitiatorID        uuid.UUID           `json:"initiator_id,omitempty"`
 	InfrastructurePlan *InfrastructurePlan `json:"infrastructure_plan,omitempty"`
 	ID                 uuid.UUID           `json:"id"`
 	JobID              uuid.UUID           `json:"job_id"`
 	PipelineID         uuid.UUID           `json:"pipeline_id"`
 	EnvironmentID      uuid.UUID           `json:"environment_id"`
+	SnapshotID         uuid.UUID           `json:"snapshot_id,omitempty"`
 	CommitSHA          string              `json:"commit_sha"`
 	PayloadDigest      string              `json:"payload_digest"`
 	RequiredCount      int                 `json:"required_count"`
@@ -106,8 +112,11 @@ type Lock struct {
 	ID            uuid.UUID  `json:"id"`
 	ProjectID     uuid.UUID  `json:"project_id"`
 	Key           string     `json:"lock_key"`
+	Kind          string     `json:"kind"`
 	EnvironmentID *uuid.UUID `json:"environment_id,omitempty"`
 	HolderJobID   *uuid.UUID `json:"holder_job_id,omitempty"`
+	PipelineID    *uuid.UUID `json:"pipeline_id,omitempty"`
+	JobName       string     `json:"job_name,omitempty"`
 	State         string     `json:"state"`
 	Reason        string     `json:"reason"`
 	AcquiredAt    *time.Time `json:"acquired_at,omitempty"`
