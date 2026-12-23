@@ -99,7 +99,7 @@ The producer and consumer workspace is the trust boundary. Job code can disclose
 
 `approval.plan.from` and `approval.plan.name` select a native Terraform/OpenTofu plan published as private job data. The producer uses the same managed state, image and working directory as the apply job. The apply job names an environment with an approval policy and uses `plan_checksum: approved` to receive the digest from Flow. The compiler adds the required private input when the apply job omits it. Both jobs use protected refs and protected runners. The apply job reuses the saved plan and checks the CLI version, provider lock file and digest. The state backend checks the captured version when the apply process obtains its lock. Native stale-plan checks remain active.
 
-Flow shows structured counts from `show -json`. Only actions, CLI version and hashes leave the runner as review metadata. [Approved plan example](../../../examples/v3/approved-infrastructure-plan.yaml)
+Flow shows structured counts from `show -json`, plus allowlisted resource type, address and action. Before/after values, outputs, variables, state and raw plan JSON stay unpublished. An address that is not safe to show is replaced with the resource type. Old reports that contain only counts remain valid. A verified plan with zero create/update/delete/replace is a no-op; an absent report is unknown. [Approved plan example](../../../examples/v3/approved-infrastructure-plan.yaml)
 
 ## Project storage
 

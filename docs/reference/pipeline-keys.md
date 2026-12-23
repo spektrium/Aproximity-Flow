@@ -51,6 +51,17 @@
 | `defaults.timeout` | string / integer | нет | — | — |
 | `id` | string | нет | — | — |
 | `inputs` | object | нет | — | — |
+| `inputs.*.default` | по контексту | нет | — | — |
+| `inputs.*.description` | string | нет | — | maxLength `400` |
+| `inputs.*.group` | string | нет | — | — |
+| `inputs.*.label` | string | нет | — | maxLength `80` |
+| `inputs.*.maximum` | number | нет | — | — |
+| `inputs.*.minimum` | number | нет | — | — |
+| `inputs.*.options` | array | нет | — | — |
+| `inputs.*.order` | integer | нет | — | — |
+| `inputs.*.pattern` | string | нет | — | — |
+| `inputs.*.required` | boolean | нет | — | — |
+| `inputs.*.type` | string | нет | — | — |
 | `jobs` | object | да | — | — |
 | `jobs.*.allow_failure` | boolean | нет | — | — |
 | `jobs.*.artifacts` | object | нет | — | — |
@@ -243,6 +254,17 @@
 | `defaults.workdir` | string | нет | — | — |
 | `id` | string | нет | — | — |
 | `inputs` | object | нет | — | — |
+| `inputs.*.default` | по контексту | нет | — | — |
+| `inputs.*.description` | string | нет | — | maxLength `400` |
+| `inputs.*.group` | string | нет | — | — |
+| `inputs.*.label` | string | нет | — | maxLength `80` |
+| `inputs.*.maximum` | number | нет | — | — |
+| `inputs.*.minimum` | number | нет | — | — |
+| `inputs.*.options` | array | нет | — | — |
+| `inputs.*.order` | integer | нет | — | — |
+| `inputs.*.pattern` | string | нет | — | — |
+| `inputs.*.required` | boolean | нет | — | — |
+| `inputs.*.type` | string | нет | — | — |
 | `jobs` | object | да | — | — |
 | `jobs.*.after` | array / object | нет | — | — |
 | `jobs.*.after.inherit` | boolean | нет | — | — |

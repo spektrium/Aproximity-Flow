@@ -1,5 +1,13 @@
 # Состояние
 
+## Post-0.4.0 operational polish, схема 35
+
+- База `3bb374886eb1d9f4c27648dfd98abec5f115348c`. Ветка `fix/post-0.4.0-operational-polish`. Тег, релиз, номер версии и merge не назначались.
+- Исправлены подтверждённые дефекты эксплуатации: диагностика компилятора и частичное обнаружение документов, UI политики доверия, участники и права, политика согласования и согласование из запуска, безопасный прогресс и review плана, контекст блокировок, fail-fast проверка SSH-ключа, подписи inputs и DAG по зависимостям.
+- Дополнительно: задача без окружения получает job CA, прокси, known hosts и private DNS; файл CA читается процессом задачи при снятых capabilities. Секреты окружения по-прежнему выдаются только через gate.
+- Локально прошли `go test ./...`, `go vet ./...`, race для engine и agent, frontend typecheck/lint/76 Vitest/build, `scripts/docs/check.sh`. Полный integration run: `ok tests/integration 409.249s`. Playwright: 40 passed. Локальный OpenTofu 1.10.8: plan, согласование вторым пользователем, apply и destructive review. Реальный Proxmox не использовался.
+- Отчёт: `artifacts/audit/post-0.4.0-operational-polish/`.
+
 ## Финальная подготовка 0.4.0, схема 35
 
 - База `9c4e3fc11423267f49bd7c9494e429130d365a67`. PR #91 уже в `main`. Тег, релиз и публикация не назначались.
