@@ -13,6 +13,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const single = computed(() => organizations.value.length === 1)
   const multiple = computed(() => organizations.value.length > 1)
   const manageable = computed(() => organizations.value.filter(item => canManage(item.role)))
+  const projectsRevision = ref(0)
   let revision = 0
 
   async function load() {
@@ -55,11 +56,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return manageable.value.length === 1 ? manageable.value[0] : undefined
   }
 
+  function bumpProjects() {
+    projectsRevision.value += 1
+  }
+
   watch(() => session.user?.id, () => {
     organizations.value = []
     selected.value = ''
     void load()
   }, { immediate: true })
 
-  return { organizations, organization, selected, ready, failed, single, multiple, manageable, load, select, unambiguousManageable }
+  return { organizations, organization, selected, ready, failed, single, multiple, manageable, projectsRevision, load, select, unambiguousManageable, bumpProjects }
 })

@@ -60,6 +60,7 @@ const searchPages = computed(() => [
   { to: '/projects', label: t('nav.projects'), icon: 'folder' },
   { to: '/pipelines', label: t('ux05.runs'), icon: 'pipeline' },
   { to: '/modules', label: t('polish.modules.title'), icon: 'layers' },
+  { to: '/pipelines?attention=1', label: t('ux05.attention'), icon: 'clock' },
   ...(workspace.manageable.length ? [{ to: workspace.manageable.length === 1 ? '/organizations/' + workspace.manageable[0].id : '/organizations', label: t('ux05.teams'), icon: 'users' }] : []),
   ...(session.can('platform.admin.access') ? [{ to: '/admin', label: t('access.admin'), icon: 'health' }] : []),
 ])

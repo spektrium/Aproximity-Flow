@@ -9,6 +9,7 @@ import { apiCode, listOrganizations, listProjects, type Organization, type Proje
 import { connectManual, importRepositories, listIntegrations, searchRepos, type GitIntegration, type GitRepo } from '../api/git'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
 
 const { t } = useI18n()
 const { errorText } = useIdentityText()
@@ -17,6 +18,7 @@ const discovering = ref(false)
 const outcomes = ref<{name:string;status:string}[]>([])
 const route = useRoute()
 const session = useSessionStore()
+const workspace = useWorkspaceStore()
 const { csrf } = storeToRefs(session)
 const organizations = ref<Organization[]>([])
 const integrations = ref<GitIntegration[]>([])
@@ -149,6 +151,7 @@ async function importSelected() {
     }))
     const failed = result.body.items.filter((item) => item.status !== 'imported')
     notice.value = failed.length ? t('git.importPartial') : t('git.importDone')
+    workspace.bumpProjects()
     await refresh()
   } catch {
     error.value = errorText('network')

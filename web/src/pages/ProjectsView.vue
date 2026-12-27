@@ -90,18 +90,10 @@ function projectMeta(item: Project) {
           to="/projects/import"
         >{{ t('git.importTitle') }}</RouterLink>
         <RouterLink
-          v-if="createTarget"
+          v-if="workspace.manageable.length"
           class="btn"
           data-variant="primary"
-          :to="{ name: 'organization', params: { id: createTarget.id }, hash: '#project-name' }"
-        >
-          <AppIcon name="plus" />{{ t('dashboard.newProject') }}
-        </RouterLink>
-        <RouterLink
-          v-else-if="workspace.manageable.length > 1"
-          class="btn"
-          data-variant="primary"
-          to="/organizations"
+          to="/projects/new"
         >
           <AppIcon name="plus" />{{ t('dashboard.newProject') }}
         </RouterLink>

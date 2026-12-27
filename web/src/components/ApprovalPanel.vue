@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import AppButton from './AppButton.vue'
 import AppModal from './AppModal.vue'
+import { apiCode } from '../api/identity'
 import { decideApproval, type ApprovalRecord } from '../api/deployments'
 import { useSessionStore } from '../stores/session'
 import { useToasts } from '../stores/toasts'
@@ -57,7 +58,13 @@ async function decide(decision: 'approve' | 'reject') {
   try {
     const result = await decideApproval(session.csrf, props.item.id, decision, comment.value)
     if (result.status !== 204 && result.status !== 200) {
-      error.value = t('identity.errors.forbidden')
+      const code = apiCode(result.body)
+      if (result.status === 403 || code === 'forbidden') error.value = t('identity.errors.forbidden')
+      else if (result.status === 404 || code === 'not_found') error.value = t('ux05.approvalMissing')
+      else if (result.status === 409 || code === 'conflict' || code === 'revoked') error.value = t('ux05.approvalConflict')
+      else if (result.status === 400 || code === 'invalid' || code === 'invalid_field') error.value = t('ux05.approvalInvalid')
+      else error.value = t('errors.unknown')
+      if (result.status === 409 || result.status === 404) emit('decided')
       return
     }
     toasts.push('success', t('redesign.actionDone'))

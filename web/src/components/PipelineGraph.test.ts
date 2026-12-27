@@ -55,8 +55,11 @@ describe('pipeline graph groups', () => {
 
     await wrapper.get('input').setValue('test-02')
     expect(wrapper.text()).toContain('test-02')
-    expect(wrapper.text()).not.toContain('test-01')
-    expect(wrapper.findAll('.graph-member')).toHaveLength(0)
+    expect(wrapper.text()).toContain('stands')
+    expect(wrapper.text()).toContain('test-01')
+    expect(wrapper.findAll('.graph-member')).toHaveLength(3)
+    expect(wrapper.findAll('.graph-member[data-dimmed="true"]').map(node => node.text()).join(' ')).toContain('test-01')
+    expect(wrapper.findAll('.graph-member').find(node => node.text().includes('test-02'))?.attributes('data-dimmed')).not.toBe('true')
 
     await wrapper.get('input').setValue('')
     await wrapper.get('select').setValue('manual')

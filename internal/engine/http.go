@@ -39,6 +39,8 @@ func (h *Handler) Mount(r chi.Router) {
 		protected.Get("/projects/{id}/schedules", h.listSchedules)
 		protected.Get("/projects/{id}/runner-availability", h.runnerAvailability)
 		protected.Get("/organizations/{id}/pipelines", h.history)
+		protected.Get("/pipelines", h.accessibleHistory)
+		protected.Get("/attention", h.attention)
 		protected.Get("/pipelines/{id}", h.get)
 		protected.Get("/organizations/{id}/runners", h.listRunners)
 		protected.Get("/organizations/{id}/runner-connection", h.runnerConnection)

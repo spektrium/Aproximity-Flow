@@ -422,3 +422,55 @@ func TestWorkspaceHistory(t *testing.T) {
 	check(actor, uuid.New(), engine.HistoryFilter{}, 0, false)
 	check(uuid.New(), org, engine.HistoryFilter{Project: project.String()}, 0, false)
 }
+
+func TestAccessibleHistoryIsGloballyChronological(t *testing.T) {
+	queue, actor, project, _ := engineFixture(t, "version: 1\nname: Release\nstages: [build]\njobs:\n  alpha:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	ctx := context.Background()
+	var org uuid.UUID
+	if err := queue.Pool.QueryRow(ctx, "select organization_id from projects where id=$1", project).Scan(&org); err != nil {
+		t.Fatal(err)
+	}
+	otherOrg := uuid.New()
+	otherProject := uuid.New()
+	if _, err := queue.Pool.Exec(ctx, `INSERT INTO organizations(id,name,slug,created_at) VALUES ($1,'Other','other-'||$1::text,now())`, otherOrg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.Pool.Exec(ctx, `INSERT INTO memberships(organization_id,user_id,role,created_at) VALUES ($1,$2,'owner',now())`, otherOrg, actor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.Pool.Exec(ctx, `INSERT INTO projects(id,organization_id,name,slug,created_at) VALUES ($1,$2,'Other service','other-service',now())`, otherProject, otherOrg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.Pool.Exec(ctx, `
+INSERT INTO pipeline_snapshots(id, project_id, source_yaml, compiled, compiler_version, digest, created_by, created_at)
+SELECT gen_random_uuid(), $1, source_yaml, compiled, compiler_version, digest, created_by, now()
+FROM pipeline_snapshots WHERE project_id=$2 ORDER BY created_at DESC LIMIT 1`, otherProject, project); err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := queue.CreateRun(ctx, actor, otherProject, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.Pool.Exec(ctx, `UPDATE pipeline_runs SET created_at=now() - interval '2 minutes' WHERE id=$1`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.Pool.Exec(ctx, `UPDATE pipeline_runs SET created_at=now() - interval '1 minutes' WHERE id=$1`, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	rows, more, err := queue.HistoryAccessible(ctx, actor, engine.HistoryFilter{})
+	if err != nil || more || len(rows) != 2 || rows[0].ID != second.ID || rows[1].ID != first.ID {
+		t.Fatalf("global history order: %+v more=%v err=%v", rows, more, err)
+	}
+	hidden, more, err := queue.HistoryAccessible(ctx, uuid.New(), engine.HistoryFilter{})
+	if err != nil || more || len(hidden) != 0 {
+		t.Fatalf("stranger history: %+v %v %v", hidden, more, err)
+	}
+	items, more, total, err := queue.Attention(ctx, actor, 1)
+	if err != nil || more || total != len(items) {
+		t.Fatalf("attention: %+v more=%v total=%d err=%v", items, more, total, err)
+	}
+}

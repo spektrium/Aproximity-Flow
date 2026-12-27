@@ -27,10 +27,12 @@ import {
 } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
 
 const { t } = useI18n()
 const { errorText, fieldText } = useIdentityText()
 const session = useSessionStore()
+const workspace = useWorkspaceStore()
 const route = useRoute()
 const organization = ref<Organization | null>(null)
 const members = ref<Member[]>([])
@@ -172,6 +174,7 @@ async function addProject() {
     const result = await createProject(session.csrf, organization.value.id, projectName.value)
     if (result.status === 201) {
       projectName.value = ''
+      workspace.bumpProjects()
       await refresh()
       return
     }

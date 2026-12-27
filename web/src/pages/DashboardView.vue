@@ -5,7 +5,7 @@ import AppIcon from '../components/AppIcon.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import PageHeader from '../components/PageHeader.vue'
-import { listAccessibleHistory, duplicateProjectNames, type DailyRuns, type HistoryRun } from '../api/history'
+import { listAccessibleHistory, listAttention, duplicateProjectNames, type AttentionItem, type DailyRuns, type HistoryRun } from '../api/history'
 import { listProjects, type Project } from '../api/identity'
 import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -20,18 +20,20 @@ const failed = ref(false)
 const projects = ref<Project[]>([])
 const totals = ref<DailyRuns[]>([])
 const runs = ref<HistoryRun[]>([])
+const attentionItems = ref<AttentionItem[]>([])
+const attentionTotal = ref(0)
 const day = 86_400_000
 const periodEnd = ref(new Date())
 const projectByID = computed(() => new Map(projects.value.map(project => [project.id, project])))
 const duplicates = computed(() => duplicateProjectNames(projects.value))
 const recent = computed(() => [...runs.value].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 8))
 const active = computed(() => runs.value.filter(run => ['created', 'queued', 'running', 'blocked', 'pending', 'leased'].includes(run.status)))
-const attention = computed(() => runs.value.filter(run => ['failed', 'manual', 'blocked'].includes(run.status)).slice(0, 8))
+const attention = computed(() => attentionItems.value.slice(0, 8))
 const metrics = computed(() => {
   const sum = (key: Exclude<keyof DailyRuns, 'date'>) => totals.value.reduce((count, item) => count + item[key], 0)
   const done = sum('succeeded') + sum('failed')
   return [
-    { label: t('ux05.attention'), icon: 'clock', tone: 'warning', value: failed.value ? '—' : String(attention.value.length) },
+    { label: t('ux05.attention'), icon: 'clock', tone: 'warning', value: failed.value ? '—' : String(attentionTotal.value) },
     { label: t('ux05.active'), icon: 'pipeline', tone: 'accent', value: failed.value ? '—' : String(active.value.length) },
     { label: t('dashboard.success'), icon: 'check', tone: 'success', value: done ? new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }).format(sum('succeeded') / done) : '—' },
   ]
@@ -50,13 +52,13 @@ const activity = computed(() => {
 })
 const activityMax = computed(() => Math.max(1, ...activity.value.map(item => item.succeeded + item.failed + item.other)))
 const hasActivity = computed(() => totals.value.some(item => item.succeeded + item.failed + item.other > 0))
-const createTarget = computed(() => workspace.unambiguousManageable())
-
 let generation = 0
 watch([() => workspace.ready, () => workspace.organizations.map(item => item.id).join(), days, retry], async ([ready]) => {
   const current = ++generation
   projects.value = []
   runs.value = []
+  attentionItems.value = []
+  attentionTotal.value = 0
   totals.value = []
   failed.value = false
   projectsFailed.value = false
@@ -81,6 +83,12 @@ watch([() => workspace.ready, () => workspace.organizations.map(item => item.id)
     if (history.status !== 200) throw new Error('runs')
     runs.value = history.items
     totals.value = history.activity
+    const attention = await listAttention(1)
+    if (current !== generation) return
+    if (attention.status === 200) {
+      attentionItems.value = attention.body.items ?? []
+      attentionTotal.value = attention.body.total ?? attentionItems.value.length
+    }
   } catch {
     if (current === generation) failed.value = true
   } finally {
@@ -91,13 +99,6 @@ watch([() => workspace.ready, () => workspace.organizations.map(item => item.id)
 function projectLabel(project?: Project, fallback?: string) {
   if (!project) return fallback || '—'
   return duplicates.value.has(project.name) || workspace.multiple ? `${project.name} · ${project.organization_name}` : project.name
-}
-function canAct(run: HistoryRun) {
-  const project = projectByID.value.get(run.project_id)
-  if (!project) return false
-  if (run.status === 'failed') return project.permissions?.includes('pipeline.retry') === true
-  if (run.status === 'manual' || run.status === 'blocked') return project.permissions?.includes('job.manual.run') === true || project.permissions?.includes('environment.approve') === true
-  return false
 }
 function dayLabel(date: Date, short = false) {
   return new Intl.DateTimeFormat(locale.value, { timeZone: 'UTC', ...(short ? { weekday: 'short' } : { month: 'short', day: 'numeric' }) }).format(date)
@@ -129,18 +130,10 @@ function barLabel(item: typeof activity.value[number]) {
         </select>
       </label>
       <RouterLink
-        v-if="createTarget"
+        v-if="workspace.manageable.length"
         class="btn"
         data-variant="primary"
-        :to="{ name: 'organization', params: { id: createTarget.id }, hash: '#project-name' }"
-      >
-        <AppIcon name="plus" />{{ t('dashboard.newProject') }}
-      </RouterLink>
-      <RouterLink
-        v-else-if="workspace.manageable.length > 1"
-        class="btn"
-        data-variant="primary"
-        to="/organizations"
+        to="/projects/new"
       >
         <AppIcon name="plus" />{{ t('dashboard.newProject') }}
       </RouterLink>
@@ -221,15 +214,15 @@ function barLabel(item: typeof activity.value[number]) {
           class="attention-list"
         >
           <li
-            v-for="run in attention"
-            :key="run.id"
+            v-for="item in attention"
+            :key="item.id"
           >
-            <RouterLink :to="{ name: 'pipeline', params: { id: run.id }, query: { project: run.project_id } }">
-              #{{ run.number }} {{ run.name }}
+            <RouterLink :to="{ name: 'pipeline', params: { id: item.run_id }, query: { project: item.project_id, job: item.job_name ? item.job_id : undefined } }">
+              #{{ item.run_number }} {{ item.run_name }}<template v-if="item.job_name"> · {{ item.job_name }}</template>
             </RouterLink>
-            <span>{{ projectLabel(projectByID.get(run.project_id), run.project_name) }}</span>
-            <StatusBadge :status="run.status" />
-            <small>{{ canAct(run) ? t('ux05.canAct') : t('ux05.viewOnly') }}</small>
+            <span>{{ projectLabel(projectByID.get(item.project_id), item.project_name) }}</span>
+            <StatusBadge :status="item.status" />
+            <small>{{ item.can_act ? t('ux05.canAct') : t('ux05.viewOnly') }}</small>
           </li>
         </ul>
       </section>

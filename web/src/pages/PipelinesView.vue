@@ -9,7 +9,7 @@ import AuthGate from '../components/AuthGate.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { discoverDefinitions, listDefinitions, setDefinitionEnabled, type PipelineDefinition } from '../api/definitions'
-import { listAccessibleHistory } from '../api/history'
+import { listAccessibleHistory, listAttention, type AttentionItem } from '../api/history'
 import { type PipelineRun } from '../api/engine'
 import LaunchDialog from '../components/LaunchDialog.vue'
 import { allows, apiCode, listProjects, type Project } from '../api/identity'
@@ -55,6 +55,8 @@ const status = computed(() => attention.value ? 'attention' : (options.find(item
 const search = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
 const page = computed(() => Number(route.query.page) || 1)
 const more = ref(false)
+const attentionItems = ref<AttentionItem[]>([])
+const attentionTotal = ref(0)
 let revision = 0
 let timer: ReturnType<typeof setTimeout>
 onMounted(loadProjects)
@@ -110,14 +112,31 @@ async function refresh() {
       return
     }
     const orgIDs = project.value ? [project.value.organization_id] : [...new Set(allProjects.value.map(item => item.organization_id))]
+    if (attention.value && showRuns.value) {
+      const listed = await listAttention(page.value)
+      if (current !== revision) return
+      if (listed.status === 200) {
+        attentionItems.value = (listed.body.items ?? []).filter(item => !id || item.project_id === id)
+        attentionTotal.value = listed.body.total ?? attentionItems.value.length
+        more.value = Boolean(listed.body.has_more)
+        runs.value = []
+      } else error.value = errorText(apiCode(listed.body) || 'unknown')
+      if (id) {
+        const documents = await listDefinitions(id)
+        if (current !== revision) return
+        if (documents.status === 200) definitions.value = documents.body.items
+        else definitionError.value = errorText(apiCode(documents.body) || 'unknown')
+      }
+      return
+    }
+    attentionItems.value = []
     const [result, documents] = await Promise.allSettled([
       showRuns.value ? listAccessibleHistory(orgIDs, params) : null,
       id ? listDefinitions(id) : null,
     ])
     if (current !== revision) return
     if (result.status === 'fulfilled' && result.value?.status === 200) {
-      const items = result.value.items as typeof runs.value
-      runs.value = attention.value ? items.filter(run => ['failed', 'manual', 'blocked'].includes(run.status)) : items
+      runs.value = result.value.items as typeof runs.value
       more.value = result.value.more
     } else if (showRuns.value) error.value = errorText(result.status === 'fulfilled' ? apiCode(result.value?.body) || 'unknown' : 'network')
     if (documents.status === 'fulfilled' && documents.value?.status === 200) definitions.value = documents.value.body.items
@@ -441,6 +460,7 @@ async function started(id: string) {
                     <strong>{{ item.name }}</strong><div class="caption mono">
                       {{ item.path }}
                     </div>
+                    <RouterLink :to="{ path: '/configuration', query: { project: project.id } }">{{ t('polish.pipelineYaml') }}</RouterLink>
                   </td>
                   <td>{{ item.source }}</td>
                   <td>
@@ -471,6 +491,36 @@ async function started(id: string) {
           {{ definitionError }}
         </p>
         <SkeletonBlock v-if="loading" />
+        <div
+          v-else-if="showRuns && attention"
+          class="pipeline-panel attention-page"
+        >
+          <p class="caption">
+            {{ t('ux05.attentionCount', { count: attentionTotal }) }}
+          </p>
+          <p
+            v-if="!attentionItems.length"
+            class="dashboard-empty"
+          >
+            {{ t('ux05.attentionEmpty') }}
+          </p>
+          <ul
+            v-else
+            class="attention-list"
+          >
+            <li
+              v-for="item in attentionItems"
+              :key="item.id"
+            >
+              <RouterLink :to="{ name: 'pipeline', params: { id: item.run_id }, query: { project: item.project_id, job: item.job_id } }">
+                #{{ item.run_number }} {{ item.run_name }}<template v-if="item.job_name"> · {{ item.job_name }}</template>
+              </RouterLink>
+              <span>{{ item.project_name }}</span>
+              <StatusBadge :status="item.status" />
+              <small>{{ item.can_act ? t('ux05.canAct') : t('ux05.viewOnly') }}</small>
+            </li>
+          </ul>
+        </div>
         <div
           v-else-if="showRuns"
           class="pipeline-panel table-wrap pipeline-history"

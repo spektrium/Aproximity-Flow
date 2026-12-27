@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import type { JobRun } from '../api/engine'
@@ -32,20 +32,32 @@ const loading = ref(false)
 const failed = ref(false)
 const context = ref<JobContext | null>(null)
 
-async function loadContext(id: string) {
-  context.value = null
+let poll: number | undefined
+async function loadContext(id: string, reset = false) {
+  if (reset) context.value = null
   try {
     const result = await jobContext(id)
     if (id === props.job.id && result.status === 200) context.value = result.body
   } catch {
-    if (id === props.job.id) context.value = null
+    if (id === props.job.id && reset) context.value = null
   }
+}
+function stopPoll() {
+  if (poll) window.clearInterval(poll)
+  poll = undefined
+}
+function startPoll(id: string) {
+  stopPoll()
+  if (props.job.status !== 'awaiting_approval') return
+  poll = window.setInterval(() => { void loadContext(id) }, 2500)
 }
 
 watch([() => props.job.id, () => props.job.status, () => props.job.attempts.length], ([id, status]) => {
   if (status === 'awaiting_approval') tab.value = 'approval'
-  void loadContext(id)
+  void loadContext(id, true)
+  startPoll(id)
 }, { immediate: true })
+onUnmounted(stopPoll)
 
 watch(() => props.job.attempts, attempts => {
   if (!attempts.some(item => item.id === attemptID.value)) attemptID.value = attempts.at(-1)?.id ?? ''
@@ -191,7 +203,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           v-if="context?.approval"
           :item="context.approval"
           :project-id="projectId"
-          @decided="loadContext(job.id)"
+          @decided="loadContext(job.id, true)"
         />
         <p
           v-else

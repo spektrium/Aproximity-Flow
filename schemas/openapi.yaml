@@ -915,6 +915,92 @@ paths:
           description: The resolved launch.
         "409":
           description: The ref or the Git file could not be confirmed.
+  /api/v1/pipelines:
+    get:
+      operationId: listAccessibleRuns
+      summary: List up to 25 visible runs across accessible projects, newest first
+      parameters:
+        - name: days
+          in: query
+          description: Dashboard mode. Use alone to include UTC daily totals and recent runs in the period.
+          schema: {type: integer, enum: [7, 30]}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 1000000, default: 1}}
+        - {name: project, in: query, schema: {type: string, format: uuid}}
+        - {name: definition, in: query, schema: {type: string, format: uuid}}
+        - {name: status, in: query, schema: {type: string, enum: [running, failed, manual]}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: ref, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: ACL-filtered run summaries without job details. Pagination is global.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more]
+                properties:
+                  has_more: {type: boolean}
+                  activity:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, succeeded, failed, other, seconds, finished]
+                      properties:
+                        date: {type: string, format: date}
+                        succeeded: {type: integer}
+                        failed: {type: integer}
+                        other: {type: integer}
+                        seconds: {type: number}
+                        finished: {type: integer}
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/PipelineRun"
+                        - type: object
+                          required: [project_name, job_count]
+                          properties:
+                            project_name: {type: string}
+                            job_count: {type: integer}
+        "400":
+          description: Invalid page or status.
+  /api/v1/attention:
+    get:
+      operationId: listAttention
+      summary: List visible jobs and runs that need a person
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 1000000, default: 1}}
+      responses:
+        "200":
+          description: Failed, unknown, manual, and approval items. Dependency waits are omitted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more, total]
+                properties:
+                  has_more: {type: boolean}
+                  total: {type: integer}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, project_id, project_name, run_id, run_number, run_name, job_id, job_name, status, reason, can_act, created_at]
+                      properties:
+                        id: {type: string, format: uuid}
+                        project_id: {type: string, format: uuid}
+                        project_name: {type: string}
+                        run_id: {type: string, format: uuid}
+                        run_number: {type: integer}
+                        run_name: {type: string}
+                        job_id: {type: string, format: uuid}
+                        job_name: {type: string}
+                        status: {type: string}
+                        reason: {type: string}
+                        can_act: {type: boolean}
+                        created_at: {type: string, format: date-time}
+        "400":
+          description: Invalid page.
   /api/v1/organizations/{id}/pipelines:
     get:
       operationId: listWorkspaceRuns

@@ -36,6 +36,8 @@ const project = ref<Project>()
 const contextProject = inject(shellProject)
 const now = ref(Date.now())
 watch(project, value => { if (contextProject) contextProject.value = value })
+const inspectorOpen = ref(true)
+const inspectorSize = ref(38)
 const pending = ref('')
 const error = ref('')
 const loadError = ref('')
@@ -163,7 +165,7 @@ async function refresh(id: string, current: number) {
   } catch {
     if (current === generation) loadError.value = errorText('network')
   } finally {
-    if (current === generation && ['created', 'queued', 'running', 'blocked'].includes(run.value?.status ?? '')) {
+    if (current === generation && (['created', 'queued', 'running', 'blocked'].includes(run.value?.status ?? '') || run.value?.jobs.some(job => job.status === 'awaiting_approval'))) {
       timer = window.setTimeout(() => { if (!pending.value) void refresh(id, current) }, 2000)
     }
   }
@@ -530,6 +532,8 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
               v-else-if="(tab === 'overview' || tab === 'logs') && selectedJob"
               class="run-workspace"
               :data-logs="tab === 'logs'"
+              :data-inspector="inspectorOpen ? 'open' : 'closed'"
+              :style="{ '--inspector-size': inspectorSize + '%' }"
             >
               <PipelineGraph
                 :stages="stages"
@@ -546,18 +550,48 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                 @retry="actOnJob('retry', $event)"
                 @play-group="requestPlayGroup"
               />
-              <JobInspector
-                :key="selectedJob.id"
-                :job="selectedJob"
-                :project-id="run.project_id"
-                :writable="retry && play"
-                :retry-only="retry"
-                :play-only="play"
-                :pending="pending !== ''"
-                :now="now"
-                @play="actOnJob('play', $event)"
-                @retry="actOnJob('retry', $event)"
+              <div
+                v-if="inspectorOpen"
+                class="run-inspector-resize"
+                role="separator"
+                aria-orientation="vertical"
+                :aria-label="t('polish.resizePanels')"
+                tabindex="0"
+                @keydown.left.prevent="inspectorSize = Math.min(56, inspectorSize + 2)"
+                @keydown.right.prevent="inspectorSize = Math.max(26, inspectorSize - 2)"
               />
+              <div
+                v-if="inspectorOpen"
+                class="run-inspector"
+              >
+                <AppButton
+                  size="sm"
+                  variant="ghost"
+                  @click="inspectorOpen = false"
+                >
+                  {{ t('ux05.collapseInspector') }}
+                </AppButton>
+                <JobInspector
+                  :key="selectedJob.id"
+                  :job="selectedJob"
+                  :project-id="run.project_id"
+                  :writable="retry && play"
+                  :retry-only="retry"
+                  :play-only="play"
+                  :pending="pending !== ''"
+                  :now="now"
+                  @play="actOnJob('play', $event)"
+                  @retry="actOnJob('retry', $event)"
+                />
+              </div>
+              <AppButton
+                v-else
+                size="sm"
+                variant="secondary"
+                @click="inspectorOpen = true"
+              >
+                {{ t('ux05.expandInspector') }}
+              </AppButton>
             </div>
             <SplitterGroup
               v-else-if="tab === 'jobs' && selectedJob"

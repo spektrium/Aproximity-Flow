@@ -25,10 +25,11 @@ const statusFilter = ref('')
 const gap = computed(() => mode.value === 'dag' ? 18 : 24)
 const header = computed(() => mode.value === 'dag' ? 8 : 37)
 const open = ref(new Set<string>())
+const userAdjusted = ref(false)
+const dragging = ref(false)
 const columns = computed(() => {
-  // Name search filters the graph. A status-only filter keeps topology and dims unmatched jobs.
-  const keepStatusContext = mode.value === 'dag' && !query.value.trim()
-  if (mode.value === 'dag') return dagColumns(props.jobs, keepStatusContext ? '' : query.value, keepStatusContext ? '' : statusFilter.value, keepStatusContext)
+  // Search and status filters dim unmatched jobs. They do not remove nodes or rewrite topology.
+  if (mode.value === 'dag') return dagColumns(props.jobs, '', '', true)
   return props.stages.map(name => ({
     name,
     rows: stageRows(props.jobs.filter(job => job.stage === name), query.value, statusFilter.value),
@@ -49,9 +50,22 @@ const layout = computed(() => {
   columns.value.forEach((stage, column) => {
     let cursor = header.value
     for (const row of stage.rows) {
+      const span = mode.value === 'dag' ? dagJobSpan : jobSpan
       const point = { x: column * (width.value + gap.value), y: cursor + 19, stage: column, ids: row.jobs.map(job => job.id) }
-      for (const job of row.jobs) nodes.set(job.name, point)
-      cursor += rowSpan(row.kind, row.jobs.length, open.value.has(row.key), mode.value === 'dag' ? dagJobSpan : jobSpan)
+      if (row.kind === 'group' && open.value.has(row.key) && mode.value === 'dag') {
+        for (const job of row.jobs) nodes.set(job.name, point)
+        row.jobs.forEach((job, index) => {
+          nodes.set(job.name, {
+            x: point.x,
+            y: cursor + span + index * 32 + 16,
+            stage: column,
+            ids: [job.id],
+          })
+        })
+      } else {
+        for (const job of row.jobs) nodes.set(job.name, point)
+      }
+      cursor += rowSpan(row.kind, row.jobs.length, open.value.has(row.key), span)
     }
     height = Math.max(height, cursor)
   })
@@ -80,7 +94,14 @@ const edges = computed(() => {
       const key = `${source.ids[0]}:${target.ids[0]}`
       if (seen.has(key)) return []
       seen.add(key)
-      const edge = { key, selected: source.ids.includes(props.selected) || target.ids.includes(props.selected) }
+      const related = relatedNames.value
+      const edge = {
+        key,
+        selected: source.ids.includes(props.selected) || target.ids.includes(props.selected),
+        inbound: target.ids.includes(props.selected),
+        outbound: source.ids.includes(props.selected),
+        related: related.has(need) || related.has(job.name),
+      }
       const x = source.x + width.value - 7
       const right = x + 13
       const end = target.x + 5
@@ -106,10 +127,19 @@ onMounted(() => {
 })
 onUnmounted(() => observer?.disconnect())
 watch(() => props.storageKey, () => { open.value = readOpen(storageId()) })
+const relatedNames = computed(() => {
+  const selected = props.jobs.find(job => job.id === props.selected)
+  const names = new Set<string>()
+  if (!selected) return names
+  names.add(selected.name)
+  for (const need of selected.needs) names.add(need)
+  for (const job of props.jobs) if (job.needs.includes(selected.name)) names.add(job.name)
+  return names
+})
 watch([() => props.jobs.map(job => job.id).join(), mode, available], async () => {
-  if (mode.value !== 'dag' || !available.value) return
+  if (mode.value !== 'dag' || !available.value || userAdjusted.value) return
   await nextTick()
-  fit(true)
+  initialScale()
 })
 
 function storageId() {
@@ -137,13 +167,81 @@ function setOpen(key: string) {
   open.value = next
   persist(next)
 }
-function fit(shrink = true) {
-  const fitted = (available.value - 28) / Math.max(1, boardWidth.value)
-  // Keep a five-job chain readable. Large graphs stay at actual size and scroll.
-  if (!shrink || fitted >= .94) scale.value = 1
-  else if (columns.value.length <= 8 && fitted >= .9) scale.value = fitted
-  else scale.value = 1
+function fittedScale() {
+  const widthFit = (available.value - 28) / Math.max(1, boardWidth.value)
+  const height = viewport.value?.clientHeight || 0
+  const heightFit = height > 40 ? (height - 16) / Math.max(1, boardHeight.value) : 1
+  return Math.min(1.4, Math.max(.32, Math.min(widthFit, heightFit, 1)))
+}
+function initialScale() {
+  const fitted = fittedScale()
+  scale.value = fitted >= .94 ? 1 : Math.max(.72, fitted)
   viewport.value?.scrollTo({ left: 0, top: 0 })
+}
+function fit() {
+  userAdjusted.value = true
+  scale.value = fittedScale()
+  viewport.value?.scrollTo({ left: 0, top: 0 })
+}
+function actualSize() {
+  userAdjusted.value = true
+  scale.value = 1
+}
+function zoomBy(delta: number) {
+  userAdjusted.value = true
+  scale.value = Math.min(1.4, Math.max(.32, scale.value + delta))
+}
+function centerSelected() {
+  const job = props.jobs.find(item => item.id === props.selected)
+  const point = job ? positions.value.get(job.name) : undefined
+  const view = viewport.value
+  if (!point || !view) return
+  userAdjusted.value = true
+  view.scrollTo({
+    left: Math.max(0, point.x * scale.value - view.clientWidth / 2 + width.value / 2),
+    top: Math.max(0, point.y * scale.value - view.clientHeight / 2),
+  })
+}
+function onPointerDown(event: PointerEvent) {
+  const target = event.target as HTMLElement | null
+  if (event.button !== 0 || target?.closest('button, a, input, select')) return
+  const view = viewport.value
+  if (!view) return
+  dragging.value = true
+  userAdjusted.value = true
+  view.setPointerCapture(event.pointerId)
+  view.dataset.panX = String(event.clientX)
+  view.dataset.panY = String(event.clientY)
+}
+function onPointerMove(event: PointerEvent) {
+  const view = viewport.value
+  if (!dragging.value || !view) return
+  const lastX = Number(view.dataset.panX || event.clientX)
+  const lastY = Number(view.dataset.panY || event.clientY)
+  view.scrollLeft -= event.clientX - lastX
+  view.scrollTop -= event.clientY - lastY
+  view.dataset.panX = String(event.clientX)
+  view.dataset.panY = String(event.clientY)
+}
+function onPointerUp(event: PointerEvent) {
+  dragging.value = false
+  viewport.value?.releasePointerCapture(event.pointerId)
+}
+function onWheel(event: WheelEvent) {
+  if (!event.ctrlKey && !event.metaKey) return
+  event.preventDefault()
+  zoomBy(event.deltaY > 0 ? -.08 : .08)
+}
+function approvalGate(job: JobRun) {
+  return job.status === 'awaiting_approval' || job.queue_reason === 'approval'
+}
+function minimapStyle(name: string) {
+  const point = positions.value.get(name)
+  if (!point) return undefined
+  return {
+    left: `${(point.x / Math.max(1, boardWidth.value)) * 100}%`,
+    top: `${(point.y / Math.max(1, boardHeight.value)) * 100}%`,
+  }
 }
 function finished(jobs: JobRun[]) {
   return jobs.filter(job => ['succeeded', 'failed', 'approval_expired', 'approval_rejected', 'skipped', 'canceled', 'unknown'].includes(job.status)).length
@@ -307,14 +405,18 @@ function onKey(event: KeyboardEvent) {
             icon="minus"
             :label="t('redesign.zoomOut')"
             :disabled="mode === 'stages' || scale <= .32"
-            @click="scale = Math.max(.32, scale - .15)"
+            @click="zoomBy(-.15)"
           />
+          <span
+            class="graph-zoom"
+            :aria-label="t('ux05.graphZoom', { value: Math.round(scale * 100) })"
+          >{{ Math.round(scale * 100) }}%</span>
           <IconButton
             size="sm"
             icon="plus"
             :label="t('redesign.zoomIn')"
             :disabled="mode === 'stages' || scale >= 1.4"
-            @click="scale = Math.min(1.4, scale + .15)"
+            @click="zoomBy(.15)"
           />
           <IconButton
             size="sm"
@@ -326,9 +428,16 @@ function onKey(event: KeyboardEvent) {
           <IconButton
             size="sm"
             icon="refresh"
-            :label="t('redesign.zoomReset')"
+            :label="t('ux05.graphActual')"
             :disabled="mode === 'stages' || scale === 1"
-            @click="scale = 1"
+            @click="actualSize()"
+          />
+          <IconButton
+            size="sm"
+            icon="search"
+            :label="t('ux05.graphCenter')"
+            :disabled="mode === 'stages' || !selected"
+            @click="centerSelected()"
           />
         </div>
         <IconButton
@@ -346,7 +455,13 @@ function onKey(event: KeyboardEvent) {
       :data-view="mode"
       tabindex="0"
       :aria-label="t('engine.graph')"
+      :data-dragging="dragging"
       @keydown="onKey"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
+      @wheel="onWheel"
     >
       <p
         v-if="jobs.length && !columns.length"
@@ -389,6 +504,8 @@ function onKey(event: KeyboardEvent) {
             :key="edge.key"
             :d="edge.path"
             :data-selected="edge.selected"
+            :data-inbound="edge.inbound"
+            :data-outbound="edge.outbound"
             fill="none"
             stroke="currentColor"
             stroke-width="1.25"
@@ -427,6 +544,8 @@ function onKey(event: KeyboardEvent) {
                 class="graph-job"
                 :data-selected="row.jobs[0].id === selected"
                 :data-status="row.jobs[0].status"
+                :data-related="relatedNames.has(row.jobs[0].name)"
+                :data-approval="approvalGate(row.jobs[0])"
                 :data-dimmed="Boolean((query || statusFilter) && !jobVisible(row.jobs[0]))"
               >
                 <button
@@ -436,7 +555,10 @@ function onKey(event: KeyboardEvent) {
                   @click="emit('select', row.jobs[0].id)"
                 >
                   <StatusIcon :status="row.jobs[0].status" />
-                  <span><strong :title="row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small :title="stateLabel(row.jobs[0])">{{ stateLabel(row.jobs[0]) }}</small></span>
+                  <span><strong :title="row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small :title="stateLabel(row.jobs[0])">{{ stateLabel(row.jobs[0]) }}</small><small
+                    v-if="approvalGate(row.jobs[0])"
+                    class="graph-gate"
+                  >{{ t('ux05.approvalGate') }}</small></span>
                   <span class="graph-duration">{{ duration(row.jobs[0]) }}</span>
                 </button>
                 <div
@@ -560,6 +682,20 @@ function onKey(event: KeyboardEvent) {
             </template>
           </section>
         </div>
+      </div>
+      <div
+        v-if="mode === 'dag' && jobs.length > 8"
+        class="graph-minimap"
+        aria-hidden="true"
+      >
+        <span
+          v-for="job in jobs"
+          :key="job.id"
+          class="graph-minimap-node"
+          :data-status="job.status"
+          :data-selected="job.id === selected"
+          :style="minimapStyle(job.name)"
+        />
       </div>
     </div>
   </section>

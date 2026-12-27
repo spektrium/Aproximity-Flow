@@ -665,6 +665,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pipelines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List up to 25 visible runs across accessible projects, newest first */
+        get: operations["listAccessibleRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible jobs and runs that need a person */
+        get: operations["listAttention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{id}/pipelines": {
         parameters: {
             query?: never;
@@ -3991,6 +4025,108 @@ export interface operations {
             };
             /** @description The ref or the Git file could not be confirmed. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAccessibleRuns: {
+        parameters: {
+            query?: {
+                /** @description Dashboard mode. Use alone to include UTC daily totals and recent runs in the period. */
+                days?: 7 | 30;
+                page?: number;
+                project?: string;
+                definition?: string;
+                status?: "running" | "failed" | "manual";
+                q?: string;
+                ref?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ACL-filtered run summaries without job details. Pagination is global. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        has_more: boolean;
+                        activity?: {
+                            /** Format: date */
+                            date: string;
+                            succeeded: number;
+                            failed: number;
+                            other: number;
+                            seconds: number;
+                            finished: number;
+                        }[];
+                        items: (components["schemas"]["PipelineRun"] & {
+                            project_name: string;
+                            job_count: number;
+                        })[];
+                    };
+                };
+            };
+            /** @description Invalid page or status. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAttention: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failed, unknown, manual, and approval items. Dependency waits are omitted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        has_more: boolean;
+                        total: number;
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            project_id: string;
+                            project_name: string;
+                            /** Format: uuid */
+                            run_id: string;
+                            run_number: number;
+                            run_name: string;
+                            /** Format: uuid */
+                            job_id: string;
+                            job_name: string;
+                            status: string;
+                            reason: string;
+                            can_act: boolean;
+                            /** Format: date-time */
+                            created_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Invalid page. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
