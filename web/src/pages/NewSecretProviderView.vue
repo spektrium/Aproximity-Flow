@@ -44,7 +44,7 @@ onMounted(async () => {
       return
     }
     organizations.value = listed.body.items.filter(item => item.role === 'owner' || item.role === 'admin')
-    organizationID.value = organizations.value[0]?.id ?? ''
+    organizationID.value = organizations.value.length === 1 ? organizations.value[0].id : ''
   } catch {
     error.value = errorText('network')
   }
@@ -121,6 +121,12 @@ async function save() {
             v-model="organizationID"
             required
           >
+            <option
+              value=""
+              disabled
+            >
+              {{ t('ux05.chooseOrganization') }}
+            </option>
             <option
               v-for="organization in organizations"
               :key="organization.id"

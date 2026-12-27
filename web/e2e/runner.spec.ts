@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { preference, screenshot, signIn } from './support'
+import { chooseScopedOrganization, preference, screenshot, signIn } from './support'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -8,7 +8,9 @@ test('registers a runner, verifies the heartbeat and revokes it', async ({ page 
   await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
   await signIn(page)
   await page.goto('/runners')
-  await page.getByRole('main').getByRole('link', { name: 'New runner' }).click()
+  const newRunner = page.getByRole('main').getByRole('link', { name: 'New runner' })
+  await chooseScopedOrganization(page, 'Organization for this admin page', newRunner)
+  await newRunner.click()
   const wizard = page.getByRole('dialog', { name: 'New runner' })
   await expect(wizard).toBeVisible()
   await screenshot(page, 'runner-configuration.png')

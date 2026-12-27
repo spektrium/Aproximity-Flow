@@ -119,7 +119,7 @@ test('workspace contexts, all pipelines, and denied administration', async ({ pa
       await expect(page.locator('.skeleton')).toHaveCount(0)
       if (name === 'organization') await expect(page.getByRole('heading', { level: 1 })).toHaveText(northOrg.name)
       if (name === 'pipelines') await expect(page.getByRole('row').filter({ hasText: projects[0].name })).toBeVisible()
-      if (name === 'dashboard') await expect(page.getByRole('heading', { name: 'Recent pipelines' })).toBeVisible()
+      if (name === 'dashboard') await expect(page.getByRole('heading', { name: 'Recent runs' })).toBeVisible()
       await page.screenshot({ path: decodeURIComponent(new URL(`en-dark-${name}-${size.name}.png`, shotRoot).pathname), fullPage: true })
     }
   }

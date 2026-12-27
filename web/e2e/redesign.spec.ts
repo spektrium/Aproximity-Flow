@@ -45,7 +45,7 @@ test('matches the production layout across themes, locales and widths', async ({
   const run = await created.json()
 
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Recent pipelines' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Recent runs' })).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: project.name })).toContainText('Queued')
   await page.getByRole('link', { name: 'New project' }).click()
   await expect(page).toHaveURL(/\/organizations/)
@@ -90,7 +90,7 @@ test('matches the production layout across themes, locales and widths', async ({
   await overview.focus()
   await page.keyboard.press('ArrowRight')
   await expect(page.getByRole('tab', { name: 'Jobs' })).toHaveAttribute('data-state', 'active')
-  await expect(page.getByRole('tabpanel')).toContainText('deploy-staging')
+  await expect(page.getByRole('tabpanel', { name: 'Jobs' })).toContainText('deploy-staging')
   await overview.click()
   for (const [theme, language] of [['Light', 'EN'], ['Dark', 'RU']]) {
     await preference(page, theme!)

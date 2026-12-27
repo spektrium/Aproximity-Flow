@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import type { ModuleDescriptor } from '../api/modules'
@@ -33,6 +33,7 @@ const highlighted = computed(() => result.value.snippet.split('\n').map(line => 
 const defaults = computed(() => props.item.inputs.filter(f => !f.required))
 const copyStatus = ref('')
 const projects = ref<Project[]>([])
+const projectsReady = ref(false)
 const target = ref('')
 const checking = ref(false)
 const feedback = ref('')
@@ -63,10 +64,9 @@ watch(() => route.query.project, async () => {
     aliases.value = []
   }
 }, { immediate: true })
-async function choose() {
-  if (showTargets.value) return
+async function loadProjects() {
   const request = ++projectRequest
-  showTargets.value = true
+  projectsReady.value = false
   loadError.value = ''
   try {
     const response = await listProjects()
@@ -74,11 +74,22 @@ async function choose() {
     if (response.status !== 200) { loadError.value = errorText(apiCode(response.body)||'unknown'); return }
     projects.value = response.body.items.filter(p => p.permissions?.includes('pipeline.write'))
     target.value = projects.value.find(p => p.id === route.query.project)?.id ?? ''
-    if (!projects.value.length) loadError.value = t('compiler.readOnly')
+    if (showTargets.value && !projects.value.length) loadError.value = t('compiler.readOnly')
   } catch {
     if (request === projectRequest) loadError.value = errorText('network')
+  } finally {
+    if (request === projectRequest) projectsReady.value = true
   }
 }
+async function choose() {
+  if (showTargets.value || !projectsReady.value) return
+  showTargets.value = true
+  if (!projects.value.length) {
+    await loadProjects()
+    if (!projects.value.length && !loadError.value) loadError.value = t('compiler.readOnly')
+  }
+}
+onMounted(() => { void loadProjects() })
 async function validate() {
   if (!target.value || checking.value || result.value.issues.length) return
   const request = ++revision
@@ -216,7 +227,7 @@ v-for="(line,i) in highlighted"
           </AppButton>
           <AppButton
             v-if="!showTargets"
-            :disabled="!!result.issues.length"
+            :disabled="!projectsReady || !!result.issues.length"
             @click="choose"
           >
             {{ t('ux.targetMode') }}

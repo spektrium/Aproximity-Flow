@@ -99,12 +99,6 @@ const allowChange = () => !dirty.value || window.confirm(t('compiler.unsaved'))
 onBeforeRouteLeave(allowChange)
 onBeforeRouteUpdate((to, from) => to.query.project === from.query.project || allowChange())
 
-function selectProject(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const project = select.value
-  select.value = projectID.value
-  void router.push({ query: { project } })
-}
 const snapshot = ref<PipelineSnapshot | null>(null)
 const pending = ref('')
 const error = ref('')
@@ -273,7 +267,7 @@ function jobsFor(stage: string) {
         v-if="listing"
         role="status"
       >
-        {{ t('git.loading') }}
+        {{ t('compiler.loading') }}
       </p>
       <p
         v-else-if="!projects.length && error"
@@ -289,6 +283,24 @@ function jobsFor(stage: string) {
       >
         {{ t('compiler.noProjects') }}
       </p>
+      <div
+        v-else-if="!projectID"
+        class="card"
+      >
+        <p class="summary">
+          {{ t('ux05.pickProject') }}
+        </p>
+        <ul class="plain-list">
+          <li
+            v-for="project in projects"
+            :key="project.id"
+          >
+            <RouterLink :to="{ name: 'configuration', query: { project: project.id } }">
+              {{ projects.some(other => other.id !== project.id && other.name === project.name) ? project.organization_name + ' / ' + project.name : project.name }}
+            </RouterLink>
+          </li>
+        </ul>
+      </div>
       <div
         v-else
         class="split"
@@ -313,33 +325,9 @@ function jobsFor(stage: string) {
           class="panel"
           @submit.prevent="validate"
         >
-          <label
-            v-if="!projectID"
-            class="field"
-            for="pipeline-project"
+          <div
+            class="ux-tools"
           >
-            <span>{{ t('compiler.project') }}</span>
-            <select
-              id="pipeline-project"
-              class="app-control"
-              :value="projectID"
-              :disabled="pending !== ''"
-              @change="selectProject"
-            >
-              <option
-                value=""
-                disabled
-              >{{ t('compiler.project') }}</option>
-              <option
-                v-for="project in projects"
-                :key="project.id"
-                :value="project.id"
-              >
-                {{ projects.some(other => other.id !== project.id && other.name === project.name) ? project.organization_name + ' / ' + project.name : project.name }}
-              </option>
-            </select>
-          </label>
-          <div class="ux-tools">
             <label for="pipeline-source">{{ t('compiler.source') }}</label>
             <span class="caption">{{ t('ux.line',{n:line}) }}</span>
             <input
@@ -359,12 +347,15 @@ function jobsFor(stage: string) {
             </AppButton>
           </div>
           <p
-            v-if="noMatch"
+            v-if="projectID && noMatch"
             role="status"
           >
             {{ t('ux.notFound') }}
           </p>
-          <div class="editor-area">
+          <div
+            v-if="projectID"
+            class="editor-area"
+          >
             <pre
               ref="gutter"
               aria-hidden="true"
@@ -386,7 +377,10 @@ function jobsFor(stage: string) {
               @keydown.meta.enter.prevent="validate"
             />
           </div>
-          <div class="modal-actions">
+          <div
+            v-if="projectID"
+            class="modal-actions"
+          >
             <AppButton
               type="submit"
               :pending="pending === 'lint'"
@@ -403,13 +397,14 @@ function jobsFor(stage: string) {
             </AppButton>
           </div>
           <p
-            v-if="!writable"
+            v-if="projectID && !writable"
             class="caption"
           >
             {{ t('compiler.readOnly') }}
           </p>
         </form>
         <div
+          v-if="projectID"
           class="panel"
           :class="{inactive:pane === 'source'}"
         >
@@ -445,7 +440,7 @@ function jobsFor(stage: string) {
             v-if="pending === 'lint'"
             role="status"
           >
-            {{ t('git.loading') }}
+            {{ t('compiler.loading') }}
           </p>
           <p
             v-if="stale"

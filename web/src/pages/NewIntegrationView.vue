@@ -47,7 +47,8 @@ onMounted(async () => {
       return
     }
     organizations.value = listed.body.items.filter(item => item.role === 'owner' || item.role === 'admin')
-    organizationID.value = (route.query.organization ? organizations.value.find(item => item.id === route.query.organization) : organizations.value[0])?.id ?? ''
+    const requested = organizations.value.find(item => item.id === route.query.organization)
+    organizationID.value = requested?.id ?? (organizations.value.length === 1 ? organizations.value[0].id : '')
     if (found.status === 200 && Array.isArray(found.body?.items)) projects.value = found.body.items
   } catch {
     error.value = errorText('network')

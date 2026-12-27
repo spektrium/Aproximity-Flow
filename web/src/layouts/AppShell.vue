@@ -421,7 +421,7 @@ async function logout() {
           v-if="route.path.startsWith('/admin') && session.can('platform.admin.access')"
           class="crumbs"
         >
-          <li><RouterLink to="/admin">{{ t('access.admin') }}</RouterLink></li>
+          <li><RouterLink to="/admin">{{ t('ux05.administration') }}</RouterLink></li>
           <li>{{ t('shell.name') }}</li>
         </ol>
         <slot />

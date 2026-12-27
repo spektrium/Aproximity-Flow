@@ -322,6 +322,7 @@ func TestDisableLastOrganizationOwner(t *testing.T) {
 	if err = q.Accounts.AddMember(ctx, owner, p.OrganizationID, "ops", "owner", "test"); err != nil {
 		t.Fatal(err)
 	}
+	grantOwnerEverywhere(t, q, owner, "ops")
 	if err = q.Accounts.DisableUser(ctx, admin.ID, owner, "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -387,6 +388,7 @@ func TestConcurrentAdminDisable(t *testing.T) {
 	if err = q.Accounts.AddMember(ctx, first, details.OrganizationID, "second", "owner", "test"); err != nil {
 		t.Fatal(err)
 	}
+	grantOwnerEverywhere(t, q, first, "second")
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	for _, pair := range [][2]uuid.UUID{{first, second.ID}, {second.ID, first}} {
@@ -409,5 +411,35 @@ func TestConcurrentAdminDisable(t *testing.T) {
 	}
 	if err = q.Accounts.EnableUser(ctx, active, disabled, "test"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func grantOwnerEverywhere(t *testing.T, q *engine.Store, actor uuid.UUID, username string) {
+	t.Helper()
+	rows, err := q.Pool.Query(t.Context(), `SELECT organization_id FROM memberships WHERE user_id=$1 AND role='owner'`, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var orgs []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err = rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		orgs = append(orgs, id)
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, org := range orgs {
+		var role string
+		err = q.Pool.QueryRow(t.Context(), `SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.organization_id=$1 AND u.username=$2`, org, username).Scan(&role)
+		if err == nil && role == "owner" {
+			continue
+		}
+		if err = q.Accounts.AddMember(t.Context(), actor, org, username, "owner", "test"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -46,7 +46,7 @@ async function load() {
       return
     }
     organizations.value = listed.body.items
-    organizationID.value ||= organizations.value[0]?.id ?? ''
+    if (!organizationID.value && organizations.value.length === 1) organizationID.value = organizations.value[0].id
     await refresh()
   } catch {
     error.value = errorText('network')
@@ -133,7 +133,7 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
         {{ t('git.loading') }}
       </p>
       <label
-        v-if="enabled && organizations.length"
+        v-if="enabled && organizations.length > 1"
         class="field admin-filter"
         for="git-org"
       >
@@ -144,6 +144,9 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
           :disabled="pending !== ''"
           @change="error = ''; refresh()"
         >
+          <option value="">
+            {{ t('ux05.chooseOrganization') }}
+          </option>
           <option
             v-for="organization in organizations"
             :key="organization.id"
@@ -154,7 +157,13 @@ async function act(id: string, action: 'test' | 'sync' | 'disable') {
         </select>
       </label>
       <p
-        v-if="enabled && loaded && !loading && !items.length && !error"
+        v-if="enabled && loaded && organizations.length > 1 && !organizationID"
+        class="summary"
+      >
+        {{ t('ux05.chooseOrgToContinue') }}
+      </p>
+      <p
+        v-else-if="enabled && loaded && !loading && organizationID && !items.length && !error"
         class="summary"
       >
         {{ t('git.empty') }}

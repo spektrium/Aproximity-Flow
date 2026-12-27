@@ -42,8 +42,11 @@ try {
   await page.getByLabel('Username').fill('demo')
   await page.getByLabel('Password',{exact:true}).fill(password)
   await page.getByRole('button',{name:'Sign in'}).click()
-  await page.getByRole('heading',{level:1,name:'Dashboard'}).waitFor()
-  const org = await post('organizations',{name:'Studio'})
+  await page.getByRole('heading',{level:1,name:'Overview'}).waitFor()
+  const listed = await page.request.get('/api/v1/organizations')
+  if (!listed.ok()) throw Error('organizations '+listed.status())
+  const org = (await listed.json()).items[0]
+  if (!org) throw Error('bootstrap did not create the default organization')
   const prefix = 'organizations/'+org.id
   const project = await post(prefix+'/projects',{name:'Catalog'})
   for (const name of ['Web portal','Delivery','Infrastructure']) await post(prefix+'/projects',{name})
@@ -54,7 +57,7 @@ try {
       value:kind==='secret'?randomBytes(24).toString('hex'):'west',description:'Catalog delivery',
       protected:kind==='secret'})
   }
-  const enrollment = await post(prefix+'/runners',{name:'Build Linux', concurrency:2})
+  const enrollment = await post(prefix+'/runners',{name:'Build Linux', tags:['linux'], concurrency:1})
   const config = state+'/runner.json'
   const binary = 'bin/aproximity-runner'
   execFileSync(binary,['enroll','--server',baseURL,'--allow-insecure-http','--token-stdin','--config',config,'--data-dir',state],{input:enrollment.enrollment_token+'\n'})
@@ -94,7 +97,7 @@ jobs:
   await page.locator('.log-line').filter({hasText:'Building catalog'}).first().waitFor({timeout:180000})
   await shot('pipeline')
   const query = '?project='+project.id
-  for (const [name,url] of Object.entries({dashboard:'/',projects:'/projects',project:'/projects/'+project.id+'/settings',runners:'/runners',variables:'/projects/'+project.id+'/pipelines/variables',secrets:'/projects/'+project.id+'/pipelines/secrets',users:'/admin/users',})) await shot(name,url)
+  for (const [name,url] of Object.entries({dashboard:'/',projects:'/projects',project:'/projects/'+project.id+'/settings',runners:'/admin/runners',variables:'/projects/'+project.id+'/pipelines/variables',secrets:'/projects/'+project.id+'/pipelines/secrets',users:'/admin/users',})) await shot(name,url)
   await page.goto('/project-storage'+query)
   await page.getByRole('button',{name:'Create object'}).click()
   await page.getByLabel('Object name').fill('catalog/inventory')
@@ -110,8 +113,8 @@ jobs:
   await page.goto(path)
   await page.locator('.graph-select').filter({hasText:'preview'}).first().click()
   await shot('manual')
-  await page.goto('/environments'+query+'&environment=review')
-  await expect(page.getByLabel('Comment')).toBeVisible({timeout:30000})
+  await page.locator('.graph-select').filter({hasText:'publish'}).first().click()
+  await expect(page.getByRole('button',{name:'Review and approve'})).toBeVisible({timeout:30000})
   await shot('approval')
 } finally {
   if (worker && worker.exitCode === null) {

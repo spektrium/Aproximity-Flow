@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'v
 import { useI18n } from 'vue-i18n'
 import type { JobRun } from '../api/engine'
 import { runningDuration, formatDuration } from '../composables/runTime'
-import { aggregate, dagColumns, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
+import { aggregate, dagColumns, dagJobSpan, jobSpan, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
 import AppIcon from './AppIcon.vue'
 import AppButton from './AppButton.vue'
 import IconButton from './IconButton.vue'
@@ -22,20 +22,26 @@ const available = ref(0)
 const scale = ref(1)
 const query = ref('')
 const statusFilter = ref('')
-const gap = 24
+const gap = computed(() => mode.value === 'dag' ? 18 : 24)
 const header = computed(() => mode.value === 'dag' ? 8 : 37)
 const open = ref(new Set<string>())
 const columns = computed(() => {
-  if (mode.value === 'dag') return dagColumns(props.jobs, query.value, statusFilter.value, true)
+  // Name search filters the graph. A status-only filter keeps topology and dims unmatched jobs.
+  const keepStatusContext = mode.value === 'dag' && !query.value.trim()
+  if (mode.value === 'dag') return dagColumns(props.jobs, keepStatusContext ? '' : query.value, keepStatusContext ? '' : statusFilter.value, keepStatusContext)
   return props.stages.map(name => ({
     name,
     rows: stageRows(props.jobs.filter(job => job.stage === name), query.value, statusFilter.value),
   })).filter(stage => stage.rows.length)
 })
+const longestName = computed(() => Math.max(0, ...props.jobs.map(job => (job.display_name || job.name).length)))
 const width = computed(() => {
-  const floor = mode.value === 'dag' ? 118 : 180
+  const named = Math.min(280, Math.max(188, Math.round(64 + longestName.value * 7.4)))
+  const floor = mode.value === 'dag' ? named : 180
   if (!available.value) return floor
-  return Math.max(floor, Math.min(280, Math.floor((available.value - 24 - (columns.value.length - 1) * gap) / Math.max(1, columns.value.length))))
+  const fitted = Math.floor((available.value - 24 - (columns.value.length - 1) * gap.value) / Math.max(1, columns.value.length))
+  if (mode.value === 'dag' && columns.value.length <= 8 && fitted >= 168) return Math.min(280, Math.max(168, Math.min(Math.max(floor, 200), fitted)))
+  return Math.max(mode.value === 'dag' ? 168 : floor, Math.min(280, fitted || floor))
 })
 const layout = computed(() => {
   const nodes = new Map<string, { x: number; y: number; stage: number; ids: string[] }>()
@@ -43,16 +49,16 @@ const layout = computed(() => {
   columns.value.forEach((stage, column) => {
     let cursor = header.value
     for (const row of stage.rows) {
-      const point = { x: column * (width.value + gap), y: cursor + 19, stage: column, ids: row.jobs.map(job => job.id) }
+      const point = { x: column * (width.value + gap.value), y: cursor + 19, stage: column, ids: row.jobs.map(job => job.id) }
       for (const job of row.jobs) nodes.set(job.name, point)
-      cursor += rowSpan(row.kind, row.jobs.length, open.value.has(row.key))
+      cursor += rowSpan(row.kind, row.jobs.length, open.value.has(row.key), mode.value === 'dag' ? dagJobSpan : jobSpan)
     }
     height = Math.max(height, cursor)
   })
   return { nodes, height: height + 12 }
 })
 const positions = computed(() => layout.value.nodes)
-const boardWidth = computed(() => Math.max(width.value, columns.value.length * (width.value + gap) - gap))
+const boardWidth = computed(() => Math.max(width.value, columns.value.length * (width.value + gap.value) - gap.value))
 const boardHeight = computed(() => layout.value.height)
 const statuses = computed(() => {
   const values = new Map<string, number>()
@@ -103,7 +109,7 @@ watch(() => props.storageKey, () => { open.value = readOpen(storageId()) })
 watch([() => props.jobs.map(job => job.id).join(), mode, available], async () => {
   if (mode.value !== 'dag' || !available.value) return
   await nextTick()
-  fit(false)
+  fit(true)
 })
 
 function storageId() {
@@ -132,9 +138,11 @@ function setOpen(key: string) {
   persist(next)
 }
 function fit(shrink = true) {
-  const fitted = (available.value - 44) / Math.max(1, boardWidth.value)
-  // Keep short DAG names readable. The fit control can still shrink the board.
-  scale.value = !shrink && fitted < .86 ? 1 : Math.max(.78, Math.min(1, fitted))
+  const fitted = (available.value - 28) / Math.max(1, boardWidth.value)
+  // Keep a five-job chain readable. Large graphs stay at actual size and scroll.
+  if (!shrink || fitted >= .94) scale.value = 1
+  else if (columns.value.length <= 8 && fitted >= .9) scale.value = fitted
+  else scale.value = 1
   viewport.value?.scrollTo({ left: 0, top: 0 })
 }
 function finished(jobs: JobRun[]) {
@@ -196,10 +204,16 @@ function groupStyle(row: ClusterRow<JobRun>) {
   if (!open.value.has(row.key)) return undefined
   // Reserve three pixels between cards after accounting for both borders
   // and the divider, keeping the final member fully visible.
-  return { height: `${rowSpan('group', row.jobs.length, true) - 3}px`, marginBottom: '3px' }
+  return { height: `${rowSpan('group', row.jobs.length, true, mode.value === 'dag' ? dagJobSpan : jobSpan) - 3}px`, marginBottom: '3px' }
 }
 function manualIds(row: ClusterRow<JobRun>) {
-  return row.jobs.filter(job => job.status === 'manual' && !job.play_blocked).map(job => job.id)
+  return row.jobs.filter(job => job.status === 'manual' && !job.play_blocked && jobVisible(job)).map(job => job.id)
+}
+function canPlay(job: JobRun) {
+  return Boolean((props.writable || props.playOnly) && job.status === 'manual')
+}
+function canRetry(job: JobRun) {
+  return Boolean((props.writable || props.retryOnly) && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status))
 }
 function onKey(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
@@ -422,15 +436,15 @@ function onKey(event: KeyboardEvent) {
                   @click="emit('select', row.jobs[0].id)"
                 >
                   <StatusIcon :status="row.jobs[0].status" />
-                  <span><strong :title="row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small>{{ stateLabel(row.jobs[0]) }}</small></span>
+                  <span><strong :title="row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small :title="stateLabel(row.jobs[0])">{{ stateLabel(row.jobs[0]) }}</small></span>
                   <span class="graph-duration">{{ duration(row.jobs[0]) }}</span>
                 </button>
                 <div
-                  v-if="writable || playOnly || retryOnly"
+                  v-if="canPlay(row.jobs[0]) || canRetry(row.jobs[0])"
                   class="graph-actions"
                 >
                   <IconButton
-                    v-if="(writable || playOnly) && row.jobs[0].status === 'manual'"
+                    v-if="canPlay(row.jobs[0])"
                     class="graph-play"
                     size="xs"
                     icon="play"
@@ -439,7 +453,7 @@ function onKey(event: KeyboardEvent) {
                     @click="emit('play', row.jobs[0].id)"
                   />
                   <IconButton
-                    v-if="(writable || retryOnly) && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(row.jobs[0].status)"
+                    v-if="canRetry(row.jobs[0])"
                     class="graph-play"
                     size="xs"
                     icon="refresh"
@@ -518,11 +532,11 @@ function onKey(event: KeyboardEvent) {
                       <span><strong :title="job.name">{{ memberName(job, row.jobs) }}</strong><small>{{ stateLabel(job) }}</small></span>
                     </button>
                     <div
-                      v-if="writable || playOnly || retryOnly"
+                      v-if="canPlay(job) || canRetry(job)"
                       class="graph-actions"
                     >
                       <IconButton
-                        v-if="(writable || playOnly) && job.status === 'manual'"
+                        v-if="canPlay(job)"
                         class="graph-play"
                         size="xs"
                         icon="play"
@@ -531,7 +545,7 @@ function onKey(event: KeyboardEvent) {
                         @click="emit('play', job.id)"
                       />
                       <IconButton
-                        v-if="(writable || retryOnly) && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status)"
+                        v-if="canRetry(job)"
                         class="graph-play"
                         size="xs"
                         icon="refresh"

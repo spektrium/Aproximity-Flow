@@ -22,7 +22,8 @@ export interface ClusterRow<T extends GroupableJob> {
   jobs: T[]
 }
 
-export const jobSpan = 52
+export const jobSpan = 62
+export const dagJobSpan = 76
 export const memberHeight = 32
 export const visibleMembers = 6
 
@@ -140,9 +141,9 @@ export function aggregate(jobs: GroupableJob[]) {
   return { tone, counts }
 }
 
-export function rowSpan(kind: 'job' | 'group', count: number, open: boolean) {
-  if (kind === 'job' || !open) return jobSpan
-  return jobSpan + Math.min(count, visibleMembers) * memberHeight
+export function rowSpan(kind: 'job' | 'group', count: number, open: boolean, span = jobSpan) {
+  if (kind === 'job' || !open) return span
+  return span + Math.min(count, visibleMembers) * memberHeight
 }
 
 export type PlayOutcome = 'accepted' | 'skipped' | 'denied' | 'conflict' | 'uncertain'

@@ -27,10 +27,12 @@ import { composeProtectedRef, validProtectedRef } from '../features/protectedRef
 import { getJSON } from '../api/client'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
 
 const { t } = useI18n()
 const { errorText, fieldText } = useIdentityText()
 const session = useSessionStore()
+const workspace = useWorkspaceStore()
 const route = useRoute()
 const project = ref<Project | null>(null)
 const members = ref<ProjectMember[]>([])
@@ -194,7 +196,7 @@ async function confirmRevoke() {
             v-if="project"
             class="summary"
           >
-            {{ project.organization_name }} · {{ project.slug }}
+            {{ workspace.multiple ? project.organization_name + ' · ' : '' }}{{ project.slug }}
           </p>
         </div>
       </header>

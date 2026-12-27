@@ -6,9 +6,9 @@ These screens show the development build with a disposable project, a real Docke
 
 ![Sign in to Flow](../assets/screenshots/login.png)
 
-![Dashboard with an active run](../assets/screenshots/dashboard.png)
+![Overview with an active run](../assets/screenshots/dashboard.png)
 
-![Projects in the Studio organization](../assets/screenshots/projects.png)
+![Projects available to the signed-in user](../assets/screenshots/projects.png)
 
 ![Catalog project settings](../assets/screenshots/project.png)
 
@@ -22,7 +22,7 @@ After packaging, a manual preview waits for an operator. The review environment 
 
 ![Manual preview and completed matrix](../assets/screenshots/manual.png)
 
-![Environments and a pending deployment approval](../assets/screenshots/approval.png)
+![Pending approval on the waiting job in the run](../assets/screenshots/approval.png)
 
 ## Project resources
 

@@ -50,7 +50,8 @@ const canRun = computed(() => project.value?.permissions?.includes('pipeline.run
 const writable = computed(() => allows(project.value, 'pipeline.write'))
 const showConfigurations = computed(() => route.hash === '#configurations')
 const showRuns = computed(() => route.hash !== '#configurations')
-const status = computed(() => options.find(item => item === route.query.status) ?? '')
+const attention = computed(() => route.query.attention === '1')
+const status = computed(() => attention.value ? 'attention' : (options.find(item => item === route.query.status) ?? ''))
 const search = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
 const page = computed(() => Number(route.query.page) || 1)
 const more = ref(false)
@@ -85,6 +86,10 @@ async function loadProjects() {
     projectError.value = errorText('network')
   } finally {
     ready.value = true
+    const readable = allProjects.value.filter(item => item.permissions?.includes('pipeline.read'))
+    if (route.hash === '#configurations' && !route.query.project && readable.length === 1) {
+      void router.replace({ query: { ...route.query, project: readable[0].id }, hash: '#configurations' })
+    }
   }
 }
 
@@ -98,6 +103,7 @@ async function refresh() {
     const value = route.query[key]
     if (typeof value === 'string' && value) params.set(key, value)
   }
+  if (attention.value) params.delete('status')
   try {
     if (route.query.project && !id) {
       error.value = errorText('forbidden')
@@ -110,7 +116,8 @@ async function refresh() {
     ])
     if (current !== revision) return
     if (result.status === 'fulfilled' && result.value?.status === 200) {
-      runs.value = result.value.items as typeof runs.value
+      const items = result.value.items as typeof runs.value
+      runs.value = attention.value ? items.filter(run => ['failed', 'manual', 'blocked'].includes(run.status)) : items
       more.value = result.value.more
     } else if (showRuns.value) error.value = errorText(result.status === 'fulfilled' ? apiCode(result.value?.body) || 'unknown' : 'network')
     if (documents.status === 'fulfilled' && documents.value?.status === 200) definitions.value = documents.value.body.items
@@ -129,6 +136,12 @@ function changeFilter(key: string, value: string) {
     delete query.definition
     void router.push({ query, hash: value ? route.hash : '' })
   } else void router.replace({ query, hash: route.hash })
+}
+function changeAttentionOrStatus(value: string) {
+  const query: LocationQueryRaw = { ...route.query, page: undefined, status: undefined, attention: undefined }
+  if (value === 'attention') query.attention = '1'
+  else if (value) query.status = value
+  void router.replace({ query, hash: route.hash })
 }
 
 function startRun() {
@@ -191,12 +204,12 @@ async function started(id: string) {
     >
       <Breadcrumbs
         v-if="project"
-        :items="[{label: t('nav.projects'), to: '/projects'}, {label: project.name, to: '/projects/' + project.id}, {label: t(showRuns ? 'polish.projectSections.runs' : 'polish.projectSections.configurations')}]"
+        :items="[{label: t('nav.projects'), to: '/projects'}, {label: project.name, to: '/projects/' + project.id}, {label: t(showRuns ? 'polish.projectSections.runs' : 'ux05.definitions')}]"
       />
       <header class="page-head">
         <div>
-          <h1>{{ t(!project && showRuns ? 'engine.title' : showRuns ? 'polish.projectSections.runs' : 'polish.projectSections.configurations') }}</h1><p class="summary">
-            {{ showConfigurations ? t('engine.launch.definitionsSummary') : project ? t('engine.summary') : t('engine.workspaceSummary') }}
+          <h1>{{ t(!project && showRuns ? 'engine.title' : showRuns ? 'polish.projectSections.runs' : 'ux05.definitions') }}</h1><p class="summary">
+            {{ !ready ? t('ux05.loadingRuns') : showConfigurations && !route.query.project ? t('ux05.pickProject') : showConfigurations ? t('engine.launch.definitionsSummary') : project ? t('engine.summary') : t('engine.workspaceSummary') }}
           </p>
         </div>
         <div
@@ -248,6 +261,7 @@ async function started(id: string) {
             >
           </label>
           <select
+            v-if="!route.query.project && showRuns"
             id="run-project"
             class="app-control"
             :aria-label="t('engine.project')"
@@ -300,10 +314,13 @@ async function started(id: string) {
             class="app-control"
             :aria-label="t('engine.status')"
             :value="status"
-            @change="changeFilter('status', ($event.target as HTMLSelectElement).value)"
+            @change="changeAttentionOrStatus(($event.target as HTMLSelectElement).value)"
           >
             <option value="">
               {{ t('redesign.allStatuses') }}
+            </option>
+            <option value="attention">
+              {{ t('ux05.attention') }}
             </option>
             <option
               v-for="item in options"
@@ -315,25 +332,22 @@ async function started(id: string) {
           </select>
         </div>
         <div
-          v-if="showConfigurations && !project"
+          v-if="ready && showConfigurations && !route.query.project"
           class="card"
         >
-          <p class="summary">
-            {{ t('ux05.pickProject') }}
-          </p>
           <ul class="plain-list">
             <li
               v-for="item in projects.filter(entry => entry.permissions?.includes('pipeline.read'))"
               :key="item.id"
             >
               <RouterLink :to="{ name: 'pipelines', query: { project: item.id }, hash: '#configurations' }">
-                {{ item.name }}
+                {{ projects.some(other => other.id !== item.id && other.name === item.name) ? item.organization_name + ' / ' + item.name : item.name }}
               </RouterLink>
             </li>
           </ul>
         </div>
         <section
-          v-if="showConfigurations && project"
+          v-if="ready && showConfigurations && project"
           class="card definition-card"
         >
           <header class="definition-head">

@@ -55,7 +55,7 @@ export default defineConfig({
     {
       name: 'logs',
       dependencies: ['identity'],
-      testMatch: /(?:logs|live-execution)\.spec\.ts/,
+      testMatch: /(?:logs|live-execution|approval)\.spec\.ts/,
       use: { ...chromium, baseURL: statusURL, storageState: authState },
     },
     {

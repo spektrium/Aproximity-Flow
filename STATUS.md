@@ -5,7 +5,8 @@
 - База `17591dbb7e879d34213ca4f403de0fba663648f9`. Ветка `cursor/ux-design-overhaul-0.5.0-cd8d`. Тег, релиз, номер версии и merge не назначались.
 - Ежедневный UI больше не требует выбора организации. Bootstrap создаёт `Default` только если организаций ещё нет. Существующие tenant, ACL и секреты не переписываются.
 - Навигация разделена на обзор, проект и Admin Area. DAG и согласование собраны на странице запуска.
-- Отчёт: `artifacts/audit/ux-0.5.0/`. Итоговый статус приёмки фиксируется после живых проверок.
+- Локально прошли `go test ./...`, `go vet ./...`, frontend typecheck/lint/79 Vitest/build, `scripts/docs/check.sh`. Полный integration run: `ok tests/integration 396.460s`. Playwright: 40 passed, плюс 2 сценария author/reviewer/observer. OpenTofu plan/apply и managed approval прошли. Terraform CLI SKIP.
+- Отчёт: `artifacts/audit/ux-0.5.0/`. Локальная приёмка: READY FOR REVIEW. GitHub Actions этой ветки проверяются на pull request.
 
 ## Post-0.4.0 operational polish, схема 35
 

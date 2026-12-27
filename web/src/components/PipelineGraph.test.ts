@@ -55,6 +55,11 @@ describe('pipeline graph groups', () => {
 
     await wrapper.get('input').setValue('test-02')
     expect(wrapper.text()).toContain('test-02')
+    expect(wrapper.text()).not.toContain('test-01')
+    expect(wrapper.findAll('.graph-member')).toHaveLength(0)
+
+    await wrapper.get('input').setValue('')
+    await wrapper.get('select').setValue('manual')
     expect(wrapper.get('[data-dimmed="true"]').text()).toContain('test-01')
     expect(wrapper.text()).toContain('stands')
 
@@ -78,6 +83,31 @@ it('excludes restricted members and keeps disclosure across status refreshes', a
   expect(wrapper.emitted('playGroup')).toEqual([[{ name: 'stands', ids: ['deploy-test-03'] }]])
   await wrapper.setProps({ writable: false })
   expect(wrapper.findAll('.graph-play')).toHaveLength(0)
+})
+
+it('keeps a five-job chain readable with full names', () => {
+  sessionStorage.clear()
+  const chain = ['preflight', 'plan', 'apply', 'inventory', 'configure-after-apply'].map((name, index, names) => {
+    const item = job(name, 'queued')
+    item.stage = 'build'
+    item.group = ''
+    item.logical_name = ''
+    item.display_name = ''
+    item.matrix = {}
+    item.manual = false
+    item.optional = false
+    item.needs = index ? [names[index - 1]] : []
+    return item
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chain, selected: 'preflight', writable: false, pending: false, now: 0 },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  expect(wrapper.findAll('.graph-job')).toHaveLength(5)
+  expect(wrapper.text()).toContain('configure-after-apply')
+  expect(wrapper.findAll('.graph-edges > path')).toHaveLength(4)
+  const stage = wrapper.get('.graph-stage').attributes('style') || ''
+  expect(Number.parseFloat(stage.replace(/[^\d.]/g, ''))).toBeGreaterThanOrEqual(188)
 })
 
 it('shows the server queue reason beside a waiting job', () => {

@@ -8,10 +8,10 @@ test.beforeEach(async ({page})=>{
 test('catalog validates a v3 step and requires explicit insertion before the graph changes',async ({page})=>{
   const projects = await (await page.request.get('/api/v1/projects')).json()
   const project = projects.items.find((item:{name:string})=> item.name==='flow')
-  // Keep the real organization request pending until the module form is usable.
+  // Keep the real project list pending until the module form is usable.
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/api/v1/organizations', async route => {
+  await page.route('**/api/v1/projects', async route => {
     await gate
     await route.continue()
   }, { times: 1 })

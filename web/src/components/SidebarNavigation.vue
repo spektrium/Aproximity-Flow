@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { TooltipProvider } from 'reka-ui'
 import AppIcon from './AppIcon.vue'
 import AppTooltip from './AppTooltip.vue'
-import { canManage, listProjects, type Project } from '../api/identity'
+import { canManage, getProject, listProjects, type Project } from '../api/identity'
 import { useSessionStore } from '../stores/session'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -17,6 +17,7 @@ const session = useSessionStore()
 const workspace = useWorkspaceStore()
 const router = useRouter()
 const choices = ref<Project[]>([])
+const currentProject = ref<Project>()
 const storedKey = 'aflow.navigation.groups'
 const defaults: Record<string, boolean> = {
   home: true, cicd: true, configuration: true, storage: true, manage: true,
@@ -45,8 +46,21 @@ const projectID = computed(() => {
 })
 const project = computed(() => {
   if (!projectID.value) return undefined
+  if (currentProject.value?.id === projectID.value) return currentProject.value
   return choices.value.find(item => item.id === projectID.value) ?? (props.project?.id === projectID.value ? props.project : undefined)
 })
+watch(projectID, async (id, _, onCleanup) => {
+  currentProject.value = undefined
+  if (!id) return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const response = await getProject(id)
+    if (current && response.status === 200 && response.body?.project) currentProject.value = response.body.project
+  } catch {
+    // The destination page reports a missing or forbidden project.
+  }
+}, { immediate: true })
 watch(() => session.user?.id, async (userID, _, onCleanup) => {
   choices.value = []
   if (!userID) return
@@ -128,7 +142,9 @@ const groups = computed(() => {
       path('provider-network', t('providers.networkNav'), 'key', '/admin/secret-providers/network'),
     ], t('ux05.admin.integrations')),
   ]
-  if (route.name === 'organization' || route.name === 'access' || route.path.startsWith('/organizations')) {
+  const teamsContext = route.name === 'organization' || route.name === 'access' || route.path.startsWith('/organizations')
+    || route.path.startsWith('/integrations') || route.path.startsWith('/secret-providers')
+  if (teamsContext) {
     const current = workspace.organizations.find(item => item.id === route.params.id) ?? teams
     return [items('home', [
       path('workspace', t('access.return'), 'left', '/'),
@@ -186,8 +202,8 @@ const groups = computed(() => {
     items('home', [
       path('dashboard', t('dashboard.title'), 'dashboard', '/'),
       path('projects', t('nav.projects'), 'folder', '/projects'),
-      path('runs', t('ux05.runs'), 'list', '/pipelines', pipeline && !route.query.status),
-      path('attention', t('ux05.attention'), 'clock', '/pipelines?status=failed', pipeline && route.query.status === 'failed'),
+      path('runs', t('ux05.runs'), 'list', '/pipelines', pipeline && route.hash !== '#configurations' && !route.query.status && route.query.attention !== '1'),
+      path('attention', t('ux05.attention'), 'clock', '/pipelines?attention=1', pipeline && route.query.attention === '1'),
     ]),
     ...(teams || workspace.manageable.length ? [items('access', [
       path('teams', t('ux05.teams'), 'users', teams ? '/organizations/' + teams.id : '/organizations', route.path.startsWith('/organizations') || route.path.startsWith('/integrations') || route.path.startsWith('/secret-providers')),

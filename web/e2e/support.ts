@@ -22,6 +22,12 @@ export async function signIn(page: Page) {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
 }
 
+export async function chooseScopedOrganization(page: Page, picker: string, ready: ReturnType<Page['locator']>, organization = 'Platform') {
+  const select = page.getByLabel(picker, { exact: true })
+  await expect(select.or(ready)).toBeVisible()
+  if (await select.isVisible()) await select.selectOption({ label: organization })
+}
+
 export async function csrfHeader(page: Page) {
   const cookie = (await page.context().cookies()).find(item => item.name === 'aflow_csrf')
   expect(cookie?.value).toBeTruthy()

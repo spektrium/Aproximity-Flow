@@ -133,7 +133,7 @@ async function remove() {
         v-if="!ready"
         class="summary"
       >
-        {{ t('git.loading') }}
+        {{ t('artifacts.loading') }}
       </p>
       <p
         v-else-if="projectID && items.length === 0 && !error"

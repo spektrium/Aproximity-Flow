@@ -32,7 +32,7 @@ const metrics = computed(() => {
   const done = sum('succeeded') + sum('failed')
   return [
     { label: t('ux05.attention'), icon: 'clock', tone: 'warning', value: failed.value ? '—' : String(attention.value.length) },
-    { label: t('dashboard.filters.running'), icon: 'pipeline', tone: 'accent', value: failed.value ? '—' : String(active.value.length) },
+    { label: t('ux05.active'), icon: 'pipeline', tone: 'accent', value: failed.value ? '—' : String(active.value.length) },
     { label: t('dashboard.success'), icon: 'check', tone: 'success', value: done ? new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }).format(sum('succeeded') / done) : '—' },
   ]
 })
@@ -140,7 +140,7 @@ function barLabel(item: typeof activity.value[number]) {
         v-else-if="workspace.manageable.length > 1"
         class="btn"
         data-variant="primary"
-        to="/projects"
+        to="/organizations"
       >
         <AppIcon name="plus" />{{ t('dashboard.newProject') }}
       </RouterLink>
@@ -208,7 +208,7 @@ function barLabel(item: typeof activity.value[number]) {
       <section class="dashboard-panel">
         <header>
           <h2>{{ t('ux05.attention') }}</h2>
-          <RouterLink to="/pipelines?status=failed">{{ t('dashboard.viewAll') }}</RouterLink>
+          <RouterLink to="/pipelines?attention=1">{{ t('dashboard.viewAll') }}</RouterLink>
         </header>
         <p
           v-if="!attention.length"

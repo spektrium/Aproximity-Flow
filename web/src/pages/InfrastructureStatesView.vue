@@ -259,7 +259,10 @@ onMounted(() => { void setup() })
       </p>
       <template v-else>
         <div class="state-tools">
-          <label class="field">
+          <label
+            v-if="!route.query.project"
+            class="field"
+          >
             {{ t('engine.project') }}
             <select
               v-model="project"
