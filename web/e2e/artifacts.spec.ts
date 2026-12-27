@@ -12,12 +12,10 @@ test.beforeEach(async ({ page }) => {
 
 test('lists project artifacts and keeps an empty project empty', async ({ page }) => {
   await signIn(page)
-  await page.getByRole('link', { name: 'Artifacts', exact: true }).click()
+  await page.getByRole('link', { name: 'Projects', exact: true }).click()
+  await page.getByRole('link', { name: 'flow', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Artifacts', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Artifacts')
-  const project = page.getByRole('combobox', { name: 'Project', exact: true })
-  await expect(project).toHaveValue('')
-  await expect(page.getByText('No artifacts')).toHaveCount(0)
-  await project.selectOption({ label: 'Platform / flow' })
   await expect(page.getByText('No artifacts')).toBeVisible()
   await screenshot(page, 'artifacts-light-1440.png')
   await preference(page, 'Dark')

@@ -7,7 +7,6 @@ import { apiCode, listProjects, type Project } from '../api/identity'
 import { lintPipeline } from '../api/compiler'
 import { listVariables, type ProjectVariable } from '../api/variables'
 import { useSessionStore } from '../stores/session'
-import { useWorkspaceStore } from '../stores/workspace'
 import { useIdentityText } from '../composables/identityText'
 import { moduleDraft, type Draft } from '../features/moduleDraft'
 import { stageStep, clearStep } from '../features/stepTransfer'
@@ -20,7 +19,6 @@ const { errorText } = useIdentityText()
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const workspace = useWorkspaceStore()
 const values = ref<Draft>({})
 const nestedName = ref('')
 const nestedValues = ref<Draft>({})
@@ -52,7 +50,7 @@ const showTargets = ref(false)
 let revision = 0
 watch([result,target],()=>{ revision++; feedback.value = copyStatus.value = ''; checking.value = false },{flush:'sync'})
 let projectRequest = 0
-watch(() => [workspace.selected, route.query.project], async () => {
+watch(() => route.query.project, async () => {
   const projectID = typeof route.query.project === 'string' ? route.query.project : ''
   aliases.value = []
   if (!projectID) return
@@ -65,32 +63,20 @@ watch(() => [workspace.selected, route.query.project], async () => {
     aliases.value = []
   }
 }, { immediate: true })
-watch(() => workspace.selected, () => {
-  // A project deep link may finish resolving its organization after the picker opens.
-  const reopen = showTargets.value && !!route.query.project
-  projectRequest++
-  target.value = ''
-  projects.value = []
-  loadError.value = ''
-  showTargets.value = false
-  revision++
-  if (reopen) void choose()
-})
 async function choose() {
-  if (showTargets.value || !workspace.ready) return
+  if (showTargets.value) return
   const request = ++projectRequest
   showTargets.value = true
   loadError.value = ''
-  const scope = workspace.selected
   try {
     const response = await listProjects()
-    if (request !== projectRequest || scope !== workspace.selected) return
+    if (request !== projectRequest) return
     if (response.status !== 200) { loadError.value = errorText(apiCode(response.body)||'unknown'); return }
-    projects.value = response.body.items.filter(p => p.organization_id === scope && p.permissions?.includes('pipeline.write'))
+    projects.value = response.body.items.filter(p => p.permissions?.includes('pipeline.write'))
     target.value = projects.value.find(p => p.id === route.query.project)?.id ?? ''
     if (!projects.value.length) loadError.value = t('compiler.readOnly')
   } catch {
-    if (request === projectRequest && scope === workspace.selected) loadError.value = errorText('network')
+    if (request === projectRequest) loadError.value = errorText('network')
   }
 }
 async function validate() {
@@ -230,7 +216,7 @@ v-for="(line,i) in highlighted"
           </AppButton>
           <AppButton
             v-if="!showTargets"
-            :disabled="!workspace.ready || !!result.issues.length"
+            :disabled="!!result.issues.length"
             @click="choose"
           >
             {{ t('ux.targetMode') }}
@@ -268,7 +254,7 @@ v-for="(line,i) in highlighted"
                 v-for="project in projects"
                 :key="project.id"
                 :value="project.id"
-              >{{ project.name }}</option>
+              >{{ projects.some(other => other.id !== project.id && other.name === project.name) ? project.organization_name + ' / ' + project.name : project.name }}</option>
             </select>
           </label>
           <AppButton

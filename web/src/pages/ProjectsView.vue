@@ -5,7 +5,7 @@ import AppIcon from '../components/AppIcon.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import AuthGate from '../components/AuthGate.vue'
 import PageHeader from '../components/PageHeader.vue'
-import { apiCode, canManage, listProjects, type Project } from '../api/identity'
+import { apiCode, listProjects, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 
 import { useWorkspaceStore } from '../stores/workspace'
@@ -14,15 +14,17 @@ const { t } = useI18n()
 const { errorText } = useIdentityText()
 const items = ref<Project[]>([])
 const workspace = useWorkspaceStore()
-const scoped = computed(() => items.value.filter(item => item.organization_id === workspace.selected))
+const scoped = computed(() => items.value)
 const search = ref('')
 const role = ref('')
 const roles = computed(() => [...new Set(scoped.value.map(p => p.role))])
 const visible = computed(() => scoped.value.filter(p =>
   (!role.value || p.role === role.value) &&
-  (p.name + ' ' + p.slug).toLowerCase().includes(search.value.trim().toLowerCase())))
+  (p.name + ' ' + p.slug + ' ' + p.organization_name).toLowerCase().includes(search.value.trim().toLowerCase())))
 function clear() { search.value = ''; role.value = '' }
-watch(() => workspace.selected, clear)
+const createTarget = computed(() => workspace.unambiguousManageable())
+const duplicates = computed(() => new Set(items.value.filter((item, _, all) => all.some(other => other.id !== item.id && other.name === item.name)).map(item => item.name)))
+watch(() => workspace.organizations.length, clear)
 const loading = ref(true)
 const error = ref('')
 
@@ -53,19 +55,33 @@ async function refresh() {
     <section>
       <PageHeader
         :title="t('identity.projectsTitle')"
-        :summary="workspace.organization?.name"
+        :summary="t('dashboard.summary')"
       >
         <RouterLink
-          v-if="canManage(workspace.organization?.role ?? '')"
+          v-if="createTarget"
           class="btn"
           data-variant="secondary"
-          :to="{ name: 'project-import', query: { organization: workspace.selected } }"
+          :to="{ name: 'project-import', query: { organization: createTarget.id } }"
         >{{ t('git.importTitle') }}</RouterLink>
         <RouterLink
-          v-if="canManage(workspace.organization?.role ?? '')"
+          v-else-if="workspace.manageable.length > 1"
+          class="btn"
+          data-variant="secondary"
+          to="/projects/import"
+        >{{ t('git.importTitle') }}</RouterLink>
+        <RouterLink
+          v-if="createTarget"
           class="btn"
           data-variant="primary"
-          :to="{ name: 'organization', params: { id: workspace.selected }, hash: '#project-name' }"
+          :to="{ name: 'organization', params: { id: createTarget.id }, hash: '#project-name' }"
+        >
+          <AppIcon name="plus" />{{ t('dashboard.newProject') }}
+        </RouterLink>
+        <RouterLink
+          v-else-if="workspace.manageable.length > 1"
+          class="btn"
+          data-variant="primary"
+          to="/organizations"
         >
           <AppIcon name="plus" />{{ t('dashboard.newProject') }}
         </RouterLink>
@@ -125,7 +141,7 @@ async function refresh() {
         v-else-if="visible.length === 0 && !error"
         class="summary"
       >
-        {{ t(scoped.length ? 'ux.none' : 'identity.noProjects') }}
+        {{ t(scoped.length ? 'ux.none' : 'ux05.noProjects') }}
       </p>
       <ul
         v-else-if="visible.length"
@@ -137,7 +153,7 @@ async function refresh() {
         >
           <RouterLink :to="{name:'project', params:{id:item.id}}">
             <AppIcon name="folder" />
-            <span><strong>{{ item.name }}</strong><small>{{ item.organization_name }} / {{ item.slug }}</small></span>
+            <span><strong>{{ item.name }}</strong><small>{{ duplicates.has(item.name) || workspace.multiple ? item.organization_name + ' / ' + item.slug : item.slug }}</small></span>
           </RouterLink>
           <span>{{ t('identity.roles.' + item.role) }}</span>
           <RouterLink

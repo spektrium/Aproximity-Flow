@@ -2,9 +2,9 @@
 
 Каждая страница: loading, empty, error, forbidden, disabled, reconnect где применимо. Все mutations проверяют RBAC и состояние на сервере; pending блокирует повторный клик; destructive confirmation показывает последствия; 409 обновляет данные. Future sections только preview.
 
-## Dashboard — `/`
-- Компоновка: KPI running/failed/waiting/slots; recent pipelines; projects.
-- Действия: Import project; register runner.
+## Overview — `/`
+- Компоновка: needs attention, active runs, recent runs, accessible projects; compact activity only when data exists.
+- Действия: open a run or project; create/import only with an unambiguous manageable organization.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
 ## Projects — `/projects`
@@ -13,8 +13,8 @@
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
 ## Pipeline detail — `/pipelines/:id`
-- Компоновка: DAG full width; jobs left, logs right; metadata and tabs.
-- Действия: Run manual, retry, cancel, zoom, select job.
+- Компоновка: compact run summary; DAG and selected job inspector; Jobs list as an alternate view.
+- Действия: Run manual, retry, cancel, zoom, select job, review approval and plan in the inspector.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
 ## Pipelines — `/pipelines`

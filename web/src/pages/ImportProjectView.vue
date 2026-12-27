@@ -8,12 +8,10 @@ import AuthGate from '../components/AuthGate.vue'
 import { apiCode, listOrganizations, listProjects, type Organization, type Project } from '../api/identity'
 import { connectManual, importRepositories, listIntegrations, searchRepos, type GitIntegration, type GitRepo } from '../api/git'
 import { useIdentityText } from '../composables/identityText'
-import { useWorkspaceStore } from '../stores/workspace'
 import { useSessionStore } from '../stores/session'
 
 const { t } = useI18n()
 const { errorText } = useIdentityText()
-const workspace = useWorkspaceStore()
 const manual = ref(false)
 const discovering = ref(false)
 const outcomes = ref<{name:string;status:string}[]>([])
@@ -54,8 +52,8 @@ onMounted(async () => {
       return
     }
     organizations.value = listed.body.items.filter((item) => item.role === 'owner' || item.role === 'admin')
-    const requested = organizations.value.find(item => item.id === (route.query.organization || workspace.selected))
-    organizationID.value = requested?.id ?? ''
+    const requested = organizations.value.find(item => item.id === route.query.organization)
+    organizationID.value = requested?.id ?? (organizations.value.length === 1 ? organizations.value[0].id : '')
     if (found.status === 200 && Array.isArray(found.body?.items)) projects.value = found.body.items
   } catch {
     error.value = errorText('network')
@@ -64,9 +62,6 @@ onMounted(async () => {
   }
 })
 
-watch(() => workspace.selected, id => {
-  if (!writing.value && !route.query.organization) organizationID.value = organizations.value.find(org=>org.id === id)?.id ?? ''
-})
 watch(organizationID, async (id, _, onCleanup) => {
   error.value = ''
   notice.value = ''

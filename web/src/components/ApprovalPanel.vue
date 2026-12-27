@@ -17,9 +17,11 @@ const comment = ref('')
 const pending = ref('')
 const error = ref('')
 const confirm = ref<'approve' | 'reject' | ''>('')
+const review = ref(false)
 const plan = computed(() => props.item.infrastructure_plan)
 const counts = computed(() => plan.value?.report)
 const noop = computed(() => counts.value && counts.value.create + counts.value.update + counts.value.delete + counts.value.replace === 0)
+const destructive = computed(() => Boolean(plan.value && (plan.value.report.delete || plan.value.report.replace)))
 const deny = computed(() => {
   switch (props.item.deny_reason) {
     case 'self_approval': return t('ops.selfApproval')
@@ -36,10 +38,21 @@ const statusLabel = computed(() => {
   return te(key) ? t(key) : props.item.status
 })
 
+async function copy(value?: string) {
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    toasts.push('success', t('redesign.actionDone'))
+  } catch {
+    error.value = t('errors.network')
+  }
+}
+
 async function decide(decision: 'approve' | 'reject') {
   if (pending.value) return
   pending.value = decision
   confirm.value = ''
+  review.value = false
   error.value = ''
   try {
     const result = await decideApproval(session.csrf, props.item.id, decision, comment.value)
@@ -64,24 +77,15 @@ async function decide(decision: 'approve' | 'reject') {
       <span>{{ statusLabel }}</span>
     </header>
     <p class="approval-source">
-      <RouterLink :to="{ name: 'pipeline', params: { id: item.pipeline_id }, query: { job: item.job_id } }">
+      <RouterLink
+        v-if="!projectId"
+        :to="{ name: 'pipeline', params: { id: item.pipeline_id }, query: { job: item.job_id } }"
+      >
         {{ t('ops.openRun') }}
       </RouterLink>
       <code v-if="item.commit_sha">{{ item.commit_sha.slice(0, 12) }}</code>
     </p>
-    <p>{{ t('ops.pipeline') }}: <code>{{ item.pipeline_id }}</code></p>
-    <p>{{ t('ops.job') }}: <code>{{ item.job_id }}</code></p>
-    <p v-if="item.snapshot_id">
-      {{ t('ops.snapshot') }}: <code>{{ item.snapshot_id }}</code>
-    </p>
-    <p v-if="item.payload_digest">
-      {{ t('ops.payloadDigest') }}: <code>{{ item.payload_digest }}</code>
-    </p>
     <p>{{ t('ops.requiredApprovals') }}: {{ item.received_count ?? 0 }} / {{ item.required_count }}</p>
-    <p v-if="item.initiator_id">
-      {{ t('ops.initiator') }}: <code>{{ item.initiator_id }}</code>
-    </p>
-    <p>{{ t('deployments.title') }}: {{ item.environment_name || item.environment_id }}</p>
     <p v-if="item.expires_at">
       {{ t('states.expires') }} {{ new Date(item.expires_at).toLocaleString() }}
     </p>
@@ -95,26 +99,26 @@ async function decide(decision: 'approve' | 'reject') {
         {{ t('ops.planNoop') }}
       </p>
       <p
-        v-if="plan.report.delete || plan.report.replace"
+        v-else-if="!counts"
+        class="alert"
+        role="status"
+      >
+        {{ t('planReview.unavailable') }}
+      </p>
+      <p
+        v-if="destructive"
         class="alert"
         role="status"
       >
         {{ t('planReview.destructive') }}
       </p>
-      <ul v-if="plan.report.resources?.length">
-        <li
-          v-for="resource in plan.report.resources"
-          :key="resource.address + resource.action"
-        >
-          <code>{{ resource.action }}</code> {{ resource.type }} · {{ resource.address }}
-        </li>
-      </ul>
-      <p><code :title="plan.sha256">{{ plan.sha256 }}</code></p>
-      <p v-if="plan.report.provider_lock_sha256">
-        lock {{ plan.report.provider_lock_sha256 }}
-      </p>
-      <p>{{ t('planReview.published') }} {{ new Date(plan.published_at).toLocaleString() }}</p>
     </div>
+    <p
+      v-else-if="item.payload_digest"
+      class="caption"
+    >
+      {{ t('ops.payloadDigest') }}
+    </p>
     <p
       v-if="deny && item.status === 'pending'"
       class="caption"
@@ -144,9 +148,9 @@ async function decide(decision: 'approve' | 'reject') {
         type="button"
         :pending="pending === 'approve'"
         :disabled="pending !== ''"
-        @click="confirm = 'approve'"
+        @click="review = true"
       >
-        {{ t('deployments.approve') }}
+        {{ t('ux05.reviewApprove') }}
       </AppButton>
       <AppButton
         v-if="item.can_reject"
@@ -159,10 +163,121 @@ async function decide(decision: 'approve' | 'reject') {
         {{ t('deployments.reject') }}
       </AppButton>
     </div>
+    <details class="approval-technical">
+      <summary>{{ t('ux05.technical') }}</summary>
+      <p>
+        {{ t('ops.pipeline') }}: <code>{{ item.pipeline_id }}</code>
+        <AppButton
+          variant="ghost"
+          size="sm"
+          @click="copy(item.pipeline_id)"
+        >
+          {{ t('ux05.copy') }}
+        </AppButton>
+      </p>
+      <p>
+        {{ t('ops.job') }}: <code>{{ item.job_id }}</code>
+        <AppButton
+          variant="ghost"
+          size="sm"
+          @click="copy(item.job_id)"
+        >
+          {{ t('ux05.copy') }}
+        </AppButton>
+      </p>
+      <p v-if="item.snapshot_id">
+        {{ t('ops.snapshot') }}: <code>{{ item.snapshot_id }}</code>
+        <AppButton
+          variant="ghost"
+          size="sm"
+          @click="copy(item.snapshot_id)"
+        >
+          {{ t('ux05.copy') }}
+        </AppButton>
+      </p>
+      <p v-if="item.payload_digest">
+        {{ t('ops.payloadDigest') }}: <code>{{ item.payload_digest }}</code>
+        <AppButton
+          variant="ghost"
+          size="sm"
+          @click="copy(item.payload_digest)"
+        >
+          {{ t('ux05.copy') }}
+        </AppButton>
+      </p>
+      <p v-if="item.initiator_id">
+        {{ t('ops.initiator') }}: <code>{{ item.initiator_id }}</code>
+      </p>
+      <p v-if="plan">
+        <code :title="plan.sha256">{{ plan.sha256 }}</code>
+        <AppButton
+          variant="ghost"
+          size="sm"
+          @click="copy(plan.sha256)"
+        >
+          {{ t('ux05.copy') }}
+        </AppButton>
+      </p>
+      <p v-if="plan?.report.provider_lock_sha256">
+        lock {{ plan.report.provider_lock_sha256 }}
+      </p>
+      <p v-if="plan">
+        {{ t('planReview.published') }} {{ new Date(plan.published_at).toLocaleString() }}
+      </p>
+    </details>
+    <AppModal
+      :open="review"
+      :title="t('ux05.reviewApprove')"
+      :description="t('ops.confirmApprove')"
+      @update:open="!$event && (review = false)"
+    >
+      <p>{{ item.environment_name || item.environment_id }} · <code v-if="item.commit_sha">{{ item.commit_sha.slice(0, 12) }}</code></p>
+      <div
+        v-if="plan"
+        class="plan-review"
+      >
+        <strong>{{ plan.state_name }} · {{ plan.producer_job }}</strong>
+        <p>{{ t('planReview.counts', plan.report) }}</p>
+        <p v-if="noop">
+          {{ t('ops.planNoop') }}
+        </p>
+        <p
+          v-if="destructive"
+          class="alert"
+          role="status"
+        >
+          {{ t('planReview.destructive') }}
+        </p>
+        <ul v-if="plan.report.resources?.length">
+          <li
+            v-for="resource in plan.report.resources"
+            :key="resource.address + resource.action"
+          >
+            <code>{{ resource.action }}</code> {{ resource.type }} · {{ resource.address }}
+          </li>
+        </ul>
+        <p><code>{{ plan.sha256 }}</code></p>
+      </div>
+      <div class="row-actions">
+        <AppButton
+          variant="secondary"
+          @click="review = false"
+        >
+          {{ t('identity.cancel') }}
+        </AppButton>
+        <AppButton
+          :variant="destructive ? 'danger' : 'primary'"
+          :pending="pending !== ''"
+          @click="decide('approve')"
+        >
+          {{ t('deployments.approve') }}
+        </AppButton>
+      </div>
+    </AppModal>
     <AppModal
       :open="confirm !== ''"
-      :title="confirm === 'reject' ? t('deployments.reject') : t('deployments.approve')"
-      :description="confirm === 'reject' ? t('ops.confirmReject') : t('ops.confirmApprove')"
+      :title="t('deployments.reject')"
+      :description="t('ops.confirmReject')"
       @update:open="!$event && (confirm = '')"
     >
       <div class="row-actions">
@@ -173,11 +288,11 @@ async function decide(decision: 'approve' | 'reject') {
           {{ t('identity.cancel') }}
         </AppButton>
         <AppButton
-          :variant="confirm === 'reject' ? 'danger' : 'primary'"
+          variant="danger"
           :pending="pending !== ''"
           @click="confirm && decide(confirm)"
         >
-          {{ confirm === 'reject' ? t('deployments.reject') : t('deployments.approve') }}
+          {{ t('deployments.reject') }}
         </AppButton>
       </div>
     </AppModal>
@@ -191,4 +306,6 @@ async function decide(decision: 'approve' | 'reject') {
 .approval-comment .app-control { width: 100%; }
 .plan-review { overflow-wrap: anywhere; }
 .plan-review ul { margin: 0; padding-left: 1.2rem; }
+.approval-technical { overflow-wrap: anywhere; }
+.approval-technical summary { cursor: pointer; }
 </style>

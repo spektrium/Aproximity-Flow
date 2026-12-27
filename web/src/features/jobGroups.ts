@@ -91,7 +91,7 @@ export function dependencyDepth(jobs: { name: string; needs?: string[] }[]): Map
   return depth
 }
 
-export function dagColumns<T extends GroupableJob>(jobs: T[], query: string, status: string): { name: string; rows: ClusterRow<T>[] }[] {
+export function dagColumns<T extends GroupableJob>(jobs: T[], query: string, status: string, keepContext = false): { name: string; rows: ClusterRow<T>[] }[] {
   const depth = dependencyDepth(jobs)
   const buckets = new Map<number, T[]>()
   for (const job of jobs) {
@@ -101,8 +101,8 @@ export function dagColumns<T extends GroupableJob>(jobs: T[], query: string, sta
     buckets.set(column, list)
   }
   return [...buckets.keys()].sort((a, b) => a - b).map(column => ({
-    name: String(column + 1),
-    rows: stageRows(buckets.get(column) ?? [], query, status),
+    name: '',
+    rows: stageRows(buckets.get(column) ?? [], keepContext ? '' : query, keepContext ? '' : status),
   })).filter(column => column.rows.length)
 }
 

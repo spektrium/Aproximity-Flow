@@ -9,7 +9,7 @@ import AuthGate from '../components/AuthGate.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { discoverDefinitions, listDefinitions, setDefinitionEnabled, type PipelineDefinition } from '../api/definitions'
-import { getJSON } from '../api/client'
+import { listAccessibleHistory } from '../api/history'
 import { type PipelineRun } from '../api/engine'
 import LaunchDialog from '../components/LaunchDialog.vue'
 import { allows, apiCode, listProjects, type Project } from '../api/identity'
@@ -45,8 +45,7 @@ const projectError = ref('')
 const error = ref('')
 const options = ['running', 'failed', 'manual'] as const
 const project = computed(() => allProjects.value.find(project => project.id === route.query.project))
-const organizationID = computed(() => project.value?.organization_id ?? workspace.selected)
-const projects = computed(() => allProjects.value.filter(item => item.organization_id === organizationID.value))
+const projects = computed(() => allProjects.value)
 const canRun = computed(() => project.value?.permissions?.includes('pipeline.run') ?? writable.value)
 const writable = computed(() => allows(project.value, 'pipeline.write'))
 const showConfigurations = computed(() => route.hash === '#configurations')
@@ -64,13 +63,13 @@ watch(() => project.value?.id, () => {
   discoveryFailures.value = []
   definitions.value = []
 })
-watch([ready, organizationID, () => route.fullPath], () => {
+watch([ready, () => route.fullPath], () => {
   clearTimeout(timer)
   revision++
   runs.value = []
   more.value = false
   error.value = definitionError.value = ''
-  if (!ready.value || (!project.value && !workspace.selected)) return
+  if (!ready.value) return
   loading.value = true
   timer = setTimeout(refresh, search.value || route.query.ref ? 180 : 0)
 })
@@ -104,15 +103,15 @@ async function refresh() {
       error.value = errorText('forbidden')
       return
     }
-    const org = organizationID.value
+    const orgIDs = project.value ? [project.value.organization_id] : [...new Set(allProjects.value.map(item => item.organization_id))]
     const [result, documents] = await Promise.allSettled([
-      showRuns.value ? getJSON<{ items: typeof runs.value; has_more: boolean }>(`/api/v1/organizations/${org}/pipelines?${params}`) : null,
+      showRuns.value ? listAccessibleHistory(orgIDs, params) : null,
       id ? listDefinitions(id) : null,
     ])
     if (current !== revision) return
     if (result.status === 'fulfilled' && result.value?.status === 200) {
-      runs.value = result.value.body.items
-      more.value = result.value.body.has_more
+      runs.value = result.value.items as typeof runs.value
+      more.value = result.value.more
     } else if (showRuns.value) error.value = errorText(result.status === 'fulfilled' ? apiCode(result.value?.body) || 'unknown' : 'network')
     if (documents.status === 'fulfilled' && documents.value?.status === 200) definitions.value = documents.value.body.items
     else if (id) {
@@ -266,7 +265,7 @@ async function started(id: string) {
               :key="item.id"
               :value="item.id"
             >
-              {{ item.organization_name }} / {{ item.name }}
+              {{ projects.some(other => other.id !== item.id && other.name === item.name) ? item.organization_name + ' / ' + item.name : item.name }}
             </option>
           </select>
           <input
@@ -315,12 +314,24 @@ async function started(id: string) {
             </option>
           </select>
         </div>
-        <p
+        <div
           v-if="showConfigurations && !project"
-          class="summary"
+          class="card"
         >
-          {{ t('engine.launch.pickProject') }}
-        </p>
+          <p class="summary">
+            {{ t('ux05.pickProject') }}
+          </p>
+          <ul class="plain-list">
+            <li
+              v-for="item in projects.filter(entry => entry.permissions?.includes('pipeline.read'))"
+              :key="item.id"
+            >
+              <RouterLink :to="{ name: 'pipelines', query: { project: item.id }, hash: '#configurations' }">
+                {{ item.name }}
+              </RouterLink>
+            </li>
+          </ul>
+        </div>
         <section
           v-if="showConfigurations && project"
           class="card definition-card"

@@ -19,7 +19,7 @@ export async function screenshot(page: Page, name: string) {
 
 export async function signIn(page: Page) {
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
 }
 
 export async function csrfHeader(page: Page) {

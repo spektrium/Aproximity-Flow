@@ -131,7 +131,9 @@ async function loadProjects() {
     const result = await listProjects()
     if (result.status === 200 && Array.isArray(result.body?.items)) {
       projects.value = result.body.items
-      projectID.value = projects.value.find(item => item.id === route.query.project)?.id ?? ''
+      const requested = projects.value.find(item => item.id === route.query.project)?.id ?? ''
+      projectID.value = requested || (projects.value.length === 1 ? projects.value[0].id : '')
+      if (!requested && projectID.value) void router.replace({ query: { ...route.query, project: projectID.value } })
       return
     }
     error.value = errorText(apiCode(result.body) || 'unknown')
@@ -333,7 +335,7 @@ function jobsFor(stage: string) {
                 :key="project.id"
                 :value="project.id"
               >
-                {{ project.organization_name }} / {{ project.name }}
+                {{ projects.some(other => other.id !== project.id && other.name === project.name) ? project.organization_name + ' / ' + project.name : project.name }}
               </option>
             </select>
           </label>

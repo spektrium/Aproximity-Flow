@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { listOrganizations, type Organization } from '../api/identity'
+import { canManage, listOrganizations, type Organization } from '../api/identity'
 import { useSessionStore } from './session'
 
 export const useWorkspaceStore = defineStore('workspace', () => {
@@ -10,6 +10,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const ready = ref(false)
   const failed = ref(false)
   const organization = computed(() => organizations.value.find(item => item.id === selected.value))
+  const single = computed(() => organizations.value.length === 1)
+  const multiple = computed(() => organizations.value.length > 1)
+  const manageable = computed(() => organizations.value.filter(item => canManage(item.role)))
   let revision = 0
 
   async function load() {
@@ -32,7 +35,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       }
       organizations.value = result.body.items
       const stored = localStorage.getItem(`aflow.workspace.${userID}`)
-      selected.value = organizations.value.find(item => item.id === (selected.value || stored))?.id ?? organizations.value[0]?.id ?? ''
+      const preferred = selected.value || stored || ''
+      if (organizations.value.length === 1) selected.value = organizations.value[0].id
+      else selected.value = organizations.value.find(item => item.id === preferred)?.id ?? ''
     } catch {
       if (current === revision) failed.value = true
     } finally {
@@ -46,11 +51,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     localStorage.setItem(`aflow.workspace.${session.user.id}`, id)
   }
 
+  function unambiguousManageable() {
+    return manageable.value.length === 1 ? manageable.value[0] : undefined
+  }
+
   watch(() => session.user?.id, () => {
     organizations.value = []
     selected.value = ''
     void load()
   }, { immediate: true })
 
-  return { organizations, organization, selected, ready, failed, load, select }
+  return { organizations, organization, selected, ready, failed, single, multiple, manageable, load, select, unambiguousManageable }
 })

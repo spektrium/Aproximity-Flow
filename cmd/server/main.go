@@ -255,6 +255,13 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 		log.Error("identity setup failed", "error", err.Error())
 		return 1
 	}
+	ensureCtx, finishEnsure := context.WithTimeout(ctx, 10*time.Second)
+	if err := accounts.EnsureDefaultOrganization(ensureCtx); err != nil {
+		finishEnsure()
+		log.Error("default organization setup failed", "error", err.Error())
+		return 1
+	}
+	finishEnsure()
 	queue := &engine.Store{Pool: pool, Accounts: accounts, LeaseFor: cfg.RunnerLeaseTTL, HeartbeatFor: cfg.RunnerHeartbeatTTL, HeartbeatEvery: cfg.RunnerHeartbeatInterval, PublicURL: cfg.PublicURL}
 	deployments := &deploy.Service{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey}
 	queue.Deploy = deployments

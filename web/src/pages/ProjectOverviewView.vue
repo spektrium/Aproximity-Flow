@@ -15,11 +15,13 @@ import { listStates, type InfrastructureState } from '../api/states'
 import { useIdentityText } from '../composables/identityText'
 import { formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
 
 const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
 const route = useRoute()
 const session = useSessionStore()
+const workspace = useWorkspaceStore()
 const project = ref<Project>()
 const runs = ref<PipelineRun[]>([])
 const environments = ref<Environment[] | null>(null)
@@ -266,8 +268,11 @@ async function loadGroup(item: Project, current: number) {
           </section>
           <div class="overview-stack">
             <section class="card">
-              <h2>{{ project.organization_name }}</h2>
-              <div class="metric">
+              <h2>{{ project.name }}</h2>
+              <div
+                v-if="workspace.multiple"
+                class="metric"
+              >
                 <dt>{{ t('projectHome.organization') }}</dt>
                 <dd>
                   <RouterLink :to="`/organizations/${project.organization_id}`">{{ project.organization_name }}</RouterLink>

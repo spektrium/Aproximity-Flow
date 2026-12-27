@@ -5,12 +5,9 @@ import { useI18n } from 'vue-i18n'
 import AppIcon from './AppIcon.vue'
 import AppModal from './AppModal.vue'
 import { listProjects, type Project } from '../api/identity'
-import { useWorkspaceStore } from '../stores/workspace'
-
 const props = defineProps<{ pages: { to: string; label: string; icon: string }[] }>()
 const { t } = useI18n()
 const route = useRoute()
-const workspace = useWorkspaceStore()
 const open = ref(false)
 const query = ref('')
 const projects = ref<Project[]>([])
@@ -54,14 +51,13 @@ watch(open, async (show, wasOpen) => {
       failed.value = true
       return
     }
-    projects.value = response.body.items.filter(project => !workspace.selected || project.organization_id === workspace.selected)
+    projects.value = response.body.items
   } catch {
     if (current === revision) failed.value = true
   } finally {
     if (current === revision) loading.value = false
   }
 })
-watch(() => workspace.selected, () => { open.value = false; projects.value = [] })
 function move(event: KeyboardEvent, index: number) {
   const links = document.querySelectorAll<HTMLElement>('.global-search-results a')
   const next = index + (event.key === 'ArrowDown' ? 1 : -1)

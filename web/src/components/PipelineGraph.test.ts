@@ -54,9 +54,9 @@ describe('pipeline graph groups', () => {
     expect(wrapper.text()).toContain('test-02')
 
     await wrapper.get('input').setValue('test-02')
-    expect(wrapper.text()).toContain('deploy / test-02')
-    expect(wrapper.text()).not.toContain('test-01')
-    expect(wrapper.text()).not.toContain('stands')
+    expect(wrapper.text()).toContain('test-02')
+    expect(wrapper.get('[data-dimmed="true"]').text()).toContain('test-01')
+    expect(wrapper.text()).toContain('stands')
 
     await wrapper.get('input').setValue('')
     await wrapper.get('button[aria-label="Run manual jobs in stands"]').trigger('click')

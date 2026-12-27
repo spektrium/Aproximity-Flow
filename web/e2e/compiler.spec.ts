@@ -48,5 +48,5 @@ test('validate and store a pipeline snapshot', async ({ page }) => {
   await screenshot(page, 'configuration-dark-ru-1366.png')
 
   await page.goto('/pipelines')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pipelines')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Runs')
 })

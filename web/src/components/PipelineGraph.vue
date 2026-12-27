@@ -22,26 +22,26 @@ const available = ref(0)
 const scale = ref(1)
 const query = ref('')
 const statusFilter = ref('')
-const gap = 36
-const header = 37
+const gap = 24
+const header = computed(() => mode.value === 'dag' ? 8 : 37)
 const open = ref(new Set<string>())
 const columns = computed(() => {
-  if (mode.value === 'dag') return dagColumns(props.jobs, query.value, statusFilter.value)
+  if (mode.value === 'dag') return dagColumns(props.jobs, query.value, statusFilter.value, true)
   return props.stages.map(name => ({
     name,
     rows: stageRows(props.jobs.filter(job => job.stage === name), query.value, statusFilter.value),
   })).filter(stage => stage.rows.length)
 })
 const width = computed(() => {
-  const floor = mode.value === 'dag' ? 220 : 220
+  const floor = mode.value === 'dag' ? 118 : 180
   if (!available.value) return floor
-  return Math.max(floor, Math.min(290, Math.floor((available.value - 40 - (columns.value.length - 1) * gap) / Math.max(1, columns.value.length))))
+  return Math.max(floor, Math.min(280, Math.floor((available.value - 24 - (columns.value.length - 1) * gap) / Math.max(1, columns.value.length))))
 })
 const layout = computed(() => {
   const nodes = new Map<string, { x: number; y: number; stage: number; ids: string[] }>()
-  let height = header + 44
+  let height = header.value + 44
   columns.value.forEach((stage, column) => {
-    let cursor = header
+    let cursor = header.value
     for (const row of stage.rows) {
       const point = { x: column * (width.value + gap), y: cursor + 19, stage: column, ids: row.jobs.map(job => job.id) }
       for (const job of row.jobs) nodes.set(job.name, point)
@@ -134,7 +134,7 @@ function setOpen(key: string) {
 function fit(shrink = true) {
   const fitted = (available.value - 44) / Math.max(1, boardWidth.value)
   // Keep short DAG names readable. The fit control can still shrink the board.
-  scale.value = !shrink && fitted < .8 ? 1 : Math.max(.72, Math.min(1, fitted))
+  scale.value = !shrink && fitted < .86 ? 1 : Math.max(.78, Math.min(1, fitted))
   viewport.value?.scrollTo({ left: 0, top: 0 })
 }
 function finished(jobs: JobRun[]) {
@@ -181,6 +181,12 @@ function summary(jobs: JobRun[]) {
     ['passed', counts.passed],
   ]
   return parts.filter(([, count]) => count > 0).map(([key, count]) => t(`polish.groupCount.${key}`, { count })).join(' · ')
+}
+function jobVisible(job: JobRun) {
+  if (statusFilter.value && job.status !== statusFilter.value) return false
+  const needle = query.value.trim().toLocaleLowerCase()
+  if (!needle) return true
+  return [job.name, job.display_name, job.logical_name, job.instance_key].some(part => part?.toLocaleLowerCase().includes(needle))
 }
 function memberName(job: JobRun, jobs: JobRun[]) {
   if (!job.instance_key) return job.display_name || job.name
@@ -380,13 +386,13 @@ function onKey(event: KeyboardEvent) {
           :style="{ gap: gap + 'px' }"
         >
           <section
-            v-for="stage in columns"
-            :key="stage.name"
+            v-for="(stage, index) in columns"
+            :key="(stage.name || 'dag') + '-' + index"
             class="graph-stage"
             :style="mode === 'dag' ? { width: width + 'px' } : undefined"
             :data-complete="stageJobs(stage.rows).every(job => job.status === 'succeeded')"
           >
-            <h2>
+            <h2 v-if="mode === 'stages' || stage.name">
               <strong
                 class="graph-stage-name"
                 :title="stage.name"
@@ -407,6 +413,7 @@ function onKey(event: KeyboardEvent) {
                 class="graph-job"
                 :data-selected="row.jobs[0].id === selected"
                 :data-status="row.jobs[0].status"
+                :data-dimmed="Boolean((query || statusFilter) && !jobVisible(row.jobs[0]))"
               >
                 <button
                   type="button"
@@ -499,6 +506,7 @@ function onKey(event: KeyboardEvent) {
                     class="graph-member"
                     :data-selected="job.id === selected"
                     :data-status="job.status"
+                    :data-dimmed="Boolean((query || statusFilter) && !jobVisible(job))"
                   >
                     <button
                       type="button"

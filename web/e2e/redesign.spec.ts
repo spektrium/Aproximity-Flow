@@ -45,11 +45,11 @@ test('matches the production layout across themes, locales and widths', async ({
   const run = await created.json()
 
   await page.reload()
-  await page.locator('.workspace-picker select').selectOption(organization.id)
   await expect(page.getByRole('heading', { name: 'Recent pipelines' })).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: project.name })).toContainText('Queued')
   await page.getByRole('link', { name: 'New project' }).click()
-  await expect(page.locator('#project-name')).toBeFocused()
+  await expect(page).toHaveURL(/\/organizations/)
+  await expect(page.getByRole('link', { name: organization.name })).toBeVisible()
   await page.keyboard.press('Control+k')
   const search = page.getByRole('searchbox', { name: 'Search pages and projects' })
   await expect(search).toBeFocused()
@@ -65,6 +65,7 @@ test('matches the production layout across themes, locales and widths', async ({
   await expect(page.locator('.graph-edges')).toHaveCount(0)
   await page.getByRole('button', { name: 'DAG', exact: true }).click()
   await expect(page.locator('.graph-edges > path')).toHaveCount(3)
+  await page.getByRole('tab', { name: 'Jobs' }).click()
   await page.getByRole('searchbox', { name: 'Search jobs' }).fill('integration')
   await expect(page.locator('.pipeline-job-row')).toHaveCount(1)
   await page.getByRole('searchbox', { name: 'Search jobs' }).clear()
@@ -73,6 +74,7 @@ test('matches the production layout across themes, locales and widths', async ({
   await splitter.focus()
   await page.keyboard.press('ArrowRight')
   await expect.poll(async () => (await page.locator('#pipeline-jobs').boundingBox())!.width).toBeGreaterThan(width)
+  await page.getByRole('tab', { name: 'Overview' }).click()
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   await expect(page.locator('.product-shell')).toHaveAttribute('data-sidebar', 'collapsed')
   await page.getByRole('button', { name: 'Expand sidebar' }).click()
@@ -97,7 +99,7 @@ test('matches the production layout across themes, locales and widths', async ({
       await page.setViewportSize({ width, height: 900 })
       const overflow = await page.locator('#content').evaluate(element => element.scrollWidth - element.clientWidth)
       expect(overflow).toBeLessThanOrEqual(1)
-      await expect(page.locator('.pipeline-inspect')).toBeVisible()
+      await expect(page.locator('.run-workspace')).toBeVisible()
     }
   }
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru')

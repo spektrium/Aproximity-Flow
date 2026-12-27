@@ -181,7 +181,7 @@ async function act(runner: RunnerRecord, action: RunnerAction) {
         v-else-if="!selected"
         class="card dashboard-empty"
       >
-        {{ t('dashboard.noWorkspace') }}
+        {{ t('ux05.chooseOrgToContinue') }}
       </p>
       <template v-else-if="loaded">
         <div class="dashboard-kpis">

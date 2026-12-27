@@ -55,20 +55,13 @@ provide(shellProject, projectContext)
 
 const bare = computed(() => props.bare || route.name === 'login' || route.name === 'setup')
 const initials = computed(() => (user.value?.display_name || user.value?.username || '').trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase())
-const links = computed(() => [
-
-  { to: '/artifacts', label: t('shell.items.artifacts'), icon: 'box' },
-  ...(workspace.organization && ['owner', 'admin'].includes(workspace.organization.role) ? [{ to: '/integrations', label: t('git.title'), icon: 'plug' }] : []),
-  { to: '/organizations', label: t('nav.organizations'), icon: 'workspace' },
-  ...(session.can('platform.admin.access') ? [{ to: '/admin', label: t('access.admin'), icon: 'health' }] : []),
-])
 const searchPages = computed(() => [
   { to: '/', label: t('dashboard.title'), icon: 'dashboard' },
   { to: '/projects', label: t('nav.projects'), icon: 'folder' },
-  { to: '/pipelines', label: t('nav.pipelines'), icon: 'pipeline' },
+  { to: '/pipelines', label: t('ux05.runs'), icon: 'pipeline' },
   { to: '/modules', label: t('polish.modules.title'), icon: 'layers' },
-  { to: '/configuration', label: t('nav.configuration'), icon: 'code' },
-  ...links.value,
+  ...(workspace.manageable.length ? [{ to: workspace.manageable.length === 1 ? '/organizations/' + workspace.manageable[0].id : '/organizations', label: t('ux05.teams'), icon: 'users' }] : []),
+  ...(session.can('platform.admin.access') ? [{ to: '/admin', label: t('access.admin'), icon: 'health' }] : []),
 ])
 const themes = ['light', 'dark', 'system'] as const
 const locales = ['en', 'ru'] as const
@@ -342,16 +335,22 @@ async function logout() {
         </template>
         <template v-else>
           <div
-            v-if="workspace.organizations.length"
+            v-if="route.path.startsWith('/admin') && workspace.multiple"
             class="workspace-picker"
           >
             <AppIcon name="workspace" />
             <select
-              :aria-label="t('shell.workspace')"
+              :aria-label="t('ux05.adminOrganization')"
               :title="workspace.organization?.name"
               :value="workspace.selected"
               @change="switchWorkspace"
             >
+              <option
+                value=""
+                disabled
+              >
+                {{ t('ux05.chooseOrganization') }}
+              </option>
               <option
                 v-for="item in workspace.organizations"
                 :key="item.id"
