@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"aproximity.dev/flow/internal/compiler"
@@ -360,89 +361,88 @@ func (s *Store) Sync(ctx context.Context, actor, id uuid.UUID) ([]Repo, error) {
 
 // Import binds one remote repository to a project. Repeating the same pair updates metadata and does not create a second row.
 func (s *Store) Import(ctx context.Context, actor, id, projectID uuid.UUID, externalID, requestID string, createProject bool) error {
-	conn, err := s.visible(ctx, actor, id, true)
+	c, err := s.catalog(ctx, actor, id)
 	if err != nil {
 		return err
 	}
-	if conn.Status != "active" {
-		return ErrUnauthenticated
-	}
-	repos, err := s.Repos(ctx, actor, id)
-	if err != nil {
-		return err
-	}
-	var match *Repo
-	for i := range repos {
-		if repos[i].ExternalID == externalID {
-			match = &repos[i]
-			break
-		}
-	}
-	if match == nil {
+	return s.importRepo(ctx, actor, c, projectID, externalID, requestID, createProject)
+}
+
+func (s *Store) importRepo(ctx context.Context, actor uuid.UUID, c *repoCatalog, projectID uuid.UUID, externalID, requestID string, createProject bool) error {
+	id := c.conn.ID
+	match, ok := c.byID[externalID]
+	if !ok {
 		return ErrNotFound
 	}
 	if _, err := authorizeURL(ctx, match.CloneURL, s.Allow); err != nil {
 		return err
 	}
-	if createProject {
-		projectID, err = s.projectForRepo(ctx, actor, conn.OrganizationID, match.Name, requestID)
+	if !createProject {
+		project, err := s.Accounts.GetProject(ctx, actor, projectID)
 		if err != nil {
 			return err
 		}
+		if project.OrganizationID != c.conn.OrganizationID {
+			return ErrNotFound
+		}
+		if !project.Allows(identity.PermPipelineWrite) {
+			return identity.ErrForbidden
+		}
 	}
-	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	var changed bool
+	var next string
+	now := s.now()
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		if err := c.lock(ctx, tx); err != nil {
+			return err
+		}
+		var existing *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT project_id FROM repositories WHERE integration_id=$1 AND external_id=$2 FOR UPDATE`, id, externalID).Scan(&existing)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if existing != nil {
+			if !createProject && *existing != projectID {
+				return ErrConflict
+			}
+			projectID = *existing
+		} else if createProject {
+			project, err := s.Accounts.CreateProjectTx(ctx, tx, actor, c.conn.OrganizationID, match.Name, requestID)
+			if errors.Is(err, identity.ErrConflict) {
+				return ErrConflict
+			}
+			if err != nil {
+				return err
+			}
+			projectID = project.ID
+		}
+		changed = existing == nil
+		_, err = tx.Exec(ctx, `
+ INSERT INTO repositories (id,integration_id,project_id,external_id,owner,name,clone_url,default_branch,created_at,private,archived,html_url,full_name,binding,updated_at)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'integration',$9)
+ ON CONFLICT (integration_id,external_id) DO UPDATE SET project_id=excluded.project_id,owner=excluded.owner,name=excluded.name,clone_url=excluded.clone_url,
+ default_branch=excluded.default_branch,private=excluded.private,archived=excluded.archived,html_url=excluded.html_url,full_name=excluded.full_name,removed_at=NULL,updated_at=excluded.updated_at`,
+			uuid.New(), id, projectID, match.ExternalID, match.Owner, match.Name, match.CloneURL, match.DefaultBranch, now, match.Private, match.Archived, match.HTMLURL, match.FullName)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return ErrConflict
+			}
+			return err
+		}
+		if err := tx.QueryRow(ctx, `UPDATE git_integrations SET updated_at=$2 WHERE id=$1 RETURNING xmin::text`, id, now).Scan(&next); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, actor, "git.repository.import", projectID.String(), requestID, now)
+	})
 	if err != nil {
 		return err
 	}
-	if project.OrganizationID != conn.OrganizationID || !project.Allows(identity.PermPipelineWrite) {
-		if project.OrganizationID != conn.OrganizationID {
-			return ErrNotFound
-		}
-		return identity.ErrForbidden
+	c.version = next
+	if changed {
+		s.notePipeline(ctx, actor, id, &match)
+		s.ensureHook(ctx, id, &match)
 	}
-	now := s.now()
-	if err := s.tx(ctx, func(tx pgx.Tx) error {
-		var existingProject *uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT project_id FROM repositories WHERE integration_id = $1 AND external_id = $2`, id, match.ExternalID).Scan(&existingProject)
-		if errors.Is(err, pgx.ErrNoRows) {
-			var taken uuid.UUID
-			err = tx.QueryRow(ctx, `SELECT id FROM repositories WHERE project_id = $1`, projectID).Scan(&taken)
-			if err == nil {
-				return ErrConflict
-			}
-			if !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
-			_, err = tx.Exec(ctx, `
-				INSERT INTO repositories (id, integration_id, project_id, external_id, owner, name, clone_url, default_branch, created_at, private, archived, html_url, full_name, binding, updated_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'integration', $9)`,
-				uuid.New(), id, projectID, match.ExternalID, match.Owner, match.Name, match.CloneURL, match.DefaultBranch, now, match.Private, match.Archived, match.HTMLURL, match.FullName)
-			if err != nil {
-				if strings.Contains(err.Error(), "unique") {
-					return ErrConflict
-				}
-				return err
-			}
-		} else if err != nil {
-			return err
-		} else if existingProject != nil && *existingProject != projectID {
-			return ErrConflict
-		} else {
-			_, err = tx.Exec(ctx, `
-				UPDATE repositories
-				SET project_id = $3, owner = $4, name = $5, clone_url = $6, default_branch = $7, private = $8, archived = $9, html_url = $10, full_name = $11, removed_at = NULL, updated_at = $12
-				WHERE integration_id = $1 AND external_id = $2`,
-				id, match.ExternalID, projectID, match.Owner, match.Name, match.CloneURL, match.DefaultBranch, match.Private, match.Archived, match.HTMLURL, match.FullName, now)
-			if err != nil {
-				return err
-			}
-		}
-		return s.audit(ctx, tx, actor, "git.repository.import", projectID.String(), requestID, now)
-	}); err != nil {
-		return err
-	}
-	s.notePipeline(ctx, actor, id, match)
-	s.ensureHook(ctx, id, match)
 	return nil
 }
 

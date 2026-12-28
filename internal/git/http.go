@@ -318,15 +318,40 @@ func (h *Handler) importRepo(w http.ResponseWriter, r *http.Request) {
 		type result struct {
 			ExternalID string `json:"external_id"`
 			Status     string `json:"status"`
+			Code       string `json:"code,omitempty"`
+			Hook       string `json:"hook_status,omitempty"`
+		}
+		ctx := r.Context()
+		catalog, err := h.Store.catalog(ctx, actor, id)
+		if err != nil {
+			return nil, 0, err
 		}
 		results := make([]result, 0, len(body.Items))
 		for _, item := range body.Items {
-			err := h.Store.Import(r.Context(), actor, id, item.ProjectID, item.ExternalID, httpx.RequestID(r.Context()), item.CreateProject)
-			status := "imported"
-			if err != nil {
-				status = "error"
+			row := result{ExternalID: item.ExternalID, Status: "error"}
+			err := h.Store.importRepo(ctx, actor, catalog, item.ProjectID, item.ExternalID, httpx.RequestID(ctx), item.CreateProject)
+			switch {
+			case err == nil:
+				row.Status = "imported"
+				var active bool
+				err = h.Store.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM webhook_registrations w JOIN repositories r ON r.id=w.repository_id WHERE r.integration_id=$1 AND r.external_id=$2 AND w.status='active')`, id, item.ExternalID).Scan(&active)
+				if err == nil && active {
+					row.Hook = "active"
+				} else {
+					row.Hook = "setup_required"
+				}
+			case errors.Is(err, ErrConflict):
+				row.Code = "conflict"
+			case errors.Is(err, ErrNotFound), errors.Is(err, identity.ErrNotFound):
+				row.Code = "not_found"
+			case errors.Is(err, ErrForbidden), errors.Is(err, identity.ErrForbidden):
+				row.Code = "forbidden"
+			case errors.Is(err, ErrInvalid):
+				row.Code = "invalid"
+			default:
+				row.Code = "unavailable"
 			}
-			results = append(results, result{ExternalID: item.ExternalID, Status: status})
+			results = append(results, row)
 		}
 		return map[string]any{"items": results}, http.StatusOK, nil
 	})

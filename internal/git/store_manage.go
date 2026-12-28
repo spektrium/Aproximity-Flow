@@ -363,22 +363,6 @@ func (s *Store) CheckoutMaterial(ctx context.Context, pipelineID uuid.UUID) (str
 	return user, string(token)
 }
 
-func (s *Store) projectForRepo(ctx context.Context, actor, orgID uuid.UUID, name, requestID string) (uuid.UUID, error) {
-	project, err := s.Accounts.CreateProject(ctx, actor, orgID, name, requestID)
-	if err == nil {
-		return project.ID, nil
-	}
-	if !errors.Is(err, identity.ErrConflict) {
-		return uuid.Nil, err
-	}
-	var id uuid.UUID
-	err = s.Pool.QueryRow(ctx, `SELECT id FROM projects WHERE organization_id = $1 AND slug = $2`, orgID, projectSlug(name)).Scan(&id)
-	if err != nil {
-		return uuid.Nil, ErrConflict
-	}
-	return id, nil
-}
-
 func (s *Store) notePipeline(ctx context.Context, actor, id uuid.UUID, repo *Repo) {
 	conn, token, err := s.credential(ctx, actor, id, true)
 	if err != nil {
@@ -546,25 +530,6 @@ func classifyManualURL(ctx context.Context, raw string, allow []string) (string,
 func manualExternalID(cloneURL string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(cloneURL)))
 	return "manual:" + hex.EncodeToString(sum[:])
-}
-
-func projectSlug(name string) string {
-	name = strings.ToLower(strings.TrimSpace(name))
-	var b strings.Builder
-	dash := false
-	for _, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
-			b.WriteRune(r)
-			dash = false
-		default:
-			if !dash && b.Len() > 0 {
-				b.WriteByte('-')
-				dash = true
-			}
-		}
-	}
-	return strings.Trim(b.String(), "-")
 }
 
 func scanBindings(rows pgx.Rows) ([]Binding, error) {
