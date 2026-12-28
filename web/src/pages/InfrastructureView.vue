@@ -6,6 +6,7 @@ import { useWorkspaceStore } from '../stores/workspace'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { getTrust, listProfiles, migrateStorage, putTrust, setProfile, storageBackend, type NetworkProfile, type TrustBundle } from '../api/deployments'
 import { apiCode, canManage, listOrganizations, type Organization } from '../api/identity'
@@ -225,22 +226,16 @@ async function previewMigration() {
         >
           <label>
             <span class="caption">{{ t('nav.organizations') }}</span>
-            <select
+            <AppSelect
               v-model="orgID"
-              class="app-control"
+              :label="t('nav.organizations')"
               :disabled="!!pending"
-              @change="profilesFor"
-            >
-              <option
-                value=""
-                disabled
-              >{{ t('ux.choose') }}</option>
-              <option
-                v-for="item in orgs"
-                :key="item.id"
-                :value="item.id"
-              >{{ item.name }}</option>
-            </select>
+              :options="[
+                { value: '', label: t('ux.choose') },
+                ...orgs.map(item => ({ value: item.id, label: item.name })),
+              ]"
+              @update:model-value="profilesFor"
+            />
           </label>
         </form>
         <div

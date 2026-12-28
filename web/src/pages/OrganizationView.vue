@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AppDrawer from '../components/AppDrawer.vue'
 import AppModal from '../components/AppModal.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
@@ -27,10 +28,12 @@ import {
 } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
 
 const { t } = useI18n()
 const { errorText, fieldText } = useIdentityText()
 const session = useSessionStore()
+const workspace = useWorkspaceStore()
 const route = useRoute()
 const organization = ref<Organization | null>(null)
 const members = ref<Member[]>([])
@@ -122,10 +125,8 @@ async function invite() {
   }
 }
 
-function onRole(member: Member, event: Event) {
-  const target = event.target
-  if (!(target instanceof HTMLSelectElement)) return
-  void changeRole(member, target.value)
+function onRole(member: Member, next: string) {
+  void changeRole(member, next)
 }
 
 async function changeRole(member: Member, next: string) {
@@ -172,6 +173,7 @@ async function addProject() {
     const result = await createProject(session.csrf, organization.value.id, projectName.value)
     if (result.status === 201) {
       projectName.value = ''
+      workspace.bumpProjects()
       await refresh()
       return
     }
@@ -280,23 +282,18 @@ async function addProject() {
                   <td>{{ member.display_name }}</td>
                   <td>{{ member.username }}</td>
                   <td>
-                    <select
+                    <AppSelect
                       v-if="manage"
-                      :value="member.role"
-                      :aria-label="t('identity.role')"
+                      :model-value="member.role"
+                      :label="t('identity.role')"
                       :disabled="pending === member.user_id"
-                      @change="onRole(member, $event)"
-                    >
-                      <option value="member">
-                        {{ t('identity.roles.member') }}
-                      </option>
-                      <option value="admin">
-                        {{ t('identity.roles.admin') }}
-                      </option>
-                      <option value="owner">
-                        {{ t('identity.roles.owner') }}
-                      </option>
-                    </select>
+                      :options="[
+                        { value: 'member', label: t('identity.roles.member') },
+                        { value: 'admin', label: t('identity.roles.admin') },
+                        { value: 'owner', label: t('identity.roles.owner') },
+                      ]"
+                      @update:model-value="onRole(member, $event)"
+                    />
                     <span v-else>{{ t(`identity.roles.${member.role}`) }}</span>
                   </td>
                   <td>{{ t('ops.orgAssignment') }}</td>
@@ -386,23 +383,16 @@ async function addProject() {
             name="member-username"
             :error="fields.username"
           >
-            <select
+            <AppSelect
               v-if="inviteChoices.length"
               id="member-username"
               v-model="username"
-              required
-            >
-              <option value="">
-                {{ t('ops.pickMember') }}
-              </option>
-              <option
-                v-for="user in inviteChoices"
-                :key="user.id"
-                :value="user.username"
-              >
-                {{ user.display_name }} · {{ user.username }}
-              </option>
-            </select>
+              :label="t('identity.username')"
+              :options="[
+                { value: '', label: t('ops.pickMember') },
+                ...inviteChoices.map(user => ({ value: user.username, label: `${user.display_name} · ${user.username}` })),
+              ]"
+            />
             <input
               v-else
               id="member-username"
@@ -414,26 +404,18 @@ async function addProject() {
             :label="t('identity.role')"
             name="member-role"
           >
-            <select
+            <AppSelect
               id="member-role"
               v-model="role"
-            >
-              <option value="member">
-                {{ t('identity.roles.member') }}
-              </option>
-              <option
-                v-if="organization?.role === 'owner'"
-                value="admin"
-              >
-                {{ t('identity.roles.admin') }}
-              </option>
-              <option
-                v-if="organization?.role === 'owner'"
-                value="owner"
-              >
-                {{ t('identity.roles.owner') }}
-              </option>
-            </select>
+              :label="t('identity.role')"
+              :options="[
+                { value: 'member', label: t('identity.roles.member') },
+                ...(organization?.role === 'owner' ? [
+                  { value: 'admin', label: t('identity.roles.admin') },
+                  { value: 'owner', label: t('identity.roles.owner') },
+                ] : []),
+              ]"
+            />
           </FormField>
           <AppButton
             type="submit"

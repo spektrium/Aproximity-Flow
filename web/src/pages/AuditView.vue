@@ -192,7 +192,7 @@ onBeforeUnmount(() => controller.abort())
       v-else-if="!denied"
       class="card table-wrap"
     >
-      <table class="recent-table">
+      <table class="recent-table audit-table">
         <thead>
           <tr>
             <th
@@ -210,11 +210,17 @@ onBeforeUnmount(() => controller.abort())
             :key="row.id || index"
           >
             <td>{{ new Date(row.created_at).toLocaleString(locale) }}</td>
-            <td>{{ row.actor_id || '—' }}</td>
+            <td :title="row.actor_id || undefined">
+              {{ row.actor_id || '—' }}
+            </td>
             <td>{{ row.action }}</td>
-            <td>{{ row.scope || '—' }}</td>
+            <td :title="row.scope || undefined">
+              {{ row.scope || '—' }}
+            </td>
             <td>{{ resultLabel(row.result) }}</td>
-            <td>{{ row.request_id || '—' }}</td>
+            <td :title="row.request_id || undefined">
+              {{ row.request_id || '—' }}
+            </td>
           </tr>
         </tbody>
       </table>
@@ -233,5 +239,12 @@ onBeforeUnmount(() => controller.abort())
 <style scoped>
 form { margin-block: 16px; flex-wrap: wrap; align-items: end; }
 label { display: grid; gap: 5px; flex: 1; min-width: min(180px, 100%); }
-td { overflow-wrap: anywhere; }
+.audit-table { width: 100%; table-layout: fixed; }
+.audit-table th:nth-child(1), .audit-table td:nth-child(1) { width: 18%; }
+.audit-table th:nth-child(2), .audit-table td:nth-child(2) { width: 22%; }
+.audit-table th:nth-child(3), .audit-table td:nth-child(3) { width: 18%; }
+.audit-table th:nth-child(4), .audit-table td:nth-child(4) { width: 22%; }
+.audit-table th:nth-child(5), .audit-table td:nth-child(5) { width: 8%; }
+.audit-table th:nth-child(6), .audit-table td:nth-child(6) { width: 12%; }
+td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

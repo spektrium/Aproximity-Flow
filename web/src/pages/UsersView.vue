@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import AppModal from '../components/AppModal.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import FormField from '../components/FormField.vue'
 import {
@@ -120,12 +121,12 @@ function when(value?: string) {
             {{ t('identity.usersSummary') }}
           </p>
         </div>
-        <AppButton @click="creating = true">
+        <AppButton @click="error = ''; creating = true">
           {{ t('identity.createUser') }}
         </AppButton>
       </header>
       <p
-        v-if="error"
+        v-if="error && !creating"
         class="alert"
         role="alert"
       >
@@ -208,6 +209,13 @@ function when(value?: string) {
         @update:open="creating = $event"
       >
         <form @submit.prevent="submitCreate">
+          <p
+            v-if="error"
+            class="alert"
+            role="alert"
+          >
+            {{ error }}
+          </p>
           <FormField
             :label="t('identity.username')"
             name="new-username"
@@ -246,17 +254,15 @@ function when(value?: string) {
             :label="t('identity.role')"
             name="new-role"
           >
-            <select
+            <AppSelect
               id="new-role"
               v-model="role"
-            >
-              <option value="member">
-                {{ t('identity.roles.member') }}
-              </option>
-              <option value="admin">
-                {{ t('identity.roles.admin') }}
-              </option>
-            </select>
+              :label="t('identity.role')"
+              :options="[
+                { value: 'member', label: t('identity.roles.member') },
+                { value: 'admin', label: t('identity.roles.admin') },
+              ]"
+            />
           </FormField>
           <div class="modal-actions">
             <AppButton

@@ -5,7 +5,8 @@ import { useI18n } from 'vue-i18n'
 import { TooltipProvider } from 'reka-ui'
 import AppIcon from './AppIcon.vue'
 import AppTooltip from './AppTooltip.vue'
-import { canManage, listProjects, type Project } from '../api/identity'
+import ProjectSwitcher from './ProjectSwitcher.vue'
+import { canManage, getProject, listProjects, type Project } from '../api/identity'
 import { useSessionStore } from '../stores/session'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -17,10 +18,13 @@ const session = useSessionStore()
 const workspace = useWorkspaceStore()
 const router = useRouter()
 const choices = ref<Project[]>([])
+const choicesLoading = ref(false)
+const choicesFailed = ref(false)
+const currentProject = ref<Project>()
 const storedKey = 'aflow.navigation.groups'
 const defaults: Record<string, boolean> = {
-  workspace: true, cicd: true, resources: true, infrastructure: true, administration: true,
-  deployment: true, storage: true, projectCI: true, projectAdmin: true,
+  pipelines: true, configuration: true, storage: true, manage: true,
+  administration: true, execution: true, access: true, integrations: true,
 }
 function readExpanded() {
   try {
@@ -35,52 +39,88 @@ function readExpanded() {
 }
 const expanded = ref(readExpanded())
 const projectRoute = computed(() => ['project', 'project-access', 'project-audit', 'project-settings', 'project-variables', 'project-secrets', 'project-schedules'].includes(String(route.name)))
-const contextual = ['pipelines','configuration','modules','environments','artifacts','infrastructure-states','project-storage']
+const contextual = ['pipelines', 'configuration', 'modules', 'environments', 'artifacts', 'infrastructure-states', 'project-storage']
 const projectID = computed(() => {
   if (route.path.startsWith('/admin')) return ''
   if (projectRoute.value) return String(route.params.id)
   if (contextual.includes(String(route.name)) && typeof route.query.project === 'string') return route.query.project
-  if (route.name === 'pipeline' || route.name === 'job') return props.project?.id ?? ''
+  if (route.name === 'pipeline' || route.name === 'job') return props.project?.id ?? currentProject.value?.id ?? ''
   return ''
 })
 const project = computed(() => {
   if (!projectID.value) return undefined
+  if (currentProject.value?.id === projectID.value) return currentProject.value
   return choices.value.find(item => item.id === projectID.value) ?? (props.project?.id === projectID.value ? props.project : undefined)
 })
-watch(() => session.user?.id, async (userID, _, onCleanup) => {
-  choices.value = []
-  if (!userID) return
+const teamOrgs = computed(() => {
+  const ids = new Set<string>()
+  for (const org of workspace.organizations) {
+    if (canManage(org.role)) ids.add(org.id)
+  }
+  for (const item of choices.value) {
+    if (item.permissions?.includes('group.manage')) ids.add(item.organization_id)
+  }
+  return workspace.organizations.filter(item => ids.has(item.id))
+})
+watch(projectID, async (id, _, onCleanup) => {
+  if (!id) {
+    currentProject.value = undefined
+    return
+  }
+  if (props.project?.id === id) currentProject.value = props.project
   let current = true
   onCleanup(() => { current = false })
   try {
+    const response = await getProject(id)
+    if (current && response.status === 200 && response.body?.project) currentProject.value = response.body.project
+  } catch {
+    // The destination page reports a missing or forbidden project.
+  }
+}, { immediate: true })
+watch(() => props.project, (value) => {
+  if (value?.id && value.id === projectID.value) currentProject.value = value
+})
+async function loadChoices(userID?: string) {
+  choicesFailed.value = false
+  if (!userID) {
+    choices.value = []
+    choicesLoading.value = false
+    return
+  }
+  choicesLoading.value = true
+  try {
     const response = await listProjects()
-    if (current && response.status === 200 && Array.isArray(response.body?.items)) {
+    if (session.user?.id !== userID) return
+    if (response.status === 200 && Array.isArray(response.body?.items)) {
       choices.value = response.body.items
       const org = project.value?.organization_id
-      if (org && workspace.ready && !workspace.organizations.some(item => item.id === org)) await workspace.load()
-    }
+      if (org && workspace.ready) workspace.select(org)
+    } else choicesFailed.value = true
   } catch {
-    // Destination pages provide their own retry controls.
+    if (session.user?.id === userID) choicesFailed.value = true
+  } finally {
+    if (session.user?.id === userID) choicesLoading.value = false
   }
+}
+watch(() => [session.user?.id, workspace.projectsRevision] as const, ([userID], previous) => {
+  if (!previous || previous[0] !== userID) choices.value = []
+  void loadChoices(userID)
 }, { immediate: true })
 watch([project, () => workspace.ready], ([item, ready]) => {
   if (item && ready) workspace.select(item.organization_id)
 }, { immediate: true })
-function switchProject(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const id = select.value
-  select.value = projectID.value
+function switchProject(id: string) {
   if (!id || id === projectID.value) return
-  const requirements: Record<string,string[]> = {
-    'project-audit':['audit.read'], 'project-secrets':['secret.metadata','secret.manage'],
-    'project-variables':['pipeline.read'], 'project-schedules':['pipeline.read'],
-    configuration:['pipeline.read'], artifacts:['artifact.read'], 'project-storage':['storage.project.read'],
-    'infrastructure-states':['state.read'], environments:['project.read'],
+  const requirements: Record<string, string[]> = {
+    'project-audit': ['audit.read'], 'project-secrets': ['secret.metadata', 'secret.manage'],
+    'project-variables': ['pipeline.read'], 'project-schedules': ['pipeline.read'],
+    configuration: ['pipeline.read'], artifacts: ['artifact.read'], 'project-storage': ['storage.project.read'],
+    'infrastructure-states': ['state.read'], environments: ['project.read'],
   }
   const required = requirements[String(route.name)]
   const destination = choices.value.find(item => item.id === id)
   if (!destination || (required && !required.some(key => destination.permissions?.includes(key)))) {
-    void router.push({name:'project',params:{id}})
+    void router.push({ name: 'project', params: { id } })
     return
   }
   if (projectRoute.value) {
@@ -98,42 +138,51 @@ function switchProject(event: Event) {
   }
   void router.push({ path: route.path, hash: route.name === 'pipelines' ? route.hash : '', query })
 }
-type NavLink = { id: string; label: string; icon: string; to: RouteLocationRaw; active: boolean }
-function path(id: string, label: string, icon: string, to: string, active = route.path === to): NavLink {
-  return { id, label, icon, to, active }
+type NavLink = { kind: 'link'; id: string; label: string; icon: string; to: RouteLocationRaw; active: boolean }
+type NavBranch = { kind: 'branch'; id: string; label: string; icon: string; children: NavLink[]; active: boolean }
+type NavNode = NavLink | NavBranch
+function path(id: string, label: string, icon: string, to: string | RouteLocationRaw, active = typeof to === 'string' && route.path === to): NavLink {
+  return { kind: 'link', id, label, icon, to, active }
 }
-const groups = computed(() => {
+function branch(id: string, label: string, icon: string, children: NavLink[]): NavBranch {
+  return { kind: 'branch', id, label, icon, children, active: children.some(item => item.active) }
+}
+const nodes = computed((): NavNode[] => {
   const id = projectID.value
   const admin = session.can('platform.admin.access')
-  const items = (group: string, children: NavLink[], label = t('shell.groups.' + group)) => ({
-    id: group, label, children, active: children.some(item => item.active),
-  })
-  const org = workspace.organization
-  const access = (orgID: string) => session.can('hierarchy.enabled') ? [path('groups', t('access.groups'), 'layers', '/organizations/' + orgID + '/access', route.name === 'access')] : []
-  const git = path('git', t('polish.integrations'), 'plug', '/integrations', route.path.startsWith('/integrations'))
-  const providers = path('providers', t('providers.title'), 'key', '/secret-providers', route.path.startsWith('/secret-providers'))
   if (route.path.startsWith('/admin') && admin) return [
-    items('administration', [
-      path('workspace', t('access.return'), 'left', '/', false),
+    path('workspace', t('access.return'), 'left', '/', false),
+    branch('administration', t('ux05.admin.system'), 'health', [
       path('overview', t('status.title'), 'health', '/admin', route.name === 'admin' || route.name === 'status'),
+      path('infrastructure', t('access.infrastructure'), 'settings', '/admin/infrastructure'),
+    ]),
+    branch('access', t('ux05.admin.access'), 'users', [
       path('users', t('nav.users'), 'users', '/admin/users'),
+      path('organizations', t('nav.organizations'), 'workspace', '/admin/organizations', route.path.startsWith('/admin/organizations')),
       path('audit', t('access.audit'), 'list', '/admin/audit'),
-    ], t('access.admin')),
-    items('infrastructure', [
+    ]),
+    branch('execution', t('ux05.admin.execution'), 'runners', [
       path('runners', t('nav.runners'), 'runners', '/admin/runners', route.path.startsWith('/admin/runners')),
       path('distribution', t('distribution.title'), 'box', '/admin/distribution'),
-      path('infrastructure', t('access.infrastructure'), 'settings', '/admin/infrastructure'),
+    ]),
+    branch('integrations', t('ux05.admin.integrations'), 'key', [
       path('provider-network', t('providers.networkNav'), 'key', '/admin/secret-providers/network'),
-    ], t('access.infrastructure')),
+    ]),
   ]
-  if (route.name === 'organization' || route.name === 'access') {
+  const teamsContext = route.name === 'organization' || route.name === 'access' || route.path.startsWith('/organizations')
+    || route.path.startsWith('/integrations') || route.path.startsWith('/secret-providers')
+  if (teamsContext) {
     const current = workspace.organizations.find(item => item.id === route.params.id)
-    return [items('workspace', [
+      ?? (teamOrgs.value.length === 1 ? teamOrgs.value[0] : undefined)
+    return [
       path('workspace', t('access.return'), 'left', '/'),
-      path('organization', current?.name || t('nav.organizations'), 'workspace', '/organizations/' + route.params.id),
-      ...access(String(route.params.id)),
-      ...(current && canManage(current.role) ? [git, providers] : []),
-    ], t('nav.organizations'))]
+      ...(current ? [path('organization', current.name, 'workspace', '/organizations/' + current.id, route.name === 'organization')] : [path('organizations', t('nav.organizations'), 'workspace', '/organizations')]),
+      ...(current && session.can('hierarchy.enabled') ? [path('groups', t('access.groups'), 'layers', '/organizations/' + current.id + '/access', route.name === 'access')] : []),
+      ...(current && canManage(current.role) ? [
+        path('git', t('polish.integrations'), 'plug', '/integrations', route.path.startsWith('/integrations')),
+        path('providers', t('providers.title'), 'key', '/secret-providers', route.path.startsWith('/secret-providers')),
+      ] : []),
+    ]
   }
   const resource = (key: string, label: string, icon: string, url = '/' + key) =>
     path(key, t(label), icon, url + (id ? '?project=' + encodeURIComponent(id) : ''), route.name === key)
@@ -141,60 +190,51 @@ const groups = computed(() => {
     if (id) return project.value?.permissions?.includes(permission) === true
     return Array.isArray(choices.value) && choices.value.some(item => item.permissions?.includes(permission) === true)
   }
-  const deployment = [
-    ...(granted('project.read') ? [resource('environments','shell.items.environments','rocket')] : []),
-    ...(granted('state.read') ? [resource('infrastructure-states','states.title','graph','/infrastructure/states')] : []),
-  ]
-  const storage = [
-    ...(granted('artifact.read') ? [resource('artifacts','shell.items.artifacts','box')] : []),
-    ...(granted('storage.project.read') ? [resource('project-storage','projectStorage.title','database')] : []),
-  ]
-  const yaml = resource('configuration','polish.pipelineYaml','code')
-  const pipeline = ['pipelines','pipeline','job'].includes(String(route.name))
   if (id) {
     const base = '/pipelines?project=' + encodeURIComponent(id)
     const settings = '/projects/' + encodeURIComponent(id)
-    const cicd = [
-      path('overview', t('shell.items.overview'), 'dashboard', settings, route.name === 'project'),
-      path('runs', t('polish.projectSections.runs'), 'list', base + '#runs', pipeline && route.hash !== '#configurations'),
-      path('configurations', t('polish.projectSections.configurations'), 'layers', base + '#configurations', pipeline && route.hash === '#configurations'),
-      ...(granted('pipeline.read') ? [yaml, path('schedules', t('shell.items.schedules'), 'clock', settings + '/schedules', route.name === 'project-schedules'), path('variables', t('variables.title'), 'file', settings + '/pipelines/variables')] : []),
-      ...(granted('secret.metadata') || granted('secret.manage') ? [path('secrets', t('variables.secrets'), 'key', settings + '/pipelines/secrets')] : []),
-      path('modules',t('polish.modules.title'),'layers','/modules?project=' + encodeURIComponent(id),route.name === 'modules'),
+    const pipeline = ['pipelines', 'pipeline', 'job'].includes(String(route.name))
+    const pipelines = [
+      path('definitions', t('ux05.definitions'), 'layers', base + '#configurations', pipeline && route.hash === '#configurations'),
+      path('runs', t('ux05.runs'), 'list', base, pipeline && route.hash !== '#configurations'),
+      path('schedules', t('shell.items.schedules'), 'clock', settings + '/schedules', route.name === 'project-schedules'),
     ]
-    const admin = [
-      path('access', t('access.effective'), 'users', settings + '/access'),
+    const configuration = [
+      ...(granted('pipeline.read') ? [path('variables', t('variables.title'), 'file', settings + '/pipelines/variables', route.name === 'project-variables')] : []),
+      ...(granted('secret.metadata') || granted('secret.manage') ? [path('secrets', t('variables.secrets'), 'key', settings + '/pipelines/secrets', route.name === 'project-secrets')] : []),
+    ]
+    const storage = [
+      ...(granted('artifact.read') ? [resource('artifacts', 'shell.items.artifacts', 'box')] : []),
+      ...(granted('storage.project.read') ? [resource('project-storage', 'projectStorage.title', 'database')] : []),
+      ...(granted('state.read') ? [resource('infrastructure-states', 'states.title', 'graph', '/infrastructure/states')] : []),
+    ]
+    const manage = [
+      path('access', t('ux05.access'), 'users', settings + '/access', route.name === 'project-access'),
       ...(granted('audit.read') ? [path('audit', t('access.audit'), 'list', settings + '/audit', route.name === 'project-audit')] : []),
-      path('settings', t('polish.projectSettings'), 'settings', settings + '/settings'),
+      path('settings', t('polish.projectSettings'), 'settings', settings + '/settings', route.name === 'project-settings'),
     ]
     return [
-      items('projectCI', cicd, t('shell.groups.cicd')),
-      ...(deployment.length ? [items('deployment', deployment, t('shell.groups.deployment'))] : []),
-      ...(storage.length ? [items('storage', storage, t('shell.groups.storage'))] : []),
-      items('projectAdmin', admin, t('access.project')),
+      path('overview', t('shell.items.overview'), 'dashboard', settings, route.name === 'project'),
+      branch('pipelines', t('ux05.pipelines'), 'pipeline', pipelines),
+      ...(granted('project.read') ? [resource('environments', 'shell.items.environments', 'rocket')] : []),
+      ...(configuration.length ? [branch('configuration', t('ux05.configuration'), 'file', configuration)] : []),
+      ...(storage.length ? [branch('storage', t('shell.groups.storage'), 'database', storage)] : []),
+      branch('manage', t('ux05.manage'), 'settings', manage),
     ]
   }
-  const pipelines = (['all','running','failed','manual'] as const).map((filter,index) =>
-    path(filter,t('dashboard.filters.'+filter),['list','clock','close','play'][index],'/pipelines' + (index ? '?status='+filter : ''),pipeline && (route.query.status || 'all') === filter))
+  const pipeline = ['pipelines', 'pipeline', 'job'].includes(String(route.name))
+  const teams = teamOrgs.value.length === 1 ? teamOrgs.value[0] : undefined
   return [
-    items('workspace', [
-      path('dashboard',t('dashboard.title'),'dashboard','/'),
-      path('projects',t('nav.projects'),'folder','/projects'),
-      ...(org && session.can('hierarchy.enabled') ? [path('groups', t('access.groups'), 'layers', '/organizations/' + org.id + '/access', route.name === 'access')] : []),
-      ...(workspace.organizations.some(org => canManage(org.role)) ? [path('import',t('git.importTitle'),'plus','/projects/import')] : []),
-    ]),
-    items('cicd', [...pipelines,yaml,path('modules',t('polish.modules.title'),'layers','/modules')]),
-    items('resources', [
-      ...deployment,...storage,
-    ]),
-    items('administration', [
-      path('organizations',t('nav.organizations'),'workspace','/organizations',route.path.startsWith('/organizations')),
-      ...(org && canManage(org.role) ? [git, providers] : []),
-    ], t('nav.organizations')),
+    path('dashboard', t('dashboard.title'), 'dashboard', '/'),
+    path('projects', t('nav.projects'), 'folder', '/projects'),
+    path('runs', t('ux05.runs'), 'list', '/pipelines', pipeline && route.hash !== '#configurations' && !route.query.status && route.query.attention !== '1'),
+    path('attention', t('ux05.attention'), 'clock', '/pipelines?attention=1', pipeline && route.query.attention === '1'),
+    ...(teamOrgs.value.length ? [path('teams', t('ux05.teams'), 'users', teams ? '/organizations/' + teams.id : '/organizations', route.path.startsWith('/organizations') || route.path.startsWith('/integrations') || route.path.startsWith('/secret-providers'))] : []),
+    ...(admin ? [path('administration', t('ux05.administration'), 'health', '/admin')] : []),
   ]
 })
 watch(() => [route.name, route.hash, projectID.value], () => {
-  for (const group of groups.value) if (group.active) expanded.value[group.id] = true
+  for (const node of nodes.value) if (node.kind === 'branch' && node.active) expanded.value[node.id] = true
 })
 watch(expanded, value => localStorage.setItem(storedKey, JSON.stringify(value)), { deep: true })
 
@@ -219,57 +259,72 @@ function toggle(id: string) {
         <RouterLink
           class="nav-link"
           to="/projects"
-          :title="t('shell.groups.workspace')"
-          :aria-label="t('shell.groups.workspace')"
+          :title="t('nav.projects')"
+          :aria-label="t('nav.projects')"
         >
-          <AppIcon name="left" /><span class="nav-text">{{ t('shell.groups.workspace') }}</span>
+          <AppIcon name="left" /><span class="nav-text">{{ t('ux05.allProjects') }}</span>
         </RouterLink>
-        <select
-          v-if="!compact"
-          class="app-control"
-          :aria-label="t('shell.switchProject')"
-          :title="project?.name"
-          :value="projectID"
-          @change="switchProject"
-        >
-          <option
-            v-for="entry in choices.filter(p => p.organization_id === project?.organization_id)"
-            :key="entry.id"
-            :value="entry.id"
-          >
-            {{ entry.name }}
-          </option>
-        </select>
+        <ProjectSwitcher
+          :project-i-d="projectID"
+          :current="project"
+          :choices="choices"
+          :loading="choicesLoading"
+          :failed="choicesFailed"
+          :compact="compact"
+          @select="switchProject"
+          @retry="loadChoices(session.user?.id)"
+          @expand="emit('expand')"
+        />
       </div>
-      <section
-        v-for="group in groups"
-        :key="group.id"
-        class="sidebar-group"
-        :data-active="group.active"
+      <template
+        v-for="node in nodes"
+        :key="node.id"
       >
-        <button
-          type="button"
-          class="sidebar-group-heading"
-          :aria-expanded="expanded[group.id]"
-          :aria-controls="'sidebar-' + group.id"
-          @click="toggle(group.id)"
+        <AppTooltip
+          v-if="node.kind === 'link'"
+          :label="node.label"
+          :disabled="!compact"
         >
-          {{ group.label }}<AppIcon
-            name="down"
-            :size="13"
-          />
-        </button>
-        <Transition name="nav-reveal">
-          <div
-            v-show="compact || expanded[group.id]"
-            :id="'sidebar-' + group.id"
-            :inert="!(compact || expanded[group.id])"
+          <RouterLink
+            class="nav-link"
+            :to="node.to"
+            :title="node.label"
+            :aria-label="node.label"
+            :aria-current="node.active ? 'page' : 'false'"
           >
-            <template
-              v-for="item in group.children"
-              :key="item.id"
+            <AppIcon :name="node.icon" /><span class="nav-text">{{ node.label }}</span>
+          </RouterLink>
+        </AppTooltip>
+        <section
+          v-else
+          class="sidebar-group"
+          :data-active="node.active"
+        >
+          <button
+            type="button"
+            class="sidebar-group-heading"
+            :aria-expanded="expanded[node.id]"
+            :aria-controls="'sidebar-' + node.id"
+            :title="node.label"
+            @click="toggle(node.id)"
+          >
+            <AppIcon :name="node.icon" />
+            <span class="nav-text">{{ node.label }}</span>
+            <AppIcon
+              name="down"
+              :size="13"
+            />
+          </button>
+          <Transition name="nav-reveal">
+            <div
+              v-show="compact || expanded[node.id]"
+              :id="'sidebar-' + node.id"
+              class="nav-branch"
+              :inert="!(compact || expanded[node.id])"
             >
               <AppTooltip
+                v-for="item in node.children"
+                :key="item.id"
                 :label="item.label"
                 :disabled="!compact"
               >
@@ -283,10 +338,10 @@ function toggle(id: string) {
                   <AppIcon :name="item.icon" /><span class="nav-text">{{ item.label }}</span>
                 </RouterLink>
               </AppTooltip>
-            </template>
-          </div>
-        </Transition>
-      </section>
+            </div>
+          </Transition>
+        </section>
+      </template>
     </div>
   </TooltipProvider>
 </template>

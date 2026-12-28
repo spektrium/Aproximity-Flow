@@ -37,8 +37,8 @@ export type LaunchPreview = {
   source_preview: string
 }
 
-export function listDefinitions(projectID: string) {
-  return getJSON<{ items: PipelineDefinition[] }>(`/api/v1/projects/${projectID}/definitions`)
+export function listDefinitions(projectID: string, signal?: AbortSignal) {
+  return getJSON<{ items: PipelineDefinition[] }>(`/api/v1/projects/${projectID}/definitions`, signal)
 }
 
 export function discoverDefinitions(csrf: string, projectID: string, ref: string) {

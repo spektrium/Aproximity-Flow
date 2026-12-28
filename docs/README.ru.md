@@ -8,6 +8,6 @@
 
 ![Граф задач и журнал сборки](assets/screenshots/pipeline.png)
 
-Создайте организацию, проект и раннер. После первого heartbeat сохраните [первый пайплайн](../examples/docs/first-run.yaml), запустите его вручную и откройте журнал задачи hello. Для сборок по событиям подключите [Git](integrations/git.md).
+После настройки создайте проект и раннер. Организация `Default` появляется при первом bootstrap, если других организаций ещё нет. После первого heartbeat сохраните [первый пайплайн](../examples/docs/first-run.yaml), запустите его вручную и откройте журнал задачи hello. Для сборок по событиям подключите [Git](integrations/git.md).
 
 [Версии YAML](pipeline/capability-matrix.md) · [Окружения](portal/approvals.md) · [Хранилища](unified-storage.md) · [Ограничения](../KNOWN_LIMITATIONS.md) · [Безопасность](../SECURITY.md) · [Помощь](../SUPPORT.md)

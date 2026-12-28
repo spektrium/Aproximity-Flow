@@ -46,7 +46,7 @@ test('workspace contexts, all pipelines, and denied administration', async ({ pa
   await page.getByLabel('Username').fill('ada')
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
 
   const stamp = Date.now().toString(36)
   const headers = await csrfHeader(page)
@@ -82,15 +82,14 @@ test('workspace contexts, all pipelines, and denied administration', async ({ pa
   expect(joined.status()).toBe(204)
 
   await page.reload()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard')
-  await page.locator('.workspace-picker select').selectOption(northOrg.id)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
   await page.goto('/pipelines')
   await expect(page).toHaveURL(/\/pipelines$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pipelines')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Runs')
   await expect(page.getByText('Run history across accessible projects.')).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: projects[0].name })).toBeVisible()
   await expect(page.getByLabel('Switch project')).toHaveCount(0)
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Running' }).click()
+  await page.goto('/pipelines?status=running')
   await expect(page).toHaveURL(/\/pipelines\?status=running$/)
   await expect(page.getByLabel('Switch project')).toHaveCount(0)
 
@@ -120,7 +119,7 @@ test('workspace contexts, all pipelines, and denied administration', async ({ pa
       await expect(page.locator('.skeleton')).toHaveCount(0)
       if (name === 'organization') await expect(page.getByRole('heading', { level: 1 })).toHaveText(northOrg.name)
       if (name === 'pipelines') await expect(page.getByRole('row').filter({ hasText: projects[0].name })).toBeVisible()
-      if (name === 'dashboard') await expect(page.getByRole('heading', { name: 'Recent pipelines' })).toBeVisible()
+      if (name === 'dashboard') await expect(page.getByRole('heading', { name: 'Recent runs' })).toBeVisible()
       await page.screenshot({ path: decodeURIComponent(new URL(`en-dark-${name}-${size.name}.png`, shotRoot).pathname), fullPage: true })
     }
   }
@@ -129,7 +128,7 @@ test('workspace contexts, all pipelines, and denied administration', async ({ pa
   await page.goto('/admin')
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Return to workspace' }).click()
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
 
   await page.goto(`/projects/${projects[0].id}`)
   await page.getByRole('button', { name: 'Account' }).click()
@@ -161,7 +160,7 @@ test('workspace contexts, all pipelines, and denied administration', async ({ pa
   await guestPage.getByLabel('Username').fill(guestBody.user.username)
   await guestPage.getByLabel('Password', { exact: true }).fill(guestBody.temporary_password)
   await guestPage.getByRole('button', { name: 'Sign in' }).click()
-  await expect(guestPage.getByRole('heading', { level: 1 })).toHaveText('Dashboard')
+  await expect(guestPage.getByRole('heading', { level: 1 })).toHaveText('Overview')
   await guestPage.goto('/pipelines')
   await expect(guestPage.getByText(projects[0].name)).toHaveCount(0)
   await expect(guestPage.getByText(projects[4].name)).toHaveCount(0)

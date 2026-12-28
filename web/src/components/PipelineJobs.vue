@@ -7,6 +7,7 @@ import type { JobRun } from '../api/engine'
 import { formatDuration, runningDuration } from '../composables/runTime'
 import ActionMenu from './ActionMenu.vue'
 import AppIcon from './AppIcon.vue'
+import AppSelect from './AppSelect.vue'
 import StatusIcon from './StatusIcon.vue'
 
 const props = defineProps<{ jobs: JobRun[]; selected: string; writable: boolean; playOnly?: boolean; retryOnly?: boolean; pending: boolean; now: number }>()
@@ -20,6 +21,10 @@ const statuses = computed(() => {
   for (const job of props.jobs) values.set(job.status, (values.get(job.status) ?? 0) + 1)
   return [...values]
 })
+const statusOptions = computed(() => [
+  { value: '', label: t('redesign.allStatuses') },
+  ...statuses.value.map(([value, count]) => ({ value, label: `${t(`engine.state.${value}`)} (${count})` })),
+])
 const visible = computed(() => props.jobs.filter(job => jobMatches(job, search.value, status.value)))
 
 function duration(job: JobRun) {
@@ -59,22 +64,11 @@ function act(action: string, id: string) {
           :aria-label="t('polish.searchJobs')"
         >
       </label>
-      <select
+      <AppSelect
         v-model="status"
-        class="app-control"
-        :aria-label="t('polish.jobStatus')"
-      >
-        <option value="">
-          {{ t('redesign.allStatuses') }}
-        </option>
-        <option
-          v-for="[value, count] in statuses"
-          :key="value"
-          :value="value"
-        >
-          {{ t(`engine.state.${value}`) }} ({{ count }})
-        </option>
-      </select>
+        :label="t('polish.jobStatus')"
+        :options="statusOptions"
+      />
     </div>
     <div class="pipeline-job-list">
       <div

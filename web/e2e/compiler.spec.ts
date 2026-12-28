@@ -28,7 +28,9 @@ test('validate and store a pipeline snapshot', async ({ page }) => {
 
   await page.goto('/configuration')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Configuration')
-  await page.locator('#pipeline-project').selectOption({ label: 'Platform / flow' })
+  if (await page.locator('#pipeline-source').count() === 0) {
+    await page.getByRole('link', { name: /flow$/ }).first().click()
+  }
   await page.locator('#pipeline-source').fill(source)
   await page.getByRole('button', { name: 'Validate' }).click()
   await expect(page.getByRole('article').filter({ hasText: 'build' })).toBeVisible()
@@ -48,5 +50,5 @@ test('validate and store a pipeline snapshot', async ({ page }) => {
   await screenshot(page, 'configuration-dark-ru-1366.png')
 
   await page.goto('/pipelines')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pipelines')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Runs')
 })

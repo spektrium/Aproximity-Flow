@@ -52,7 +52,7 @@ docker compose -f deployments/compose/compose.yaml up --build -d
 curl --retry 30 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8080/readyz
 ```
 
-1. Open [/setup](http://127.0.0.1:8080/setup). Enter the bootstrap value from your private shell and create the administrator. Sign in, create an organization and add a project.
+1. Open [/setup](http://127.0.0.1:8080/setup). Enter the bootstrap value from your private shell and create the administrator. Sign in and add a project. Bootstrap creates the `Default` organization when none exists yet. Daily work does not ask you to pick an organization.
 2. Create a runner in the organization. After a DEB install run `sudo aproximity-runner` for interactive setup, or pipe the token to `aproximity-runner enroll --token-stdin`. Docker keeps identity in the `runner-config` volume and does not register again on restart. See the [CLI](docs/runners/cli.md), [Docker](docs/installation/runner-docker.md) and [DEB](docs/installation/runner-deb.md) notes. Use an address reachable from the worker. Plain HTTP requires explicit acceptance on an isolated development network.
 3. Once the runner is online, create a pipeline in the project, save this YAML and run it manually. No Git integration or secret is needed.
 

@@ -9,6 +9,7 @@
 | `GET /api/v1/admin/secret-provider-network-policy` | `getSecretProviderNetworkPolicy` | Platform outbound policy for secret providers | 200 |
 | `PUT /api/v1/admin/secret-provider-network-policy` | `setSecretProviderNetworkPolicy` | Replace the platform outbound policy | 200 |
 | `POST /api/v1/approvals/{id}` | `decideApproval` | Approve, reject, or revoke | 204 |
+| `GET /api/v1/attention` | `listAttention` | List visible jobs and runs that need a person | 200, 400 |
 | `GET /api/v1/auth/bootstrap` | `getBootstrap` | Whether first-run setup is still required | 200 |
 | `POST /api/v1/auth/bootstrap` | `bootstrap` | Create the first administrator | 201, 401, 403, 404, 409 |
 | `GET /api/v1/auth/csrf` | `issueCSRF` | Issue a CSRF token | 200 |
@@ -57,6 +58,7 @@
 | `POST /api/v1/organizations/{id}/runners` | `createRunner` | Create a runner and an enrollment token | 201, 403 |
 | `GET /api/v1/organizations/{id}/secret-providers` | `listSecretProviders` | Organization secret providers without credentials | 200 |
 | `POST /api/v1/organizations/{id}/secret-providers` | `createSecretProvider` | Create an Infisical connection. The client secret is write-only. | 201 |
+| `GET /api/v1/pipelines` | `listAccessibleRuns` | List up to 25 visible runs across accessible projects, newest first | 200, 400 |
 | `GET /api/v1/pipelines/{id}` | `getPipelineRun` | Get the run and its jobs with ordered attempt history | 200, 401, 404 |
 | `POST /api/v1/pipelines/{id}/rerun` | `rerunPipeline` | Queue a finished run's original snapshot and execution context | 200, 201, 403, 404, 409 |
 | `GET /api/v1/projects` | `listProjects` | Projects the caller can read | 200 |

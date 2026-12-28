@@ -41,9 +41,10 @@ test('first run, access screens, and both themes', async ({ page }) => {
   await page.getByLabel('Username').fill('ada')
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard', { timeout: 20_000 })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview', { timeout: 20_000 })
   await expect(page.getByText('Ada Lovelace')).toBeVisible()
 
+  await page.getByRole('link', { name: 'Admin Area' }).click()
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Organizations' }).click()
   const platform = page.getByRole('link', { name: 'Platform', exact: true })
   if (!(await platform.isVisible())) {
@@ -59,8 +60,8 @@ test('first run, access screens, and both themes', async ({ page }) => {
   await expect(flow).toBeVisible()
   await screenshot(page, 'organization-light-1440.png')
 
-  await page.getByRole('link', { name: 'Admin Area' }).click()
-  await page.getByRole('link', { name: 'Users' }).click()
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Users' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Users')
   await expect(page.getByRole('cell', { name: 'ada', exact: true })).toBeVisible()
   const hopper = page.getByRole('cell', { name: 'hopper', exact: true })
   if (!(await hopper.isVisible())) {
@@ -159,7 +160,7 @@ test('403 preserves the session and concurrent 401 responses expire it once', as
   await page.locator('#username').fill('ada')
   await page.locator('#password').fill(password)
   await page.locator('#password').press('Enter')
-  await expect(page.locator('h1')).toHaveText('Dashboard')
+  await expect(page.locator('h1')).toHaveText('Overview')
   const second = await page.context().newPage()
   await second.goto('/system')
   await expect(second.locator('h1')).toHaveText('System status')
@@ -168,7 +169,7 @@ test('403 preserves the session and concurrent 401 responses expire it once', as
   const denied = page.waitForResponse(response => response.status() === 403)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await denied
-  await expect(page.locator('h1')).toHaveText('Dashboard')
+  await expect(page.locator('h1')).toHaveText('Overview')
   await page.context().clearCookies({ name: 'aflow_session' })
   await page.evaluate(() => {
     window.dispatchEvent(new Event('focus'))
@@ -208,5 +209,5 @@ test('an organization owner without platform access cannot issue runner tokens',
   await expect(page.locator('h1')).toHaveText('Access denied')
   await expect(page.locator('.area-link, #enrollment-token')).toHaveCount(0)
   await page.getByRole('main').getByRole('link', { name: 'Return to workspace' }).click()
-  await expect(page.locator('h1')).toHaveText('Dashboard')
+  await expect(page.locator('h1')).toHaveText('Overview')
 })

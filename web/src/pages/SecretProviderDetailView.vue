@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import FormField from '../components/FormField.vue'
 import { apiCode, listProjects, type Project } from '../api/identity'
@@ -280,41 +281,27 @@ async function remove() {
             :label="t('nav.projects')"
             name="provider-map-project"
           >
-            <select
+            <AppSelect
               id="provider-map-project"
               v-model="projectID"
-              required
-            >
-              <option value="">
-                —
-              </option>
-              <option
-                v-for="project in projects"
-                :key="project.id"
-                :value="project.id"
-              >
-                {{ project.name }}
-              </option>
-            </select>
+              :label="t('nav.projects')"
+              :options="[
+                { value: '', label: '—' },
+                ...projects.map(project => ({ value: project.id, label: project.name })),
+              ]"
+            />
           </FormField>
           <FormField
             :label="t('providers.externalProject')"
             name="provider-map-external"
           >
-            <select
+            <AppSelect
               v-if="externalProjects.length"
               id="provider-map-external"
               v-model="externalProjectID"
-              required
-            >
-              <option
-                v-for="project in externalProjects"
-                :key="project.id"
-                :value="project.id"
-              >
-                {{ project.name }}
-              </option>
-            </select>
+              :label="t('providers.externalProject')"
+              :options="externalProjects.map(project => ({ value: project.id, label: project.name }))"
+            />
             <input
               v-else
               id="provider-map-external"

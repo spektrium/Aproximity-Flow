@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AppDrawer from '../components/AppDrawer.vue'
 import AppIcon from '../components/AppIcon.vue'
 import AppModal from '../components/AppModal.vue'
@@ -111,9 +112,9 @@ const verifyLabel = computed(() => {
 })
 
 watch(manageable, items => {
-  if (!items.some(item => item.id === organizationID.value)) {
-    organizationID.value = items.find(item => item.id === selected.value)?.id ?? items[0]?.id ?? ''
-  }
+  if (items.some(item => item.id === organizationID.value)) return
+  if (items.length === 1) organizationID.value = items[0].id
+  else organizationID.value = items.find(item => item.id === selected.value)?.id ?? ''
 }, { immediate: true })
 
 watch(organizationID, async id => {
@@ -281,16 +282,12 @@ async function copy(value: string) {
         for="new-runner-org"
       >
         <span>{{ t('runners.organization') }}</span>
-        <select
+        <AppSelect
           id="new-runner-org"
           v-model="organizationID"
-        >
-          <option
-            v-for="org in manageable"
-            :key="org.id"
-            :value="org.id"
-          >{{ org.name }}</option>
-        </select>
+          :label="t('runners.organization')"
+          :options="[...(manageable.length > 1 ? [{ value: '', label: t('ux05.chooseOrganization') }] : []), ...manageable.map(org => ({ value: org.id, label: org.name }))]"
+        />
       </label>
       <label
         class="field"
@@ -436,13 +433,12 @@ async function copy(value: string) {
         for="runner-arch"
       >
         <span>{{ t('distribution.arch') }}</span>
-        <select
+        <AppSelect
           id="runner-arch"
           v-model="runnerArch"
-        >
-          <option value="amd64">amd64</option>
-          <option value="arm64">arm64</option>
-        </select>
+          :label="t('distribution.arch')"
+          :options="[{ value: 'amd64', label: 'amd64' }, { value: 'arm64', label: 'arm64' }]"
+        />
       </label>
       <AppButton
         variant="secondary"

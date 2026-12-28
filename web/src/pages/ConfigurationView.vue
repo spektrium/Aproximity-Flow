@@ -17,6 +17,7 @@ import {
   savePipeline,
   type PipelineSnapshot,
 } from '../api/compiler'
+import { listDefinitions, previewLaunch, type PipelineDefinition } from '../api/definitions'
 import { allows, listProjects, type Project } from '../api/identity'
 import { useApiFailure } from '../composables/apiFailure'
 import { useIdentityText } from '../composables/identityText'
@@ -42,6 +43,8 @@ const snippet = ref(takeStep(session.user?.id ?? '',String(route.query.project ?
 if (snippet.value) pane.value = 'problems'
 const insertionError = ref(false)
 const projectID = ref('')
+const definition = ref<PipelineDefinition>()
+const definitionLocked = computed(() => definition.value?.source === 'git')
 const source = ref('')
 const savedSource = ref('')
 const validatedSource = ref('')
@@ -99,12 +102,6 @@ const allowChange = () => !dirty.value || window.confirm(t('compiler.unsaved'))
 onBeforeRouteLeave(allowChange)
 onBeforeRouteUpdate((to, from) => to.query.project === from.query.project || allowChange())
 
-function selectProject(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const project = select.value
-  select.value = projectID.value
-  void router.push({ query: { project } })
-}
 const snapshot = ref<PipelineSnapshot | null>(null)
 const pending = ref('')
 const error = ref('')
@@ -113,7 +110,7 @@ const confirm = ref(false)
 const saved = ref(false)
 const writable = computed(() => {
   const project = projects.value.find((item) => item.id === projectID.value)
-  return allows(project, 'pipeline.write')
+  return allows(project, 'pipeline.write') && !definitionLocked.value
 })
 function warningText(warning: { code: string; message: string }) {
   const key = `compiler.warnings.${warning.code}`
@@ -131,7 +128,9 @@ async function loadProjects() {
     const result = await listProjects()
     if (result.status === 200 && Array.isArray(result.body?.items)) {
       projects.value = result.body.items
-      projectID.value = projects.value.find(item => item.id === route.query.project)?.id ?? ''
+      const requested = projects.value.find(item => item.id === route.query.project)?.id ?? ''
+      projectID.value = requested || (projects.value.length === 1 ? projects.value[0].id : '')
+      if (!requested && projectID.value) void router.replace({ query: { ...route.query, project: projectID.value } })
       return
     }
     error.value = errorText(apiCode(result.body) || 'unknown')
@@ -151,7 +150,7 @@ watch(source, () => {
   fields.value = []
   void nextTick(syncLine)
 }, {flush:'sync'})
-watch(projectID, () => {
+watch([projectID, () => route.query.definition], () => {
   snapshot.value = null
   saved.value = false
   void loadLatest()
@@ -165,8 +164,32 @@ async function loadLatest() {
   validatedSource.value = ''
   error.value = ''
   fields.value = []
+  definition.value = undefined
   loading.value = true
   try {
+    const requested = typeof route.query.definition === 'string' ? route.query.definition : ''
+    if (requested) {
+      const listed = await listDefinitions(id)
+      if (id !== projectID.value) return
+      const match = listed.status === 200 ? listed.body.items.find(item => item.id === requested) : undefined
+      if (!match) {
+        error.value = errorText(listed.status === 200 ? 'not_found' : apiCode(listed.body) || 'unknown')
+        return
+      }
+      definition.value = match
+      if (match.source === 'git') {
+        const preview = await previewLaunch(csrf.value, id, match.id, '')
+        if (id !== projectID.value) return
+        if (preview.status === 200 && typeof preview.body?.source_preview === 'string') {
+          source.value = preview.body.source_preview
+          savedSource.value = preview.body.source_preview
+          validatedSource.value = preview.body.source_preview
+          return
+        }
+        error.value = errorText(apiCode(preview.body) || 'unknown')
+        return
+      }
+    }
     const result = await latestPipeline(id)
     if (id !== projectID.value) return
     if (result.status === 200 && typeof result.body?.source === 'string') {
@@ -252,8 +275,8 @@ function jobsFor(stage: string) {
       :aria-busy="pending !== ''"
     >
       <PageHeader
-        :title="t('compiler.title')"
-        :summary="t('ux.snapshot')"
+        :title="definition?.name || t('compiler.title')"
+        :summary="definition ? definition.path : t('ux.snapshot')"
       >
         <span
           v-if="version"
@@ -271,7 +294,7 @@ function jobsFor(stage: string) {
         v-if="listing"
         role="status"
       >
-        {{ t('git.loading') }}
+        {{ t('compiler.loading') }}
       </p>
       <p
         v-else-if="!projects.length && error"
@@ -287,6 +310,24 @@ function jobsFor(stage: string) {
       >
         {{ t('compiler.noProjects') }}
       </p>
+      <div
+        v-else-if="!projectID"
+        class="card"
+      >
+        <p class="summary">
+          {{ t('ux05.pickProject') }}
+        </p>
+        <ul class="plain-list">
+          <li
+            v-for="project in projects"
+            :key="project.id"
+          >
+            <RouterLink :to="{ name: 'configuration', query: { project: project.id } }">
+              {{ projects.some(other => other.id !== project.id && other.name === project.name) ? project.organization_name + ' / ' + project.name : project.name }}
+            </RouterLink>
+          </li>
+        </ul>
+      </div>
       <div
         v-else
         class="split"
@@ -311,33 +352,9 @@ function jobsFor(stage: string) {
           class="panel"
           @submit.prevent="validate"
         >
-          <label
-            v-if="!projectID"
-            class="field"
-            for="pipeline-project"
+          <div
+            class="ux-tools"
           >
-            <span>{{ t('compiler.project') }}</span>
-            <select
-              id="pipeline-project"
-              class="app-control"
-              :value="projectID"
-              :disabled="pending !== ''"
-              @change="selectProject"
-            >
-              <option
-                value=""
-                disabled
-              >{{ t('compiler.project') }}</option>
-              <option
-                v-for="project in projects"
-                :key="project.id"
-                :value="project.id"
-              >
-                {{ project.organization_name }} / {{ project.name }}
-              </option>
-            </select>
-          </label>
-          <div class="ux-tools">
             <label for="pipeline-source">{{ t('compiler.source') }}</label>
             <span class="caption">{{ t('ux.line',{n:line}) }}</span>
             <input
@@ -357,12 +374,15 @@ function jobsFor(stage: string) {
             </AppButton>
           </div>
           <p
-            v-if="noMatch"
+            v-if="projectID && noMatch"
             role="status"
           >
             {{ t('ux.notFound') }}
           </p>
-          <div class="editor-area">
+          <div
+            v-if="projectID"
+            class="editor-area"
+          >
             <pre
               ref="gutter"
               aria-hidden="true"
@@ -372,6 +392,7 @@ function jobsFor(stage: string) {
               ref="editor"
               v-model="source"
               :disabled="loading || pending !== '' || !projectID"
+              :readonly="definitionLocked"
               spellcheck="false"
               wrap="off"
               autocapitalize="off"
@@ -384,7 +405,10 @@ function jobsFor(stage: string) {
               @keydown.meta.enter.prevent="validate"
             />
           </div>
-          <div class="modal-actions">
+          <div
+            v-if="projectID"
+            class="modal-actions"
+          >
             <AppButton
               type="submit"
               :pending="pending === 'lint'"
@@ -401,13 +425,14 @@ function jobsFor(stage: string) {
             </AppButton>
           </div>
           <p
-            v-if="!writable"
+            v-if="projectID && !writable"
             class="caption"
           >
             {{ t('compiler.readOnly') }}
           </p>
         </form>
         <div
+          v-if="projectID"
           class="panel"
           :class="{inactive:pane === 'source'}"
         >
@@ -443,7 +468,7 @@ function jobsFor(stage: string) {
             v-if="pending === 'lint'"
             role="status"
           >
-            {{ t('git.loading') }}
+            {{ t('compiler.loading') }}
           </p>
           <p
             v-if="stale"

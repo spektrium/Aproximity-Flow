@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { apiCode, listOrganizations, type Organization } from '../api/identity'
 import { listSecretProviders, setSecretProviderEnabled, testSecretProvider, type SecretProvider } from '../api/secretProviders'
@@ -18,6 +19,7 @@ const system = useSystemStore()
 const { csrf } = storeToRefs(session)
 const organizations = ref<Organization[]>([])
 const organizationID = ref('')
+watch(organizationID, () => { error.value = ''; void refresh() })
 const items = ref<SecretProvider[]>([])
 const pending = ref('')
 const error = ref('')
@@ -44,7 +46,7 @@ async function load() {
       return
     }
     organizations.value = listed.body.items.filter(item => item.role === 'owner' || item.role === 'admin')
-    organizationID.value ||= organizations.value[0]?.id ?? ''
+    if (!organizationID.value && organizations.value.length === 1) organizationID.value = organizations.value[0].id
     await refresh()
   } catch {
     error.value = errorText('network')
@@ -142,28 +144,30 @@ async function act(id: string, action: 'test' | 'disable' | 'enable') {
         {{ t('providers.forbidden') }}
       </p>
       <label
-        v-if="enabled && organizations.length"
+        v-if="enabled && organizations.length > 1"
         class="field admin-filter"
         for="provider-org"
       >
         <span>{{ t('git.organization') }}</span>
-        <select
+        <AppSelect
           id="provider-org"
           v-model="organizationID"
+          :label="t('git.organization')"
           :disabled="pending !== ''"
-          @change="error = ''; refresh()"
-        >
-          <option
-            v-for="organization in organizations"
-            :key="organization.id"
-            :value="organization.id"
-          >
-            {{ organization.name }}
-          </option>
-        </select>
+          :options="[
+            { value: '', label: t('ux05.chooseOrganization') },
+            ...organizations.map(organization => ({ value: organization.id, label: organization.name })),
+          ]"
+        />
       </label>
       <p
-        v-if="enabled && loaded && !loading && organizations.length && !items.length && !error"
+        v-if="enabled && loaded && organizations.length > 1 && !organizationID"
+        class="summary"
+      >
+        {{ t('ux05.chooseOrgToContinue') }}
+      </p>
+      <p
+        v-if="enabled && loaded && !loading && organizationID && !items.length && !error"
         class="summary"
       >
         {{ t('providers.empty') }}

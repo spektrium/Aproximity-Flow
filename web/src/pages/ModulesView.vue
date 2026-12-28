@@ -6,6 +6,7 @@ import PageHeader from '../components/PageHeader.vue'
 import { useI18n } from 'vue-i18n'
 import AuthGate from '../components/AuthGate.vue'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import { apiCode } from '../api/identity'
 import { listModules, type ModuleDescriptor } from '../api/modules'
 import { useIdentityText } from '../composables/identityText'
@@ -115,18 +116,11 @@ async function load() {
           </label>
           <label class="field">
             <span>{{ t('ux.category') }} · {{ visible.length }} / {{ items.length }}</span>
-            <select
+            <AppSelect
               v-model="category"
-              class="app-control"
-            >
-              <option
-                v-for="name in categories"
-                :key="name"
-                :value="name"
-              >
-                {{ name === 'all' ? t('polish.modules.all') : name }} ({{ name === 'all' ? items.length : items.filter(item => item.namespace === name).length }})
-              </option>
-            </select>
+              :label="t('ux.category')"
+              :options="categories.map(name => ({ value: name, label: (name === 'all' ? t('polish.modules.all') : name) + ' (' + (name === 'all' ? items.length : items.filter(item => item.namespace === name).length) + ')' }))"
+            />
           </label>
           <p
             v-if="visible.length === 0"

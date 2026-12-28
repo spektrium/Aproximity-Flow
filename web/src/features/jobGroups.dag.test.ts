@@ -34,4 +34,13 @@ describe('DAG layout', () => {
     ]
     expect(dagColumns(matrix, '', '')[0].rows).toHaveLength(1)
   })
+
+  it('lays out 20, 50 and 100 independent jobs without dropping nodes', () => {
+    for (const count of [20, 50, 100]) {
+      const jobs = Array.from({ length: count }, (_, index) => job(`job-${index}`))
+      const columns = dagColumns(jobs, '', '')
+      expect(columns).toHaveLength(1)
+      expect(columns[0].rows).toHaveLength(count)
+    }
+  })
 })

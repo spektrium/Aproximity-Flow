@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../components/AppIcon.vue'
@@ -14,13 +14,18 @@ import { apiCode, getProject, type Project } from '../api/identity'
 import { listStates, type InfrastructureState } from '../api/states'
 import { useIdentityText } from '../composables/identityText'
 import { formatStamp } from '../composables/runTime'
+import { shellProject } from '../composables/shell'
 import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
 
 const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
 const route = useRoute()
 const session = useSessionStore()
+const workspace = useWorkspaceStore()
 const project = ref<Project>()
+const contextProject = inject(shellProject)
+watch(project, value => { if (contextProject) contextProject.value = value })
 const runs = ref<PipelineRun[]>([])
 const environments = ref<Environment[] | null>(null)
 const states = ref<InfrastructureState[] | null>(null)
@@ -160,7 +165,7 @@ async function loadGroup(item: Project, current: number) {
               v-if="project.permissions?.includes('pipeline.run')"
               class="btn"
               data-variant="primary"
-              :to="`/pipelines?project=${project.id}#runs`"
+              :to="`/pipelines?project=${project.id}#configurations`"
             >
               <AppIcon name="play" />{{ t('engine.run') }}
             </RouterLink>
@@ -169,11 +174,11 @@ async function loadGroup(item: Project, current: number) {
               data-variant="secondary"
               :to="`/pipelines?project=${project.id}#runs`"
             >
-              {{ t('projectHome.openPipelines') }}
+              {{ t('ux05.runs') }}
             </RouterLink>
           </div>
         </header>
-        <div class="dashboard-kpis overview-kpis">
+        <div class="dashboard-kpis dashboard-kpis-compact overview-kpis">
           <article class="card dashboard-metric">
             <span class="metric-icon"><AppIcon
               name="pipeline"
@@ -266,8 +271,11 @@ async function loadGroup(item: Project, current: number) {
           </section>
           <div class="overview-stack">
             <section class="card">
-              <h2>{{ project.organization_name }}</h2>
-              <div class="metric">
+              <h2>{{ project.name }}</h2>
+              <div
+                v-if="workspace.multiple"
+                class="metric"
+              >
                 <dt>{{ t('projectHome.organization') }}</dt>
                 <dd>
                   <RouterLink :to="`/organizations/${project.organization_id}`">{{ project.organization_name }}</RouterLink>

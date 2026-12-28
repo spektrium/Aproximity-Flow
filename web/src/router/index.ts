@@ -19,6 +19,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/admin', name: 'admin', component: SystemStatus },
   { path: '/admin/system', name: 'status', component: SystemStatus },
   { path: '/admin/audit', name: 'audit', component: () => import('../pages/AuditView.vue') },
+  { path: '/admin/organizations', name: 'admin-organizations', component: OrganizationsView },
+  { path: '/admin/organizations/:id', name: 'admin-organization', component: OrganizationView },
   { path: '/organizations/:id/access/:group?', name: 'access', component: () => import('../pages/AccessView.vue'), meta: { permission: 'hierarchy.enabled' } },
   { path: '/projects/:id/access', name: 'project-access', component: () => import('../pages/EffectiveView.vue') },
   { path: '/projects/:id/audit', name: 'project-audit', component: () => import('../pages/AuditView.vue') },
@@ -45,6 +47,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/organizations', name: 'organizations', component: OrganizationsView },
   { path: '/organizations/:id', name: 'organization', component: OrganizationView },
   { path: '/projects', name: 'projects', component: ProjectsView },
+  { path: '/projects/new', name: 'project-new', component: () => import('../pages/NewProjectView.vue') },
   { path: '/projects/import', name: 'project-import', component: () => import('../pages/ImportProjectView.vue') },
   { path: '/projects/:id/settings', name: 'project-settings', component: ProjectSettingsView },
   {

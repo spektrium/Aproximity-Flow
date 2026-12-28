@@ -8,7 +8,6 @@ import AppButton from '../components/AppButton.vue'
 import AppIcon from '../components/AppIcon.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
-import ApprovalPanel from '../components/ApprovalPanel.vue'
 import JobInspector from '../components/JobInspector.vue'
 import PipelineJobs from '../components/PipelineJobs.vue'
 import PipelineGraph from '../components/PipelineGraph.vue'
@@ -17,11 +16,10 @@ import StatusBadge from '../components/StatusBadge.vue'
 import StatusIcon from '../components/StatusIcon.vue'
 import { listArtifacts, type ArtifactFile } from '../api/artifacts'
 import { cancelRun, getRun, playJob, rerunPipeline, retryJob, type JobRun, type PipelineRun } from '../api/engine'
-import { listApprovals, type ApprovalRecord } from '../api/deployments'
 import { allows, apiCode, getProject, type Project } from '../api/identity'
 import { pipelineWaitKey } from '../features/waitReason'
 import { useIdentityText } from '../composables/identityText'
-import { elapsedSeconds, formatDuration, formatStamp, runningDuration } from '../composables/runTime'
+import { formatDuration, formatStamp, runningDuration } from '../composables/runTime'
 import { shellProject } from '../composables/shell'
 import { useSessionStore } from '../stores/session'
 import { playVisible, type PlayReport } from '../features/jobGroups'
@@ -38,6 +36,16 @@ const project = ref<Project>()
 const contextProject = inject(shellProject)
 const now = ref(Date.now())
 watch(project, value => { if (contextProject) contextProject.value = value })
+const inspectorOpen = ref(true)
+const inspectorSize = ref(readInspectorSize())
+const logsBoost = ref(true)
+watch(inspectorSize, value => {
+  try { localStorage.setItem('aflow.pipeline.inspectorSize', String(value)) } catch { /* The inspector still resizes when storage is unavailable. */ }
+})
+function readInspectorSize() {
+  const saved = Number(localStorage.getItem('aflow.pipeline.inspectorSize'))
+  return Number.isFinite(saved) ? Math.min(56, Math.max(26, Math.round(saved))) : 38
+}
 const pending = ref('')
 const error = ref('')
 const loadError = ref('')
@@ -52,10 +60,15 @@ const unknownBody = 'polish.unknownRetryBody'
 const artifacts = ref<ArtifactFile[]>([])
 const artifactsLoading = ref(false)
 const artifactsError = ref('')
-const approvals = ref<ApprovalRecord[]>([])
 const tabs = ['overview', 'jobs', 'logs', 'artifacts'] as const
 const tab = computed(() => tabs.find(item => item === route.query.tab) ?? 'overview')
-const selectedJob = computed(() => orderedJobs.value.find(job => job.id === route.query.job) ?? orderedJobs.value[0])
+const workspaceInspectorSize = computed(() => tab.value === 'logs' && logsBoost.value ? Math.max(inspectorSize.value, 48) : inspectorSize.value)
+watch(tab, value => { if (value === 'logs') logsBoost.value = true })
+const selectedJob = computed(() => {
+  const requested = orderedJobs.value.find(job => job.id === route.query.job)
+  if (requested) return requested
+  return orderedJobs.value.find(job => job.status === 'awaiting_approval' || job.status === 'manual') ?? orderedJobs.value[0]
+})
 const failedJobs = computed(() => orderedJobs.value.filter(job => job.status === 'failed'))
 const deliveredRef = computed(() => run.value?.ref?.replace(/^refs\/(heads|tags)\//, ''))
 const refLabel = computed(() => {
@@ -106,7 +119,6 @@ const orderedJobs = computed(() => stages.value.flatMap(stage => {
 }))
 const criticalBanner = computed(() => ['failed', 'blocked', 'unknown', 'canceled'].includes(run.value?.status ?? ''))
 const bannerText = computed(() => run.value ? t(pipelineWaitKey(run.value.status, run.value.jobs)) : '')
-const runApprovals = computed(() => approvals.value.filter(item => item.pipeline_id === run.value?.id && item.status === 'pending'))
 let generation = 0
 let timer: number | undefined
 let artifactGeneration = 0
@@ -164,12 +176,10 @@ async function refresh(id: string, current: number) {
       const details = await getProject(result.body.project_id)
       if (current === generation && details.status === 200) project.value = details.body.project
     }
-    const gates = await listApprovals(result.body.project_id)
-    if (current === generation && gates.status === 200) approvals.value = gates.body.items ?? []
   } catch {
     if (current === generation) loadError.value = errorText('network')
   } finally {
-    if (current === generation && ['created', 'queued', 'running', 'blocked'].includes(run.value?.status ?? '')) {
+    if (current === generation && (['created', 'queued', 'running', 'blocked'].includes(run.value?.status ?? '') || run.value?.jobs.some(job => job.status === 'awaiting_approval'))) {
       timer = window.setTimeout(() => { if (!pending.value) void refresh(id, current) }, 2000)
     }
   }
@@ -192,6 +202,22 @@ async function loadArtifacts(projectID: string, current: number) {
 
 function updateTab(value: string | number) {
   void router.replace({ query: { ...route.query, tab: value === 'overview' ? undefined : String(value) } })
+}
+function startInspectorResize(event: PointerEvent) {
+  const workspace = (event.currentTarget as HTMLElement).parentElement
+  if (!workspace) return
+  logsBoost.value = false
+  const move = (next: PointerEvent) => {
+    const box = workspace.getBoundingClientRect()
+    const nextSize = ((box.right - next.clientX) / box.width) * 100
+    inspectorSize.value = Math.min(56, Math.max(26, Math.round(nextSize)))
+  }
+  const stop = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', stop)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop)
 }
 function selectJob(id: string, showLog = false) {
   void router.replace({ query: { ...route.query, job: id, tab: showLog ? 'logs' : route.query.tab } })
@@ -490,18 +516,6 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
             </template>
           </dl>
         </details>
-        <section
-          v-if="runApprovals.length"
-          class="panel"
-        >
-          <h2>{{ t('deployments.approvals') }}</h2>
-          <ApprovalPanel
-            v-for="item in runApprovals"
-            :key="item.id"
-            :item="item"
-            @decided="refresh(run.id, generation)"
-          />
-        </section>
         <TabsRoot
           class="pipeline-tabs"
           :model-value="tab"
@@ -538,37 +552,87 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
             >
               <StatusIcon :status="run.status" />{{ bannerText }}
             </div>
-            <PipelineGraph
-              v-if="tab === 'overview' && run.jobs.length"
-              :stages="stages"
-              :jobs="orderedJobs"
-              :selected="selectedJob?.id ?? ''"
-              :writable="retry && play"
-              :retry-only="retry"
-              :play-only="play"
-              :pending="pending !== ''"
-              :now="now"
-              :storage-key="run.id"
-              @select="selectJob"
-              @play="actOnJob('play', $event)"
-              @retry="actOnJob('retry', $event)"
-              @play-group="requestPlayGroup"
-            />
             <p
               v-if="!run.jobs.length && tab !== 'artifacts'"
               class="card summary"
             >
               {{ t('engine.waiting') }}
             </p>
-            <SplitterGroup
+            <div
               v-else-if="(tab === 'overview' || tab === 'logs') && selectedJob"
+              class="run-workspace"
+              :data-logs="tab === 'logs'"
+              :data-inspector="inspectorOpen ? 'open' : 'closed'"
+              :style="{ '--inspector-size': workspaceInspectorSize + '%' }"
+            >
+              <PipelineGraph
+                :stages="stages"
+                :jobs="orderedJobs"
+                :selected="selectedJob.id"
+                :writable="retry && play"
+                :retry-only="retry"
+                :play-only="play"
+                :pending="pending !== ''"
+                :now="now"
+                :storage-key="run.id"
+                @select="selectJob"
+                @play="actOnJob('play', $event)"
+                @retry="actOnJob('retry', $event)"
+                @play-group="requestPlayGroup"
+              />
+              <div
+                v-if="inspectorOpen"
+                class="run-inspector-resize"
+                role="separator"
+                aria-orientation="vertical"
+                :aria-label="t('polish.resizePanels')"
+                tabindex="0"
+                @keydown.left.prevent="logsBoost = false; inspectorSize = Math.min(56, workspaceInspectorSize + 2)"
+                @keydown.right.prevent="logsBoost = false; inspectorSize = Math.max(26, workspaceInspectorSize - 2)"
+                @pointerdown="startInspectorResize"
+              />
+              <div
+                v-if="inspectorOpen"
+                class="run-inspector"
+              >
+                <AppButton
+                  size="sm"
+                  variant="ghost"
+                  @click="inspectorOpen = false"
+                >
+                  {{ t('ux05.collapseInspector') }}
+                </AppButton>
+                <JobInspector
+                  :key="selectedJob.id"
+                  :job="selectedJob"
+                  :project-id="run.project_id"
+                  :writable="retry && play"
+                  :retry-only="retry"
+                  :play-only="play"
+                  :pending="pending !== ''"
+                  :now="now"
+                  @play="actOnJob('play', $event)"
+                  @retry="actOnJob('retry', $event)"
+                />
+              </div>
+              <AppButton
+                v-else
+                size="sm"
+                variant="secondary"
+                @click="inspectorOpen = true"
+              >
+                {{ t('ux05.expandInspector') }}
+              </AppButton>
+            </div>
+            <SplitterGroup
+              v-else-if="tab === 'jobs' && selectedJob"
               class="pipeline-inspect"
               direction="horizontal"
               auto-save-id="aflow.pipeline.inspector"
             >
               <SplitterPanel
                 id="pipeline-jobs"
-                :default-size="31"
+                :default-size="34"
                 :min-size="23"
                 :max-size="48"
               >
@@ -591,7 +655,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
               />
               <SplitterPanel
                 id="pipeline-inspector"
-                :default-size="69"
+                :default-size="66"
                 :min-size="52"
               >
                 <JobInspector
@@ -608,45 +672,6 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                 />
               </SplitterPanel>
             </SplitterGroup>
-            <div
-              v-else-if="tab === 'jobs'"
-              class="table-wrap pipeline-panel"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">
-                      {{ t('redesign.jobName') }}
-                    </th><th scope="col">
-                      {{ t('engine.stage') }}
-                    </th><th scope="col">
-                      {{ t('engine.duration') }}
-                    </th><th scope="col">
-                      {{ t('engine.status') }}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="job in orderedJobs"
-                    :key="job.id"
-                  >
-                    <td>
-                      <button
-                        type="button"
-                        class="link-button"
-                        @click="selectJob(job.id, true)"
-                      >
-                        {{ job.name }}
-                      </button>
-                    </td>
-                    <td>{{ job.stage }}</td>
-                    <td>{{ formatDuration(elapsedSeconds(job.attempts.at(-1)?.created_at, job.attempts.at(-1)?.finished_at), locale) }}</td>
-                    <td><StatusBadge :status="job.status" /></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
             <section
               v-else-if="tab === 'artifacts'"
               class="pipeline-panel pipeline-artifacts"

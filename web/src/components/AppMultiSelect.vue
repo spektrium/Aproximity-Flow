@@ -5,8 +5,20 @@ import {
 } from 'reka-ui'
 import AppIcon from './AppIcon.vue'
 
-defineProps<{ id: string; label: string; options: string[]; disabled?: boolean }>()
+type Option = string | { value: string; label: string }
+const props = defineProps<{ id: string; label: string; options: Option[]; disabled?: boolean }>()
 const selected = defineModel<string[]>({ required: true })
+
+function optionValue(option: Option) {
+  return typeof option === 'string' ? option : option.value
+}
+function optionLabel(option: Option) {
+  return typeof option === 'string' ? option : option.label
+}
+function selectedLabel(value: string) {
+  const match = props.options.find(option => optionValue(option) === value)
+  return match ? optionLabel(match) : value
+}
 </script>
 
 <template>
@@ -23,6 +35,7 @@ const selected = defineModel<string[]>({ required: true })
         :placeholder="$t('selection.search')"
       />
       <ComboboxTrigger
+        type="button"
         class="icon-button"
         :aria-label="label"
       >
@@ -38,7 +51,7 @@ const selected = defineModel<string[]>({ required: true })
         v-for="value in selected"
         :key="value"
       >
-        {{ value }}
+        {{ selectedLabel(value) }}
       </li>
     </ul>
     <ComboboxPortal>
@@ -54,11 +67,11 @@ const selected = defineModel<string[]>({ required: true })
           </ComboboxEmpty>
           <ComboboxItem
             v-for="option in options"
-            :key="option"
-            :value="option"
+            :key="optionValue(option)"
+            :value="optionValue(option)"
             class="selection-option"
           >
-            <span>{{ option }}</span>
+            <span>{{ optionLabel(option) }}</span>
             <ComboboxItemIndicator><AppIcon name="check" /></ComboboxItemIndicator>
           </ComboboxItem>
         </ComboboxViewport>

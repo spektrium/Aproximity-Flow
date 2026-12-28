@@ -175,6 +175,9 @@ func (s *Service) Bootstrap(ctx context.Context, username, email, displayName, p
 	if err := insertAudit(ctx, tx, &user.ID, "identity.bootstrap", user.ID.String(), "ok", requestID, now); err != nil {
 		return IssuedSession{}, err
 	}
+	if err := insertDefaultOrganization(ctx, tx, user.ID, now); err != nil {
+		return IssuedSession{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return IssuedSession{}, err
 	}

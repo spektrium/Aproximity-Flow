@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AuthGate from '../components/AuthGate.vue'
@@ -9,6 +9,7 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import VariableList from '../components/VariableList.vue'
 import { allows, apiCode, getProject, type Project } from '../api/identity'
 import { useIdentityText } from '../composables/identityText'
+import { shellProject } from '../composables/shell'
 import { useSessionStore } from '../stores/session'
 
 const route = useRoute()
@@ -16,6 +17,8 @@ const session = useSessionStore()
 const { t } = useI18n()
 const { errorText } = useIdentityText()
 const project = ref<Project>()
+const contextProject = inject(shellProject)
+watch(project, value => { if (contextProject) contextProject.value = value })
 const error = ref('')
 const retry = ref(0)
 const secret = computed(() => route.name === 'project-secrets')
@@ -56,7 +59,6 @@ watch([() => route.params.id, () => session.user?.id, retry], async ([id, userID
           :items="[
             { label: t('nav.projects'), to: '/projects' },
             { label: project.name, to: `/projects/${project.id}` },
-            { label: t('nav.pipelines'), to: `/pipelines?project=${project.id}#runs` },
             { label: title },
           ]"
         />

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import AuthGate from '../components/AuthGate.vue'
@@ -14,6 +15,8 @@ const { t } = useI18n()
 const { errorText, fieldText } = useIdentityText()
 const session = useSessionStore()
 const workspace = useWorkspaceStore()
+const route = useRoute()
+const orgBase = () => route.path.startsWith('/admin') ? '/admin/organizations' : '/organizations'
 const items = ref<Organization[]>([])
 const name = ref('')
 const pending = ref(false)
@@ -116,7 +119,7 @@ async function submit() {
         ]"
         :rows="items.map((item) => ({
           id: item.id,
-          href: `/organizations/${item.id}`,
+          href: `${orgBase()}/${item.id}`,
           cells: { name: item.name, slug: item.slug, role: t(`identity.roles.${item.role}`) },
         }))"
       />

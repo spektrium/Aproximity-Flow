@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import type { JobRun } from '../api/engine'
@@ -7,8 +7,9 @@ import { listArtifacts, type ArtifactFile } from '../api/artifacts'
 import { jobContext, type JobContext } from '../api/deployments'
 import { formatDuration, formatStamp, runningDuration } from '../composables/runTime'
 import ApprovalPanel from './ApprovalPanel.vue'
+import AppButton from './AppButton.vue'
 import AppIcon from './AppIcon.vue'
-import IconButton from './IconButton.vue'
+import AppSelect from './AppSelect.vue'
 import LogPanel from './LogPanel.vue'
 import SkeletonBlock from './SkeletonBlock.vue'
 import StatusBadge from './StatusBadge.vue'
@@ -23,28 +24,56 @@ const waitingLabel = computed(() => {
     return te(key) ? t(key) : reason
   }).join(' · ')
 })
-const tab = ref('logs')
+const approvalJob = computed(() => ['awaiting_approval', 'approval_expired', 'approval_rejected'].includes(props.job.status))
+const tab = ref(approvalJob.value ? 'approval' : 'logs')
 const attemptID = ref('')
 const attempt = computed(() => props.job.attempts.find(item => item.id === attemptID.value) ?? props.job.attempts.at(-1))
+const attemptOptions = computed(() => props.job.attempts.map(item => ({
+  value: item.id,
+  label: `#${item.number} · ${t(`engine.state.${item.status}`)}`,
+})))
 const duration = computed(() => formatDuration(runningDuration(attempt.value?.created_at, attempt.value?.finished_at, attempt.value?.status === 'running', props.now), locale.value))
 const files = ref<ArtifactFile[]>([])
 const loading = ref(false)
 const failed = ref(false)
 const context = ref<JobContext | null>(null)
+const contextError = ref('')
 
-async function loadContext(id: string) {
-  context.value = null
+let poll: number | undefined
+async function loadContext(id: string, reset = false) {
+  if (reset) {
+    context.value = null
+    contextError.value = ''
+  }
   try {
     const result = await jobContext(id)
-    if (id === props.job.id && result.status === 200) context.value = result.body
+    if (id !== props.job.id) return
+    if (result.status === 200) {
+      context.value = result.body
+      contextError.value = ''
+      return
+    }
+    contextError.value = t(result.status === 403 ? 'identity.errors.forbidden' : result.status === 404 ? 'ux05.approvalMissing' : 'identity.errors.unknown')
   } catch {
-    if (id === props.job.id) context.value = null
+    if (id === props.job.id) contextError.value = t('errors.network')
   }
+}
+function stopPoll() {
+  if (poll) window.clearInterval(poll)
+  poll = undefined
+}
+function startPoll(id: string) {
+  stopPoll()
+  if (props.job.status !== 'awaiting_approval') return
+  poll = window.setInterval(() => { void loadContext(id) }, 2500)
 }
 
 watch([() => props.job.id, () => props.job.status, () => props.job.attempts.length], ([id]) => {
-  void loadContext(id)
+  if (approvalJob.value) tab.value = 'approval'
+  void loadContext(id, true)
+  startPoll(id)
 }, { immediate: true })
+onUnmounted(stopPoll)
 
 watch(() => props.job.attempts, attempts => {
   if (!attempts.some(item => item.id === attemptID.value)) attemptID.value = attempts.at(-1)?.id ?? ''
@@ -113,34 +142,31 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
         class="attempt-control"
       >
         <span>{{ t('logs.attempt') }}</span>
-        <select
+        <AppSelect
           v-model="attemptID"
-          class="app-control"
-        >
-          <option
-            v-for="item in job.attempts"
-            :key="item.id"
-            :value="item.id"
-          >#{{ item.number }} · {{ t(`engine.state.${item.status}`) }}</option>
-        </select>
+          :label="t('logs.attempt')"
+          :options="attemptOptions"
+        />
       </label>
       <div class="inspector-actions">
-        <IconButton
+        <AppButton
           v-if="(writable || playOnly) && job.status === 'manual'"
           size="sm"
-          icon="play"
           :disabled="pending || Boolean(job.play_blocked)"
-          :label="job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play')"
+          :title="job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play')"
           @click="emit('play', job.id)"
-        />
-        <IconButton
+        >
+          {{ job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play') }}
+        </AppButton>
+        <AppButton
           v-if="(writable || retryOnly) && ['failed', 'unknown', 'canceled', 'approval_rejected', 'approval_expired'].includes(job.status)"
           size="sm"
-          icon="refresh"
+          variant="secondary"
           :disabled="pending"
-          :label="t('engine.retry')"
           @click="emit('retry', job.id)"
-        />
+        >
+          {{ t('engine.retry') }}
+        </AppButton>
         <RouterLink
           class="icon-button"
           data-size="sm"
@@ -161,6 +187,12 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
         class="tabs-list"
         :aria-label="t('polish.jobInspector')"
       >
+        <TabsTrigger
+          v-if="context?.approval || approvalJob"
+          value="approval"
+        >
+          {{ t('ux05.approvalTab') }}
+        </TabsTrigger>
         <TabsTrigger value="logs">
           {{ t('engine.logs') }}
         </TabsTrigger>
@@ -174,7 +206,34 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           {{ t('engine.artifacts') }}
         </TabsTrigger>
       </TabsList>
-      <TabsContent value="logs">
+      <TabsContent
+        value="approval"
+        class="inspector-content"
+      >
+        <ApprovalPanel
+          v-if="context?.approval"
+          :item="context.approval"
+          :project-id="projectId"
+          @decided="loadContext(job.id, true)"
+        />
+        <p
+          v-else-if="contextError"
+          class="alert"
+          role="alert"
+        >
+          {{ contextError }}
+        </p>
+        <p
+          v-else
+          class="caption"
+        >
+          {{ t('engine.state.awaiting_approval') }}
+        </p>
+      </TabsContent>
+      <TabsContent
+        value="logs"
+        class="inspector-logs"
+      >
         <LogPanel
           v-model:attempt-id="attemptID"
           :attempts="job.attempts"
@@ -254,16 +313,6 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           </div>
           <div v-if="context?.network">
             <dt>{{ t('deployments.network') }}</dt><dd>{{ context.network }} · {{ context.network_enforced || 'runner' }}</dd>
-          </div>
-          <div v-if="context?.approval">
-            <dt>{{ t('deployments.approvals') }}</dt>
-            <dd>
-              <ApprovalPanel
-                :item="context.approval"
-                :project-id="projectId"
-                @decided="loadContext(job.id)"
-              />
-            </dd>
           </div>
           <div v-if="context?.deployment">
             <dt>{{ t('deployments.result') }}</dt><dd>{{ context.deployment.result }} · {{ context.deployment.health }}</dd>

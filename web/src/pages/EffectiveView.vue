@@ -6,6 +6,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getJSON } from '../api/client'
 import { getProject, type Project } from '../api/identity'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 
@@ -125,21 +126,15 @@ async function load() {
             :aria-label="t('access.search')"
             :placeholder="t('access.search')"
           >
-          <select
+          <AppSelect
             v-model="filter"
-            class="app-control"
-            :aria-label="t('identity.permissions')"
-          >
-            <option value="all">
-              {{ t('ux.all') }}
-            </option>
-            <option value="allowed">
-              {{ t('access.allowed') }}
-            </option>
-            <option value="missing">
-              {{ t('ux.missing') }}
-            </option>
-          </select>
+            :label="t('identity.permissions')"
+            :options="[
+              { value: 'all', label: t('ux.all') },
+              { value: 'allowed', label: t('access.allowed') },
+              { value: 'missing', label: t('ux.missing') },
+            ]"
+          />
           <button
             v-if="filter !== 'all' || search"
             class="btn"

@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { apiCode } from '../api/identity'
 import { createDownloadGrant, getDistribution, saveDistribution, type DistributionView } from '../api/distribution'
@@ -212,15 +213,17 @@ async function copy(value: string) {
               class="field"
               for="dist-channel"
             ><span>{{ t('distribution.channel') }}</span>
-              <select
+              <AppSelect
                 id="dist-channel"
                 v-model="channel"
+                :label="t('distribution.channel')"
                 :disabled="view.managed.channel"
-              >
-                <option value="stable">stable</option>
-                <option value="testing">testing</option>
-                <option value="beta">beta</option>
-              </select>
+                :options="[
+                  { value: 'stable', label: 'stable' },
+                  { value: 'testing', label: 'testing' },
+                  { value: 'beta', label: 'beta' },
+                ]"
+              />
             </label>
             <label
               class="field"
@@ -360,19 +363,23 @@ async function copy(value: string) {
               class="field"
               for="dist-os"
             ><span>{{ t('distribution.os') }}</span>
-              <select
+              <AppSelect
                 id="dist-os"
                 v-model="osName"
-              ><option value="linux">Linux</option></select>
+                :label="t('distribution.os')"
+                :options="[{ value: 'linux', label: 'Linux' }]"
+              />
             </label>
             <label
               class="field"
               for="dist-arch"
             ><span>{{ t('distribution.arch') }}</span>
-              <select
+              <AppSelect
                 id="dist-arch"
                 v-model="arch"
-              ><option value="amd64">amd64</option><option value="arm64">arm64</option></select>
+                :label="t('distribution.arch')"
+                :options="[{ value: 'amd64', label: 'amd64' }, { value: 'arm64', label: 'arm64' }]"
+              />
             </label>
             <AppButton
               variant="secondary"

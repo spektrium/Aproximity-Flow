@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AppDrawer from '../components/AppDrawer.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
@@ -27,10 +28,12 @@ import { composeProtectedRef, validProtectedRef } from '../features/protectedRef
 import { getJSON } from '../api/client'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
+import { useWorkspaceStore } from '../stores/workspace'
 
 const { t } = useI18n()
 const { errorText, fieldText } = useIdentityText()
 const session = useSessionStore()
+const workspace = useWorkspaceStore()
 const route = useRoute()
 const project = ref<Project | null>(null)
 const members = ref<ProjectMember[]>([])
@@ -189,12 +192,12 @@ async function confirmRevoke() {
     >
       <header class="page-head">
         <div>
-          <h1>{{ project?.name || t('polish.projectSettings') }}</h1>
+          <h1>{{ t('polish.projectSettings') }}</h1>
           <p
             v-if="project"
             class="summary"
           >
-            {{ project.organization_name }} · {{ project.slug }}
+            {{ project.name }} · {{ workspace.multiple ? project.organization_name + ' · ' : '' }}{{ project.slug }}
           </p>
         </div>
       </header>
@@ -422,17 +425,15 @@ async function confirmRevoke() {
                 :label="t('ops.addRef')"
                 name="trust-kind"
               >
-                <select
+                <AppSelect
                   id="trust-kind"
                   v-model="refKind"
-                >
-                  <option value="branch">
-                    {{ t('ops.trustedBranches') }}
-                  </option>
-                  <option value="tag">
-                    {{ t('ops.trustedTags') }}
-                  </option>
-                </select>
+                  :label="t('ops.addRef')"
+                  :options="[
+                    { value: 'branch', label: t('ops.trustedBranches') },
+                    { value: 'tag', label: t('ops.trustedTags') },
+                  ]"
+                />
               </FormField>
               <FormField
                 :label="t('engine.launch.refName')"
@@ -481,41 +482,30 @@ async function confirmRevoke() {
             name="grant-username"
             :error="fields.username"
           >
-            <select
+            <AppSelect
               id="grant-username"
               v-model="username"
-              required
-            >
-              <option value="">
-                {{ t('ops.pickMember') }}
-              </option>
-              <option
-                v-for="member in grantable"
-                :key="member.user_id"
-                :value="member.username"
-              >
-                {{ member.display_name }} · {{ member.username }}
-              </option>
-            </select>
+              :label="t('ops.pickMember')"
+              :options="[
+                { value: '', label: t('ops.pickMember') },
+                ...grantable.map(member => ({ value: member.username, label: `${member.display_name} · ${member.username}` })),
+              ]"
+            />
           </FormField>
           <FormField
             :label="t('identity.role')"
             name="grant-role"
           >
-            <select
+            <AppSelect
               id="grant-role"
               v-model="role"
-            >
-              <option value="read">
-                {{ t('identity.roles.read') }}
-              </option>
-              <option value="write">
-                {{ t('identity.roles.write') }}
-              </option>
-              <option value="admin">
-                {{ t('identity.roles.admin') }}
-              </option>
-            </select>
+              :label="t('identity.role')"
+              :options="[
+                { value: 'read', label: t('identity.roles.read') },
+                { value: 'write', label: t('identity.roles.write') },
+                { value: 'admin', label: t('identity.roles.admin') },
+              ]"
+            />
           </FormField>
           <AppButton
             type="submit"

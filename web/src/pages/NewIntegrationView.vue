@@ -4,6 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { apiCode, listOrganizations, listProjects, type Organization, type Project } from '../api/identity'
 import { createIntegration, importRepository, probeIntegration, type GitIntegration, type GitRepo } from '../api/git'
@@ -47,7 +48,8 @@ onMounted(async () => {
       return
     }
     organizations.value = listed.body.items.filter(item => item.role === 'owner' || item.role === 'admin')
-    organizationID.value = (route.query.organization ? organizations.value.find(item => item.id === route.query.organization) : organizations.value[0])?.id ?? ''
+    const requested = organizations.value.find(item => item.id === route.query.organization)
+    organizationID.value = requested?.id ?? (organizations.value.length === 1 ? organizations.value[0].id : '')
     if (found.status === 200 && Array.isArray(found.body?.items)) projects.value = found.body.items
   } catch {
     error.value = errorText('network')
@@ -159,58 +161,49 @@ async function attach(repo: GitRepo) {
           for="git-new-org"
         >
           <span>{{ t('git.organization') }}</span>
-          <select
+          <AppSelect
             id="git-new-org"
             v-model="organizationID"
+            :label="t('git.organization')"
             :disabled="pending !== ''"
-          >
-            <option
-              value=""
-              disabled
-            >{{ t('ux.choose') }}</option>
-            <option
-              v-for="organization in organizations"
-              :key="organization.id"
-              :value="organization.id"
-            >
-              {{ organization.name }}
-            </option>
-          </select>
+            :options="[
+              { value: '', label: t('ux.choose') },
+              ...organizations.map(organization => ({ value: organization.id, label: organization.name })),
+            ]"
+          />
         </label>
         <label
           class="field"
           for="git-provider"
         >
           <span>{{ t('git.provider') }}</span>
-          <select
+          <AppSelect
             id="git-provider"
             v-model="provider"
+            :label="t('git.provider')"
             :disabled="pending !== ''"
-          >
-            <option value="gitea">
-              Gitea
-            </option>
-            <option value="forgejo">
-              Forgejo
-            </option>
-            <option value="github">
-              GitHub
-            </option>
-          </select>
+            :options="[
+              { value: 'gitea', label: 'Gitea' },
+              { value: 'forgejo', label: 'Forgejo' },
+              { value: 'github', label: 'GitHub' },
+            ]"
+          />
         </label>
         <label
           class="field"
           for="git-auth"
         >
           <span>{{ t('git.authType') }}</span>
-          <select
+          <AppSelect
             id="git-auth"
             v-model="authType"
+            :label="t('git.authType')"
             :disabled="pending !== ''"
-          >
-            <option value="personal_access_token">{{ t('git.personalToken') }}</option>
-            <option value="service_account">{{ t('git.serviceAccount') }}</option>
-          </select>
+            :options="[
+              { value: 'personal_access_token', label: t('git.personalToken') },
+              { value: 'service_account', label: t('git.serviceAccount') },
+            ]"
+          />
         </label>
         <label
           class="field"
@@ -299,22 +292,16 @@ async function attach(repo: GitRepo) {
           for="git-project"
         >
           <span>{{ t('git.project') }}</span>
-          <select
+          <AppSelect
             id="git-project"
             v-model="projectID"
+            :label="t('git.project')"
             :disabled="pending !== ''"
-          >
-            <option value="">
-              —
-            </option>
-            <option
-              v-for="project in availableProjects"
-              :key="project.id"
-              :value="project.id"
-            >
-              {{ project.name }}
-            </option>
-          </select>
+            :options="[
+              { value: '', label: '—' },
+              ...availableProjects.map(project => ({ value: project.id, label: project.name })),
+            ]"
+          />
         </label>
         <ul v-if="availableProjects.length && repos.length">
           <li

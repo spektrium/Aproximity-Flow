@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import type { ModuleDescriptor } from '../api/modules'
@@ -7,11 +7,11 @@ import { apiCode, listProjects, type Project } from '../api/identity'
 import { lintPipeline } from '../api/compiler'
 import { listVariables, type ProjectVariable } from '../api/variables'
 import { useSessionStore } from '../stores/session'
-import { useWorkspaceStore } from '../stores/workspace'
 import { useIdentityText } from '../composables/identityText'
 import { moduleDraft, type Draft } from '../features/moduleDraft'
 import { stageStep, clearStep } from '../features/stepTransfer'
 import AppButton from './AppButton.vue'
+import AppSelect from './AppSelect.vue'
 import ModuleFields from './ModuleFields.vue'
 
 const props = defineProps<{item:ModuleDescriptor;catalog:ModuleDescriptor[]}>()
@@ -20,7 +20,6 @@ const { errorText } = useIdentityText()
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const workspace = useWorkspaceStore()
 const values = ref<Draft>({})
 const nestedName = ref('')
 const nestedValues = ref<Draft>({})
@@ -35,6 +34,7 @@ const highlighted = computed(() => result.value.snippet.split('\n').map(line => 
 const defaults = computed(() => props.item.inputs.filter(f => !f.required))
 const copyStatus = ref('')
 const projects = ref<Project[]>([])
+const projectsReady = ref(false)
 const target = ref('')
 const checking = ref(false)
 const feedback = ref('')
@@ -52,7 +52,7 @@ const showTargets = ref(false)
 let revision = 0
 watch([result,target],()=>{ revision++; feedback.value = copyStatus.value = ''; checking.value = false },{flush:'sync'})
 let projectRequest = 0
-watch(() => [workspace.selected, route.query.project], async () => {
+watch(() => route.query.project, async () => {
   const projectID = typeof route.query.project === 'string' ? route.query.project : ''
   aliases.value = []
   if (!projectID) return
@@ -65,34 +65,32 @@ watch(() => [workspace.selected, route.query.project], async () => {
     aliases.value = []
   }
 }, { immediate: true })
-watch(() => workspace.selected, () => {
-  // A project deep link may finish resolving its organization after the picker opens.
-  const reopen = showTargets.value && !!route.query.project
-  projectRequest++
-  target.value = ''
-  projects.value = []
-  loadError.value = ''
-  showTargets.value = false
-  revision++
-  if (reopen) void choose()
-})
-async function choose() {
-  if (showTargets.value || !workspace.ready) return
+async function loadProjects() {
   const request = ++projectRequest
-  showTargets.value = true
+  projectsReady.value = false
   loadError.value = ''
-  const scope = workspace.selected
   try {
     const response = await listProjects()
-    if (request !== projectRequest || scope !== workspace.selected) return
+    if (request !== projectRequest) return
     if (response.status !== 200) { loadError.value = errorText(apiCode(response.body)||'unknown'); return }
-    projects.value = response.body.items.filter(p => p.organization_id === scope && p.permissions?.includes('pipeline.write'))
+    projects.value = response.body.items.filter(p => p.permissions?.includes('pipeline.write'))
     target.value = projects.value.find(p => p.id === route.query.project)?.id ?? ''
-    if (!projects.value.length) loadError.value = t('compiler.readOnly')
+    if (showTargets.value && !projects.value.length) loadError.value = t('compiler.readOnly')
   } catch {
-    if (request === projectRequest && scope === workspace.selected) loadError.value = errorText('network')
+    if (request === projectRequest) loadError.value = errorText('network')
+  } finally {
+    if (request === projectRequest) projectsReady.value = true
   }
 }
+async function choose() {
+  if (showTargets.value || !projectsReady.value) return
+  showTargets.value = true
+  if (!projects.value.length) {
+    await loadProjects()
+    if (!projects.value.length && !loadError.value) loadError.value = t('compiler.readOnly')
+  }
+}
+onMounted(() => { void loadProjects() })
 async function validate() {
   if (!target.value || checking.value || result.value.issues.length) return
   const request = ++revision
@@ -182,17 +180,14 @@ async function copy() {
         </details>
         <section v-if="item.namespace === 'ssh' && item.name === 'session'">
           <label>{{ t('ux.child') }}
-            <select
+            <AppSelect
               v-model="nestedName"
-              class="app-control"
-            >
-              <option value="">—</option>
-              <option
-                v-for="entry in remote"
-                :key="entry.namespace+'.'+entry.name"
-                :value="entry.namespace+'.'+entry.name"
-              >{{ entry.namespace }}.{{ entry.name }}</option>
-            </select>
+              :label="t('ux.child')"
+              :options="[
+                { value: '', label: '—' },
+                ...remote.map(entry => ({ value: entry.namespace + '.' + entry.name, label: entry.namespace + '.' + entry.name })),
+              ]"
+            />
           </label>
           <ModuleFields
             v-if="nested"
@@ -230,7 +225,7 @@ v-for="(line,i) in highlighted"
           </AppButton>
           <AppButton
             v-if="!showTargets"
-            :disabled="!workspace.ready || !!result.issues.length"
+            :disabled="!projectsReady || !!result.issues.length"
             @click="choose"
           >
             {{ t('ux.targetMode') }}
@@ -258,18 +253,18 @@ v-for="(line,i) in highlighted"
           class="ux-tools"
         >
           <label>{{ t('ux.target') }}
-            <select
+            <AppSelect
               v-model="target"
-              class="app-control"
+              :label="t('ux.target')"
               :disabled="checking"
-            >
-              <option value="">—</option>
-              <option
-                v-for="project in projects"
-                :key="project.id"
-                :value="project.id"
-              >{{ project.name }}</option>
-            </select>
+              :options="[
+                { value: '', label: '—' },
+                ...projects.map(project => ({
+                  value: project.id,
+                  label: projects.some(other => other.id !== project.id && other.name === project.name) ? project.organization_name + ' / ' + project.name : project.name,
+                })),
+              ]"
+            />
           </label>
           <AppButton
             variant="secondary"

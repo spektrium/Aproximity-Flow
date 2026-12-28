@@ -2,9 +2,9 @@
 
 Каждая страница: loading, empty, error, forbidden, disabled, reconnect где применимо. Все mutations проверяют RBAC и состояние на сервере; pending блокирует повторный клик; destructive confirmation показывает последствия; 409 обновляет данные. Future sections только preview.
 
-## Dashboard — `/`
-- Компоновка: KPI running/failed/waiting/slots; recent pipelines; projects.
-- Действия: Import project; register runner.
+## Overview — `/`
+- Компоновка: needs attention, active runs, recent runs, accessible projects; compact activity only when data exists.
+- Действия: open a run or project; create/import only with an unambiguous manageable organization.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
 ## Projects — `/projects`
@@ -13,8 +13,8 @@
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
 ## Pipeline detail — `/pipelines/:id`
-- Компоновка: DAG full width; jobs left, logs right; metadata and tabs.
-- Действия: Run manual, retry, cancel, zoom, select job.
+- Компоновка: compact run summary; DAG and selected job inspector; Jobs list as an alternate view.
+- Действия: Run manual, retry, cancel, zoom, select job, review approval and plan in the inspector.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
 ## Pipelines — `/pipelines`
@@ -27,12 +27,12 @@
 - Действия: Search, fold, follow, download, retry.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
-## Runners — `/runners`
+## Runners — `/admin/runners`
 - Компоновка: KPI online/busy/offline/slots; table scope, tags, executor, version, heartbeat.
 - Действия: New runner, pause, resume, drain, revoke.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
-## New runner — `/runners/new`
+## New runner — `/admin/runners/new`
 - Компоновка: Wizard scope → config → enrollment → installation → connected; summary right.
 - Действия: Generate token, copy commands, regenerate, revoke.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
@@ -73,9 +73,9 @@
 
 ## Project CI/CD variables — `/projects/:id/pipelines/variables` и `/projects/:id/pipelines/secrets`
 
-Навигация проекта открывает «Запуски», «Конфигурации», «Переменные» и «Секреты». Обе страницы значений используют общую таблицу и Drawer. Старые ссылки из настроек перенаправляются с сохранением идентификатора проекта.
+Навигация проекта открывает определения, запуски, переменные и секреты. Обе страницы значений используют общую таблицу и Drawer. Старые ссылки из настроек перенаправляются с сохранением идентификатора проекта.
 
-## Runner detail — `/runners/:id`
+## Runner detail — `/admin/runners/:id`
 - Компоновка: Overview/Jobs/Configuration/Activity/Metrics/Security.
 - Действия: Pause, drain, rotate, revoke.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
