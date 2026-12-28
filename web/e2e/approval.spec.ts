@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { mkdtemp, open, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { createProject, csrfHeader, signIn } from './support'
+import { createProject, csrfHeader, screenshot, signIn } from './support'
 
 const runner = process.env.AFLOW_E2E_RUNNER
 
@@ -140,13 +140,19 @@ jobs:
     await expect(page.getByText('You cannot approve a run you started.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Review and approve' })).toHaveCount(0)
 
+    await screenshot(page, 'approval-author.png')
     await observerSession.page.goto(runURL)
     await expect(observerSession.page.getByText('You do not have permission to approve this environment.')).toBeVisible()
     await expect(observerSession.page.getByRole('button', { name: 'Review and approve' })).toHaveCount(0)
     await expect(observerSession.page.getByRole('button', { name: 'Reject' })).toHaveCount(0)
 
+    await screenshot(observerSession.page, 'approval-observer.png')
     await reviewerSession.page.goto(runURL)
     await expect(reviewerSession.page.getByRole('button', { name: 'Review and approve' })).toBeVisible()
+    await screenshot(reviewerSession.page, 'approval-reviewer.png')
+    await reviewerSession.page.getByRole('button', { name: 'Side', exact: true }).click()
+    await expect(reviewerSession.page.locator('.job-inspector')).toHaveCount(1)
+    await reviewerSession.page.getByRole('button', { name: 'Bottom', exact: true }).click()
     await reviewerSession.page.getByRole('button', { name: 'Review and approve' }).click()
     await expect(reviewerSession.page.getByRole('dialog')).toContainText('Approve this plan for this run?')
     await reviewerSession.page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click()
@@ -235,6 +241,9 @@ jobs:
       const current = await (await page.request.get('/api/v1/pipelines/' + run.id)).json()
       return current.jobs?.[0]?.status
     }, { timeout: 20_000 }).toBe('approval_rejected')
+    await reviewerSession.page.reload()
+    await expect(reviewerSession.page.getByRole('tab', { name: 'Approval' })).toBeVisible()
+    await screenshot(reviewerSession.page, 'approval-rejected.png')
   } finally {
     worker.kill()
     await exited

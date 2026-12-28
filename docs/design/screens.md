@@ -13,7 +13,7 @@
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 
 ## Pipeline detail — `/pipelines/:id`
-- Компоновка: compact run summary; DAG and selected job inspector; Jobs list as an alternate view.
+- Компоновка: сводка запуска, граф на всю ширину и инспектор снизу. В широком окне можно выбрать «Справа». Во вкладке Jobs список и инспектор имеют независимый разделитель. Во вкладке Logs журнал занимает всю ширину, задача выбирается из списка рядом с вкладками. Смена компоновки сохраняет попытку и поиск.
 - Действия: Run manual, retry, cancel, zoom, select job, review approval and plan in the inspector.
 - Приёмка: проверить каждую кнопку, прямой URL, отсутствие прав, обе темы и узкий viewport; реальные данные, никаких fake actions.
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { createProject, signIn } from './support'
+import { createProject, screenshot, signIn } from './support'
 
 test('keeps logs scoped to the selected job and searches real output', async ({ page, context }) => {
   await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
@@ -74,6 +74,31 @@ jobs:
   await page.locator('.graph-select').filter({ hasText: 'beta' }).click()
   const inspector = page.locator('.job-inspector')
   await expect(inspector.locator('.inspector-heading')).toContainText('Failed')
+  await screenshot(page, 'failed-attempt.png')
+  const overview = page.locator('.pipeline-tabs > .tabs-list')
+  const workspace = page.locator('.run-workspace')
+  const graph = page.locator('.pipeline-graph')
+  const divider = workspace.getByRole('separator')
+  await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
+  const bounds = (await workspace.boundingBox())!
+  const initial = (await graph.boundingBox())!
+  expect(Math.abs(bounds.width - initial.width)).toBeLessThan(4)
+  expect((await log.boundingBox())!.width).toBeGreaterThan(bounds.width * .95)
+  expect((await inspector.boundingBox())!.y).toBeGreaterThan(initial.y + initial.height)
+  await divider.press('ArrowUp')
+  await expect.poll(async () => (await graph.boundingBox())!.height).toBeLessThan(initial.height)
+  await divider.press('ArrowDown')
+  await expect.poll(async () => (await graph.boundingBox())!.height).toBeCloseTo(initial.height, 0)
+  await page.getByRole('button', { name: 'Side', exact: true }).click()
+  await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
+  await page.reload()
+  await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
+  await page.getByRole('button', { name: 'Bottom', exact: true }).click()
+  await page.getByRole('button', { name: 'Collapse inspector' }).click()
+  await expect(inspector).toBeHidden()
+  await graph.locator('.graph-select').filter({ hasText: 'beta' }).click()
+  await expect(inspector).toBeVisible()
+  await page.getByRole('button', { name: 'Reset workspace settings' }).click()
   const baseline = process.env.AFLOW_E2E_POLISH_BASELINE
   if (baseline) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -140,6 +165,14 @@ jobs:
   await expect(log).not.toContainText('Archived attempt')
   await page.getByRole('textbox', { name: 'Search logs' }).fill('line two')
   await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(log.locator('[data-match="true"]')).toContainText('line two')
+  await overview.getByRole('tab', { name: 'Logs' }).click()
+  await expect(graph).toBeHidden()
+  await expect(page.locator('.log-viewer')).toHaveCount(1)
+  await expect(page.locator('.log-search')).toHaveValue('line two')
+  await expect(inspector.locator('.inspector-heading')).toContainText('Failed')
+  await screenshot(page, 'archived-attempt.png')
+  await overview.getByRole('tab', { name: 'Overview' }).click()
   await expect(log.locator('[data-match="true"]')).toContainText('line two')
   await inspector.getByRole('button', { name: 'Copy logs' }).click()
   await expect(page.getByText('Logs copied.')).toBeVisible()

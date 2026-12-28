@@ -1,0 +1,64 @@
+import { mount } from '@vue/test-utils'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { JobRun } from '../api/engine'
+import { defaults, pickJob, readPrefs, useWorkspace } from './runWorkspace'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  localStorage.clear()
+})
+
+describe('run preferences', () => {
+  it('only migrates a valid legacy side width, without switching layout', () => {
+    expect(readPrefs('a')).toEqual(defaults())
+    for (const value of ['', 'null', '0', '28px', 'Infinity', '80']) {
+      localStorage.setItem('aflow.pipeline.inspectorSize', value)
+      expect(readPrefs('a')).toEqual(defaults())
+    }
+    localStorage.setItem('aflow.pipeline.inspectorSize', '41')
+    expect(readPrefs('a')).toEqual({ ...defaults(), right: 41 })
+  })
+
+  it('ignores broken, unknown and inaccessible data and clamps each axis separately', () => {
+    for (const value of ['{', 'null', '{"version":2,"side":true}']) {
+      localStorage.setItem('a', value)
+      expect(readPrefs('a')).toEqual(defaults())
+    }
+    localStorage.setItem('a', '{"version":1,"side":"yes","right":90,"jobs":1,"bottom":null,"query":"private"}')
+    expect(readPrefs('a')).toEqual({ ...defaults(), right: 56, jobs: 23 })
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error() })
+    expect(readPrefs('a')).toEqual(defaults())
+  })
+
+  it('keeps the side preference across narrow fallback and resets for another account', async () => {
+    const user = ref('a')
+    let workspace!: ReturnType<typeof useWorkspace>
+    const wrapper = mount(defineComponent({ setup() {
+      workspace = useWorkspace(user, ref('overview'))
+      return () => h('div')
+    } }))
+    workspace.prefs.value.side = true
+    expect(workspace.layout.value).toBe('bottom')
+    await nextTick()
+    expect(readPrefs('aflow.workspace.a').side).toBe(true)
+    user.value = 'b'
+    expect(workspace.prefs.value).toEqual(defaults())
+    const handle = { setPointerCapture: vi.fn(), hasPointerCapture: () => true, releasePointerCapture: vi.fn() }
+    const event = { button: 0, pointerId: 9, currentTarget: handle } as unknown as PointerEvent
+    workspace.start(event)
+    workspace.stop(event)
+    workspace.start(event)
+    wrapper.unmount()
+    expect(handle.releasePointerCapture).toHaveBeenCalledTimes(2)
+  })
+})
+
+it('prefers valid links then stable selection, gates, faults, running and playable jobs', () => {
+  const jobs = ['pending','manual','running','failed','awaiting_approval'].map(status => ({ id: status, status } as JobRun))
+  expect(pickJob(jobs, 'manual', 'failed')?.id).toBe('manual')
+  expect(pickJob(jobs, undefined, 'running')?.id).toBe('running')
+  for (let i = jobs.length; i > 0; i--) expect(pickJob(jobs.slice(0, i), 'other', 'removed')).toBe(jobs[i-1])
+  expect(pickJob([jobs[0], { ...jobs[1], play_blocked: 'forbidden' }], null)).toBe(jobs[0])
+  expect(pickJob([], undefined)).toBeUndefined()
+})

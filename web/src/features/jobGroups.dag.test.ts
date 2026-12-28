@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dagColumns, dependencyDepth } from './jobGroups'
+import { dagColumns, dependencyDepth, dagJobSpan, memberHeight, rowSpan, visibleMembers } from './jobGroups'
 
 function job(name: string, needs: string[] = []) {
   return { id: name, name, stage: 'main', status: 'pending', needs }
@@ -43,4 +43,10 @@ describe('DAG layout', () => {
       expect(columns[0].rows).toHaveLength(count)
     }
   })
+})
+
+it('reserves a full card and bounds expanded matrix height by visible members', () => {
+  expect(rowSpan('job', 1, false, dagJobSpan)).toBe(72 + 6)
+  expect(rowSpan('group', 160, false, dagJobSpan)).toBe(dagJobSpan)
+  expect(rowSpan('group', 160, true, dagJobSpan)).toBe(dagJobSpan + visibleMembers * memberHeight + 12)
 })

@@ -14,7 +14,7 @@ import LogPanel from './LogPanel.vue'
 import SkeletonBlock from './SkeletonBlock.vue'
 import StatusBadge from './StatusBadge.vue'
 
-const props = defineProps<{ job: JobRun; projectId: string; writable: boolean; playOnly?: boolean; retryOnly?: boolean; pending: boolean; now: number }>()
+const props = defineProps<{ focusLogs?: boolean; job: JobRun; projectId: string; writable: boolean; playOnly?: boolean; retryOnly?: boolean; pending: boolean; now: number }>()
 const emit = defineEmits<{ play: [id: string]; retry: [id: string] }>()
 const { t, te, locale } = useI18n()
 const waitingLabel = computed(() => {
@@ -25,7 +25,8 @@ const waitingLabel = computed(() => {
   }).join(' · ')
 })
 const approvalJob = computed(() => ['awaiting_approval', 'approval_expired', 'approval_rejected'].includes(props.job.status))
-const tab = ref(approvalJob.value ? 'approval' : 'logs')
+const tab = ref(approvalJob.value && !props.focusLogs ? 'approval' : 'logs')
+watch(() => props.focusLogs, focus => { if (focus) tab.value = 'logs' })
 const attemptID = ref('')
 const attempt = computed(() => props.job.attempts.find(item => item.id === attemptID.value) ?? props.job.attempts.at(-1))
 const attemptOptions = computed(() => props.job.attempts.map(item => ({
@@ -90,8 +91,8 @@ function startPoll(id: string) {
   poll = window.setInterval(() => { void loadContext(id) }, 2500)
 }
 
-watch([() => props.job.id, () => props.job.status, () => props.job.attempts.length], ([id]) => {
-  if (approvalJob.value) tab.value = 'approval'
+watch([() => props.job.id, () => props.job.status, () => props.job.attempts.length], ([id], [previous]) => {
+  if (id !== previous) tab.value = approvalJob.value && !props.focusLogs ? 'approval' : 'logs'
   void loadContext(id, true)
   startPoll(id)
 }, { immediate: true })
@@ -259,6 +260,8 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
         </p>
       </TabsContent>
       <TabsContent
+        v-show="tab === 'logs'"
+        force-mount
         value="logs"
         class="inspector-logs"
       >

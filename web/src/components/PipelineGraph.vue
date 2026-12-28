@@ -1,25 +1,30 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { JobRun } from '../api/engine'
 import { runningDuration, formatDuration } from '../composables/runTime'
-import { aggregate, dagColumns, dagJobSpan, jobSpan, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
+import { aggregate, dagColumns, dagJobSpan, jobSpan, memberHeight, visibleMembers, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
 import AppIcon from './AppIcon.vue'
 import AppButton from './AppButton.vue'
 import AppSelect from './AppSelect.vue'
 import IconButton from './IconButton.vue'
 import { useFullscreen } from '../composables/fullscreen'
+import { workspacePrefs } from '../features/runWorkspace'
 import StatusIcon from './StatusIcon.vue'
 
 const props = defineProps<{ stages: string[]; jobs: JobRun[]; selected: string; writable: boolean; playOnly?: boolean; retryOnly?: boolean; pending: boolean; now: number; storageKey?: string }>()
-const emit = defineEmits<{ select: [id: string]; play: [id: string]; retry: [id: string]; playGroup: [payload: { name: string; ids: string[] }] }>()
+const emit = defineEmits<{ height: [pixels: number]; select: [id: string]; play: [id: string]; retry: [id: string]; playGroup: [payload: { name: string; ids: string[] }] }>()
 const { t, te, locale } = useI18n()
 const marker = useId()
 const graph = ref<HTMLElement>()
 const { expanded, fallback, toggle } = useFullscreen(graph)
-const mode = ref<'dag' | 'stages'>('dag')
+const prefs = inject(workspacePrefs, null)
+const mode = ref<'dag' | 'stages'>(prefs?.value.stages ? 'stages' : 'dag')
+watch(mode, value => { if (prefs) prefs.value.stages = value === 'stages' })
+watch(() => prefs?.value.stages, stages => { mode.value = stages ? 'stages' : 'dag' })
 const viewport = ref<HTMLElement>()
 const available = ref(0)
+const availableHeight = ref(0)
 const inset = ref(40)
 const scale = ref(1)
 const fitting = ref(false)
@@ -32,7 +37,7 @@ const nodeSpan = computed(() => mode.value === 'dag' ? (fitting.value ? 44 : dag
 const rowGap = computed(() => fitting.value ? 10 : folded.value ? 34 : gap.value)
 const header = computed(() => mode.value === 'dag' ? 8 : 37)
 const open = ref(new Set<string>())
-const userAdjusted = ref(false)
+
 const dragging = ref(false)
 const columns = computed(() => {
   // Search and status filters dim unmatched jobs. They do not remove nodes or rewrite topology.
@@ -45,7 +50,7 @@ const columns = computed(() => {
 const longestName = computed(() => Math.max(0, ...props.jobs.map(job => (job.display_name || job.name).length)))
 const contentWidth = computed(() => Math.max(0, available.value - inset.value))
 const width = computed(() => {
-  const named = Math.min(280, Math.max(188, Math.round(64 + longestName.value * 7.4)))
+  const named = Math.min(220, Math.max(196, Math.round(64 + longestName.value * 7.4)))
   const floor = mode.value === 'dag' ? named : 180
   if (!available.value) return floor
   const fitted = Math.floor((contentWidth.value - (columns.value.length - 1) * gap.value) / Math.max(1, columns.value.length))
@@ -106,7 +111,7 @@ const layout = computed(() => {
         row.jobs.forEach((job, index) => {
           nodes.set(job.name, {
             x: point.x,
-            y: yBase + inset + cursor + card + index * 32 + 16,
+            y: yBase + inset + cursor + card + Math.min(index, visibleMembers - 1) * memberHeight + memberHeight / 2,
             stage: column,
             ids: [job.id],
           })
@@ -118,7 +123,7 @@ const layout = computed(() => {
     }
   })
   const rows = rowHeights.reduce((sum, value) => sum + value, 0) + Math.max(0, rowHeights.length - 1) * rowGap.value
-  return { nodes, height: (dag ? inset : 0) + rows + 12 }
+  return { nodes, rowOffset, height: (dag ? inset : 0) + rows + 12 }
 })
 const positions = computed(() => layout.value.nodes)
 const boardWidth = computed(() => Math.max(width.value, Math.min(columns.value.length, colsPerRow.value) * (width.value + gap.value) - gap.value))
@@ -151,25 +156,21 @@ const edges = computed(() => {
         outbound: source.ids.includes(props.selected),
         related: related.has(need) || related.has(job.name),
       }
-      const x = source.x + width.value - 7
-      const right = x + 13
-      const end = target.x + 5
+      const x = source.x + width.value
+      const right = x + 6
+      const end = target.x
       if (source.stage === target.stage) return [{ ...edge, path: `M${x},${source.y} H${right} V${target.y} H${x + 1}` }]
       const sourceRow = Math.floor(source.stage / colsPerRow.value)
       const targetRow = Math.floor(target.stage / colsPerRow.value)
       if (sourceRow !== targetRow) {
-        const between = source.y + Math.max(22, (target.y - source.y) / 2)
-        if (target.x + 8 < source.x) {
-          const outbound = x + 12
-          const inbound = Math.max(6, end - 14)
-          return [{ ...edge, path: `M${x},${source.y} H${outbound} V${between} H${inbound} V${target.y} H${end - 1}` }]
-        }
-        const mid = (x + end) / 2
-        return [{ ...edge, path: `M${x},${source.y} H${mid} V${target.y} H${end - 1}` }]
+        // Route along the gutter above the target row, even when several
+        // folded rows separate two dependent jobs.
+        const between = layout.value.rowOffset(target.stage) + 3
+        return [{ ...edge, path: `M${x},${source.y} H${right} V${between} H${end - 6} V${target.y} H${end - 1}` }]
       }
-      const left = end - 14
+      const left = end - 6
       if (target.stage > source.stage + 1 || target.stage < source.stage) {
-        return [{ ...edge, path: `M${x},${source.y} H${right} V7 H${left} V${target.y} H${end - 1}` }]
+        return [{ ...edge, path: `M${x},${source.y} H${right} V${layout.value.rowOffset(target.stage) + 3} H${left} V${target.y} H${end - 1}` }]
       }
       const mid = (x + end) / 2
       if (Math.abs(source.y - target.y) > 8) {
@@ -182,15 +183,17 @@ const edges = computed(() => {
 let observer: ResizeObserver | undefined
 function measureViewport() {
   const element = viewport.value
-  if (!element) return
+  if (!element?.clientWidth) return
   available.value = element.clientWidth
+  availableHeight.value = element.clientHeight
   const styles = getComputedStyle(element)
   const left = Number.parseFloat(styles.paddingLeft)
   const right = Number.parseFloat(styles.paddingRight)
   if (Number.isFinite(left) && Number.isFinite(right) && left + right > 0) inset.value = left + right
 }
 onMounted(() => {
-  open.value = readOpen(storageId())
+  restoreGraph()
+  window.addEventListener('pagehide', saveGraph)
   if (!viewport.value) return
   measureViewport()
   if (typeof ResizeObserver === 'undefined') return
@@ -198,7 +201,11 @@ onMounted(() => {
   observer.observe(viewport.value)
 })
 onUnmounted(() => observer?.disconnect())
-watch(() => props.storageKey, () => { open.value = readOpen(storageId()) })
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', saveGraph)
+  saveGraph()
+})
+watch([boardHeight, mode], ([height, view]) => emit('height', view === 'dag' ? height + 77 : 320), { immediate: true })
 const relatedNames = computed(() => {
   const selected = props.jobs.find(job => job.id === props.selected)
   const names = new Set<string>()
@@ -208,37 +215,45 @@ const relatedNames = computed(() => {
   for (const job of props.jobs) if (job.needs.includes(selected.name)) names.add(job.name)
   return names
 })
-watch([() => props.jobs.map(job => job.id).join(), mode, available], async () => {
-  if (mode.value !== 'dag' || !available.value || userAdjusted.value) return
-  await nextTick()
-  if (userAdjusted.value) return
-  initialScale()
-})
-
-function storageId() {
-  return `aflow.graph.open.${props.storageKey || 'default'}`
-}
-function readOpen(key: string) {
+const cacheKey = 'aflow.runGraphs.v1'
+function cache() {
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(key) || '[]') as unknown
-    return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [])
-  } catch {
-    return new Set<string>()
-  }
+    const entries = JSON.parse(sessionStorage.getItem(cacheKey) ?? '[]')
+    return Array.isArray(entries) ? entries.filter(entry => typeof entry?.id === 'string').slice(0, 12) : []
+  } catch { return [] }
 }
-function persist(value: Set<string>) {
+let pan = { left: 0, top: 0 }
+function rememberPan() {
+  const el = viewport.value
+  if (el?.clientWidth) pan = { left: el.scrollLeft, top: el.scrollTop }
+}
+function saveGraph() {
+  const id = props.storageKey
+  if (!id) return
+  rememberPan()
+  const state = { id, ...pan, scale: scale.value, groups: [...open.value], fit: fitting.value, columns: fitColumns.value }
   try {
-    sessionStorage.setItem(storageId(), JSON.stringify([...value]))
-  } catch {
-    /* The graph still works when the browser refuses storage. */
+    sessionStorage.setItem(cacheKey, JSON.stringify([state, ...cache().filter(item => item.id !== id)].slice(0, 12)))
+  } catch { /* Private browsing or quota. */ }
+}
+function restoreGraph() {
+  const state = cache().find(entry => entry.id === props.storageKey)
+  if (!state) return
+  if (Array.isArray(state.groups)) open.value = new Set(state.groups.filter((id: unknown) => typeof id === 'string'))
+  if (Number.isFinite(state.scale)) scale.value = Math.min(1.4, Math.max(.01, state.scale))
+  if (state.fit === true && Number.isInteger(state.columns) && state.columns > 0) {
+    fitting.value = true
+    fitColumns.value = Math.min(state.columns, props.jobs.length)
   }
+  pan = { left: Number.isFinite(state.left) ? state.left : 0, top: Number.isFinite(state.top) ? state.top : 0 }
+  void nextTick(() => viewport.value?.scrollTo?.(pan))
 }
 function setOpen(key: string) {
   const next = new Set(open.value)
   if (next.has(key)) next.delete(key)
   else next.add(key)
   open.value = next
-  persist(next)
+  saveGraph()
 }
 function viewportBox() {
   const view = viewport.value
@@ -257,7 +272,7 @@ function fittedScale() {
   const heightFit = box.height > 0 ? box.height / Math.max(1, boardHeight.value) : 1
   if (widthFit >= 1 && heightFit >= 1) return 1
   // User Fit shrinks the graph into the viewport. Initial scale stays separate and readable.
-  return Math.min(1, Math.max(.12, Math.floor(Math.min(widthFit, heightFit) * 100) / 100))
+  return Math.min(1, Math.max(.01, Math.floor(Math.min(widthFit, heightFit) * 100) / 100))
 }
 function bestFitColumns() {
   const total = columns.value.length
@@ -280,46 +295,53 @@ function bestFitColumns() {
   return best
 }
 const boardFits = computed(() => {
-  if (mode.value !== 'dag' || !available.value) return false
+  if (mode.value !== 'dag' || !available.value || !availableHeight.value) return false
   const box = viewportBox()
   return boardWidth.value * scale.value <= box.width + 1 && (box.height <= 0 || boardHeight.value * scale.value <= box.height + 1)
 })
-function initialScale() {
-  // Readable start: keep actual size unless a modest shrink still shows every label.
-  // Large graphs stay at 100%; Fit is the explicit command that shrinks them.
-  fitting.value = false
-  fitColumns.value = 0
-  const fitted = fittedScale()
-  scale.value = fitted >= .7 ? fitted : 1
-  viewport.value?.scrollTo?.({ left: 0, top: 0 })
-}
 async function fit() {
-  userAdjusted.value = true
   // Long chains reflow so Fit fills the viewport instead of leaving a narrow strip.
   fitting.value = columns.value.length > 8
   fitColumns.value = fitting.value ? bestFitColumns() : 0
   await nextTick()
   scale.value = fittedScale()
+  // The overview hint consumes a line below the toolbar at small scales.
+  await nextTick()
+  scale.value = fittedScale()
   viewport.value?.scrollTo?.({ left: 0, top: 0 })
 }
 function actualSize() {
-  userAdjusted.value = true
   fitting.value = false
   fitColumns.value = 0
   scale.value = 1
 }
+function resetView() {
+  actualSize()
+  open.value = new Set()
+  query.value = ''
+  statusFilter.value = ''
+  viewport.value?.scrollTo?.({ left: 0, top: 0 })
+  saveGraph()
+}
+defineExpose({ resetView })
+
 function zoomBy(delta: number) {
-  userAdjusted.value = true
   scale.value = Math.min(1.4, Math.max(.12, scale.value + delta))
 }
-function centerSelected() {
+async function centerSelected() {
+  const group = focusItems.value.find(item => item.id === props.selected)?.group
+    ?? columns.value.flatMap(col => col.rows).find(row => row.kind === 'group' && row.jobs.some(j => j.id === props.selected))?.key
+  if (group && !open.value.has(group)) {
+    setOpen(group)
+    await nextTick()
+  }
+  graph.value?.querySelector<HTMLElement>('.graph-member[data-selected=true]')?.scrollIntoView?.({ block: 'nearest' })
   const job = props.jobs.find(item => item.id === props.selected)
   const point = job ? positions.value.get(job.name) : undefined
   const view = viewport.value
   if (!point || !view) return
-  userAdjusted.value = true
   view.scrollTo?.({
-    left: Math.max(0, point.x * scale.value - view.clientWidth / 2 + width.value / 2),
+    left: Math.max(0, point.x * scale.value - view.clientWidth / 2 + width.value * scale.value / 2),
     top: Math.max(0, point.y * scale.value - view.clientHeight / 2),
   })
 }
@@ -329,7 +351,6 @@ function onPointerDown(event: PointerEvent) {
   const view = viewport.value
   if (!view) return
   dragging.value = true
-  userAdjusted.value = true
   view.setPointerCapture(event.pointerId)
   view.dataset.panX = String(event.clientX)
   view.dataset.panY = String(event.clientY)
@@ -346,7 +367,7 @@ function onPointerMove(event: PointerEvent) {
 }
 function onPointerUp(event: PointerEvent) {
   dragging.value = false
-  viewport.value?.releasePointerCapture(event.pointerId)
+  if (viewport.value?.hasPointerCapture(event.pointerId)) viewport.value.releasePointerCapture(event.pointerId)
 }
 function onWheel(event: WheelEvent) {
   if (!event.ctrlKey && !event.metaKey) return
@@ -371,7 +392,6 @@ function onMinimap(event: MouseEvent) {
   const box = map.getBoundingClientRect()
   const x = (event.clientX - box.left) / Math.max(1, box.width)
   const y = (event.clientY - box.top) / Math.max(1, box.height)
-  userAdjusted.value = true
   view.scrollTo?.({
     left: Math.max(0, x * boardWidth.value * scale.value - view.clientWidth / 2),
     top: Math.max(0, y * boardHeight.value * scale.value - view.clientHeight / 2),
@@ -553,7 +573,7 @@ function onKey(event: KeyboardEvent) {
             size="sm"
             icon="refresh"
             :label="t('ux05.graphActual')"
-            :disabled="mode === 'stages' || scale === 1"
+            :disabled="mode === 'stages' || (scale === 1 && !fitting)"
             @click="actualSize()"
           />
           <IconButton
@@ -573,14 +593,18 @@ function onKey(event: KeyboardEvent) {
         />
       </div>
     </header>
+    <small
+      v-if="scale < .7 && mode === 'dag'"
+      class="caption"
+    >{{ t('ux05.overviewScale') }}</small>
     <div class="graph-canvas">
       <div
         ref="viewport"
         class="graph-viewport"
         :data-view="mode"
         :data-compact-nodes="width < 188"
-        :data-compact-scale="scale < .7"
-        :data-fitting="fitting"
+        :data-compact-scale="mode === 'dag' && scale < .7"
+        :data-fitting="mode === 'dag' && fitting"
         :data-centered="boardFits"
         tabindex="0"
         :aria-label="t('engine.graph')"
@@ -590,6 +614,7 @@ function onKey(event: KeyboardEvent) {
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
         @pointercancel="onPointerUp"
+        @scroll="rememberPan"
         @wheel="onWheel"
       >
         <p
@@ -637,7 +662,7 @@ function onKey(event: KeyboardEvent) {
               :data-outbound="edge.outbound"
               fill="none"
               stroke="currentColor"
-              stroke-width="1.25"
+              stroke-width="1.65"
               :marker-end="`url(#${marker})`"
             />
           </svg>
@@ -684,8 +709,11 @@ function onKey(event: KeyboardEvent) {
                     :aria-pressed="row.jobs[0].id === selected"
                     @click="emit('select', row.jobs[0].id)"
                   >
-                    <StatusIcon :status="row.jobs[0].status" />
-                    <span><strong :title="row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small :title="stateLabel(row.jobs[0])">{{ stateLabel(row.jobs[0]) }}</small><small
+                    <StatusIcon
+                      :status="row.jobs[0].status"
+                      :size="mode === 'dag' && !fitting ? 17 : 12"
+                    />
+                    <span><strong :title="row.jobs[0].display_name || row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small :title="stateLabel(row.jobs[0])">{{ stateLabel(row.jobs[0]) }}</small><small
                       v-if="approvalGate(row.jobs[0])"
                       class="graph-gate"
                     >{{ t('ux05.approvalGate') }}</small></span>
@@ -730,7 +758,10 @@ function onKey(event: KeyboardEvent) {
                       :aria-pressed="row.jobs.some(job => job.id === selected)"
                       @click="emit('select', (row.jobs.find(job => job.id === selected) ?? row.jobs[0]).id)"
                     >
-                      <StatusIcon :status="tone(row.jobs)" />
+                      <StatusIcon
+                        :status="tone(row.jobs)"
+                        :size="mode === 'dag' && !fitting ? 17 : 12"
+                      />
                       <span>
                         <strong :title="row.name">{{ row.name }}</strong>
                         <small :title="summary(row.jobs)">{{ t('polish.groupJobs', { count: row.jobs.length }) }} · {{ summary(row.jobs) }}</small>

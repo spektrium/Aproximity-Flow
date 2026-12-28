@@ -476,3 +476,17 @@ it('shows the server queue reason beside a waiting job', () => {
   expect(wrapper.text()).toContain('Queued · A runner with the required tags')
   expect(wrapper.text()).not.toContain('slot')
 })
+
+it('keeps explicit graph zoom and group disclosure scoped to the run', async () => {
+  sessionStorage.clear()
+  const first = graph()
+  await first.get('button[aria-label="Expand stands"]').trigger('click')
+  await first.get('button[aria-label="Zoom in"]').trigger('click')
+  first.unmount()
+  const again = graph()
+  await again.vm.$nextTick()
+  expect(again.get('.graph-zoom').text()).toBe('115%')
+  expect(again.findAll('.graph-member')).toHaveLength(3)
+  expect(again.get('.graph-group-head .status-icon svg').attributes('width')).toBe('17')
+  again.unmount()
+})
