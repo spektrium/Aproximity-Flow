@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { createProject, screenshot, signIn } from './support'
 
-test('keeps logs scoped to the selected job and searches real output', async ({ page, context }) => {
+test('keeps logs scoped to the selected job and searches real output', async ({ page, context, browser }) => {
   await page.addInitScript(() => localStorage.setItem('aflow.locale', 'en'))
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await signIn(page)
@@ -130,6 +130,16 @@ jobs:
     await expect(log).toContainText('historical 160')
     await page.screenshot({ path: test.info().outputPath('pipeline-after.png'), animations: 'disabled' })
   }
+  const observer = await browser.newContext({ storageState: await context.storageState() })
+  const watching = await observer.newPage()
+  await watching.goto(page.url())
+  const observed = watching.locator('.job-inspector')
+  await expect(observed.locator('.inspector-heading')).toContainText('Failed')
+  let reads = 0
+  watching.on('request', request => {
+    if (/\/api\/v1\/pipelines\/[^/?]+$/.test(request.url())) reads++
+  })
+  const started = Date.now()
   const retried = page.waitForResponse(response => response.request().method() === 'POST' && /\/api\/v1\/jobs\/.*\/retry$/.test(response.url()))
   await inspector.getByRole('button', { name: 'Retry' }).click()
   const retry = page.getByRole('dialog')
@@ -144,7 +154,7 @@ jobs:
 
   const attempts = inspector.getByRole('combobox', { name: 'Attempt' })
   await attempts.click()
-  await expect(page.getByRole('option')).toHaveCount(2)
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(2)
   await page.keyboard.press('Escape')
   await attempts.click()
   await page.getByRole('option', { name: /Running/ }).click()
@@ -156,6 +166,11 @@ jobs:
   })
   expect(live.ok()).toBeTruthy()
   await expect(log).toContainText('live output')
+  await expect(observed.locator('.attempt-control .app-select')).toHaveText('#2 · Running', { timeout: 22000 })
+  await expect(observed).toContainText('live output')
+  await expect(observed.getByRole('button', { name: 'Retry' })).toHaveCount(0)
+  console.log('Retry observer', { reads, elapsed: Date.now() - started })
+  await observer.close()
   await log.evaluate(element => { element.scrollTop = 0 })
   const follow = inspector.getByRole('button', { name: 'Follow' })
   await expect(follow).toHaveAttribute('aria-pressed', 'false')
