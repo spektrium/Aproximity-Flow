@@ -46,3 +46,4 @@ Enrollment stays a separate step: `sudo aproximity-runner` or `aproximity-runner
 | Native arm64 DEB/Compose/binary execution | BLOCKED: host is amd64 |
 | OpenTofu/Terraform plan/apply | SKIP: neither binary is installed |
 | Candidate `0.4.5` public download | Not offered; tag is unpublished |
+| Local `v0.4.5-rc.1` build-only rehearsal | PASS for packages, OCI indexes, checksums, SBOM, and Compose smoke. systemd install of that candidate: BLOCKED |

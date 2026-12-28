@@ -19,7 +19,7 @@ Local results below were run on the uncommitted working tree that became this br
 | systemd runner service acceptance | BLOCKED | PID 1 is `tini` |
 | Native arm64 | BLOCKED | host is amd64 |
 | OpenTofu/Terraform | SKIP | binaries not installed |
-| Build-only `v0.4.5-rc.1` package/OCI rehearsal | See RELEASE-READINESS.md | must not publish |
+| Build-only `v0.4.5-rc.1` package/OCI rehearsal | PASS locally | DEB `0.4.5~rc.1` amd64/arm64, OCI indexes for server/runner/docs on both platforms, SHA256SUMS, SBOM, public manifest schema 2, Compose smoke PASS, publication plan `writes: false`. No registry or release write. |
 
 ## Playwright
 

@@ -9,7 +9,7 @@ P0 public catalog and grant binding are implemented, and the local unit, integra
 1. systemd DEB acceptance is BLOCKED on this VM (`tini` is PID 1). Owner needs a systemd host or CI native job for enrollment, service, doctor, revoke, and upgrade with identity preserved.
 2. Native arm64 execution is BLOCKED on this amd64 host.
 3. GitHub Actions for the pull request head must be green. A previous PR #96 browser run is not evidence for this change.
-4. Build-only `v0.4.5-rc.1` packaging, OCI amd64/arm64, SBOM, and publication plan must be validated without publishing. `scripts/github/prepare-release.sh 0.4.5` refuses to tag until the approved commit is on `origin/main`.
+4. `scripts/github/prepare-release.sh 0.4.5` refuses to tag until the approved commit is on `origin/main`. Local build-only rehearsal of `v0.4.5-rc.1` on `070c8ff34d2b3b1e37b807720ab098ee063b80f7` produced packages, multiarch OCI archives, checksums, SBOM, and a publication plan with `writes: false`. That rehearsal is not a published release and does not replace CI on the pull request head.
 
 ## Owner commands after independent review and merge
 
@@ -34,4 +34,4 @@ Create tag `v0.4.5` only after that check succeeds on the owner-approved SHA. Do
 
 ## Local checks already run
 
-See `TEST-MATRIX.md`. OpenTofu/Terraform: SKIP. systemd and native arm64: BLOCKED.
+See `TEST-MATRIX.md`. OpenTofu/Terraform: SKIP. systemd and native arm64 execution: BLOCKED. Local candidate packaging rehearsal: PASS, no publish.
