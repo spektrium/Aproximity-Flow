@@ -62,6 +62,7 @@ nav:
       - Forgejo: integrations/forgejo.md
       - Gitea: integrations/gitea.md
       - GitHub: integrations/github.md
+      - GitHub и локальное зеркало: integrations/mirror.md
   - Пайплайны:
       - С чего начать: portal/pipelines.md
       - Рецепты: portal/recipes.md
@@ -98,6 +99,7 @@ nav:
       - Жизненный цикл заданий: execution.md
       - Локальная сборка: development/local-build.md
       - Изменения и миграции: portal/releases.md
+      - Кандидат 0.4.6: ci/release-0.4.6-notes.md
   - Документация:
       - Развёртывание портала: portal/hosting.md
       - Версии и публикация: portal/publishing.md

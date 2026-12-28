@@ -9,10 +9,10 @@
 ```sh
 (
   set -eu
-  curl -fsSL -o aproximity-runner_0.4.0_linux_amd64.tar.gz 'https://github.com/spektrium/Aproximity-Flow/releases/download/v0.4.0/aproximity-runner_0.4.0_linux_amd64.tar.gz'
-  echo 'SHA256  aproximity-runner_0.4.0_linux_amd64.tar.gz' | sha256sum -c -
-  tar -tzf aproximity-runner_0.4.0_linux_amd64.tar.gz | grep -qx aproximity-runner
-  tar -xzf aproximity-runner_0.4.0_linux_amd64.tar.gz --no-same-owner aproximity-runner
+  curl -fsSL -o aproximity-runner_0.4.5_linux_amd64.tar.gz 'https://github.com/spektrium/Aproximity-Flow/releases/download/v0.4.5/aproximity-runner_0.4.5_linux_amd64.tar.gz'
+  echo 'SHA256  aproximity-runner_0.4.5_linux_amd64.tar.gz' | sha256sum -c -
+  tar -tzf aproximity-runner_0.4.5_linux_amd64.tar.gz | grep -qx aproximity-runner
+  tar -xzf aproximity-runner_0.4.5_linux_amd64.tar.gz --no-same-owner aproximity-runner
   test -f aproximity-runner && test ! -L aproximity-runner
   chmod 0755 aproximity-runner
   sudo install -m 0755 aproximity-runner /usr/local/bin/aproximity-runner
