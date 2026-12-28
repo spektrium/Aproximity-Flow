@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -7,7 +7,7 @@ import AppButton from '../components/AppButton.vue'
 import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { apiCode, listOrganizations, listProjects, type Organization, type Project } from '../api/identity'
-import { connectManual, importRepositories, listIntegrations, searchRepos, type GitIntegration, type GitRepo } from '../api/git'
+import { connectManual, importRepositories, listIntegrations, searchRepos, type ImportResult, type GitIntegration, type GitRepo } from '../api/git'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -16,7 +16,7 @@ const { t } = useI18n()
 const { errorText } = useIdentityText()
 const manual = ref(false)
 const discovering = ref(false)
-const outcomes = ref<{name:string;status:string}[]>([])
+const outcomes = ref<(ImportResult & { name: string })[]>([])
 const route = useRoute()
 const session = useSessionStore()
 const workspace = useWorkspaceStore()
@@ -46,6 +46,24 @@ const limitations = ref<string[]>([])
 const manageable = computed(() => organizations.value.some((item) => item.id === organizationID.value && (item.role === 'owner' || item.role === 'admin')))
 const writing = computed(() => pending.value === 'import' || pending.value === 'manual')
 let repoRequest = 0
+let scope = 0
+const successful = computed(() => outcomes.value.filter(item => item.status === 'imported'))
+const failures = computed(() => outcomes.value.filter(item => item.status === 'error'))
+function invalidate() {
+  scope++
+  repoRequest++
+  selected.value = []
+  pending.value = ''
+  error.value = notice.value = ''
+}
+watch([organizationID, integrationID, manual], invalidate, { flush: 'sync' })
+onUnmounted(invalidate)
+watch(() => route.query.integration, id => {
+  if (typeof id === 'string' && integrations.value.some(item => item.id === id)) integrationID.value = id
+})
+watch(() => route.query.organization, id => {
+  if (typeof id === 'string' && organizations.value.some(item => item.id === id)) organizationID.value = id
+})
 
 onMounted(async () => {
   try {
@@ -93,7 +111,12 @@ watch(organizationID, async (id, _, onCleanup) => {
   }
 })
 
-watch(integrationID, () => { outcomes.value = []; page.value = 1; void refresh() })
+watch(integrationID, () => {
+  outcomes.value = []
+  query.value = orgFilter.value = ''
+  page.value = 1
+  void refresh()
+})
 watch(projectID, () => { selected.value = []; outcomes.value = []; notice.value = ''; limitations.value = [] })
 watch(manual, () => { outcomes.value = []; notice.value = ''; error.value = ''; void refresh() })
 watch(visibility, () => { page.value = 1; void refresh() })
@@ -135,7 +158,12 @@ function toggle(id: string) {
 async function importSelected() {
   if (!integrationID.value || !selected.value.length || pending.value || (projectID.value && selected.value.length > 1)) return
   const target = projects.value.find(p => p.id === projectID.value)?.name || t('git.createProject')
-  if (!window.confirm(t('ux.confirmImport', {n:selected.value.length, target}))) return
+  const connection = integrations.value.find(item => item.id === integrationID.value)
+  if (!connection) return
+  const source = [connection.name, connection.provider, connection.base_url].join(' · ')
+  const names = selected.value.map(id => repos.value.find(repo => repo.external_id === id)?.full_name || id)
+  if (!window.confirm([source, ...names, t('ux.confirmImport', { n: names.length, target })].join('\n'))) return
+  const current = scope
   pending.value = 'import'
   error.value = ''
   notice.value = ''
@@ -144,32 +172,36 @@ async function importSelected() {
       ? { external_id: externalID, project_id: projectID.value }
       : { external_id: externalID, create_project: true })
     const result = await importRepositories(csrf.value, integrationID.value, items)
+    if (current !== scope) return
     if (result.status !== 200 || !Array.isArray(result.body?.items)) {
       error.value = errorText(apiCode(result.body) || 'unknown')
       return
     }
-    outcomes.value = result.body.items.map(item => ({
+    const retained = outcomes.value.filter(item => !selected.value.includes(item.external_id))
+    outcomes.value = retained.concat(result.body.items.map(item => ({
+      ...item,
       name: repos.value.find(repo => repo.external_id === item.external_id)?.full_name || item.external_id,
-      status: item.status,
-    }))
+    })))
     const failed = result.body.items.filter((item) => item.status !== 'imported')
-    notice.value = failed.length ? t('git.importPartial') : t('git.importDone')
+    notice.value = failed.length || failures.value.length ? t('git.importPartial') : t('git.importDone')
     workspace.bumpProjects()
     await refresh()
   } catch {
-    error.value = errorText('network')
+    if (current === scope) error.value = errorText('network')
   } finally {
-    pending.value = ''
+    if (current === scope) pending.value = ''
   }
 }
 
 async function connect() {
   if (!organizationID.value || !projectID.value || pending.value) return
+  const current = scope
   pending.value = 'manual'
   error.value = ''
   limitations.value = []
   try {
     const result = await connectManual(csrf.value, organizationID.value, { project_id: projectID.value, clone_url: manualURL.value, name: manualName.value })
+    if (current !== scope) return
     if (result.status !== 201 || !Array.isArray(result.body?.limitations)) {
       error.value = errorText(apiCode(result.body) || 'unknown')
       return
@@ -177,9 +209,9 @@ async function connect() {
     limitations.value = result.body.limitations
     notice.value = t('git.manualDone')
   } catch {
-    error.value = errorText('network')
+    if (current === scope) error.value = errorText('network')
   } finally {
-    pending.value = ''
+    if (current === scope) pending.value = ''
   }
 }
 </script>
@@ -453,17 +485,36 @@ async function connect() {
               {{ t('git.import') }}
             </AppButton>
           </div>
-          <ul
-            v-if="outcomes.length"
-            class="card"
-          >
-            <li
-              v-for="item in outcomes"
-              :key="item.name"
+          <section v-if="outcomes.length" class="card" aria-live="polite">
+            <h3 v-if="successful.length">{{ t('git.importSuccess') }}</h3>
+            <ul v-if="successful.length">
+              <li v-for="item in successful" :key="item.external_id">
+                {{ item.name }}
+                <span v-if="item.hook_status === 'setup_required'"> · {{ t('git.hookRequired') }}</span>
+              </li>
+            </ul>
+            <h3 v-if="failures.length">{{ t('git.importFailed') }}</h3>
+            <ul v-if="failures.length">
+              <li v-for="item in failures" :key="item.external_id">
+                <label>
+                  <input
+                    type="checkbox"
+                    :checked="selected.includes(item.external_id)"
+                    :disabled="!!pending"
+                    @change="toggle(item.external_id)"
+                  >
+                  {{ item.name }} · {{ t('git.importReasons.' + (item.code || 'unavailable')) }}
+                </label>
+              </li>
+            </ul>
+            <AppButton
+              v-if="failures.length"
+              :disabled="!!pending || !selected.length || selected.some(id => !failures.some(item => item.external_id === id))"
+              @click="importSelected"
             >
-              {{ item.name }} · {{ item.status }}
-            </li>
-          </ul>
+              {{ t('git.retrySelected') }}
+            </AppButton>
+          </section>
         </template>
         <form
           v-else-if="manual && manageable"
