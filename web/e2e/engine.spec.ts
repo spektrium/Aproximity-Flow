@@ -311,7 +311,14 @@ test('workspace history and project resources retain explicit context', async ({
   await expect(page.locator('.pipeline-history')).toContainText(second.name)
   await selector.click()
   await page.getByRole('option', { name: first.name }).click()
-  await expect(page.locator('.project-switcher-trigger')).toContainText(first.name)
+  const switcher = page.locator('.project-switcher-trigger')
+  await expect(switcher).toContainText(first.name)
+  await expect(switcher).toHaveAttribute('title', new RegExp(first.name))
+  const fits = await switcher.evaluate(button => {
+    const sidebar = button.closest('.sidebar')?.getBoundingClientRect()
+    return !!sidebar && button.getBoundingClientRect().right <= sidebar.right
+  })
+  expect(fits).toBe(true)
   await expect(page.locator('.pipeline-history tbody tr')).toHaveCount(1)
   await expect(page.locator('.sidebar-hierarchy a[href="/pipelines"]')).toHaveCount(0)
   await screenshot(page,'project-runs.png')

@@ -1036,7 +1036,7 @@ button.nav-link { width: 100%; border: 0; background: transparent; color: var(--
 .product-shell .sidebar { overflow: hidden; gap: 8px; }
 .product-shell .sidebar > nav { min-height: 0; flex: 1; overflow: auto; scrollbar-width: thin; }
 .product-shell .workspace-picker { margin: 0 0 8px; }
-.sidebar-hierarchy { display: grid; gap: 6px; }
+.sidebar-hierarchy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .sidebar-group { min-width: 0; }
 .sidebar-group-heading {
   display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 25px;
@@ -1057,7 +1057,7 @@ button.nav-link { width: 100%; border: 0; background: transparent; color: var(--
 .project-context-heading { display: flex; align-items: center; gap: 7px; color: var(--af-text); padding: 5px 7px; font-size: 12px; }
 .project-context-heading svg { flex: none; color: var(--af-primary); }
 .project-context-heading strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-project { border: 1px solid var(--af-border); border-radius: 7px; background: var(--af-surface); margin-bottom: 4px; }
+.sidebar-project { min-width: 0; border: 1px solid var(--af-border); border-radius: 7px; background: var(--af-surface); margin-bottom: 4px; }
 .sidebar-project .nav-branch { margin-right: 4px; }
 .project-nav { padding: 3px; }
 .sidebar-hierarchy[data-compact="true"] .project-nav { padding-inline: 0; }
