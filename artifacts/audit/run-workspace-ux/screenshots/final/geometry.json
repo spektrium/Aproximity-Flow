@@ -1,0 +1,7381 @@
+{
+  "chain-1440": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      1146,
+      337,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1263,
+      1263,
+      25
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 16,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-1280": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      260,
+      276,
+      1004,
+      508,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      260,
+      276,
+      1004,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      281,
+      339,
+      178,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      288,
+      340,
+      164,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      261,
+      277,
+      1002,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      281,
+      330,
+      962,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      288,
+      362,
+      164,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      266.5,
+      105.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      261,
+      511,
+      1002,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      270,
+      518,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      321,
+      370,
+      107.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      321,
+      387,
+      107.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      297,
+      378,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      260,
+      442,
+      1004,
+      342,
+      "14px"
+    ],
+    ".log-screen": [
+      261,
+      556,
+      1002,
+      227,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1373,
+      1373,
+      20
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 11,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "26",
+      "30",
+      "50"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-1366": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      260,
+      250,
+      1090,
+      502,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      260,
+      250,
+      1090,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      309,
+      313,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      316,
+      314,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      261,
+      251,
+      1088,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      309,
+      304,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      316,
+      336,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      266.5,
+      105.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      261,
+      485,
+      1088,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      270,
+      492,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      349,
+      344,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      349,
+      361,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      325,
+      352,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      260,
+      416,
+      1090,
+      336,
+      "14px"
+    ],
+    ".log-screen": [
+      261,
+      530,
+      1088,
+      221,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1379,
+      1379,
+      20
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 11,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "27",
+      "31",
+      "50"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-1920": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1628,
+      798,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1628,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      586,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      593,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1626,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      586,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      593,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      1626,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      626,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      626,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      602,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1628,
+      632,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      1626,
+      517,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1083,
+      1083,
+      34
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 25,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "17",
+      "19",
+      "68"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-2560": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      2268,
+      1158,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      2268,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      906,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      913,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      2266,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      906,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      913,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      2266,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      946,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      946,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      922,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      2268,
+      992,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      2266,
+      877,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      723,
+      723,
+      52
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 43,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "12",
+      "13",
+      "75"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-1440-ru": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      284,
+      1148,
+      592,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      284,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      347,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      348,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      285,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      338,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      370,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      519,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      526,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      378,
+      110.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      395,
+      110.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      386,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      450,
+      1148,
+      426,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      564,
+      1146,
+      311,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1289,
+      1289,
+      24
+    ],
+    "attempt": "#1 · Успех",
+    "labels": [
+      "Уровень 1\n1/1",
+      "Уровень 2\n1/1",
+      "Уровень 3\n1/1",
+      "Уровень 4\n1/1",
+      "Уровень 5\n1/1"
+    ],
+    "fullLines": 15,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "23",
+      "26",
+      "57"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(18, 24, 38)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-2560-ru": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      2268,
+      1158,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      2268,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      906,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      913,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      2266,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      906,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      913,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      2266,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      946,
+      352,
+      110.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      946,
+      369,
+      110.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      922,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      2268,
+      992,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      2266,
+      877,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      723,
+      723,
+      52
+    ],
+    "attempt": "#1 · Успех",
+    "labels": [
+      "Уровень 1\n1/1",
+      "Уровень 2\n1/1",
+      "Уровень 3\n1/1",
+      "Уровень 4\n1/1",
+      "Уровень 5\n1/1"
+    ],
+    "fullLines": 43,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "12",
+      "13",
+      "75"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(18, 24, 38)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-1280-low": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      260,
+      276,
+      1004,
+      440,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      260,
+      276,
+      1004,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      281,
+      339,
+      178,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      288,
+      340,
+      164,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      261,
+      277,
+      1002,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      281,
+      330,
+      962,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      288,
+      362,
+      164,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      266.5,
+      105.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      261,
+      511,
+      1002,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      270,
+      518,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      321,
+      370,
+      107.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      321,
+      387,
+      107.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      297,
+      378,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      260,
+      442,
+      1004,
+      274,
+      "14px"
+    ],
+    ".log-screen": [
+      261,
+      556,
+      1002,
+      159,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1441,
+      1441,
+      16
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 7,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "30",
+      "35",
+      "43"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-768": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      16,
+      268,
+      736,
+      1026.109375,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      16,
+      268,
+      736,
+      430.078125,
+      "14px"
+    ],
+    ".graph-stage": [
+      61,
+      440.03125,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      68,
+      441.03125,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      17,
+      269,
+      734,
+      86,
+      "14px"
+    ],
+    ".graph-board": [
+      61,
+      431.03125,
+      646,
+      190,
+      "14px"
+    ],
+    ".graph-job": [
+      68,
+      463.03125,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      22.5,
+      105.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      17,
+      777.078125,
+      734,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      26,
+      784.078125,
+      202.28125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      101,
+      471.03125,
+      77.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      101,
+      488.03125,
+      77.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      77,
+      479.03125,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      16,
+      708.078125,
+      736,
+      586.03125,
+      "14px"
+    ],
+    ".log-screen": [
+      17,
+      822.078125,
+      734,
+      471.03125,
+      "12px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1129,
+      1129,
+      32
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 23,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "console-768": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      16,
+      -1,
+      736,
+      1026.109375,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      16,
+      -1,
+      736,
+      430.078125,
+      "14px"
+    ],
+    ".graph-stage": [
+      61,
+      171.03125,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      68,
+      172.03125,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      17,
+      0,
+      734,
+      86,
+      "14px"
+    ],
+    ".graph-board": [
+      61,
+      162.03125,
+      646,
+      190,
+      "14px"
+    ],
+    ".graph-job": [
+      68,
+      194.03125,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      22.5,
+      -163.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      17,
+      508.078125,
+      734,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      26,
+      515.078125,
+      202.28125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      101,
+      202.03125,
+      77.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      101,
+      219.03125,
+      77.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      77,
+      210.03125,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      16,
+      439.078125,
+      736,
+      586.03125,
+      "14px"
+    ],
+    ".log-screen": [
+      17,
+      553.078125,
+      734,
+      471.03125,
+      "12px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1129,
+      1129,
+      32
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 23,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-390": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      16,
+      376,
+      358,
+      981.703125,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      16,
+      376,
+      358,
+      354.46875,
+      "14px"
+    ],
+    ".graph-stage": [
+      38,
+      523,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      45,
+      524,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      17,
+      377,
+      356,
+      129,
+      "14px"
+    ],
+    ".graph-board": [
+      38,
+      514,
+      314,
+      290,
+      "14px"
+    ],
+    ".graph-job": [
+      45,
+      546,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      22.5,
+      105.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      17,
+      837.46875,
+      356,
+      131,
+      "14px"
+    ],
+    ".log-search": [
+      26,
+      843.46875,
+      242,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      78,
+      554,
+      77.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      78,
+      571,
+      77.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      54,
+      562,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      16,
+      740.46875,
+      358,
+      617.234375,
+      "14px"
+    ],
+    ".log-screen": [
+      17,
+      968.46875,
+      356,
+      388.234375,
+      "12px"
+    ],
+    "rows": 3,
+    "pan": [
+      0,
+      83
+    ],
+    "log": [
+      1212,
+      1212,
+      28
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 19,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "console-390": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      16,
+      -137,
+      358,
+      981.703125,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      16,
+      -137,
+      358,
+      354.46875,
+      "14px"
+    ],
+    ".graph-stage": [
+      38,
+      10,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      45,
+      11,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      17,
+      -136,
+      356,
+      129,
+      "14px"
+    ],
+    ".graph-board": [
+      38,
+      1,
+      314,
+      290,
+      "14px"
+    ],
+    ".graph-job": [
+      45,
+      33,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      22.5,
+      -407.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      17,
+      324.46875,
+      356,
+      131,
+      "14px"
+    ],
+    ".log-search": [
+      26,
+      330.46875,
+      242,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      78,
+      41,
+      77.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      78,
+      58,
+      77.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      54,
+      49,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      16,
+      227.46875,
+      358,
+      617.234375,
+      "14px"
+    ],
+    ".log-screen": [
+      17,
+      455.46875,
+      356,
+      388.234375,
+      "12px"
+    ],
+    "rows": 3,
+    "pan": [
+      0,
+      83
+    ],
+    "log": [
+      1212,
+      1212,
+      28
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 19,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-720": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      16,
+      268,
+      688,
+      730,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      16,
+      268,
+      688,
+      330,
+      "14px"
+    ],
+    ".graph-stage": [
+      37,
+      390,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      44,
+      391,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      17,
+      269,
+      686,
+      86,
+      "14px"
+    ],
+    ".graph-board": [
+      37,
+      381,
+      646,
+      190,
+      "14px"
+    ],
+    ".graph-job": [
+      44,
+      413,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      22.5,
+      105.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      17,
+      677,
+      686,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      26,
+      684,
+      154.28125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      77,
+      421,
+      77.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      77,
+      438,
+      77.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      53,
+      429,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      16,
+      608,
+      688,
+      390,
+      "14px"
+    ],
+    ".log-screen": [
+      17,
+      722,
+      686,
+      240,
+      "12px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1360,
+      1360,
+      20
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 12,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "console-720": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      16,
+      -244,
+      688,
+      730,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      16,
+      -244,
+      688,
+      330,
+      "14px"
+    ],
+    ".graph-stage": [
+      37,
+      -122,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      44,
+      -121,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      17,
+      -243,
+      686,
+      86,
+      "14px"
+    ],
+    ".graph-board": [
+      37,
+      -131,
+      646,
+      190,
+      "14px"
+    ],
+    ".graph-job": [
+      44,
+      -99,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      22.5,
+      -406.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      17,
+      165,
+      686,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      26,
+      172,
+      154.28125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      77,
+      -91,
+      77.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      77,
+      -74,
+      77.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      53,
+      -83,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      16,
+      96,
+      688,
+      390,
+      "14px"
+    ],
+    ".log-screen": [
+      17,
+      210,
+      686,
+      240,
+      "12px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1360,
+      1360,
+      20
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 12,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "parallel": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      208,
+      "14px"
+    ],
+    ".graph-stage": [
+      548,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      555,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      548,
+      312,
+      588,
+      144,
+      "14px"
+    ],
+    ".graph-job": [
+      555,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      588,
+      352,
+      114.5,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      588,
+      369,
+      114.5,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      564,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      478,
+      1148,
+      398,
+      "14px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/2",
+      "Level 3\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "34",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "stages": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      298.09375,
+      "14px"
+    ],
+    ".graph-stage": [
+      289,
+      312,
+      1106,
+      240,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      296,
+      313,
+      1092,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      289,
+      312,
+      1106,
+      240,
+      "14px"
+    ],
+    ".graph-job": [
+      296,
+      335,
+      1092,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      329,
+      343,
+      1036.5,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      329,
+      360,
+      1036.5,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      307,
+      353,
+      12,
+      12,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      568.09375,
+      1148,
+      307.90625,
+      "14px"
+    ],
+    "rows": 4,
+    "pan": [
+      0,
+      5
+    ],
+    "labels": [
+      "test\n0/4"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "48",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 0,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "matrix": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      732,
+      321,
+      220,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      739,
+      322,
+      206,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      732,
+      312,
+      220,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      739,
+      344,
+      206,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      772,
+      352,
+      108,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      772,
+      369,
+      108,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      748,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "labels": [
+      "Level 1\n0/4"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 0,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "matrix-expanded": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      298,
+      "14px"
+    ],
+    ".graph-stage": [
+      732,
+      321,
+      220,
+      222,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      739,
+      322,
+      206,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      732,
+      312,
+      220,
+      234,
+      "14px"
+    ],
+    ".graph-job": [
+      739,
+      344,
+      206,
+      192,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-member": [
+      740,
+      391,
+      204,
+      36,
+      "14px"
+    ],
+    ".graph-select strong": [
+      772,
+      352,
+      108,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      772,
+      369,
+      108,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      748,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      568,
+      1148,
+      308,
+      "14px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "labels": [
+      "Level 1\n0/4"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "48",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 0,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "jobs-1": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      750,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      757,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      750,
+      312,
+      184,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      757,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      790,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      790,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      766,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      1146,
+      337,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1263,
+      1263,
+      25
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1"
+    ],
+    "fullLines": 16,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 0,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "jobs-8": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      254,
+      "14px"
+    ],
+    ".graph-stage": [
+      353,
+      321,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      360,
+      322,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      353,
+      312,
+      978,
+      190,
+      "14px"
+    ],
+    ".graph-job": [
+      360,
+      344,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      393,
+      352,
+      78.5,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      393,
+      369,
+      78.5,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      369,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      524,
+      1148,
+      352,
+      "14px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "41",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 7,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "fit-8": {
+    "overflow": 0,
+    "zoom": "96%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      254,
+      "14px"
+    ],
+    ".graph-stage": [
+      372.5625,
+      324.9368896484375,
+      142.08001708984375,
+      74.87997436523438,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      379.2825012207031,
+      325.8968811035156,
+      128.63998413085938,
+      21.1199951171875,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      372.5625,
+      316.296875,
+      938.8800048828125,
+      182.39999389648438,
+      "14px"
+    ],
+    ".graph-job": [
+      379.2825012207031,
+      347.0168762207031,
+      128.63998413085938,
+      46.079986572265625,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      410.9624938964844,
+      354.6968688964844,
+      75.36001586914062,
+      16.32000732421875,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      410.9624938964844,
+      371.0168762207031,
+      75.36001586914062,
+      14.399993896484375,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      387.9224853515625,
+      362.3768615722656,
+      15.360015869140625,
+      15.360015869140625,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      524,
+      1148,
+      352,
+      "14px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "41",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 7,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "jobs-20": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      298.09375,
+      "14px"
+    ],
+    ".graph-stage": [
+      375,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      382,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      375,
+      312,
+      790,
+      490,
+      "14px"
+    ],
+    ".graph-job": [
+      382,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      415,
+      352,
+      114.5,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      415,
+      369,
+      114.5,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      391,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      568.09375,
+      1148,
+      307.90625,
+      "14px"
+    ],
+    "rows": 5,
+    "pan": [
+      0,
+      255
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1",
+      "Level 9\n0/1",
+      "Level 10\n0/1",
+      "Level 11\n0/1",
+      "Level 12\n0/1",
+      "Level 13\n0/1",
+      "Level 14\n0/1",
+      "Level 15\n0/1",
+      "Level 16\n0/1",
+      "Level 17\n0/1",
+      "Level 18\n0/1",
+      "Level 19\n0/1",
+      "Level 20\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "48",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 19,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "fit-20": {
+    "overflow": 0,
+    "zoom": "96%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      284,
+      "14px"
+    ],
+    ".graph-stage": [
+      364.890625,
+      325.5462646484375,
+      107.51998901367188,
+      57.5999755859375,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      371.6106262207031,
+      326.5062561035156,
+      94.07998657226562,
+      21.1199951171875,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      364.890625,
+      316.90625,
+      810.239990234375,
+      211.20001220703125,
+      "14px"
+    ],
+    ".graph-job": [
+      371.6106262207031,
+      347.6262512207031,
+      94.07998657226562,
+      28.79998779296875,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      399.45062255859375,
+      353.8662414550781,
+      60.480010986328125,
+      16.32000732421875,
+      "13.5px"
+    ],
+    ".graph-select svg": [
+      380.2506103515625,
+      356.2662353515625,
+      11.52001953125,
+      11.52001953125,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      554,
+      1148,
+      322,
+      "14px"
+    ],
+    "rows": 3,
+    "pan": [
+      0,
+      0
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1",
+      "Level 9\n0/1",
+      "Level 10\n0/1",
+      "Level 11\n0/1",
+      "Level 12\n0/1",
+      "Level 13\n0/1",
+      "Level 14\n0/1",
+      "Level 15\n0/1",
+      "Level 16\n0/1",
+      "Level 17\n0/1",
+      "Level 18\n0/1",
+      "Level 19\n0/1",
+      "Level 20\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "46",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 19,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "jobs-50": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      298.09375,
+      "14px"
+    ],
+    ".graph-stage": [
+      375,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      382,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      375,
+      312,
+      790,
+      1290,
+      "14px"
+    ],
+    ".graph-job": [
+      382,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      415,
+      352,
+      114.5,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      415,
+      369,
+      114.5,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      391,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      568.09375,
+      1148,
+      307.90625,
+      "14px"
+    ],
+    "rows": 13,
+    "pan": [
+      0,
+      1055
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1",
+      "Level 9\n0/1",
+      "Level 10\n0/1",
+      "Level 11\n0/1",
+      "Level 12\n0/1",
+      "Level 13\n0/1",
+      "Level 14\n0/1",
+      "Level 15\n0/1",
+      "Level 16\n0/1",
+      "Level 17\n0/1",
+      "Level 18\n0/1",
+      "Level 19\n0/1",
+      "Level 20\n0/1",
+      "Level 21\n0/1",
+      "Level 22\n0/1",
+      "Level 23\n0/1",
+      "Level 24\n0/1",
+      "Level 25\n0/1",
+      "Level 26\n0/1",
+      "Level 27\n0/1",
+      "Level 28\n0/1",
+      "Level 29\n0/1",
+      "Level 30\n0/1",
+      "Level 31\n0/1",
+      "Level 32\n0/1",
+      "Level 33\n0/1",
+      "Level 34\n0/1",
+      "Level 35\n0/1",
+      "Level 36\n0/1",
+      "Level 37\n0/1",
+      "Level 38\n0/1",
+      "Level 39\n0/1",
+      "Level 40\n0/1",
+      "Level 41\n0/1",
+      "Level 42\n0/1",
+      "Level 43\n0/1",
+      "Level 44\n0/1",
+      "Level 45\n0/1",
+      "Level 46\n0/1",
+      "Level 47\n0/1",
+      "Level 48\n0/1",
+      "Level 49\n0/1",
+      "Level 50\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "48",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 49,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "fit-50": {
+    "overflow": 0,
+    "zoom": "57%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      298.09375,
+      "14px"
+    ],
+    ".graph-stage": [
+      425.15625,
+      337.8018798828125,
+      63.839996337890625,
+      34.199981689453125,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      429.146240234375,
+      338.37188720703125,
+      55.860015869140625,
+      12.53997802734375,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      425.15625,
+      332.671875,
+      689.699951171875,
+      209.760009765625,
+      "14px"
+    ],
+    ".graph-job": [
+      429.146240234375,
+      350.911865234375,
+      55.860015869140625,
+      17.100006103515625,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      445.6762390136719,
+      354.61688232421875,
+      35.910003662109375,
+      9.69000244140625,
+      "13.5px"
+    ],
+    ".graph-select svg": [
+      434.2762451171875,
+      356.0418701171875,
+      6.839996337890625,
+      6.839996337890625,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      568.09375,
+      1148,
+      307.90625,
+      "14px"
+    ],
+    "rows": 5,
+    "pan": [
+      0,
+      0
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1",
+      "Level 9\n0/1",
+      "Level 10\n0/1",
+      "Level 11\n0/1",
+      "Level 12\n0/1",
+      "Level 13\n0/1",
+      "Level 14\n0/1",
+      "Level 15\n0/1",
+      "Level 16\n0/1",
+      "Level 17\n0/1",
+      "Level 18\n0/1",
+      "Level 19\n0/1",
+      "Level 20\n0/1",
+      "Level 21\n0/1",
+      "Level 22\n0/1",
+      "Level 23\n0/1",
+      "Level 24\n0/1",
+      "Level 25\n0/1",
+      "Level 26\n0/1",
+      "Level 27\n0/1",
+      "Level 28\n0/1",
+      "Level 29\n0/1",
+      "Level 30\n0/1",
+      "Level 31\n0/1",
+      "Level 32\n0/1",
+      "Level 33\n0/1",
+      "Level 34\n0/1",
+      "Level 35\n0/1",
+      "Level 36\n0/1",
+      "Level 37\n0/1",
+      "Level 38\n0/1",
+      "Level 39\n0/1",
+      "Level 40\n0/1",
+      "Level 41\n0/1",
+      "Level 42\n0/1",
+      "Level 43\n0/1",
+      "Level 44\n0/1",
+      "Level 45\n0/1",
+      "Level 46\n0/1",
+      "Level 47\n0/1",
+      "Level 48\n0/1",
+      "Level 49\n0/1",
+      "Level 50\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "48",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 49,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "jobs-100": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      298.09375,
+      "14px"
+    ],
+    ".graph-stage": [
+      375,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      382,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      375,
+      312,
+      790,
+      2490,
+      "14px"
+    ],
+    ".graph-job": [
+      382,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      415,
+      352,
+      114.5,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      415,
+      369,
+      114.5,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      391,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      568.09375,
+      1148,
+      307.90625,
+      "14px"
+    ],
+    "rows": 25,
+    "pan": [
+      0,
+      2255
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1",
+      "Level 9\n0/1",
+      "Level 10\n0/1",
+      "Level 11\n0/1",
+      "Level 12\n0/1",
+      "Level 13\n0/1",
+      "Level 14\n0/1",
+      "Level 15\n0/1",
+      "Level 16\n0/1",
+      "Level 17\n0/1",
+      "Level 18\n0/1",
+      "Level 19\n0/1",
+      "Level 20\n0/1",
+      "Level 21\n0/1",
+      "Level 22\n0/1",
+      "Level 23\n0/1",
+      "Level 24\n0/1",
+      "Level 25\n0/1",
+      "Level 26\n0/1",
+      "Level 27\n0/1",
+      "Level 28\n0/1",
+      "Level 29\n0/1",
+      "Level 30\n0/1",
+      "Level 31\n0/1",
+      "Level 32\n0/1",
+      "Level 33\n0/1",
+      "Level 34\n0/1",
+      "Level 35\n0/1",
+      "Level 36\n0/1",
+      "Level 37\n0/1",
+      "Level 38\n0/1",
+      "Level 39\n0/1",
+      "Level 40\n0/1",
+      "Level 41\n0/1",
+      "Level 42\n0/1",
+      "Level 43\n0/1",
+      "Level 44\n0/1",
+      "Level 45\n0/1",
+      "Level 46\n0/1",
+      "Level 47\n0/1",
+      "Level 48\n0/1",
+      "Level 49\n0/1",
+      "Level 50\n0/1",
+      "Level 51\n0/1",
+      "Level 52\n0/1",
+      "Level 53\n0/1",
+      "Level 54\n0/1",
+      "Level 55\n0/1",
+      "Level 56\n0/1",
+      "Level 57\n0/1",
+      "Level 58\n0/1",
+      "Level 59\n0/1",
+      "Level 60\n0/1",
+      "Level 61\n0/1",
+      "Level 62\n0/1",
+      "Level 63\n0/1",
+      "Level 64\n0/1",
+      "Level 65\n0/1",
+      "Level 66\n0/1",
+      "Level 67\n0/1",
+      "Level 68\n0/1",
+      "Level 69\n0/1",
+      "Level 70\n0/1",
+      "Level 71\n0/1",
+      "Level 72\n0/1",
+      "Level 73\n0/1",
+      "Level 74\n0/1",
+      "Level 75\n0/1",
+      "Level 76\n0/1",
+      "Level 77\n0/1",
+      "Level 78\n0/1",
+      "Level 79\n0/1",
+      "Level 80\n0/1",
+      "Level 81\n0/1",
+      "Level 82\n0/1",
+      "Level 83\n0/1",
+      "Level 84\n0/1",
+      "Level 85\n0/1",
+      "Level 86\n0/1",
+      "Level 87\n0/1",
+      "Level 88\n0/1",
+      "Level 89\n0/1",
+      "Level 90\n0/1",
+      "Level 91\n0/1",
+      "Level 92\n0/1",
+      "Level 93\n0/1",
+      "Level 94\n0/1",
+      "Level 95\n0/1",
+      "Level 96\n0/1",
+      "Level 97\n0/1",
+      "Level 98\n0/1",
+      "Level 99\n0/1",
+      "Level 100\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "48",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 99,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "fit-100": {
+    "overflow": 0,
+    "zoom": "46%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      298.09375,
+      "14px"
+    ],
+    ".graph-stage": [
+      295.28125,
+      340.0306396484375,
+      51.519989013671875,
+      27.5999755859375,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      298.5012512207031,
+      340.4906311035156,
+      45.079986572265625,
+      10.1199951171875,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      295.28125,
+      335.890625,
+      949.43994140625,
+      203.32000732421875,
+      "14px"
+    ],
+    ".graph-job": [
+      298.5012512207031,
+      350.6106262207031,
+      45.079986572265625,
+      13.79998779296875,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      311.84124755859375,
+      353.6006164550781,
+      28.980010986328125,
+      7.82000732421875,
+      "13.5px"
+    ],
+    ".graph-select svg": [
+      302.6412353515625,
+      354.7506103515625,
+      5.52001953125,
+      5.52001953125,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      568.09375,
+      1148,
+      307.90625,
+      "14px"
+    ],
+    "rows": 6,
+    "pan": [
+      0,
+      0
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1",
+      "Level 9\n0/1",
+      "Level 10\n0/1",
+      "Level 11\n0/1",
+      "Level 12\n0/1",
+      "Level 13\n0/1",
+      "Level 14\n0/1",
+      "Level 15\n0/1",
+      "Level 16\n0/1",
+      "Level 17\n0/1",
+      "Level 18\n0/1",
+      "Level 19\n0/1",
+      "Level 20\n0/1",
+      "Level 21\n0/1",
+      "Level 22\n0/1",
+      "Level 23\n0/1",
+      "Level 24\n0/1",
+      "Level 25\n0/1",
+      "Level 26\n0/1",
+      "Level 27\n0/1",
+      "Level 28\n0/1",
+      "Level 29\n0/1",
+      "Level 30\n0/1",
+      "Level 31\n0/1",
+      "Level 32\n0/1",
+      "Level 33\n0/1",
+      "Level 34\n0/1",
+      "Level 35\n0/1",
+      "Level 36\n0/1",
+      "Level 37\n0/1",
+      "Level 38\n0/1",
+      "Level 39\n0/1",
+      "Level 40\n0/1",
+      "Level 41\n0/1",
+      "Level 42\n0/1",
+      "Level 43\n0/1",
+      "Level 44\n0/1",
+      "Level 45\n0/1",
+      "Level 46\n0/1",
+      "Level 47\n0/1",
+      "Level 48\n0/1",
+      "Level 49\n0/1",
+      "Level 50\n0/1",
+      "Level 51\n0/1",
+      "Level 52\n0/1",
+      "Level 53\n0/1",
+      "Level 54\n0/1",
+      "Level 55\n0/1",
+      "Level 56\n0/1",
+      "Level 57\n0/1",
+      "Level 58\n0/1",
+      "Level 59\n0/1",
+      "Level 60\n0/1",
+      "Level 61\n0/1",
+      "Level 62\n0/1",
+      "Level 63\n0/1",
+      "Level 64\n0/1",
+      "Level 65\n0/1",
+      "Level 66\n0/1",
+      "Level 67\n0/1",
+      "Level 68\n0/1",
+      "Level 69\n0/1",
+      "Level 70\n0/1",
+      "Level 71\n0/1",
+      "Level 72\n0/1",
+      "Level 73\n0/1",
+      "Level 74\n0/1",
+      "Level 75\n0/1",
+      "Level 76\n0/1",
+      "Level 77\n0/1",
+      "Level 78\n0/1",
+      "Level 79\n0/1",
+      "Level 80\n0/1",
+      "Level 81\n0/1",
+      "Level 82\n0/1",
+      "Level 83\n0/1",
+      "Level 84\n0/1",
+      "Level 85\n0/1",
+      "Level 86\n0/1",
+      "Level 87\n0/1",
+      "Level 88\n0/1",
+      "Level 89\n0/1",
+      "Level 90\n0/1",
+      "Level 91\n0/1",
+      "Level 92\n0/1",
+      "Level 93\n0/1",
+      "Level 94\n0/1",
+      "Level 95\n0/1",
+      "Level 96\n0/1",
+      "Level 97\n0/1",
+      "Level 98\n0/1",
+      "Level 99\n0/1",
+      "Level 100\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "48",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 99,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "jobs-160": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      298.09375,
+      "14px"
+    ],
+    ".graph-stage": [
+      375,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      382,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      375,
+      312,
+      790,
+      3990,
+      "14px"
+    ],
+    ".graph-job": [
+      382,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      415,
+      352,
+      114.5,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      415,
+      369,
+      114.5,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      391,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      568.09375,
+      1148,
+      307.90625,
+      "14px"
+    ],
+    "rows": 40,
+    "pan": [
+      0,
+      3755
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1",
+      "Level 9\n0/1",
+      "Level 10\n0/1",
+      "Level 11\n0/1",
+      "Level 12\n0/1",
+      "Level 13\n0/1",
+      "Level 14\n0/1",
+      "Level 15\n0/1",
+      "Level 16\n0/1",
+      "Level 17\n0/1",
+      "Level 18\n0/1",
+      "Level 19\n0/1",
+      "Level 20\n0/1",
+      "Level 21\n0/1",
+      "Level 22\n0/1",
+      "Level 23\n0/1",
+      "Level 24\n0/1",
+      "Level 25\n0/1",
+      "Level 26\n0/1",
+      "Level 27\n0/1",
+      "Level 28\n0/1",
+      "Level 29\n0/1",
+      "Level 30\n0/1",
+      "Level 31\n0/1",
+      "Level 32\n0/1",
+      "Level 33\n0/1",
+      "Level 34\n0/1",
+      "Level 35\n0/1",
+      "Level 36\n0/1",
+      "Level 37\n0/1",
+      "Level 38\n0/1",
+      "Level 39\n0/1",
+      "Level 40\n0/1",
+      "Level 41\n0/1",
+      "Level 42\n0/1",
+      "Level 43\n0/1",
+      "Level 44\n0/1",
+      "Level 45\n0/1",
+      "Level 46\n0/1",
+      "Level 47\n0/1",
+      "Level 48\n0/1",
+      "Level 49\n0/1",
+      "Level 50\n0/1",
+      "Level 51\n0/1",
+      "Level 52\n0/1",
+      "Level 53\n0/1",
+      "Level 54\n0/1",
+      "Level 55\n0/1",
+      "Level 56\n0/1",
+      "Level 57\n0/1",
+      "Level 58\n0/1",
+      "Level 59\n0/1",
+      "Level 60\n0/1",
+      "Level 61\n0/1",
+      "Level 62\n0/1",
+      "Level 63\n0/1",
+      "Level 64\n0/1",
+      "Level 65\n0/1",
+      "Level 66\n0/1",
+      "Level 67\n0/1",
+      "Level 68\n0/1",
+      "Level 69\n0/1",
+      "Level 70\n0/1",
+      "Level 71\n0/1",
+      "Level 72\n0/1",
+      "Level 73\n0/1",
+      "Level 74\n0/1",
+      "Level 75\n0/1",
+      "Level 76\n0/1",
+      "Level 77\n0/1",
+      "Level 78\n0/1",
+      "Level 79\n0/1",
+      "Level 80\n0/1",
+      "Level 81\n0/1",
+      "Level 82\n0/1",
+      "Level 83\n0/1",
+      "Level 84\n0/1",
+      "Level 85\n0/1",
+      "Level 86\n0/1",
+      "Level 87\n0/1",
+      "Level 88\n0/1",
+      "Level 89\n0/1",
+      "Level 90\n0/1",
+      "Level 91\n0/1",
+      "Level 92\n0/1",
+      "Level 93\n0/1",
+      "Level 94\n0/1",
+      "Level 95\n0/1",
+      "Level 96\n0/1",
+      "Level 97\n0/1",
+      "Level 98\n0/1",
+      "Level 99\n0/1",
+      "Level 100\n0/1",
+      "Level 101\n0/1",
+      "Level 102\n0/1",
+      "Level 103\n0/1",
+      "Level 104\n0/1",
+      "Level 105\n0/1",
+      "Level 106\n0/1",
+      "Level 107\n0/1",
+      "Level 108\n0/1",
+      "Level 109\n0/1",
+      "Level 110\n0/1",
+      "Level 111\n0/1",
+      "Level 112\n0/1",
+      "Level 113\n0/1",
+      "Level 114\n0/1",
+      "Level 115\n0/1",
+      "Level 116\n0/1",
+      "Level 117\n0/1",
+      "Level 118\n0/1",
+      "Level 119\n0/1",
+      "Level 120\n0/1",
+      "Level 121\n0/1",
+      "Level 122\n0/1",
+      "Level 123\n0/1",
+      "Level 124\n0/1",
+      "Level 125\n0/1",
+      "Level 126\n0/1",
+      "Level 127\n0/1",
+      "Level 128\n0/1",
+      "Level 129\n0/1",
+      "Level 130\n0/1",
+      "Level 131\n0/1",
+      "Level 132\n0/1",
+      "Level 133\n0/1",
+      "Level 134\n0/1",
+      "Level 135\n0/1",
+      "Level 136\n0/1",
+      "Level 137\n0/1",
+      "Level 138\n0/1",
+      "Level 139\n0/1",
+      "Level 140\n0/1",
+      "Level 141\n0/1",
+      "Level 142\n0/1",
+      "Level 143\n0/1",
+      "Level 144\n0/1",
+      "Level 145\n0/1",
+      "Level 146\n0/1",
+      "Level 147\n0/1",
+      "Level 148\n0/1",
+      "Level 149\n0/1",
+      "Level 150\n0/1",
+      "Level 151\n0/1",
+      "Level 152\n0/1",
+      "Level 153\n0/1",
+      "Level 154\n0/1",
+      "Level 155\n0/1",
+      "Level 156\n0/1",
+      "Level 157\n0/1",
+      "Level 158\n0/1",
+      "Level 159\n0/1",
+      "Level 160\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "48",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 159,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "fit-160": {
+    "overflow": 0,
+    "zoom": "35%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      298.09375,
+      "14px"
+    ],
+    ".graph-stage": [
+      344.75,
+      337.4468688964844,
+      39.20001220703125,
+      21,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      347.20001220703125,
+      337.796875,
+      34.29998779296875,
+      7.70001220703125,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      344.75,
+      334.296875,
+      850.5,
+      206.5,
+      "14px"
+    ],
+    ".graph-job": [
+      347.20001220703125,
+      345.49688720703125,
+      34.29998779296875,
+      10.5,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      357.3500061035156,
+      347.7718811035156,
+      22.04998779296875,
+      5.949981689453125,
+      "13.5px"
+    ],
+    ".graph-select svg": [
+      350.3500061035156,
+      348.6468811035156,
+      4.199981689453125,
+      4.199981689453125,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      568.09375,
+      1148,
+      307.90625,
+      "14px"
+    ],
+    "rows": 8,
+    "pan": [
+      0,
+      0
+    ],
+    "labels": [
+      "Level 1\n0/1",
+      "Level 2\n0/1",
+      "Level 3\n0/1",
+      "Level 4\n0/1",
+      "Level 5\n0/1",
+      "Level 6\n0/1",
+      "Level 7\n0/1",
+      "Level 8\n0/1",
+      "Level 9\n0/1",
+      "Level 10\n0/1",
+      "Level 11\n0/1",
+      "Level 12\n0/1",
+      "Level 13\n0/1",
+      "Level 14\n0/1",
+      "Level 15\n0/1",
+      "Level 16\n0/1",
+      "Level 17\n0/1",
+      "Level 18\n0/1",
+      "Level 19\n0/1",
+      "Level 20\n0/1",
+      "Level 21\n0/1",
+      "Level 22\n0/1",
+      "Level 23\n0/1",
+      "Level 24\n0/1",
+      "Level 25\n0/1",
+      "Level 26\n0/1",
+      "Level 27\n0/1",
+      "Level 28\n0/1",
+      "Level 29\n0/1",
+      "Level 30\n0/1",
+      "Level 31\n0/1",
+      "Level 32\n0/1",
+      "Level 33\n0/1",
+      "Level 34\n0/1",
+      "Level 35\n0/1",
+      "Level 36\n0/1",
+      "Level 37\n0/1",
+      "Level 38\n0/1",
+      "Level 39\n0/1",
+      "Level 40\n0/1",
+      "Level 41\n0/1",
+      "Level 42\n0/1",
+      "Level 43\n0/1",
+      "Level 44\n0/1",
+      "Level 45\n0/1",
+      "Level 46\n0/1",
+      "Level 47\n0/1",
+      "Level 48\n0/1",
+      "Level 49\n0/1",
+      "Level 50\n0/1",
+      "Level 51\n0/1",
+      "Level 52\n0/1",
+      "Level 53\n0/1",
+      "Level 54\n0/1",
+      "Level 55\n0/1",
+      "Level 56\n0/1",
+      "Level 57\n0/1",
+      "Level 58\n0/1",
+      "Level 59\n0/1",
+      "Level 60\n0/1",
+      "Level 61\n0/1",
+      "Level 62\n0/1",
+      "Level 63\n0/1",
+      "Level 64\n0/1",
+      "Level 65\n0/1",
+      "Level 66\n0/1",
+      "Level 67\n0/1",
+      "Level 68\n0/1",
+      "Level 69\n0/1",
+      "Level 70\n0/1",
+      "Level 71\n0/1",
+      "Level 72\n0/1",
+      "Level 73\n0/1",
+      "Level 74\n0/1",
+      "Level 75\n0/1",
+      "Level 76\n0/1",
+      "Level 77\n0/1",
+      "Level 78\n0/1",
+      "Level 79\n0/1",
+      "Level 80\n0/1",
+      "Level 81\n0/1",
+      "Level 82\n0/1",
+      "Level 83\n0/1",
+      "Level 84\n0/1",
+      "Level 85\n0/1",
+      "Level 86\n0/1",
+      "Level 87\n0/1",
+      "Level 88\n0/1",
+      "Level 89\n0/1",
+      "Level 90\n0/1",
+      "Level 91\n0/1",
+      "Level 92\n0/1",
+      "Level 93\n0/1",
+      "Level 94\n0/1",
+      "Level 95\n0/1",
+      "Level 96\n0/1",
+      "Level 97\n0/1",
+      "Level 98\n0/1",
+      "Level 99\n0/1",
+      "Level 100\n0/1",
+      "Level 101\n0/1",
+      "Level 102\n0/1",
+      "Level 103\n0/1",
+      "Level 104\n0/1",
+      "Level 105\n0/1",
+      "Level 106\n0/1",
+      "Level 107\n0/1",
+      "Level 108\n0/1",
+      "Level 109\n0/1",
+      "Level 110\n0/1",
+      "Level 111\n0/1",
+      "Level 112\n0/1",
+      "Level 113\n0/1",
+      "Level 114\n0/1",
+      "Level 115\n0/1",
+      "Level 116\n0/1",
+      "Level 117\n0/1",
+      "Level 118\n0/1",
+      "Level 119\n0/1",
+      "Level 120\n0/1",
+      "Level 121\n0/1",
+      "Level 122\n0/1",
+      "Level 123\n0/1",
+      "Level 124\n0/1",
+      "Level 125\n0/1",
+      "Level 126\n0/1",
+      "Level 127\n0/1",
+      "Level 128\n0/1",
+      "Level 129\n0/1",
+      "Level 130\n0/1",
+      "Level 131\n0/1",
+      "Level 132\n0/1",
+      "Level 133\n0/1",
+      "Level 134\n0/1",
+      "Level 135\n0/1",
+      "Level 136\n0/1",
+      "Level 137\n0/1",
+      "Level 138\n0/1",
+      "Level 139\n0/1",
+      "Level 140\n0/1",
+      "Level 141\n0/1",
+      "Level 142\n0/1",
+      "Level 143\n0/1",
+      "Level 144\n0/1",
+      "Level 145\n0/1",
+      "Level 146\n0/1",
+      "Level 147\n0/1",
+      "Level 148\n0/1",
+      "Level 149\n0/1",
+      "Level 150\n0/1",
+      "Level 151\n0/1",
+      "Level 152\n0/1",
+      "Level 153\n0/1",
+      "Level 154\n0/1",
+      "Level 155\n0/1",
+      "Level 156\n0/1",
+      "Level 157\n0/1",
+      "Level 158\n0/1",
+      "Level 159\n0/1",
+      "Level 160\n0/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "48",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": null,
+    "edges": 159,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "x-scroll": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      1146,
+      337,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1263,
+      1263,
+      25
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 16,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "wrapped": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      1146,
+      337,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1303,
+      1303,
+      23
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 14,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "fullscreen-graph": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      0,
+      0,
+      1440,
+      900,
+      "14px"
+    ],
+    ".graph-stage": [
+      224,
+      436.5,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      231,
+      437.5,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      13,
+      13,
+      1414,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      224,
+      427.5,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      231,
+      459.5,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      481,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      488,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      264,
+      467.5,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      264,
+      484.5,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      240,
+      475.5,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      412,
+      1148,
+      12,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      526,
+      1146,
+      105,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1495,
+      1495,
+      14
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 5,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": true,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "fullscreen-logs": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      12,
+      42,
+      1416,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      21,
+      49,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    ".log-screen": [
+      12,
+      87,
+      1416,
+      801,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      799,
+      799,
+      49
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 40,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": true,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "collapsed": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      580,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      534.5,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      535.5,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      525.5,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      557.5,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".graph-select strong": [
+      386,
+      565.5,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      582.5,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      573.5,
+      16,
+      16,
+      "14px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      0,
+      0,
+      18
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "bottom-min": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      135.953125,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      474.953125,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      481.953125,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      405.953125,
+      1148,
+      470.046875,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      519.953125,
+      1146,
+      355.046875,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      17
+    ],
+    "log": [
+      1245,
+      1245,
+      26
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 17,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "22",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "bottom-max": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      364.609375,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      426.796875,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      427.796875,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      417.796875,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      449.796875,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      703.609375,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      710.609375,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      457.796875,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      474.796875,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      465.796875,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      634.609375,
+      1148,
+      241.390625,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      748.609375,
+      1146,
+      126.390625,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1474,
+      1474,
+      15
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 6,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "59",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "resize-bottom": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      218,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      353.5,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      354.5,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      344.5,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      376.5,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      557,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      564,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      384.5,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      401.5,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      392.5,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      488,
+      1148,
+      388,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      602,
+      1146,
+      273,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1327,
+      1327,
+      22
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 13,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "35",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "side": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      746.1875,
+      618,
+      "14px"
+    ],
+    ".graph-stage": [
+      318.09375,
+      524,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      325.09375,
+      525,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      744.1875,
+      86,
+      "14px"
+    ],
+    ".graph-board": [
+      318.09375,
+      515,
+      646,
+      190,
+      "14px"
+    ],
+    ".graph-job": [
+      325.09375,
+      547,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      1027.1875,
+      355,
+      387.8125,
+      87,
+      "14px"
+    ],
+    ".log-search": [
+      1036.1875,
+      361,
+      230.640625,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      358.09375,
+      555,
+      77.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      358.09375,
+      572,
+      77.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      334.09375,
+      563,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      1026.1875,
+      258,
+      389.8125,
+      618,
+      "14px"
+    ],
+    ".log-screen": [
+      1027.1875,
+      442,
+      387.8125,
+      433,
+      "12px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1167,
+      1167,
+      30
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 21,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "44",
+      "65",
+      "69"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "resize-side": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      616.1875,
+      618,
+      "14px"
+    ],
+    ".graph-stage": [
+      336.09375,
+      524,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      343.09375,
+      525,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      614.1875,
+      86,
+      "14px"
+    ],
+    ".graph-board": [
+      336.09375,
+      515,
+      480,
+      190,
+      "14px"
+    ],
+    ".graph-job": [
+      343.09375,
+      547,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      897.1875,
+      327,
+      517.8125,
+      87,
+      "14px"
+    ],
+    ".log-search": [
+      906.1875,
+      333,
+      360.640625,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      376.09375,
+      555,
+      77.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      376.09375,
+      572,
+      77.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      352.09375,
+      563,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      896.1875,
+      258,
+      519.8125,
+      618,
+      "14px"
+    ],
+    ".log-screen": [
+      897.1875,
+      414,
+      517.8125,
+      461,
+      "12px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1139,
+      1139,
+      32
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 23,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "44",
+      "54",
+      "69"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "side-fallback": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      16,
+      268,
+      736,
+      1026.109375,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      16,
+      268,
+      736,
+      430.078125,
+      "14px"
+    ],
+    ".graph-stage": [
+      61,
+      440.03125,
+      148,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      68,
+      441.03125,
+      134,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      17,
+      269,
+      734,
+      86,
+      "14px"
+    ],
+    ".graph-board": [
+      61,
+      431.03125,
+      646,
+      190,
+      "14px"
+    ],
+    ".graph-job": [
+      68,
+      463.03125,
+      134,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      22.5,
+      105.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      17,
+      777.078125,
+      734,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      26,
+      784.078125,
+      202.28125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      101,
+      471.03125,
+      77.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      101,
+      488.03125,
+      77.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      77,
+      479.03125,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      16,
+      708.078125,
+      736,
+      586.03125,
+      "14px"
+    ],
+    ".log-screen": [
+      17,
+      822.078125,
+      734,
+      471.03125,
+      "12px"
+    ],
+    "rows": 2,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1129,
+      1129,
+      32
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 23,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "logs": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      327,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      334,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".job-inspector": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      372,
+      1146,
+      503,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1097,
+      1097,
+      34
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 11/1",
+      "Level 21/1",
+      "Level 31/1",
+      "Level 41/1",
+      "Level 51/1"
+    ],
+    "fullLines": 25,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "jobs": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      671.3125,
+      327,
+      743.6875,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      680.3125,
+      334,
+      211.96875,
+      30,
+      "12px"
+    ],
+    ".job-inspector": [
+      670.3125,
+      258,
+      745.6875,
+      618,
+      "14px"
+    ],
+    ".log-screen": [
+      671.3125,
+      372,
+      743.6875,
+      503,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1097,
+      1097,
+      34
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 11/1",
+      "Level 21/1",
+      "Level 31/1",
+      "Level 41/1",
+      "Level 51/1"
+    ],
+    "fullLines": 25,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "25",
+      "34",
+      "48"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "artifacts": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      0,
+      0,
+      0
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 11/1",
+      "Level 21/1",
+      "Level 31/1",
+      "Level 41/1",
+      "Level 51/1"
+    ],
+    "fullLines": 0,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      null,
+      null,
+      null
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "app-light-app": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      218,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      353.5,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      354.5,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      344.5,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      376.5,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      557,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      564,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      384.5,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      401.5,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      392.5,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      488,
+      1148,
+      388,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      602,
+      1146,
+      273,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1327,
+      1327,
+      22
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 13,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "35",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "app-light-light": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      218,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      353.5,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      354.5,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      344.5,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      376.5,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      557,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      564,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      384.5,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      401.5,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      392.5,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      488,
+      1148,
+      388,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      602,
+      1146,
+      273,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1327,
+      1327,
+      22
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 13,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "35",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "app-light-dark": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      218,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      353.5,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      354.5,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      344.5,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      376.5,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      557,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      564,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      384.5,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      401.5,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      392.5,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      488,
+      1148,
+      388,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      602,
+      1146,
+      273,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1327,
+      1327,
+      22
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 13,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "35",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(18, 24, 38)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "fullscreen-light-dark": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      218,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      353.5,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      354.5,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      344.5,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      376.5,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      12,
+      42,
+      1416,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      21,
+      49,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      384.5,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      401.5,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      392.5,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      488,
+      1148,
+      388,
+      "14px"
+    ],
+    ".log-screen": [
+      12,
+      87,
+      1416,
+      801,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      799,
+      799,
+      49
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 40,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "35",
+      "59"
+    ],
+    "fullscreen": true,
+    "terminal": "rgb(18, 24, 38)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "app-dark-app": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      1146,
+      337,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1263,
+      1263,
+      25
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 16,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(18, 24, 38)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "app-dark-light": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      1146,
+      337,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1263,
+      1263,
+      25
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 16,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "fullscreen-dark-light": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      12,
+      42,
+      1416,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      21,
+      49,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    ".log-screen": [
+      12,
+      87,
+      1416,
+      801,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      799,
+      799,
+      49
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 40,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": true,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "app-dark-dark": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      258,
+      1148,
+      618,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      258,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      321,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      322,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      259,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      312,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      344,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      493,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      500,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      352,
+      113.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      369,
+      113.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      360,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      424,
+      1148,
+      452,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      538,
+      1146,
+      337,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1263,
+      1263,
+      25
+    ],
+    "attempt": "#1 · Succeeded",
+    "labels": [
+      "Level 1\n1/1",
+      "Level 2\n1/1",
+      "Level 3\n1/1",
+      "Level 4\n1/1",
+      "Level 5\n1/1"
+    ],
+    "fullLines": 16,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "22",
+      "25",
+      "59"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(18, 24, 38)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  },
+  "chain-1440-ru-light": {
+    "overflow": 0,
+    "zoom": "100%",
+    ".run-workspace": [
+      268,
+      284,
+      1148,
+      592,
+      "14px"
+    ],
+    ".pipeline-graph": [
+      268,
+      284,
+      1148,
+      154,
+      "14px"
+    ],
+    ".graph-stage": [
+      346,
+      347,
+      184,
+      78,
+      "14px"
+    ],
+    ".graph-stage h2": [
+      353,
+      348,
+      170,
+      22,
+      "12px"
+    ],
+    ".graph-header": [
+      269,
+      285,
+      1146,
+      45,
+      "14px"
+    ],
+    ".graph-board": [
+      346,
+      338,
+      992,
+      90,
+      "14px"
+    ],
+    ".graph-job": [
+      353,
+      370,
+      170,
+      48,
+      "14px"
+    ],
+    ".status-icon svg": [
+      274.5,
+      113.5,
+      17,
+      17,
+      "14px"
+    ],
+    ".log-tools": [
+      269,
+      519,
+      1146,
+      45,
+      "14px"
+    ],
+    ".log-search": [
+      278,
+      526,
+      374.828125,
+      30,
+      "12px"
+    ],
+    ".graph-select strong": [
+      386,
+      378,
+      110.90625,
+      17,
+      "13.5px"
+    ],
+    ".graph-select small": [
+      386,
+      395,
+      110.90625,
+      15,
+      "11.5px"
+    ],
+    ".graph-select svg": [
+      362,
+      386,
+      16,
+      16,
+      "14px"
+    ],
+    ".job-inspector": [
+      268,
+      450,
+      1148,
+      426,
+      "14px"
+    ],
+    ".log-screen": [
+      269,
+      564,
+      1146,
+      311,
+      "12px"
+    ],
+    "rows": 1,
+    "pan": [
+      0,
+      0
+    ],
+    "log": [
+      1289,
+      1289,
+      24
+    ],
+    "attempt": "#1 · Успех",
+    "labels": [
+      "Уровень 1\n1/1",
+      "Уровень 2\n1/1",
+      "Уровень 3\n1/1",
+      "Уровень 4\n1/1",
+      "Уровень 5\n1/1"
+    ],
+    "fullLines": 15,
+    "toolbarOverflow": [
+      0,
+      0
+    ],
+    "lineHeight": "17px",
+    "split": [
+      "23",
+      "26",
+      "57"
+    ],
+    "fullscreen": false,
+    "terminal": "rgb(255, 255, 255)",
+    "edges": 4,
+    "crossings": 0,
+    "endpointErrors": []
+  }
+}

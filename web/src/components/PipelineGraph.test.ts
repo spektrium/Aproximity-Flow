@@ -272,8 +272,8 @@ it('keeps folded connectors inside the board and on each row', async () => {
     const ys = anchors.flat()
     expect(Math.max(...ys)).toBeLessThanOrEqual(boardHeight)
     const rowCenters = [...new Set(ys.map(value => Math.round(value)))].sort((a, b) => a - b)
-    expect(rowCenters[0]).toBe(45)
-    expect(rowCenters[1] - rowCenters[0]).toBe(112)
+    expect(rowCenters[0]).toBe(56)
+    expect(rowCenters[1] - rowCenters[0]).toBe(100)
   } finally {
     wrapper.unmount()
     if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
@@ -473,6 +473,22 @@ it('shows the server queue reason beside a waiting job', () => {
     props: { stages: ['build'], jobs: [waiting], selected: '', writable: false, pending: false, now: 0 },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
   })
-  expect(wrapper.text()).toContain('Queued · A runner with the required tags')
+  expect(wrapper.get('.graph-select small').text()).toBe('Queued')
+  expect(wrapper.get('.graph-select').attributes('aria-description')).toBe('Queued · A runner with the required tags')
+  expect(wrapper.get('.graph-select small').attributes('title')).toBe('Queued · A runner with the required tags')
   expect(wrapper.text()).not.toContain('slot')
+})
+
+it('keeps explicit graph zoom and group disclosure scoped to the run', async () => {
+  sessionStorage.clear()
+  const first = graph()
+  await first.get('button[aria-label="Expand stands"]').trigger('click')
+  await first.get('button[aria-label="Zoom in"]').trigger('click')
+  first.unmount()
+  const again = graph()
+  await again.vm.$nextTick()
+  expect(again.get('.graph-zoom').text()).toBe('115%')
+  expect(again.findAll('.graph-member')).toHaveLength(3)
+  expect(again.get('.graph-group-head .status-icon svg').attributes('width')).toBe('16')
+  again.unmount()
 })

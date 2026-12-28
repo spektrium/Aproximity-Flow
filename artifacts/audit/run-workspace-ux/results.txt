@@ -1,0 +1,193 @@
+0.4.5 • stock checkout
+--- FAIL: TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart (92.85s)
+--- PASS: TestRunnerProcessRecoversDockerWithoutRepeatingCommand (46.86s)
+--- PASS: TestOpenTofuLocalStatePlanAndApply (39.00s)
+--- FAIL: TestTrustedDockerBuildPushAndRun (15.09s)
+281B5881D37F0000:error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:ssl/statem/statem_clnt.c:2124:
+0.4.5 • prepared checkout
+--- PASS: TestPipelineV2RunsCheckoutNetworkArtifactsAndRestart (19.15s)
+--- PASS: TestTrustedDockerBuildPushAndRun (10.35s)
+Full backend package
+ok  	aproximity.dev/flow/tests/integration	648.480s
+Destructive test • UI decision, stale state, manual
+    approved_plan_test.go:225: run=7587f98c-debd-4323-9fb6-7f73ec29575a attempt=ad1e8cd5-7ebc-4b5c-adb2-ec94eeb5f913 approval=caac3c67-a3bd-4784-8808-a1f608fa16fc delete=1 digest=44e283fb92ff1f339ad548ce87fdb126b28ffd818f250133b136c4c18a92db24
+    approved_plan_test.go:225: run=f7bf7455-b827-46ad-8974-5ca0e32e94f7 attempt=8c738fc9-a104-46d3-8910-84cbc0f718cc approval=178574aa-cd7f-486e-9a32-0fa68b6fdf9a delete=1 digest=53f0008a4cd82af1634858ab6965a1ea09bd6ceb12957756c80c03b62190b2b4
+    approved_plan_test.go:225: run=b4008d15-f4e6-453b-8173-ede9dee6fdf2 attempt=76bedb9c-e1a4-4bf8-987d-57cc25e0da78 approval=f77e40fd-c50b-4f0b-ac98-199136f5290c delete=1 digest=40a0e1d37861314fd49aafd4c7bcf96520278a270949b4df8faaec5852ca54e5
+--- PASS: TestManagedInfrastructurePlanApproval (31.59s)
+    --- PASS: TestManagedInfrastructurePlanApproval/tofu (24.68s)
+    --- PASS: TestManagedInfrastructurePlanApproval/tofu-stale (3.38s)
+    --- PASS: TestManagedInfrastructurePlanApproval/tofu-manual (3.53s)
+ok  	aproximity.dev/flow/tests/integration	31.602s
+Transitions
+pointercancel 25 30
+lostpointercapture 30 36
+Fullscreen logs restored focus
+Fullscreen graph restored focus
+legacy, corrupt and inaccessible workspace preferences passed
+PASS
+Local fixture identifiers after tests • project|run|job name|job|attempt number|attempt|attempt result|approval
+gate-1798493774681|8cc502f9-da19-42b3-b435-ec02de5f85ee|publish|613fda6e-1972-4a37-a18f-9846f37f9898||||approved
+reject-1798493787194|f862e3e2-5b60-476c-99ca-feea57709859|publish|8d764d73-63a7-48b3-a076-5a666585ccaf||||rejected
+live-shell-1798493794578|991edb9c-2f07-44d5-a5bf-e8f4d3b13e30|execute|169afaac-6695-4ea7-82c0-502a58a5e1bb|1|1254b4a8-df93-4325-b702-b7ce8c456583|succeeded|
+live-matrix-1798493828302|01df53f1-4d12-48b6-8aeb-f3df7d63c71a|execute-east|a44006a5-be54-48e0-9fb4-e8ac580724f0|1|c1580b40-0f83-43ca-a492-b0668bd74ada|succeeded|
+live-matrix-1798493828302|01df53f1-4d12-48b6-8aeb-f3df7d63c71a|execute-west|04e8646a-398e-4d90-8661-04c6aafb444a|1|da2e022f-c246-4594-93e5-7382b5907905|succeeded|
+live-ansible-1798493868770|5aadef28-8910-4abd-ae8f-2c3e5ef1d077|execute|6134f153-52f3-48a3-a370-94915c4058fa|1|418dc2fb-60c4-4279-bce1-281e40918e8c|succeeded|
+logs-1798493939784|480e541e-f983-41e9-94fa-f225e7349a69|alpha|55c1074f-6547-492a-9cea-8feeb4a1faa8|1|a4245b54-6c1e-4203-a8ef-3f8de0fdd46b|succeeded|
+logs-1798493939784|480e541e-f983-41e9-94fa-f225e7349a69|beta|a229eeb6-890e-489e-8c1f-d7ba9afccbc9|1|e4649572-a853-4a11-a594-10eca013a2dd|failed|
+logs-1798493939784|480e541e-f983-41e9-94fa-f225e7349a69|beta|a229eeb6-890e-489e-8c1f-d7ba9afccbc9|2|6bc9aaa7-0744-4d7e-a06b-049db63b432b|succeeded|
+logs-1798493939784|480e541e-f983-41e9-94fa-f225e7349a69|manual-release|bf22f353-2645-4247-8d54-7c5d53f9ba8d|1|3f962229-179d-41fa-9631-8d18eb0af063|succeeded|
+Full Playwright • d11c7e5
+  ✓   1 [preview] › e2e/preview.spec.ts:23:1 › pipeline detail at three resolutions and both themes (1.9s)
+  ✓   2 [preview] › e2e/preview.spec.ts:41:1 › catalog screens, empty state, and a validated form (1.4s)
+  ✓   3 [preview] › e2e/preview.spec.ts:62:1 › keyboard, permissions, and confirmation (2.0s)
+  ✓   4 [identity] › e2e/identity.spec.ts:16:1 › first run, access screens, and both themes (11.2s)
+  ✓   5 [identity] › e2e/identity.spec.ts:116:1 › guest routing, keyboard, pending and sanitized errors (4.0s)
+  ✓   6 [identity] › e2e/identity.spec.ts:158:1 › 403 preserves the session and concurrent 401 responses expire it once (3.9s)
+  ✓   7 [identity] › e2e/identity.spec.ts:182:1 › an organization owner without platform access cannot issue runner tokens (2.7s)
+  ✓   8 [polish] › e2e/workspace-polish.spec.ts:17:1 › workspace contexts, all pipelines, and denied administration (1.2m)
+  ✓   9 [status] › e2e/status.spec.ts:20:1 › system status light and dark (2.9s)
+  ✓  10 [compiler] › e2e/compiler.spec.ts:26:1 › validate and store a pipeline snapshot (6.7s)
+  ✓  11 [engine] › e2e/engine.spec.ts:6:1 › run a saved snapshot and cancel it (6.9s)
+  ✓  12 [engine] › e2e/engine.spec.ts:47:1 › shows resolved values from the execution snapshot (3.6s)
+  ✓  13 [engine] › e2e/engine.spec.ts:83:1 › searches and changes multi-choice inputs by keyboard in the launch dialog (4.9s)
+  ✓  14 [engine] › e2e/engine.spec.ts:136:1 › filtered matrix play confirms only visible manual jobs (4.6s)
+  ✓  15 [engine] › e2e/engine.spec.ts:190:3 › graph with 1 jobs can find its last member (2.5s)
+  ✓  16 [engine] › e2e/engine.spec.ts:190:3 › graph with 10 jobs can find its last member (4.0s)
+  ✓  17 [engine] › e2e/engine.spec.ts:190:3 › graph with 50 jobs can find its last member (3.6s)
+  ✓  18 [engine] › e2e/engine.spec.ts:190:3 › graph with 128 jobs can find its last member (3.6s)
+  ✓  19 [engine] › e2e/engine.spec.ts:190:3 › graph with 160 jobs can find its last member (4.1s)
+  ✓  20 [engine] › e2e/engine.spec.ts:232:1 › workspace history and project resources retain explicit context (23.6s)
+  ✓  21 [runner] › e2e/runner.spec.ts:7:1 › registers a runner, verifies the heartbeat and revokes it (6.1s)
+  ✓  22 [logs] › e2e/approval.spec.ts:54:1 › author, reviewer and observer decide a pending approval from the run inspector (12.2s)
+  ✓  23 [logs] › e2e/approval.spec.ts:183:1 › reviewer rejection stays on the run and blocks a second decision (7.3s)
+  ✓  24 [logs] › e2e/live-execution.spec.ts:97:3 › streams real shell output and catches up after an SSE disconnect (34.1s)
+  ✓  25 [logs] › e2e/live-execution.spec.ts:97:3 › streams real matrix output and catches up after an SSE disconnect (39.8s)
+  ✓  26 [logs] › e2e/live-execution.spec.ts:97:3 › streams real ansible output and catches up after an SSE disconnect (42.2s)
+  ✓  27 [logs] › e2e/live-execution.spec.ts:217:1 › matrix deployment history, held lock and pending approval use the selected environment (29.5s)
+  ✓  28 [logs] › e2e/logs.spec.ts:4:1 › keeps logs scoped to the selected job and searches real output (12.8s)
+  ✓  29 [git] › e2e/git.spec.ts:12:1 › shows an empty git connection list (4.6s)
+  ✓  30 [artifacts] › e2e/artifacts.spec.ts:13:1 › lists project artifacts and keeps an empty project empty (4.7s)
+  ✓  31 [states] › e2e/project-storage.spec.ts:4:1 › uploads project versions and restores an immutable file (6.5s)
+  ✓  32 [states] › e2e/states.spec.ts:4:1 › manages state credentials and displays real state history (5.6s)
+  ✓  33 [redesign] › e2e/redesign.spec.ts:28:1 › matches the production layout across themes, locales and widths (8.5s)
+  ✓  34 [redesign] › e2e/redesign.spec.ts:114:1 › manages variables and protected secrets through the drawer (5.7s)
+  ✓  35 [redesign] › e2e/redesign.spec.ts:248:1 › keeps production pages within the viewport in English and Russian (2.8m)
+  ✓  36 [redesign] › e2e/redesign.spec.ts:289:1 › file secret policy is editable and values stay hidden (7.1s)
+  ✓  37 [redesign] › e2e/redesign.spec.ts:367:1 › DAG keeps parallel, implicit and explicit dependencies from the published run (3.1s)
+  ✓  38 [redesign] › e2e/redesign.spec.ts:406:1 › hierarchy gate and access review follow the server configuration (1.5s)
+  ✓  39 [redesign] › e2e/ux.spec.ts:8:1 › catalog validates a v3 step and requires explicit insertion before the graph changes (6.7s)
+  ✓  40 [redesign] › e2e/ux.spec.ts:46:1 › three aligned metrics, period switch and mobile width (2.9s)
+  ✓  41 [redesign] › e2e/ux.spec.ts:59:1 › infrastructure deep links isolate instance forms (1.6s)
+  ✓  42 [redesign] › e2e/ux.spec.ts:71:1 › mobile YAML keeps edits across diagnostics and graph, supports undo (5.7s)
+  42 passed (10.1m)
+Extra probe • remote retry without navigation (FAIL, still expired at 10 s)
+fixture 7cc18ac3-0ded-46d4-8a41-9e4f27fa44df c29be2e6-0db2-4743-98aa-f963a9845666 4f3c4ad0-9991-41e8-8dda-3c6ec30a7a6f
+observed expiry after 16911 job awaiting_approval
+panel ms 817
+server ms 824
+graph ms 2624
+expired retry 204
+  ✘  1 ../../../tmp/roles98/e2e/roles.spec.ts:54:1 › expiry convergence (34.7s)
+Additional roles with explicit re-open • run, job, approval
+fixture fd3b8042-c10f-4db9-99ce-85e25cb7ed4a 00bcf3bb-a472-442a-9e43-42a6a2e1fcdc b3449f0b-0fc5-4884-8c21-e78acc4bec22
+observed expiry after 15952 job awaiting_approval
+panel ms 1824
+server ms 1830
+graph ms 1833
+expired retry 204
+  ✓  1 ../../../tmp/roles98/e2e/roles.spec.ts:54:1 › expiry convergence (25.0s)
+fixture 4b7ad879-22fa-4a85-bb47-c548388f1204 308f5786-df80-4f9c-b39a-2dd881324317 7ff7f49b-7522-4648-b29c-4aad2d9975ab
+  ✓  2 ../../../tmp/roles98/e2e/roles.spec.ts:164:1 › revocation during review and two distinct voters (17.5s)
+fixture 84084df4-0c57-48e3-a0ee-67d3c195f68d 9f4bdc0a-d651-40c2-a504-3b80263c701d d431f0ad-df8b-4c0c-a942-4176812ae42f
+concurrent outcomes [ 409, 204 ]
+  ✓  3 ../../../tmp/roles98/e2e/roles.spec.ts:271:1 › concurrent approval and rejection (6.5s)
+  3 passed (51.9s)
+0.4.5 • selected browser scenarios + identity
+  ✓  1 [identity] › e2e/identity.spec.ts:16:1 › first run, access screens, and both themes (9.3s)
+  ✓  2 [identity] › e2e/identity.spec.ts:116:1 › guest routing, keyboard, pending and sanitized errors (2.7s)
+  ✓  3 [identity] › e2e/identity.spec.ts:158:1 › 403 preserves the session and concurrent 401 responses expire it once (2.5s)
+  ✓  4 [identity] › e2e/identity.spec.ts:182:1 › an organization owner without platform access cannot issue runner tokens (1.9s)
+  ✓  5 [engine] › e2e/engine.spec.ts:232:1 › workspace history and project resources retain explicit context (24.2s)
+  ✓  6 [logs] › e2e/live-execution.spec.ts:97:3 › streams real ansible output and catches up after an SSE disconnect (43.9s)
+  ✓  7 [logs] › e2e/logs.spec.ts:4:1 › keeps logs scoped to the selected job and searches real output (10.5s)
+  ✓  8 [redesign] › e2e/redesign.spec.ts:248:1 › keeps production pages within the viewport in English and Russian (3.2m)
+  8 passed (4.9m)
+Intermediate b5cd9a5 • full Playwright
+  ✘  28 [logs] › e2e/logs.spec.ts:4:1 › keeps logs scoped to the selected job and searches real output (13.7s)
+    Expected: "dark"
+    Received: "app"
+  1 failed
+  41 passed (11.7m)
+gate-1798494753459|d8de3848-a5c6-457b-becc-35b484787188|publish|aa112355-097c-44eb-a05f-00e7ac28a71e||||approved
+reject-1798494765653|73c68273-8f28-4f61-9179-6654023b63cc|publish|c37910b4-8286-4645-ad86-0aa7bb05861b||||rejected
+live-shell-1798494773378|1cc11084-1903-4c94-b3f0-86792d642bd7|execute|02c90aea-3d99-4781-a1ad-32811a1e533c|1|9888a6f1-92da-4b3d-be4a-bc8f212a9091|succeeded|
+live-matrix-1798494806753|ceba2840-0888-451e-bcf2-b9549f5afb3c|execute-east|870590c5-75c2-4bb5-b5b7-3052efb4d952|1|acaa139f-aec8-4e9a-96a3-416c88cff7c9|succeeded|
+live-matrix-1798494806753|ceba2840-0888-451e-bcf2-b9549f5afb3c|execute-west|2bde6bdb-93e0-4489-857a-ab2510b05c54|1|9f0a4398-137d-4925-8a13-b854df802f93|succeeded|
+live-ansible-1798494845469|5312593c-4341-42c0-9190-a3ecdc49e03d|execute|da9c485b-a350-423f-95e4-5eb73f7a655b|1|19e1994c-b68f-4384-9b50-f70615e186b8|succeeded|
+Storage fix 18b6a1e
+ Test Files  27 passed (27)
+      Tests  106 passed (106)
+pointercancel 25 30
+lostpointercapture 30 36
+Fullscreen logs restored focus
+Fullscreen graph restored focus
+legacy, corrupt and inaccessible workspace preferences passed
+18b6a1e • setup failure on 3498
+  5 failed
+  34 did not run
+  3 passed (1.7m)
+GET /setup 404
+18b6a1e • production build on 3598 • project|run|job name|job|attempt number|attempt|attempt result|approval
+gate-1798495548147|39c14368-ee4f-43ea-9130-f11cfb900111|publish|836aff17-68c6-47cb-9046-491be957495a||||approved
+reject-1798495559302|71e49641-20b7-4514-8298-7e771a113312|publish|fb65df17-173d-4c04-b671-2ab5cc4d4db4||||rejected
+live-shell-1798495565965|83dfb0d7-d83a-4a6e-8d2e-d9aa17283f61|execute|4eb1191a-0d1e-4c39-b798-5e5003f512a7|1|febb19d9-5ece-45f7-a0d8-7d5f5210bb16|succeeded|
+live-matrix-1798495598976|d47a5d8f-c81e-499e-900d-9013a322a57c|execute-east|94e3700b-ad95-418f-9842-f728ec1ed3a5|1|9a6f9603-ae98-4e40-afdc-7294fc9a095a|succeeded|
+live-matrix-1798495598976|d47a5d8f-c81e-499e-900d-9013a322a57c|execute-west|4a5d026f-fa3a-461c-b493-f1162df17c1e|1|b864fa0a-61b4-4ae0-8a8d-1e56c5abc908|succeeded|
+live-ansible-1798495637550|ef65fe50-3828-4138-a8c6-5b98ba1e37bf|execute|5ec7a9bc-dda1-42eb-a60a-0db00e883517|1|c88b49e9-b3ff-4963-ba0a-8ed066a343fa|succeeded|
+logs-1798495707886|751ef2b1-fd71-4844-95e8-32d3a3ca28de|alpha|69aa770e-5d83-4764-80bc-accca2c2f7ac|1|4f8d0fd2-b914-49ee-af47-6383156ca970|succeeded|
+logs-1798495707886|751ef2b1-fd71-4844-95e8-32d3a3ca28de|beta|0778ef43-590f-4cb2-b1f1-d86c7fd28532|1|00056fe6-68e6-4472-8d97-36376b7dd01b|failed|
+logs-1798495707886|751ef2b1-fd71-4844-95e8-32d3a3ca28de|beta|0778ef43-590f-4cb2-b1f1-d86c7fd28532|2|e2476ef0-e0f4-4abf-9e51-d3728f25daac|succeeded|
+logs-1798495707886|751ef2b1-fd71-4844-95e8-32d3a3ca28de|manual-release|b58b85f3-71aa-4c45-a9df-c282ed871b15|1|4f2fe31d-1582-4b8c-b8d1-736c1c88d811|succeeded|
+  ✓   1 [preview] › e2e/preview.spec.ts:23:1 › pipeline detail at three resolutions and both themes (1.9s)
+  ✓   2 [preview] › e2e/preview.spec.ts:41:1 › catalog screens, empty state, and a validated form (1.3s)
+  ✓   3 [preview] › e2e/preview.spec.ts:62:1 › keyboard, permissions, and confirmation (1.8s)
+  ✓   4 [identity] › e2e/identity.spec.ts:16:1 › first run, access screens, and both themes (9.1s)
+  ✓   5 [identity] › e2e/identity.spec.ts:116:1 › guest routing, keyboard, pending and sanitized errors (2.7s)
+  ✓   6 [identity] › e2e/identity.spec.ts:158:1 › 403 preserves the session and concurrent 401 responses expire it once (2.5s)
+  ✓   7 [identity] › e2e/identity.spec.ts:182:1 › an organization owner without platform access cannot issue runner tokens (2.1s)
+  ✓   8 [polish] › e2e/workspace-polish.spec.ts:17:1 › workspace contexts, all pipelines, and denied administration (55.8s)
+  ✓   9 [status] › e2e/status.spec.ts:20:1 › system status light and dark (2.3s)
+  ✓  10 [compiler] › e2e/compiler.spec.ts:26:1 › validate and store a pipeline snapshot (5.8s)
+  ✓  11 [engine] › e2e/engine.spec.ts:6:1 › run a saved snapshot and cancel it (5.4s)
+  ✓  12 [engine] › e2e/engine.spec.ts:47:1 › shows resolved values from the execution snapshot (3.2s)
+  ✓  13 [engine] › e2e/engine.spec.ts:83:1 › searches and changes multi-choice inputs by keyboard in the launch dialog (4.3s)
+  ✓  14 [engine] › e2e/engine.spec.ts:136:1 › filtered matrix play confirms only visible manual jobs (4.4s)
+  ✓  15 [engine] › e2e/engine.spec.ts:190:3 › graph with 1 jobs can find its last member (2.3s)
+  ✓  16 [engine] › e2e/engine.spec.ts:190:3 › graph with 10 jobs can find its last member (3.7s)
+  ✓  17 [engine] › e2e/engine.spec.ts:190:3 › graph with 50 jobs can find its last member (3.1s)
+  ✓  18 [engine] › e2e/engine.spec.ts:190:3 › graph with 128 jobs can find its last member (3.6s)
+  ✓  19 [engine] › e2e/engine.spec.ts:190:3 › graph with 160 jobs can find its last member (3.7s)
+  ✓  20 [engine] › e2e/engine.spec.ts:232:1 › workspace history and project resources retain explicit context (20.5s)
+  ✓  21 [runner] › e2e/runner.spec.ts:7:1 › registers a runner, verifies the heartbeat and revokes it (6.2s)
+  ✓  22 [logs] › e2e/approval.spec.ts:54:1 › author, reviewer and observer decide a pending approval from the run inspector (11.0s)
+  ✓  23 [logs] › e2e/approval.spec.ts:183:1 › reviewer rejection stays on the run and blocks a second decision (6.6s)
+  ✓  24 [logs] › e2e/live-execution.spec.ts:97:3 › streams real shell output and catches up after an SSE disconnect (33.6s)
+  ✓  25 [logs] › e2e/live-execution.spec.ts:97:3 › streams real matrix output and catches up after an SSE disconnect (38.0s)
+  ✓  26 [logs] › e2e/live-execution.spec.ts:97:3 › streams real ansible output and catches up after an SSE disconnect (41.6s)
+  ✓  27 [logs] › e2e/live-execution.spec.ts:219:1 › matrix deployment history, held lock and pending approval use the selected environment (29.1s)
+  ✓  28 [logs] › e2e/logs.spec.ts:4:1 › keeps logs scoped to the selected job and searches real output (12.6s)
+  ✓  29 [git] › e2e/git.spec.ts:12:1 › shows an empty git connection list (4.2s)
+  ✓  30 [artifacts] › e2e/artifacts.spec.ts:13:1 › lists project artifacts and keeps an empty project empty (4.2s)
+  ✓  31 [states] › e2e/project-storage.spec.ts:4:1 › uploads project versions and restores an immutable file (5.8s)
+  ✓  32 [states] › e2e/states.spec.ts:4:1 › manages state credentials and displays real state history (5.9s)
+  ✓  33 [redesign] › e2e/redesign.spec.ts:28:1 › matches the production layout across themes, locales and widths (8.2s)
+  ✓  34 [redesign] › e2e/redesign.spec.ts:114:1 › manages variables and protected secrets through the drawer (5.8s)
+  ✓  35 [redesign] › e2e/redesign.spec.ts:248:1 › keeps production pages within the viewport in English and Russian (2.7m)
+  ✓  36 [redesign] › e2e/redesign.spec.ts:289:1 › file secret policy is editable and values stay hidden (6.8s)
+  ✓  37 [redesign] › e2e/redesign.spec.ts:367:1 › DAG keeps parallel, implicit and explicit dependencies from the published run (3.5s)
+  ✓  38 [redesign] › e2e/redesign.spec.ts:406:1 › hierarchy gate and access review follow the server configuration (1.8s)
+  ✓  39 [redesign] › e2e/ux.spec.ts:8:1 › catalog validates a v3 step and requires explicit insertion before the graph changes (6.4s)
+  ✓  40 [redesign] › e2e/ux.spec.ts:46:1 › three aligned metrics, period switch and mobile width (2.9s)
+  ✓  41 [redesign] › e2e/ux.spec.ts:59:1 › infrastructure deep links isolate instance forms (2.4s)
+  ✓  42 [redesign] › e2e/ux.spec.ts:71:1 › mobile YAML keeps edits across diagnostics and graph, supports undo (5.3s)
+  42 passed (9.3m)

@@ -1,0 +1,11 @@
+{
+  "id": "b13fe174-9d3a-4ba7-aea9-780046559d9c",
+  "attempt_id": "b6bc01ad-dcc2-4575-9974-1de1b6c110d0",
+  "count": 24,
+  "anchor": 90000,
+  "delta": 0,
+  "streams": 1,
+  "history": 1,
+  "initialMs": 4186,
+  "appendMs": 886
+}

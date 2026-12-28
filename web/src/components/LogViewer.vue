@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
+import { workspacePrefs } from '../features/runWorkspace'
 import { useI18n } from 'vue-i18n'
 import type { JobAttempt, LogLine } from '../api/logs'
 import StatusBadge from './StatusBadge.vue'
@@ -10,6 +11,7 @@ import AppIcon from './AppIcon.vue'
 import IconButton from './IconButton.vue'
 
 const { t, locale } = useI18n()
+const prefs = inject(workspacePrefs, null)
 const props = defineProps<{ lines: LogLine[]; follow: boolean; download?: string; jobName: string; attempt?: JobAttempt; copying: boolean }>()
 const emit = defineEmits<{ follow: [value: boolean]; copy: [] }>()
 const viewer = ref<HTMLElement>()
@@ -17,14 +19,25 @@ const { expanded, fallback, toggle } = useFullscreen(viewer)
 const scroller = ref<HTMLElement>()
 const query = ref('')
 const match = ref(-1)
-const numbered = ref(true)
-const timestamps = ref(false)
+function displayOption(name: 'wrapped' | 'numbered' | 'timestamps', fallback: boolean) {
+  const local = ref(fallback)
+  return computed({
+    get: () => prefs?.value[name] ?? local.value,
+    set: value => {
+      if (prefs) prefs.value[name] = value
+      else local.value = value
+    },
+  })
+}
+const numbered = displayOption('numbered', true)
+const timestamps = displayOption('timestamps', false)
 const hasTimestamps = computed(() => props.lines.some(line => Boolean(line.receivedAt)))
 const stamp = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'medium' }))
 let previousTop = 0
-let normalPosition: { top: number; left: number } | undefined
+let anchor: { key: string | number | bigint; offset: number; left: number } | undefined
+let observer: ResizeObserver | undefined
 const caseSensitive = ref(false)
-const wrapped = ref(false)
+const wrapped = displayOption('wrapped', false)
 const folded = ref(true)
 const groupOverrides = ref(new Map<number, boolean>())
 const lineHeight = 20
@@ -94,28 +107,35 @@ function followEnd() {
   previousTop = scroller.value.scrollTop
 }
 watch([() => visible.value.at(-1)?.text, () => visible.value.length, () => props.follow], followEnd, { flush: 'post', immediate: true })
-watch([wrapped, numbered, expanded, timestamps], async ([, , full], [, , wasFull]) => {
-  await nextTick()
+async function remeasure() {
+  const el = scroller.value
+  if (!el?.clientWidth) return
+  const saved = anchor
   virtualizer.value.measure()
   await nextTick()
-  if (wasFull && !full && normalPosition && scroller.value) {
-    scroller.value.scrollTo(normalPosition)
-    previousTop = scroller.value.scrollTop
-    normalPosition = undefined
-  } else {
-    followEnd()
+  if (props.follow) followEnd()
+  else if (saved && el.clientHeight) {
+    const index = visible.value.findIndex(line => (line.gap ? 'gap-' : 'line-') + line.number === saved.key)
+    if (index < 0) return
+    const offset = virtualizer.value.getOffsetForIndex(index, 'start')
+    if (offset) el.scrollTop = offset[0] + saved.offset
+    el.scrollLeft = saved.left
+    previousTop = el.scrollTop
   }
-})
-async function toggleFullscreen() {
-  if (!expanded.value && scroller.value) {
-    normalPosition = { top: scroller.value.scrollTop, left: scroller.value.scrollLeft }
-  }
-  await toggle()
 }
+watch([wrapped, numbered, expanded, timestamps], remeasure, { flush: 'post' })
+onMounted(() => {
+  if (!scroller.value || typeof ResizeObserver === 'undefined') return
+  observer = new ResizeObserver(() => { void remeasure() })
+  observer.observe(scroller.value)
+})
+onUnmounted(() => observer?.disconnect())
 function trackScroll() {
   const scrolled = scroller.value
-  if (!scrolled) return
+  if (!scrolled?.clientHeight) return
   const top = scrolled.scrollTop
+  const row = virtualizer.value.getVirtualItemForOffset(top)
+  if (row) anchor = { key: row.key, offset: top - row.start, left: scrolled.scrollLeft }
   if (props.follow && top < previousTop && scrolled.scrollHeight - top - scrolled.clientHeight > 8) emit('follow', false)
   previousTop = top
 }
@@ -205,6 +225,23 @@ function toggleGroups() {
         role="group"
         :aria-label="t('logs.display')"
       >
+        <select
+          v-if="prefs"
+          v-model="prefs.terminal"
+          class="log-theme"
+          :aria-label="t('ux05.logTheme')"
+          :title="t('ux05.logTheme')"
+        >
+          <option value="app">
+            {{ t('ux05.appTheme') }}
+          </option>
+          <option value="light">
+            {{ t('ux05.lightLog') }}
+          </option>
+          <option value="dark">
+            {{ t('ux05.darkLog') }}
+          </option>
+        </select>
         <IconButton
           v-if="hasGroups"
           size="sm"
@@ -269,13 +306,14 @@ function toggleGroups() {
           :icon="expanded ? 'minimize' : 'fit'"
           :label="t(expanded ? 'polish.exitFullscreen' : 'polish.fullscreenLogs')"
           :pressed="expanded"
-          @click="toggleFullscreen"
+          @click="toggle"
         />
       </div>
     </div>
     <div
       ref="scroller"
       class="log-screen"
+      :data-terminal="prefs?.terminal"
       :data-wrap="wrapped"
       tabindex="0"
       :aria-label="t('engine.logs')"

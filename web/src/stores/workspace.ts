@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { canManage, listOrganizations, type Organization } from '../api/identity'
+import { migrateRunPrefs } from '../features/runWorkspace'
 import { useSessionStore } from './session'
 
 export const useWorkspaceStore = defineStore('workspace', () => {
@@ -35,7 +36,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         return
       }
       organizations.value = result.body.items
-      const stored = localStorage.getItem(`aflow.workspace.${userID}`)
+      let stored: string | null = null
+      try { stored = localStorage.getItem(`aflow.workspace.${userID}`) } catch { /* Session only. */ }
       const preferred = selected.value || stored || ''
       if (organizations.value.length === 1) selected.value = organizations.value[0].id
       else selected.value = organizations.value.find(item => item.id === preferred)?.id ?? ''
@@ -49,7 +51,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function select(id: string) {
     if (!organizations.value.some(item => item.id === id) || !session.user) return
     selected.value = id
-    localStorage.setItem(`aflow.workspace.${session.user.id}`, id)
+    migrateRunPrefs(session.user.id)
+    try { localStorage.setItem(`aflow.workspace.${session.user.id}`, id) } catch { /* Session only. */ }
   }
 
   function unambiguousManageable() {

@@ -151,6 +151,7 @@ ${fixture.steps}`
       const jobState = async () => (await page.request.get(jobPath)).json()
       await expect(browserLine('FLOW_LIVE_FIRST')).toHaveCount(1, { timeout: 40_000 })
       await expect(page.locator('.inspector-heading')).toContainText('Running')
+      await expect(page.locator('.attempt-control .app-select')).toHaveText('#1 · Running')
       expect((await jobState()).status).toBe('running')
       await expect(browserLine('FLOW_LIVE_LAST')).toHaveCount(0)
       if (fixture.name === 'shell') {
@@ -191,6 +192,7 @@ ${fixture.steps}`
       }
       await expect(browserLine('FLOW_LIVE_LAST')).toHaveCount(1, { timeout: 25_000 })
       await expect(page.locator('.inspector-heading')).toContainText('Succeeded')
+      await expect(page.locator('.attempt-control .app-select')).toHaveText('#1 · Succeeded')
       const complete = await history()
       for (const token of ['FLOW_LIVE_FIRST', 'FLOW_LIVE_MISSED', 'FLOW_LIVE_LAST']) {
         expect(complete.split(token)).toHaveLength(2)

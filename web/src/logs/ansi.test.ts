@@ -37,3 +37,9 @@ describe('log text', () => {
     expect(wrapper.text()).toContain('missing')
   })
 })
+
+it('allows bright backgrounds and resets foreground independently', () => {
+  const spans = parseAnsi('\x1b[1;32;104mok\x1b[39m!\x1b[0m plain')
+  expect(spans.map(s => s.classes)).toEqual([['ansi-bold', 'ansi-fg-32', 'ansi-bg-104'], ['ansi-bold', 'ansi-bg-104'], []])
+  expect(spans.map(s => s.text).join('')).toBe('ok! plain')
+})

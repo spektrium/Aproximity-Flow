@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import AppButton from './AppButton.vue'
@@ -50,8 +50,15 @@ async function copy(value?: string) {
   }
 }
 
+const actionable = computed(() => !props.disabled && props.item.status === 'pending')
+watch([actionable, () => props.item.can_approve, () => props.item.can_reject,
+  () => props.item.id, () => props.item.payload_digest, () => plan.value?.sha256], () => {
+  review.value = false
+  confirm.value = ''
+})
+
 async function decide(decision: 'approve' | 'reject') {
-  if (pending.value) return
+  if (pending.value || !actionable.value || !(decision === 'approve' ? props.item.can_approve : props.item.can_reject)) return
   pending.value = decision
   confirm.value = ''
   review.value = false
@@ -69,6 +76,7 @@ async function decide(decision: 'approve' | 'reject') {
   } catch {
     error.value = t('errors.network')
     emit('failed', error.value)
+    emit('decided', true)
   } finally {
     pending.value = ''
   }
@@ -80,8 +88,12 @@ async function decide(decision: 'approve' | 'reject') {
     <header>
       <strong>{{ item.environment_name || t('deployments.approvals') }}</strong>
       <span>{{ statusLabel }}</span>
+      <span>{{ t('ops.requiredApprovals') }}: {{ item.received_count ?? 0 }} / {{ item.required_count }}</span>
     </header>
-    <p class="approval-source">
+    <p
+      v-if="!projectId || item.commit_sha"
+      class="approval-source"
+    >
       <RouterLink
         v-if="!projectId"
         :to="{ name: 'pipeline', params: { id: item.pipeline_id }, query: { job: item.job_id } }"
@@ -90,7 +102,6 @@ async function decide(decision: 'approve' | 'reject') {
       </RouterLink>
       <code v-if="item.commit_sha">{{ item.commit_sha.slice(0, 12) }}</code>
     </p>
-    <p>{{ t('ops.requiredApprovals') }}: {{ item.received_count ?? 0 }} / {{ item.required_count }}</p>
     <p v-if="item.expires_at">
       {{ t('states.expires') }} {{ new Date(item.expires_at).toLocaleString() }}
     </p>
@@ -145,7 +156,7 @@ async function decide(decision: 'approve' | 'reject') {
       {{ error }}
     </p>
     <label
-      v-if="item.can_approve || item.can_reject"
+      v-if="item.status === 'pending' && (item.can_approve || item.can_reject)"
       class="approval-comment"
     >{{ t('deployments.comment') }}
       <input
@@ -156,7 +167,7 @@ async function decide(decision: 'approve' | 'reject') {
     </label>
     <div class="row-actions">
       <AppButton
-        v-if="item.can_approve"
+        v-if="item.status === 'pending' && item.can_approve"
         type="button"
         :pending="pending === 'approve'"
         :disabled="pending !== '' || disabled"
@@ -165,7 +176,7 @@ async function decide(decision: 'approve' | 'reject') {
         {{ t('ux05.reviewApprove') }}
       </AppButton>
       <AppButton
-        v-if="item.can_reject"
+        v-if="item.status === 'pending' && item.can_reject"
         variant="outline"
         type="button"
         :pending="pending === 'reject'"

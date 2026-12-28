@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, inject, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { SplitterGroup, SplitterPanel, SplitterResizeHandle, TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
+import { defaults, pickJob, useWorkspace } from '../features/runWorkspace'
 import ActionMenu from '../components/ActionMenu.vue'
 import AppButton from '../components/AppButton.vue'
 import AppIcon from '../components/AppIcon.vue'
@@ -36,16 +37,6 @@ const project = ref<Project>()
 const contextProject = inject(shellProject)
 const now = ref(Date.now())
 watch(project, value => { if (contextProject) contextProject.value = value })
-const inspectorOpen = ref(true)
-const inspectorSize = ref(readInspectorSize())
-const logsBoost = ref(true)
-watch(inspectorSize, value => {
-  try { localStorage.setItem('aflow.pipeline.inspectorSize', String(value)) } catch { /* The inspector still resizes when storage is unavailable. */ }
-})
-function readInspectorSize() {
-  const saved = Number(localStorage.getItem('aflow.pipeline.inspectorSize'))
-  return Number.isFinite(saved) ? Math.min(56, Math.max(26, Math.round(saved))) : 38
-}
 const pending = ref('')
 const error = ref('')
 const loadError = ref('')
@@ -62,13 +53,11 @@ const artifactsLoading = ref(false)
 const artifactsError = ref('')
 const tabs = ['overview', 'jobs', 'logs', 'artifacts'] as const
 const tab = computed(() => tabs.find(item => item === route.query.tab) ?? 'overview')
-const workspaceInspectorSize = computed(() => tab.value === 'logs' && logsBoost.value ? Math.max(inspectorSize.value, 48) : inspectorSize.value)
-watch(tab, value => { if (value === 'logs') logsBoost.value = true })
-const selectedJob = computed(() => {
-  const requested = orderedJobs.value.find(job => job.id === route.query.job)
-  if (requested) return requested
-  return orderedJobs.value.find(job => job.status === 'awaiting_approval' || job.status === 'manual') ?? orderedJobs.value[0]
-})
+const { root, prefs, layout, narrow, horizontal, split, graphHeight, start, move, stop, keydown } =
+  useWorkspace(computed(() => session.user?.id), tab)
+const pipelineGraph = ref<InstanceType<typeof PipelineGraph>>()
+const previousJob = ref<string>()
+const selectedJob = computed(() => pickJob(orderedJobs.value, route.query.job, previousJob.value))
 const failedJobs = computed(() => orderedJobs.value.filter(job => job.status === 'failed'))
 const deliveredRef = computed(() => run.value?.ref?.replace(/^refs\/(heads|tags)\//, ''))
 const refLabel = computed(() => {
@@ -118,13 +107,25 @@ const orderedJobs = computed(() => stages.value.flatMap(stage => {
   return ordered
 }))
 const criticalBanner = computed(() => ['failed', 'blocked', 'unknown', 'canceled'].includes(run.value?.status ?? ''))
-const bannerText = computed(() => run.value ? t(pipelineWaitKey(run.value.status, run.value.jobs)) : '')
+const reconciling = ref('')
+const bannerText = computed(() => {
+  if (reconciling.value && run.value?.jobs.some(job => job.id === reconciling.value && job.status === 'awaiting_approval')) return t('ux05.syncing')
+  return run.value ? t(pipelineWaitKey(run.value.status, run.value.jobs)) : ''
+})
+function reconcile(id: string, status: string) {
+  if (!run.value || id !== selectedJob.value?.id || pending.value) return
+  if (status !== 'pending') reconciling.value = id
+  void refresh(run.value.id, ++generation)
+}
 let generation = 0
 let timer: number | undefined
 let artifactGeneration = 0
 
-watch([() => route.params.id, () => session.user?.id], ([id, userID]) => {
+watch(selectedJob, job => { previousJob.value = job?.id })
+watch([() => route.params.id, () => session.user?.id, () => route.query.project], ([id, userID]) => {
   generation++
+  previousJob.value = undefined
+  reconciling.value = ''
   window.clearTimeout(timer)
   run.value = undefined
   project.value = undefined
@@ -170,6 +171,7 @@ async function refresh(id: string, current: number) {
       return
     }
     run.value = result.body
+    if (!run.value.jobs.some(job => job.id === reconciling.value && job.status === 'awaiting_approval')) reconciling.value = ''
     now.value = Date.now()
     missing.value = false
     loadError.value = ''
@@ -204,23 +206,8 @@ async function loadArtifacts(projectID: string, current: number) {
 function updateTab(value: string | number) {
   void router.replace({ query: { ...route.query, tab: value === 'overview' ? undefined : String(value) } })
 }
-function startInspectorResize(event: PointerEvent) {
-  const workspace = (event.currentTarget as HTMLElement).parentElement
-  if (!workspace) return
-  logsBoost.value = false
-  const move = (next: PointerEvent) => {
-    const box = workspace.getBoundingClientRect()
-    const nextSize = ((box.right - next.clientX) / box.width) * 100
-    inspectorSize.value = Math.min(56, Math.max(26, Math.round(nextSize)))
-  }
-  const stop = () => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', stop)
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', stop)
-}
 function selectJob(id: string, showLog = false) {
+  prefs.value.closed = false
   void router.replace({ query: { ...route.query, job: id, tab: showLog ? 'logs' : route.query.tab } })
 }
 function canRetry(job: JobRun) {
@@ -541,9 +528,57 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                 class="tab-count"
               >{{ run.jobs.length }}</span>
             </TabsTrigger>
+            <div
+              v-if="selectedJob && tab === 'overview'"
+              class="run-layout"
+            >
+              <AppButton
+                v-for="side in [false, true]"
+                :key="String(side)"
+                size="sm"
+                variant="ghost"
+                :pressed="(prefs.side && !narrow) === side"
+                :disabled="side && narrow"
+                @click="prefs.side = side; prefs.closed = false"
+              >
+                {{ t(side ? 'ux05.side' : 'ux05.bottom') }}
+              </AppButton>
+              <AppButton
+                v-if="!prefs.closed"
+                size="sm"
+                variant="ghost"
+                @click="prefs.closed = true"
+              >
+                {{ t('ux05.collapseInspector') }}
+              </AppButton>
+              <AppButton
+                size="sm"
+                variant="ghost"
+                :aria-label="t('ux05.resetWorkspace')"
+                :title="t('ux05.resetWorkspace')"
+                @click="prefs = defaults(); pipelineGraph?.resetView()"
+              >
+                <AppIcon name="refresh" />
+              </AppButton>
+            </div>
+            <select
+              v-if="selectedJob && tab === 'logs'"
+              class="app-control run-picker"
+              :aria-label="t('engine.jobs')"
+              :value="selectedJob.id"
+              @change="selectJob(($event.target as HTMLSelectElement).value)"
+            >
+              <option
+                v-for="job in orderedJobs"
+                :key="job.id"
+                :value="job.id"
+              >
+                {{ job.display_name || job.name }} · {{ t('engine.state.' + job.status) }}
+              </option>
+            </select>
           </TabsList>
           <TabsContent
-            :key="tab"
+            force-mount
             :value="tab"
           >
             <div
@@ -560,13 +595,18 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
               {{ t('engine.waiting') }}
             </p>
             <div
-              v-else-if="(tab === 'overview' || tab === 'logs') && selectedJob"
+              v-if="selectedJob"
+              v-show="tab !== 'artifacts'"
+              ref="root"
               class="run-workspace"
-              :data-logs="tab === 'logs'"
-              :data-inspector="inspectorOpen ? 'open' : 'closed'"
-              :style="{ '--inspector-size': workspaceInspectorSize + '%' }"
+              :data-layout="layout"
+              :data-narrow="narrow"
+              :style="{ '--split': split.value + '%' }"
             >
               <PipelineGraph
+                v-show="tab === 'overview'"
+                :key="run.id"
+                ref="pipelineGraph"
                 :stages="stages"
                 :jobs="orderedJobs"
                 :selected="selectedJob.id"
@@ -575,106 +615,75 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                 :play-only="play"
                 :pending="pending !== ''"
                 :now="now"
-                :storage-key="run.id"
+                :storage-key="[session.user?.id, run.project_id, run.id].join(':')"
+                @height="graphHeight = $event"
                 @select="selectJob"
                 @play="actOnJob('play', $event)"
                 @retry="actOnJob('retry', $event)"
                 @play-group="requestPlayGroup"
               />
+              <PipelineJobs
+                v-if="tab === 'jobs'"
+                id="pipeline-jobs"
+                :jobs="orderedJobs"
+                :selected="selectedJob.id"
+                :writable="retry && play"
+                :retry-only="retry"
+                :play-only="play"
+                :pending="pending !== ''"
+                :now="now"
+                @select="selectJob"
+                @play="actOnJob('play', $event)"
+                @retry="actOnJob('retry', $event)"
+              />
               <div
-                v-if="inspectorOpen"
+                v-if="!narrow && ['bottom', 'side', 'jobs'].includes(layout)"
                 class="run-inspector-resize"
                 role="separator"
-                aria-orientation="vertical"
+                :aria-orientation="horizontal ? 'horizontal' : 'vertical'"
                 :aria-label="t('polish.resizePanels')"
+                :aria-valuemin="split.min"
+                :aria-valuemax="split.max"
+                :aria-valuenow="Math.round(split.value)"
                 tabindex="0"
-                @keydown.left.prevent="logsBoost = false; inspectorSize = Math.min(56, workspaceInspectorSize + 2)"
-                @keydown.right.prevent="logsBoost = false; inspectorSize = Math.max(26, workspaceInspectorSize - 2)"
-                @pointerdown="startInspectorResize"
+                @keydown="keydown"
+                @pointerdown="start"
+                @pointermove="move"
+                @pointerup="stop"
+                @pointercancel="stop"
+                @lostpointercapture="stop"
               />
               <div
-                v-if="inspectorOpen"
-                class="run-inspector"
+                v-if="layout === 'closed'"
+                class="run-closed"
               >
+                <StatusBadge :status="selectedJob.status" />
+                <strong>{{ selectedJob.display_name || selectedJob.name }}</strong>
                 <AppButton
                   size="sm"
-                  variant="ghost"
-                  @click="inspectorOpen = false"
+                  @click="prefs.closed = false"
                 >
-                  {{ t('ux05.collapseInspector') }}
+                  {{ t('ux05.expandInspector') }}
                 </AppButton>
-                <JobInspector
-                  :key="selectedJob.id"
-                  :job="selectedJob"
-                  :project-id="run.project_id"
-                  :writable="retry && play"
-                  :retry-only="retry"
-                  :play-only="play"
-                  :pending="pending !== ''"
-                  :now="now"
-                  @play="actOnJob('play', $event)"
-                  @retry="actOnJob('retry', $event)"
-                />
               </div>
-              <AppButton
-                v-else
-                size="sm"
-                variant="secondary"
-                @click="inspectorOpen = true"
-              >
-                {{ t('ux05.expandInspector') }}
-              </AppButton>
-            </div>
-            <SplitterGroup
-              v-else-if="tab === 'jobs' && selectedJob"
-              class="pipeline-inspect"
-              direction="horizontal"
-              auto-save-id="aflow.pipeline.inspector"
-            >
-              <SplitterPanel
-                id="pipeline-jobs"
-                :default-size="34"
-                :min-size="23"
-                :max-size="48"
-              >
-                <PipelineJobs
-                  :jobs="orderedJobs"
-                  :selected="selectedJob.id"
-                  :writable="retry && play"
-                  :retry-only="retry"
-                  :play-only="play"
-                  :pending="pending !== ''"
-                  :now="now"
-                  @select="selectJob"
-                  @play="actOnJob('play', $event)"
-                  @retry="actOnJob('retry', $event)"
-                />
-              </SplitterPanel>
-              <SplitterResizeHandle
-                class="pipeline-resize"
-                :aria-label="t('polish.resizePanels')"
+              <JobInspector
+                v-show="layout !== 'closed'"
+                :key="selectedJob.id"
+                :focus-logs="tab === 'logs'"
+                :job="selectedJob"
+                :project-id="run.project_id"
+                :writable="retry && play"
+                :retry-only="retry"
+                :play-only="play"
+                :pending="pending !== ''"
+                :now="now"
+                @reconcile="reconcile"
+                @play="actOnJob('play', $event)"
+                @retry="actOnJob('retry', $event)"
               />
-              <SplitterPanel
-                id="pipeline-inspector"
-                :default-size="66"
-                :min-size="52"
-              >
-                <JobInspector
-                  :key="selectedJob.id"
-                  :job="selectedJob"
-                  :project-id="run.project_id"
-                  :writable="retry && play"
-                  :retry-only="retry"
-                  :play-only="play"
-                  :pending="pending !== ''"
-                  :now="now"
-                  @play="actOnJob('play', $event)"
-                  @retry="actOnJob('retry', $event)"
-                />
-              </SplitterPanel>
-            </SplitterGroup>
+            </div>
             <section
-              v-else-if="tab === 'artifacts'"
+              v-if="tab === 'artifacts'"
               class="pipeline-panel pipeline-artifacts"
             >
               <header><h2>{{ t('artifacts.title') }}</h2></header>

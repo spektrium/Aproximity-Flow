@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, onUnmounted, ref, watch } from 'vue'
+import { workspacePrefs } from '../features/runWorkspace'
 import { useI18n } from 'vue-i18n'
 import AppSelect from './AppSelect.vue'
 import LogViewer from './LogViewer.vue'
@@ -7,6 +8,7 @@ import { logDownloadURL, readLogs, type JobAttempt, type LogChunk, type LogLine 
 import { collectLog, LogTooLarge } from '../logs/export'
 import { useToasts } from '../stores/toasts'
 
+const prefs = inject(workspacePrefs, null)
 const props = withDefaults(defineProps<{ attempts: JobAttempt[]; jobName: string; showAttemptSelector?: boolean }>(), { showAttemptSelector: true })
 const { t } = useI18n()
 const toasts = useToasts()
@@ -57,6 +59,8 @@ async function copyLogs() {
 }
 const attemptID = defineModel<string>('attemptId', { default: '' })
 const follow = ref(true)
+watch(follow, value => { if (prefs) prefs.value.follow = value })
+watch(() => prefs?.value.follow, value => { follow.value = value ?? true })
 const lines = ref<LogLine[]>([])
 const error = ref('')
 const loading = ref(false)
@@ -101,7 +105,7 @@ function closeStream() {
 
 function reload() {
   cancelCopy()
-  follow.value = true
+  follow.value = prefs?.value.follow ?? true
   loading.value = false
   revision++
   closeStream()

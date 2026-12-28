@@ -40,6 +40,14 @@ describe('workspace scope', () => {
       },
     })
     await workspace.load()
+    localStorage.setItem('aflow.workspace.user-1', JSON.stringify({ version: 1, side: true, query: 'private' }))
+    workspace.select('org-2')
+    expect(localStorage.getItem('aflow.workspace.user-1')).toBe('org-2')
+    const saved = localStorage.getItem('aflow.runWorkspace.user-1')!
+    expect(JSON.parse(saved)).toMatchObject({ version: 2, side: true })
+    expect(saved).not.toContain('private')
+    workspace.select('org-1')
+    expect(localStorage.getItem('aflow.runWorkspace.user-1')).toBe(saved)
     expect(workspace.multiple).toBe(true)
     expect(workspace.unambiguousManageable()).toBeUndefined()
   })

@@ -22,9 +22,9 @@ export interface ClusterRow<T extends GroupableJob> {
   jobs: T[]
 }
 
-export const jobSpan = 62
-export const dagJobSpan = 78
-export const memberHeight = 32
+export const frame = { inset: 7, title: 22, top: 9, card: 48, gap: 6, port: 20 }
+export const dagJobSpan = frame.card + frame.gap
+export const memberHeight = 36
 export const visibleMembers = 6
 
 export function clusterKey(job: GroupableJob): string | null {
@@ -92,7 +92,7 @@ export function dependencyDepth(jobs: { name: string; needs?: string[] }[]): Map
   return depth
 }
 
-export function dagColumns<T extends GroupableJob>(jobs: T[], query: string, status: string, keepContext = false): { name: string; rows: ClusterRow<T>[] }[] {
+export function dagColumns<T extends GroupableJob>(jobs: T[], query: string, status: string, keepContext = false): { level: number; rows: ClusterRow<T>[] }[] {
   const depth = dependencyDepth(jobs)
   const buckets = new Map<number, T[]>()
   for (const job of jobs) {
@@ -102,7 +102,7 @@ export function dagColumns<T extends GroupableJob>(jobs: T[], query: string, sta
     buckets.set(column, list)
   }
   return [...buckets.keys()].sort((a, b) => a - b).map(column => ({
-    name: '',
+    level: column + 1,
     rows: stageRows(buckets.get(column) ?? [], keepContext ? '' : query, keepContext ? '' : status),
   })).filter(column => column.rows.length)
 }
@@ -141,9 +141,20 @@ export function aggregate(jobs: GroupableJob[]) {
   return { tone, counts }
 }
 
-export function rowSpan(kind: 'job' | 'group', count: number, open: boolean, span = jobSpan) {
+// Only the visible part of a clipped row is a valid endpoint. Hidden
+// dependencies terminate at labelled ports above or below the scroll area.
+export function memberCenter(index: number, count: number, scroll: number) {
+  const port = count > visibleMembers ? frame.port : 0
+  const height = Math.min(count, visibleMembers) * memberHeight
+  const top = index * memberHeight - scroll
+  if (top + memberHeight <= 0) return port / 2
+  if (top >= height) return port + height + port / 2
+  return port + (Math.max(0, top) + Math.min(height, top + memberHeight)) / 2
+}
+
+export function rowSpan(kind: 'job' | 'group', count: number, open: boolean, span = dagJobSpan) {
   if (kind === 'job' || !open) return span
-  return span + Math.min(count, visibleMembers) * memberHeight + 12
+  return span + Math.min(count, visibleMembers) * memberHeight + (count > visibleMembers ? 2 * frame.port : 0)
 }
 
 export type PlayOutcome = 'accepted' | 'skipped' | 'denied' | 'conflict' | 'uncertain'
