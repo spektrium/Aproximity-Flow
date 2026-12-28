@@ -189,6 +189,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           v-model="attemptID"
           :label="t('logs.attempt')"
           :options="attemptOptions"
+          live-label
         />
       </label>
       <div class="inspector-actions">
