@@ -26,6 +26,9 @@ func validateUpdate(update Update, resolved Resolved) error {
 		manifestURL = strings.TrimSpace(*update.ManifestURL)
 	}
 	if distributionURL != "" {
+		if officialPublicDistributionURL(distributionURL) {
+			return ErrInvalid
+		}
 		if _, err := parseDistribution(distributionURL, allowHTTP); err != nil {
 			return ErrInvalid
 		}
@@ -89,6 +92,13 @@ func validateUpdate(update Update, resolved Resolved) error {
 	if !safeShellToken(image) {
 		return ErrInvalid
 	}
+	if update.PublicCatalog != nil {
+		switch strings.ToLower(strings.TrimSpace(*update.PublicCatalog)) {
+		case "on", "off", "true", "false", "1", "0", "":
+		default:
+			return ErrInvalid
+		}
+	}
 	return nil
 }
 
@@ -119,6 +129,16 @@ func validRegistry(value string) bool {
 		return false
 	}
 	return safeShellToken(value)
+}
+
+func officialPublicDistributionURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	path := strings.TrimSuffix(parsed.Path, "/")
+	return host == officialGitHubHost && (path == "/"+officialGitHubRepo || strings.HasPrefix(path, "/"+officialGitHubRepo+"/"))
 }
 
 func safeShellToken(value string) bool {

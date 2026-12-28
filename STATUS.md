@@ -1,5 +1,16 @@
 # Состояние
 
+## 0.4.5 production polish, схема 36
+
+- База `984bc5f8312e80575feadec76acbd3a7ba7fa75d` (merge PR #96). Ветка `fix/0.4.5-production-polish`. Тег, релиз, публикация и merge не назначались. `v0.4.5` на GitHub отсутствует.
+- Мастер раннера читает официальный GitHub catalog, если частный Distribution не настроен. `Current()` остаётся подписанным каналом для `runner update`.
+- Миграция `00036_distribution_grant_kind.sql` привязывает допуск скачивания к типу артефакта. Репетиция 35 → 36 отозвала короткоживущий grant и сохранила пользователя.
+- Исправлены гонки согласования в инспекторе, `team_access` для пустой делегированной группы, пагинация внимания и серверный поиск.
+- Локально прошли `go test ./...`, `go vet ./...`, race для engine/agent/distribution/identity, frontend typecheck/lint/94 Vitest/build, `scripts/docs/check.sh`, `scripts/github/test.sh`. Integration: `ok tests/integration 401.650s`. Playwright: 42 passed за 3.6 минуты.
+- Публичный `v0.4.0`: манифест schema 2, DEB amd64 установлен, arm64 на amd64 отклонён. systemd и native arm64: BLOCKED. OpenTofu/Terraform: SKIP.
+- Локальная репетиция `v0.4.5-rc.1` на `070c8ff34d2b3b1e37b807720ab098ee063b80f7` собрала DEB, OCI amd64/arm64, SHA256SUMS, SBOM и план публикации без записи в registry или GitHub Release. systemd-приёмка кандидата: BLOCKED.
+- Отчёт: `artifacts/audit/release-0.4.5/`. Статус выпуска: **NOT READY** до systemd/arm64 приёмки и зелёного CI на точном head.
+
 ## UX 0.5.0, схема 35
 
 - База `17591dbb7e879d34213ca4f403de0fba663648f9`. Ветка `cursor/ux-design-overhaul-0.5.0-cd8d`. Тег, релиз, номер версии и merge не назначались.

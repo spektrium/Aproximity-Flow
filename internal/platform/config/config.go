@@ -82,6 +82,8 @@ type Config struct {
 	RunnerDistributionHTTP                                       bool
 	RunnerDistributionHTTPSet                                    bool
 	RunnerSigningKey                                             []byte
+	PublicRunnerCatalog                                          string
+	PublicRunnerCatalogSet                                       bool
 }
 
 // Load reads configuration from environ entries in KEY=VALUE form.
@@ -233,6 +235,15 @@ func Load(environ []string) (Config, error) {
 			return Config{}, fmt.Errorf("AFLOW_RUNNER_DISTRIBUTION_INSECURE must be a boolean")
 		}
 		cfg.RunnerDistributionHTTPSet = true
+	}
+	if raw, ok := env["AFLOW_PUBLIC_RUNNER_CATALOG"]; ok && raw != "" {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "on", "off", "true", "false", "1", "0":
+			cfg.PublicRunnerCatalog = raw
+			cfg.PublicRunnerCatalogSet = true
+		default:
+			return Config{}, fmt.Errorf("AFLOW_PUBLIC_RUNNER_CATALOG must be on or off")
+		}
 	}
 	if raw := lookup(env, "AFLOW_RUNNER_SIGNING_PUBLIC_KEY_FILE", ""); raw != "" {
 		payload, err := os.ReadFile(raw)

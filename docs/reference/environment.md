@@ -22,6 +22,7 @@ Defaults сервера прочитаны из Go. Compose может зада�
 | `AFLOW_MIGRATIONS_DIR` | Строка | `Не задан` | Каталог внешних миграций, иначе встроенные |
 | `AFLOW_PRIVATE_DATA_RETENTION` | Интервал Go | `336h` | Срок хранения закрытых данных задания |
 | `AFLOW_PROJECT_STORAGE_RETENTION` | Интервал Go | `2160h` | Срок хранения прежних версий объектов проекта |
+| `AFLOW_PUBLIC_RUNNER_CATALOG` | Строка | `Не задан` | Разрешает каталог официальных релизов GitHub, если частный источник не настроен. off отключает внешние запросы |
 | `AFLOW_PUBLIC_URL` | Строка | `Не задан` | Внешний HTTPS-адрес сервера |
 | `AFLOW_READY_TIMEOUT` | Интервал Go | `2s` | Лимит подготовки ответа readiness |
 | `AFLOW_READ_HEADER_TIMEOUT` | Интервал Go | `5s` | Таймаут чтения HTTP-заголовков |

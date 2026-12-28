@@ -9,7 +9,7 @@
 
 A self-hosted CI/CD platform for running builds and infrastructure changes on your own workers. Follow a job from its Git revision through the dependency graph, live logs and deployment approval.
 
-**Active development.** The newest Git tag is [v0.3.7](https://github.com/spektrium/Aproximity-Flow/tree/v0.3.7). This branch prepares 0.4.0 and requires PostgreSQL schema 35. Tag presence, a draft release, or a build-only rehearsal does not confirm a public distribution. Published GitHub Releases for `v0.3.3`, `v0.3.5` and `v0.3.6` have no assets. The `v0.3.7` GitHub Release is still a draft. Evaluate on isolated infrastructure. Production readiness is not claimed. Public GHCR packages are not available until a release workflow publishes them. Install a published version by its exact tag or by the digest in `release-manifest.json`. Do not use `latest` as the installation you keep. The release badge shows a GitHub Release only after one exists.
+**Active development.** The newest published stable release is [v0.4.0](https://github.com/spektrium/Aproximity-Flow/releases/tag/v0.4.0). This branch prepares 0.4.5 and requires PostgreSQL schema 36. Tag presence, a draft release, or a build-only rehearsal does not confirm a public distribution. Evaluate on isolated infrastructure. Production readiness is not claimed. Install a published version by its exact tag or by the digest in `release-manifest.json`. Do not use `latest` as the installation you keep. The GitHub integrity manifest is not the signed private Distribution channel.
 
 [Quick start](#quick-start) · [Product tour](docs/portal/tour.md) · [Documentation](docs/index.md) · [Releases](https://github.com/spektrium/Aproximity-Flow/releases) · [Issues](https://github.com/spektrium/Aproximity-Flow/issues) · [Русский](docs/README.ru.md)
 
@@ -87,4 +87,4 @@ After the first public release lists `compose.yml`, `env.example` and checksums,
 
 ## Workspace access
 
-This branch requires PostgreSQL schema 35. Review [groups, role inheritance and upgrade limits](docs/administration/hierarchical-access.md) before testing the optional hierarchy. Organization managers who operate runners also need platform administration rights.
+This branch requires PostgreSQL schema 36. Review [groups, role inheritance and upgrade limits](docs/administration/hierarchical-access.md) before testing the optional hierarchy. Organization managers who operate runners also need platform administration rights. A first install does not need a new tenant or a private artifact registry: bootstrap creates `Default` only when no organization exists, then you create or import a project and register a runner.

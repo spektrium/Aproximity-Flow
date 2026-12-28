@@ -10,6 +10,7 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 import { apiCode, canManage } from '../api/identity'
 import { getDistribution } from '../api/distribution'
 import { archiveRunner, getRunner, regenerateEnrollment, type Enrollment, type RunnerRecord } from '../api/runners'
+import { useDistributionText } from '../composables/distributionText'
 import { useIdentityText } from '../composables/identityText'
 import { formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
@@ -19,6 +20,7 @@ import { useWorkspaceStore } from '../stores/workspace'
 const props = defineProps<{ id: string }>()
 const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
+const { catalogText } = useDistributionText()
 const router = useRouter()
 const workspace = useWorkspaceStore()
 const session = useSessionStore()
@@ -32,6 +34,9 @@ const confirm = ref<'rotate' | 'archive'>()
 const enrollment = ref<Pick<Enrollment, 'enrollment_token' | 'expires_at' | 'install'>>()
 const doctorCommand = 'aproximity-runner doctor --config /etc/aflow/runner.json --data-dir /var/lib/aflow --json'
 const availableVersion = ref('')
+const availableSource = ref('')
+const availableTrust = ref('')
+const availableDetail = ref('')
 const manageable = computed(() => canManage(workspace.organizations.find(item => item.id === runner.value?.organization_id)?.role ?? ''))
 const tabs = ['overview', 'jobs', 'configuration', 'connection', 'activity', 'diagnostics'] as const
 const statusText = computed(() => {
@@ -67,7 +72,11 @@ watch(() => props.id, () => {
 onMounted(() => {
   timer = window.setInterval(() => { if (!pending.value && !loading.value) void refresh() }, 10000)
   void getDistribution().then((result) => {
-    if (result.status === 200 && result.body?.available && result.body.manifest?.version) availableVersion.value = result.body.manifest.version
+    if (result.status !== 200 || !result.body) return
+    availableVersion.value = result.body.recommended_version || result.body.manifest?.version || (result.body.compatible_versions || []).join(', ')
+    availableSource.value = result.body.source || ''
+    availableTrust.value = result.body.trust || ''
+    availableDetail.value = result.body.detail || ''
   })
 })
 onUnmounted(() => { revision++; window.clearInterval(timer) })
@@ -216,9 +225,11 @@ async function copy(value: string) {
       <TabsContent value="connection">
         <dl class="runner-facts">
           <dt>{{ t('runners.endpoint') }}</dt><dd>{{ runner.server_endpoint || '—' }}</dd>
-          <dt>{{ t('runners.protocol') }}</dt><dd>{{ runner.protocol_version ?? '—' }}</dd>
+          <dt>{{ t('runners.protocol') }}</dt><dd>{{ runner.protocol_version ?? '—' }}{{ runner.protocol_version && runner.protocol_version > 2 ? ` · ${t('runners.verifyIncompatible')}` : '' }}</dd>
           <dt>{{ t('status.version') }}</dt><dd>{{ runner.version || '—' }}</dd>
-          <dt>{{ t('distribution.availableVersion') }}</dt><dd>{{ availableVersion || '—' }}</dd>
+          <dt>{{ t('distribution.availableVersion') }}</dt><dd>{{ availableVersion || catalogText('detail', availableDetail) }}</dd>
+          <dt>{{ t('distribution.activeSource') }}</dt><dd>{{ catalogText('sourceLabel', availableSource) }}</dd>
+          <dt>{{ t('distribution.trust') }}</dt><dd>{{ catalogText('trustLabel', availableTrust) }}</dd>
           <dt>{{ t('redesign.lastSeen') }}</dt><dd>{{ formatStamp(runner.last_heartbeat, locale) }}</dd>
         </dl>
         <p
@@ -226,6 +237,9 @@ async function copy(value: string) {
           class="alert"
         >
           {{ t('runners.httpWarning') }}
+        </p>
+        <p class="caption">
+          {{ t('runners.manualUpgrade') }}
         </p>
       </TabsContent>
       <TabsContent value="activity">

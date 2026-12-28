@@ -52,16 +52,7 @@ const project = computed(() => {
   if (currentProject.value?.id === projectID.value) return currentProject.value
   return choices.value.find(item => item.id === projectID.value) ?? (props.project?.id === projectID.value ? props.project : undefined)
 })
-const teamOrgs = computed(() => {
-  const ids = new Set<string>()
-  for (const org of workspace.organizations) {
-    if (canManage(org.role)) ids.add(org.id)
-  }
-  for (const item of choices.value) {
-    if (item.permissions?.includes('group.manage')) ids.add(item.organization_id)
-  }
-  return workspace.organizations.filter(item => ids.has(item.id))
-})
+const teamOrgs = computed(() => workspace.organizations.filter(org => canManage(org.role) || org.team_access === true))
 watch(projectID, async (id, _, onCleanup) => {
   if (!id) {
     currentProject.value = undefined
@@ -80,7 +71,9 @@ watch(projectID, async (id, _, onCleanup) => {
 watch(() => props.project, (value) => {
   if (value?.id && value.id === projectID.value) currentProject.value = value
 })
+let choicesRevision = 0
 async function loadChoices(userID?: string) {
+  const current = ++choicesRevision
   choicesFailed.value = false
   if (!userID) {
     choices.value = []
@@ -90,16 +83,16 @@ async function loadChoices(userID?: string) {
   choicesLoading.value = true
   try {
     const response = await listProjects()
-    if (session.user?.id !== userID) return
+    if (current !== choicesRevision || session.user?.id !== userID) return
     if (response.status === 200 && Array.isArray(response.body?.items)) {
       choices.value = response.body.items
       const org = project.value?.organization_id
       if (org && workspace.ready) workspace.select(org)
     } else choicesFailed.value = true
   } catch {
-    if (session.user?.id === userID) choicesFailed.value = true
+    if (current === choicesRevision && session.user?.id === userID) choicesFailed.value = true
   } finally {
-    if (session.user?.id === userID) choicesLoading.value = false
+    if (current === choicesRevision && session.user?.id === userID) choicesLoading.value = false
   }
 }
 watch(() => [session.user?.id, workspace.projectsRevision] as const, ([userID], previous) => {

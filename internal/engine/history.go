@@ -123,11 +123,13 @@ func (h *Handler) attention(w http.ResponseWriter, r *http.Request) {
 		page, _ = strconv.Atoi(r.URL.Query().Get("page"))
 	}
 	project := r.URL.Query().Get("project")
-	if page < 1 || page > 1000000 || (project != "" && !validProjectFilter(project)) {
+	reason := r.URL.Query().Get("reason")
+	mine := r.URL.Query().Get("mine") == "1" || r.URL.Query().Get("mine") == "true"
+	if page < 1 || page > 1000000 || (project != "" && !validProjectFilter(project)) || (reason != "" && reason != "approval" && reason != "manual" && reason != "failed" && reason != "unknown") {
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid_field", "Invalid page or project")
 		return
 	}
-	items, more, total, err := h.Store.Attention(r.Context(), actor, page, project)
+	items, more, total, err := h.Store.Attention(r.Context(), actor, AttentionFilter{Page: page, Project: project, Reason: reason, Mine: mine})
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -137,6 +139,87 @@ func (h *Handler) attention(w http.ResponseWriter, r *http.Request) {
 		More  bool            `json:"has_more"`
 		Total int             `json:"total"`
 	}{items, more, total})
+}
+
+type SearchHit struct {
+	Kind      string    `json:"kind"`
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"project_id"`
+	Label     string    `json:"label"`
+	Path      string    `json:"path,omitempty"`
+}
+
+func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
+	actor, ok := h.actor(w, r)
+	if !ok {
+		return
+	}
+	q := strings.TrimSpace(strings.TrimPrefix(r.URL.Query().Get("q"), "#"))
+	if q == "" || len(q) > 120 {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": []SearchHit{}})
+		return
+	}
+	items, err := h.Store.Search(r.Context(), actor, q)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Store) Search(ctx context.Context, actor uuid.UUID, q string) ([]SearchHit, error) {
+	rows, err := s.Pool.Query(ctx, `
+ SELECT 'run', r.id, r.project_id, concat('#', r.number, ' ', coalesce(s.compiled->>'name', p.name)), ''
+ FROM pipeline_runs r
+ JOIN pipeline_snapshots s ON s.id=r.snapshot_id
+ JOIN projects p ON p.id=r.project_id
+ LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=$1
+ LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
+ WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
+   AND strpos(lower(concat_ws(' ', p.name, r.number, r.sha, s.compiled->>'name', r.git_ref)), lower($2))>0
+ ORDER BY r.created_at DESC, r.id DESC
+ LIMIT 8`, actor, q)
+	if err != nil {
+		return nil, err
+	}
+	items := []SearchHit{}
+	for rows.Next() {
+		var item SearchHit
+		if err := rows.Scan(&item.Kind, &item.ID, &item.ProjectID, &item.Label, &item.Path); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	defs, err := s.Pool.Query(ctx, `
+ SELECT d.id, d.project_id, p.name || ' · ' || d.name, d.path
+ FROM pipeline_definitions d
+ JOIN projects p ON p.id=d.project_id
+ LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=$1
+ LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
+ WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
+   AND (m.role IN ('owner','admin') OR coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['pipeline.read'] OR pm.role IN ('read','write','admin'))
+   AND strpos(lower(concat_ws(' ', d.name, d.path, p.name)), lower($2))>0
+ ORDER BY d.updated_at DESC, d.id DESC
+ LIMIT 8`, actor, q)
+	if err != nil {
+		return nil, err
+	}
+	defer defs.Close()
+	for defs.Next() {
+		var item SearchHit
+		item.Kind = "definition"
+		if err := defs.Scan(&item.ID, &item.ProjectID, &item.Label, &item.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, defs.Err()
 }
 
 func parseHistoryQuery(w http.ResponseWriter, r *http.Request) (HistoryFilter, *time.Time, bool, bool) {
@@ -301,9 +384,107 @@ func validProjectFilter(value string) bool {
 	return err == nil
 }
 
-func (s *Store) Attention(ctx context.Context, actor uuid.UUID, page int, project string) ([]AttentionItem, bool, int, error) {
+type AttentionFilter struct {
+	Page    int
+	Project string
+	Reason  string
+	Mine    bool
+}
+
+func (s *Store) Attention(ctx context.Context, actor uuid.UUID, filter AttentionFilter) ([]AttentionItem, bool, int, error) {
 	const size = 25
-	rows, err := s.Pool.Query(ctx, `
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	if filter.Mine {
+		return s.attentionMine(ctx, actor, filter, page, size)
+	}
+	rows, err := s.Pool.Query(ctx, attentionSelect+`
+ ORDER BY r.created_at DESC, r.id DESC, j.name
+ LIMIT $4 OFFSET $5`, actor, filter.Project, filter.Reason, size+1, (page-1)*size)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	items, err := scanAttention(rows)
+	rows.Close()
+	if err != nil {
+		return nil, false, 0, err
+	}
+	more := len(items) > size
+	if more {
+		items = items[:size]
+	}
+	if err := s.refineAttentionActions(ctx, actor, items); err != nil {
+		return nil, false, 0, err
+	}
+	var total int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM (`+attentionSelect+`) counted`, actor, filter.Project, filter.Reason).Scan(&total); err != nil {
+		return nil, false, 0, err
+	}
+	if (page-1)*size >= total && page > 1 {
+		return []AttentionItem{}, false, total, nil
+	}
+	return items, more, total, nil
+}
+
+func (s *Store) attentionMine(ctx context.Context, actor uuid.UUID, filter AttentionFilter, page, size int) ([]AttentionItem, bool, int, error) {
+	const batch = 100
+	kept := []AttentionItem{}
+	for offset := 0; ; offset += batch {
+		rows, err := s.Pool.Query(ctx, attentionSelect+`
+ ORDER BY r.created_at DESC, r.id DESC, j.name
+ LIMIT $4 OFFSET $5`, actor, filter.Project, filter.Reason, batch, offset)
+		if err != nil {
+			return nil, false, 0, err
+		}
+		items, err := scanAttention(rows)
+		rows.Close()
+		if err != nil {
+			return nil, false, 0, err
+		}
+		if err := s.refineAttentionActions(ctx, actor, items); err != nil {
+			return nil, false, 0, err
+		}
+		for _, item := range items {
+			if item.CanAct {
+				kept = append(kept, item)
+			}
+		}
+		if len(items) < batch {
+			break
+		}
+	}
+	total := len(kept)
+	start := (page - 1) * size
+	if start >= total {
+		return []AttentionItem{}, false, total, nil
+	}
+	end := start + size
+	if end > total {
+		end = total
+	}
+	return kept[start:end], end < total, total, nil
+}
+
+func scanAttention(rows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}) ([]AttentionItem, error) {
+	items := []AttentionItem{}
+	for rows.Next() {
+		var item AttentionItem
+		if err := rows.Scan(&item.RunID, &item.ProjectID, &item.ProjectName, &item.RunNumber, &item.RunName, &item.JobID, &item.JobName, &item.Status, &item.CreatedAt, &item.Reason, &item.CanAct); err != nil {
+			return nil, err
+		}
+		item.ID = item.JobID
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+const attentionSelect = `
  SELECT r.id, r.project_id, p.name, r.number, coalesce(s.compiled->>'name',''),
         coalesce(j.id, r.id), coalesce(j.name, ''), coalesce(j.status, r.status), r.created_at,
         CASE
@@ -340,61 +521,82 @@ func (s *Store) Attention(ctx context.Context, actor uuid.UUID, page int, projec
  LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
  LEFT JOIN job_runs j ON j.pipeline_id=r.id AND j.status IN ('manual','awaiting_approval','failed','unknown')
  WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
-   AND ($4='' OR p.id::text=$4)
+   AND ($2='' OR p.id::text=$2)
+   AND ($3='' OR (
+     ($3='approval' AND j.status='awaiting_approval')
+     OR ($3='manual' AND j.status='manual')
+     OR ($3='unknown' AND (r.status='unknown' OR j.status='unknown'))
+     OR ($3='failed' AND (r.status='failed' OR j.status='failed') AND coalesce(j.status,'') <> 'unknown' AND r.status <> 'unknown')
+   ))
    AND (
      j.id IS NOT NULL
      OR (r.status IN ('failed','unknown') AND NOT EXISTS (
        SELECT 1 FROM job_runs x WHERE x.pipeline_id=r.id AND x.status IN ('manual','awaiting_approval','failed','unknown')
      ))
    )
- ORDER BY r.created_at DESC, r.id DESC, j.name
- LIMIT $2 OFFSET $3`, actor, size+1, (max(1, page)-1)*size, project)
-	if err != nil {
-		return nil, false, 0, err
-	}
-	defer rows.Close()
-	items := []AttentionItem{}
-	for rows.Next() {
-		if len(items) == size {
-			var total int
-			if err := s.Pool.QueryRow(ctx, `
- SELECT count(*) FROM (
-   SELECT 1
-   FROM pipeline_runs r
-   JOIN projects p ON p.id=r.project_id
-   LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=$1
-   LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
-   LEFT JOIN job_runs j ON j.pipeline_id=r.id AND j.status IN ('manual','awaiting_approval','failed','unknown')
-   WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
-     AND ($2='' OR p.id::text=$2)
-     AND (
-       j.id IS NOT NULL
-       OR (r.status IN ('failed','unknown') AND NOT EXISTS (
-         SELECT 1 FROM job_runs x WHERE x.pipeline_id=r.id AND x.status IN ('manual','awaiting_approval','failed','unknown')
-       ))
-     )
- ) counted`, actor, project).Scan(&total); err != nil {
-				return nil, false, 0, err
-			}
-			if err := s.refineApprovalActions(ctx, actor, items); err != nil {
-				return nil, false, 0, err
-			}
-			return items, true, total, nil
-		}
-		var item AttentionItem
-		if err := rows.Scan(&item.RunID, &item.ProjectID, &item.ProjectName, &item.RunNumber, &item.RunName, &item.JobID, &item.JobName, &item.Status, &item.CreatedAt, &item.Reason, &item.CanAct); err != nil {
-			return nil, false, 0, err
-		}
-		item.ID = item.JobID
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, 0, err
-	}
+`
+
+func (s *Store) refineAttentionActions(ctx context.Context, actor uuid.UUID, items []AttentionItem) error {
 	if err := s.refineApprovalActions(ctx, actor, items); err != nil {
-		return nil, false, 0, err
+		return err
 	}
-	return items, false, (max(1, page)-1)*size + len(items), nil
+	projects := map[uuid.UUID]identity.Project{}
+	runs := map[uuid.UUID]Run{}
+	loadRun := func(id uuid.UUID) (Run, error) {
+		if run, ok := runs[id]; ok {
+			return run, nil
+		}
+		run, err := s.GetRun(ctx, actor, id)
+		if err != nil {
+			return Run{}, err
+		}
+		runs[id] = run
+		return run, nil
+	}
+	for i := range items {
+		project, ok := projects[items[i].ProjectID]
+		if !ok {
+			loaded, err := s.Accounts.GetProject(ctx, actor, items[i].ProjectID)
+			if err != nil {
+				items[i].CanAct = false
+				continue
+			}
+			project = loaded
+			projects[items[i].ProjectID] = project
+		}
+		switch items[i].Reason {
+		case "manual":
+			if !project.Allows(identity.PermPlay) {
+				items[i].CanAct = false
+				continue
+			}
+			run, err := loadRun(items[i].RunID)
+			if err != nil {
+				items[i].CanAct = false
+				continue
+			}
+			items[i].CanAct = false
+			for _, job := range run.Jobs {
+				if job.ID == items[i].JobID {
+					items[i].CanAct = job.PlayBlocked == ""
+					break
+				}
+			}
+		case "failed", "unknown":
+			items[i].CanAct = project.Allows(identity.PermPipelineRetry)
+			if items[i].CanAct {
+				run, err := loadRun(items[i].RunID)
+				if err != nil {
+					items[i].CanAct = false
+					continue
+				}
+				if run.Protected && !project.Allows(identity.PermPipelineRunProtected) {
+					items[i].CanAct = false
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) refineApprovalActions(ctx context.Context, actor uuid.UUID, items []AttentionItem) error {

@@ -29,25 +29,28 @@ type Resolved struct {
 	Token           string
 	TokenSource     string
 	CAFile          string
+	PublicCatalog   Field
 }
 
 // Env is the process configuration that overrides the database.
 type Env struct {
-	DistributionURL string
-	ManifestURL     string
-	Channel         string
-	Image           string
-	Registry        string
-	APTURL          string
-	APTDistribution string
-	APTComponent    string
-	APTKeyURL       string
-	APTFingerprint  string
-	APTPackage      string
-	Insecure        bool
-	InsecureSet     bool
-	Token           string
-	CAFile          string
+	DistributionURL  string
+	ManifestURL      string
+	Channel          string
+	Image            string
+	Registry         string
+	APTURL           string
+	APTDistribution  string
+	APTComponent     string
+	APTKeyURL        string
+	APTFingerprint   string
+	APTPackage       string
+	Insecure         bool
+	InsecureSet      bool
+	Token            string
+	CAFile           string
+	PublicCatalog    string
+	PublicCatalogSet bool
 }
 
 // DB is the instance settings an administrator saved.
@@ -65,6 +68,7 @@ type DB struct {
 	APTPackage      string
 	Insecure        bool
 	Token           string
+	PublicCatalog   string
 }
 
 // Resolve applies environment precedence and fills the manifest URL from the distribution URL.
@@ -113,6 +117,13 @@ func Resolve(env Env, db DB) Resolved {
 		out.Token = db.Token
 		out.TokenSource = "database"
 	}
+	if env.PublicCatalogSet {
+		out.PublicCatalog = Field{Value: publicCatalogValue(env.PublicCatalog), Source: "environment"}
+	} else if strings.TrimSpace(db.PublicCatalog) != "" {
+		out.PublicCatalog = Field{Value: publicCatalogValue(db.PublicCatalog), Source: "database"}
+	} else {
+		out.PublicCatalog = Field{Value: "on", Source: "default"}
+	}
 	return out
 }
 
@@ -143,6 +154,8 @@ func (r Resolved) Managed(name string) bool {
 		return r.InsecureSource == "environment"
 	case "token":
 		return r.TokenSource == "environment"
+	case "public_catalog":
+		return r.PublicCatalog.Source == "environment"
 	default:
 		return false
 	}

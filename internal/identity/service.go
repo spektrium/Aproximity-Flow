@@ -35,11 +35,12 @@ type SessionInfo struct {
 
 // Organization is one access boundary.
 type Organization struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	Slug      string    `json:"slug"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
+	ID         uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	Slug       string    `json:"slug"`
+	Role       string    `json:"role"`
+	TeamAccess bool      `json:"team_access"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // Member is a user inside an organization.

@@ -54,7 +54,7 @@ test('matches the production layout across themes, locales and widths', async ({
   const search = page.getByRole('searchbox', { name: 'Search projects, runs, commits, definitions and pages' })
   await expect(search).toBeFocused()
   await search.fill(project.name)
-  await expect(page.getByRole('dialog').getByRole('link', { name: project.name })).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('link', { name: project.name, exact: true })).toBeVisible()
   await search.press('Enter')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(project.name)
 
