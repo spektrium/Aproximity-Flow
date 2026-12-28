@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, nextTick, ref, type Ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JobRun } from '../api/engine'
 import { defaults, pickJob, readPrefs, useWorkspace } from './runWorkspace'
@@ -8,6 +8,15 @@ afterEach(() => {
   vi.restoreAllMocks()
   localStorage.clear()
 })
+
+function mountWorkspace(user: Ref<string>) {
+  let workspace!: ReturnType<typeof useWorkspace>
+  const wrapper = mount(defineComponent({ setup() {
+    workspace = useWorkspace(user, ref('overview'))
+    return () => h('div')
+  } }))
+  return { wrapper, workspace }
+}
 
 describe('run preferences', () => {
   it('only migrates a valid legacy side width, without switching layout', () => {
@@ -31,17 +40,31 @@ describe('run preferences', () => {
     expect(readPrefs('a')).toEqual(defaults())
   })
 
+  it('migrates display settings before organization selection and restores them on account return', async () => {
+    const user = ref('a')
+    localStorage.setItem('aflow.workspace.a', JSON.stringify({ version: 2, terminal: 'dark', query: 'private' }))
+    const { wrapper, workspace } = mountWorkspace(user)
+    expect(workspace.prefs.value.terminal).toBe('dark')
+    localStorage.setItem('aflow.workspace.a', 'org-1')
+    workspace.prefs.value.side = true
+    await nextTick()
+    user.value = 'b'
+    expect(workspace.prefs.value).toEqual(defaults())
+    user.value = 'a'
+    expect(workspace.prefs.value).toEqual({ ...defaults(), side: true, terminal: 'dark' })
+    expect(localStorage.getItem('aflow.workspace.a')).toBe('org-1')
+    expect(localStorage.getItem('aflow.runWorkspace.a')).not.toContain('private')
+    wrapper.unmount()
+  })
+
   it('keeps the side preference across narrow fallback and resets for another account', async () => {
     const user = ref('a')
-    let workspace!: ReturnType<typeof useWorkspace>
-    const wrapper = mount(defineComponent({ setup() {
-      workspace = useWorkspace(user, ref('overview'))
-      return () => h('div')
-    } }))
+    const { wrapper, workspace } = mountWorkspace(user)
     workspace.prefs.value.side = true
     expect(workspace.layout.value).toBe('bottom')
     await nextTick()
-    expect(readPrefs('aflow.workspace.a').side).toBe(true)
+    expect(readPrefs('aflow.runWorkspace.a').side).toBe(true)
+    expect(localStorage.getItem('aflow.workspace.a')).toBeNull()
     user.value = 'b'
     expect(workspace.prefs.value).toEqual(defaults())
     const handle = { setPointerCapture: vi.fn(), hasPointerCapture: () => true, releasePointerCapture: vi.fn() }

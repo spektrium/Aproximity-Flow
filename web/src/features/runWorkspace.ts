@@ -42,6 +42,24 @@ export function readPrefs(key: string) {
   return result
 }
 
+const runKey = (id: string) => 'aflow.runWorkspace.' + id
+
+// Earlier builds shared the organization selector's key. Preserve only known
+// preference fields before the selector can replace the old JSON with an ID.
+export function migrateRunPrefs(id: string) {
+  try {
+    if (localStorage.getItem(runKey(id)) !== null) return
+    const legacy = 'aflow.workspace.' + id
+    const raw = localStorage.getItem(legacy)
+    if (!raw?.trimStart().startsWith('{')) return
+    const version = JSON.parse(raw)?.version
+    if (version !== 1 && version !== 2) return
+    const prefs = readPrefs(legacy)
+    localStorage.setItem(runKey(id), JSON.stringify(prefs))
+    return prefs
+  } catch { /* Invalid or unavailable storage must not block navigation. */ }
+}
+
 export function useWorkspace(user: Ref<string | undefined>, tab: Ref<string>) {
   const root = ref<HTMLElement>()
   const prefs = ref(defaults())
@@ -84,7 +102,7 @@ export function useWorkspace(user: Ref<string | undefined>, tab: Ref<string>) {
   let drag: { handle: HTMLElement; id: number } | undefined
   function save() {
     if (!user.value || drag) return
-    try { localStorage.setItem('aflow.workspace.' + user.value, JSON.stringify(prefs.value)) } catch { /* In-memory preferences still work. */ }
+    try { localStorage.setItem(runKey(user.value), JSON.stringify(prefs.value)) } catch { /* In-memory preferences still work. */ }
   }
   function stop(event?: PointerEvent) {
     if (!drag || (event && event.pointerId !== drag.id)) return
@@ -94,7 +112,7 @@ export function useWorkspace(user: Ref<string | undefined>, tab: Ref<string>) {
     save()
   }
   watch(user, id => {
-    prefs.value = id ? readPrefs('aflow.workspace.' + id) : defaults()
+    prefs.value = id ? migrateRunPrefs(id) ?? readPrefs(runKey(id)) : defaults()
   }, { immediate: true, flush: 'sync' })
   watch(prefs, save, { deep: true })
   watch([layout, narrow, root], () => stop())
