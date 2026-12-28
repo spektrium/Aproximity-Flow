@@ -267,7 +267,6 @@ func (s *Store) Repos(ctx context.Context, actor, id uuid.UUID) ([]Repo, error) 
 	}
 	repos, err := listProviderRepos(ctx, client, conn.Provider, base, string(token))
 	if err != nil {
-		_ = s.noteError(ctx, id, "repository_list")
 		return nil, err
 	}
 	return s.markImported(ctx, id, repos)
@@ -296,7 +295,8 @@ func (s *Store) catalog(ctx context.Context, actor, id uuid.UUID) (*repoCatalog,
 	}
 	c.repos, err = s.Repos(ctx, actor, id)
 	if err != nil {
-		return nil, err
+		_, noteErr := s.Pool.Exec(ctx, `UPDATE git_integrations SET last_error='repository_list',updated_at=$2 WHERE id=$1 AND xmin::text=$3 AND status='active'`, id, s.now(), c.version)
+		return nil, errors.Join(err, noteErr)
 	}
 	for _, repo := range c.repos {
 		c.byID[repo.ExternalID] = repo
