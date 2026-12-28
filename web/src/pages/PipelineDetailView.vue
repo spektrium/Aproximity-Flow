@@ -161,6 +161,7 @@ async function refresh(id: string, current: number) {
     if (current !== generation) return
     if (result.status === 404 || (route.query.project && result.body?.project_id !== route.query.project)) {
       run.value = undefined
+      project.value = undefined
       missing.value = true
       return
     }

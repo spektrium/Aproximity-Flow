@@ -4,8 +4,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon from './AppIcon.vue'
 import AppModal from './AppModal.vue'
-import { listDefinitions } from '../api/definitions'
-import { listAccessibleHistory } from '../api/history'
+import { searchWorkspace } from '../api/history'
 import { listProjects, type Project } from '../api/identity'
 const props = defineProps<{ pages: { to: string; label: string; icon: string }[] }>()
 const { t } = useI18n()
@@ -15,9 +14,12 @@ const query = ref('')
 const projects = ref<Project[]>([])
 const remote = ref<{ to: string; label: string; icon: string }[]>([])
 const failed = ref(false)
-const loading = ref(false)
+const catalogLoading = ref(false)
+const remoteLoading = ref(false)
+const loading = computed(() => catalogLoading.value || remoteLoading.value)
 const trigger = ref<HTMLButtonElement>()
 let revision = 0
+let catalogRevision = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let abort: AbortController | undefined
 
@@ -47,21 +49,22 @@ const results = computed(() => {
   }).slice(0, 12)
 })
 
-async function loadCatalog(current: number) {
-  loading.value = true
+async function loadCatalog() {
+  const current = ++catalogRevision
+  catalogLoading.value = true
   failed.value = false
   try {
     const response = await listProjects()
-    if (current !== revision) return
+    if (current !== catalogRevision) return
     if (response.status !== 200 || !Array.isArray(response.body?.items)) {
       failed.value = true
       return
     }
     projects.value = response.body.items
   } catch {
-    if (current === revision) failed.value = true
+    if (current === catalogRevision) failed.value = true
   } finally {
-    if (current === revision) loading.value = false
+    if (current === catalogRevision) catalogLoading.value = false
   }
 }
 
@@ -69,45 +72,39 @@ async function searchRemote(keyword: string, current: number) {
   abort?.abort()
   abort = new AbortController()
   remote.value = []
-  if (keyword.length < 2 && !/^#?\d+$/.test(keyword)) return
-  loading.value = true
+  if (keyword.length < 2 && !/^#?\d+$/.test(keyword)) {
+    if (current === revision) remoteLoading.value = false
+    return
+  }
+  remoteLoading.value = true
   const signal = abort.signal
   try {
-    const params = new URLSearchParams({ q: keyword, page: '1' })
-    const history = await listAccessibleHistory([], params, signal)
+    const listed = await searchWorkspace(keyword, signal)
     if (current !== revision) return
-    const runs = history.status === 200 ? history.items.slice(0, 6).map(run => ({
-      to: `/pipelines/${run.id}?project=${encodeURIComponent(run.project_id)}`,
-      label: `#${run.number} ${run.name || run.project_name || ''}${run.sha ? ' · ' + run.sha.slice(0, 8) : ''}`.trim(),
-      icon: 'pipeline',
-    })) : []
-    const readable = projects.value.filter(project => project.permissions?.includes('pipeline.read'))
-    const definitions = (await Promise.all(readable.map(async project => {
-      const listed = await listDefinitions(project.id, signal)
-      if (signal.aborted || listed.status !== 200) return []
-      return listed.body.items
-        .filter(item => [item.name, item.path].some(part => part.toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))
-        .slice(0, 3)
-        .map(item => ({
-          to: `/configuration?project=${encodeURIComponent(project.id)}&definition=${encodeURIComponent(item.id)}`,
-          label: `${project.name} · ${item.name}`,
-          icon: 'layers',
-        }))
-    }))).flat()
-    if (current !== revision) return
-    remote.value = [...runs, ...definitions].slice(0, 8)
-    if (history.status !== 200) failed.value = true
+    if (listed.status !== 200) {
+      failed.value = true
+      return
+    }
+    remote.value = (listed.body.items ?? []).slice(0, 8).map(item => ({
+      to: item.kind === 'definition'
+        ? `/configuration?project=${encodeURIComponent(item.project_id)}&definition=${encodeURIComponent(item.id)}`
+        : `/pipelines/${item.id}?project=${encodeURIComponent(item.project_id)}`,
+      label: item.label,
+      icon: item.kind === 'definition' ? 'layers' : 'pipeline',
+    }))
   } catch {
     if (current === revision && !signal.aborted) failed.value = true
   } finally {
-    if (current === revision) loading.value = false
+    if (current === revision) remoteLoading.value = false
   }
 }
 
 watch(open, async (show, wasOpen) => {
-  const current = ++revision
+  revision++
+  catalogRevision++
   if (!show) {
     abort?.abort()
+    clearTimeout(timer)
     if (wasOpen) {
       await nextTick()
       trigger.value?.focus()
@@ -118,11 +115,17 @@ watch(open, async (show, wasOpen) => {
   remote.value = []
   projects.value = []
   failed.value = false
-  await loadCatalog(current)
+  remoteLoading.value = false
+  await loadCatalog()
 })
 watch(query, (value) => {
-  clearTimeout(timer)
+  if (!open.value) return
+  revision++
   const current = revision
+  abort?.abort()
+  clearTimeout(timer)
+  remote.value = []
+  remoteLoading.value = Boolean(value.trim())
   timer = setTimeout(() => { void searchRemote(value.trim(), current) }, 180)
 })
 function move(event: KeyboardEvent, index: number) {
@@ -141,7 +144,7 @@ function shortcut(event: KeyboardEvent) {
   }
 }
 function selectFirst(event: KeyboardEvent) {
-  if (!results.value.length) return
+  if (loading.value || !results.value.length) return
   event.preventDefault()
   const first = document.querySelector<HTMLElement>('.global-search-results a')
   if (event.key === 'Enter') first?.click()
@@ -149,7 +152,7 @@ function selectFirst(event: KeyboardEvent) {
 }
 
 onMounted(() => window.addEventListener('keydown', shortcut))
-onUnmounted(() => { revision++; abort?.abort(); clearTimeout(timer); window.removeEventListener('keydown', shortcut) })
+onUnmounted(() => { revision++; catalogRevision++; abort?.abort(); clearTimeout(timer); window.removeEventListener('keydown', shortcut) })
 </script>
 
 <template>

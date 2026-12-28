@@ -283,9 +283,10 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 			APTKeyURL: cfg.RunnerAPTKeyURL, APTFingerprint: cfg.RunnerAPTFingerprint, APTPackage: cfg.RunnerAPTPackage,
 			Insecure: cfg.RunnerDistributionHTTP, InsecureSet: cfg.RunnerDistributionHTTPSet,
 			Token: cfg.RunnerDistributionToken, CAFile: cfg.RunnerDistributionCA,
+			PublicCatalog: cfg.PublicRunnerCatalog, PublicCatalogSet: cfg.PublicRunnerCatalogSet,
 		},
 		Key: cfg.CredentialKey, PublicKey: cfg.RunnerSigningKey, PublicURL: cfg.PublicURL,
-		ServerVersion: buildinfo.Version, Protocol: engine.CurrentProtocolVersion,
+		ServerVersion: buildinfo.Version, Protocol: engine.CurrentProtocolVersion, ModuleABIMax: engine.ModuleABIMax,
 	}
 	filesRoot, err := artifacts.OpenDir(cfg.ArtifactDir)
 	if err != nil {

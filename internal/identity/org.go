@@ -44,7 +44,16 @@ func (s *Service) CreateOrganization(ctx context.Context, actor uuid.UUID, name,
 // ListOrganizations returns organizations the user belongs to.
 func (s *Service) ListOrganizations(ctx context.Context, actor uuid.UUID) ([]Organization, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT o.id, o.name, o.slug, m.role, o.created_at
+		SELECT o.id, o.name, o.slug, m.role, o.created_at,
+			(m.role IN ('owner','admin') OR EXISTS (
+				SELECT 1 FROM access_bindings b
+				WHERE b.user_id = $1 AND b.organization_id = o.id AND b.builtin = 'manager'
+			) OR EXISTS (
+				SELECT 1 FROM effective_project_memberships pm
+				JOIN projects p ON p.id = pm.project_id
+				WHERE pm.user_id = $1 AND p.organization_id = o.id
+				  AND coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['group.manage']
+			))
 		FROM organizations o JOIN memberships m ON m.organization_id = o.id
 		WHERE m.user_id = $1 ORDER BY o.name`, actor)
 	if err != nil {
@@ -54,7 +63,7 @@ func (s *Service) ListOrganizations(ctx context.Context, actor uuid.UUID) ([]Org
 	items := []Organization{}
 	for rows.Next() {
 		var item Organization
-		if err := rows.Scan(&item.ID, &item.Name, &item.Slug, &item.Role, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Slug, &item.Role, &item.CreatedAt, &item.TeamAccess); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

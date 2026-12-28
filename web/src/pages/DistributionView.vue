@@ -7,11 +7,13 @@ import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { apiCode } from '../api/identity'
 import { createDownloadGrant, getDistribution, saveDistribution, type DistributionView } from '../api/distribution'
+import { useDistributionText } from '../composables/distributionText'
 import { useIdentityText } from '../composables/identityText'
 import { useSessionStore } from '../stores/session'
 
 const { t } = useI18n()
 const { errorText } = useIdentityText()
+const { catalogText } = useDistributionText()
 const session = useSessionStore()
 const { csrf } = storeToRefs(session)
 const view = ref<DistributionView | null>(null)
@@ -99,6 +101,25 @@ async function save() {
   }
 }
 
+async function savePublicCatalog(enabled: boolean) {
+  if (pending.value || !view.value || view.value.managed.public_catalog) return
+  pending.value = 'save'
+  error.value = ''
+  try {
+    const result = await saveDistribution(csrf.value, { public_catalog: enabled ? 'on' : 'off' })
+    if (result.status !== 204) {
+      error.value = errorText(apiCode(result.body) || 'unknown')
+      return
+    }
+    notice.value = t('distribution.saved')
+    await load()
+  } catch {
+    error.value = errorText('network')
+  } finally {
+    pending.value = ''
+  }
+}
+
 async function grant() {
   if (pending.value || !view.value?.available) return
   pending.value = 'grant'
@@ -121,6 +142,8 @@ async function grant() {
 }
 
 function distributionState(value: DistributionView) {
+  if (value.source === 'github') return value.available ? 'distribution.publicReady' : 'distribution.publicCatalogBadge'
+  if (value.source === 'manual') return 'distribution.publicDisabled'
   if (value.available) return 'distribution.verified'
   switch (value.detail) {
     case 'distribution_unavailable': return 'distribution.unreachable'
@@ -152,7 +175,7 @@ async function copy(value: string) {
         <span
           v-if="view"
           class="badge"
-          :data-tone="view.available ? 'success' : 'failure'"
+          :data-tone="view.available ? 'success' : view.source === 'github' || view.source === 'manual' ? 'neutral' : 'failure'"
         >{{ t(distributionState(view)) }}</span>
       </header>
       <p
@@ -180,6 +203,25 @@ async function copy(value: string) {
         >
           {{ t(`distribution.detail.${view.detail}`) }}
         </p>
+        <p class="caption">
+          {{ t('distribution.activeSource') }}: {{ catalogText('sourceLabel', view.source) }}
+          · {{ t('distribution.policy') }}: {{ catalogText('policyLabel', view.policy) }}
+          · {{ t('distribution.trust') }}: {{ catalogText('trustLabel', view.trust) }}
+          · {{ t('distribution.serverVersion') }}: {{ view.server_version || '—' }}
+        </p>
+        <label
+          class="check"
+          for="dist-public"
+        >
+          <input
+            id="dist-public"
+            type="checkbox"
+            :checked="view.public_catalog !== 'off'"
+            :disabled="view.managed.public_catalog"
+            @change="savePublicCatalog(($event.target as HTMLInputElement).checked)"
+          >
+          <span>{{ t('distribution.publicCatalog') }}</span>
+        </label>
         <div class="admin-grid distribution-grid">
           <article class="card distribution-source">
             <h2>{{ t('distribution.settings') }}</h2>
@@ -354,7 +396,10 @@ async function copy(value: string) {
               {{ imageRef.reference }} {{ imageRef.digest }}
             </p>
           </article>
-          <article class="card distribution-install">
+          <article
+            v-if="view.source === 'custom'"
+            class="card distribution-install"
+          >
             <h2>{{ t('distribution.install') }}</h2>
             <p class="summary">
               {{ t('distribution.installHelp') }}

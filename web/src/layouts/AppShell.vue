@@ -52,19 +52,16 @@ provide(shellProject, projectContext)
 const bare = computed(() => props.bare || route.name === 'login' || route.name === 'setup')
 const initials = computed(() => (user.value?.display_name || user.value?.username || '').trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase())
 const teamProjects = ref<Project[]>([])
-const teamOrgs = computed(() => {
-  const ids = new Set(workspace.organizations.filter(org => canManage(org.role)).map(org => org.id))
-  for (const project of teamProjects.value) {
-    if (project.permissions?.includes('group.manage')) ids.add(project.organization_id)
-  }
-  return workspace.organizations.filter(org => ids.has(org.id))
-})
+const teamOrgs = computed(() => workspace.organizations.filter(org => canManage(org.role) || org.team_access === true))
+let teamRevision = 0
 watch(() => [session.user?.id, workspace.projectsRevision] as const, async ([userID]) => {
+  const current = ++teamRevision
   teamProjects.value = []
   if (!userID) return
   try {
     const response = await listProjects()
-    if (session.user?.id === userID && response.status === 200 && Array.isArray(response.body?.items)) teamProjects.value = response.body.items
+    if (current !== teamRevision || session.user?.id !== userID) return
+    if (response.status === 200 && Array.isArray(response.body?.items)) teamProjects.value = response.body.items
   } catch {
     // Search stays usable without the delegated-team shortcut.
   }

@@ -1,11 +1,27 @@
 # Локальный пакет DEB
 
-Пакет скачивается командой из мастера. В команде короткоживущий допуск Flow, не постоянный токен Artifactory.
+Если частный Distribution не настроен, мастер скачивает публичный пакет GitHub Release. Команда останавливается при ошибке загрузки или неверной сумме.
 
 ```sh
-curl -fsSL -H "Authorization: Bearer $AFLOW_DOWNLOAD_TOKEN" -o aproximity-runner.deb "$URL"
-sha256sum -c <<<"$SHA256  aproximity-runner.deb"
-sudo apt-get install ./aproximity-runner.deb
+(
+  set -eu
+  curl -fsSL -o aproximity-runner_0.4.0_amd64.deb 'https://github.com/spektrium/Aproximity-Flow/releases/download/v0.4.0/aproximity-runner_0.4.0_amd64.deb'
+  echo 'SHA256  aproximity-runner_0.4.0_amd64.deb' | sha256sum -c -
+  sudo apt-get install ./aproximity-runner_0.4.0_amd64.deb
+)
+```
+
+Подставьте SHA-256 из `release-manifest.json` или `SHA256SUMS` того же релиза. Для arm64 используйте `aproximity-runner_0.4.0_arm64.deb`. Архитектуру удалённого хоста смотрите командами `dpkg --print-architecture` или `uname -m`, не по браузеру.
+
+Если настроен частный подписанный источник, пакет скачивается командой из мастера. В команде короткоживущий допуск Flow, не постоянный токен Artifactory. Допуск привязан к типу артефакта.
+
+```sh
+(
+  set -eu
+  curl -fsSL -H "Authorization: Bearer $AFLOW_DOWNLOAD_TOKEN" -o aproximity-runner.deb "$URL"
+  echo "$SHA256  aproximity-runner.deb" | sha256sum -c -
+  sudo apt-get install ./aproximity-runner.deb
+)
 ```
 
 Публичный файл GitHub Release называется `aproximity-runner_<version>_amd64.deb` или `aproximity-runner_<version>_arm64.deb`. Сверьте его со строкой в `SHA256SUMS` до `apt-get install`. Подписанный канал JFrog использует те же имена пакетов и Debian-порядок `0.4.0~beta.1`, затем `0.4.0~rc.1`, затем `0.4.0`.

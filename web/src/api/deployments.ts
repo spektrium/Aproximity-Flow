@@ -168,8 +168,8 @@ export function rollbackDeployment(csrf: string, environmentID: string, deployme
   return sendJSON<{ pipeline_id: string }>(`/api/v1/environments/${environmentID}/rollback`, 'POST', { deployment_id: deploymentID }, csrf)
 }
 
-export function jobContext(id: string) {
-  return getJSON<JobContext>(`/api/v1/jobs/${id}/context`)
+export function jobContext(id: string, signal?: AbortSignal) {
+  return getJSON<JobContext>(`/api/v1/jobs/${id}/context`, signal)
 }
 
 export function listProfiles(orgID: string) {

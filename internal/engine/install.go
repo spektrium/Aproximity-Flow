@@ -15,7 +15,7 @@ func installText(server string, customCA bool) map[string]string {
 		options = " --ca-file ./aflow-ca.pem"
 	}
 	return map[string]string{
-		"cli": fmt.Sprintf("aproximity-runner enroll --server %s --token-stdin%s --config /etc/aflow/runner.json --data-dir /var/lib/aflow\naproximity-runner run --config /etc/aflow/runner.json --data-dir /var/lib/aflow", quotedServer, options),
+		"cli": fmt.Sprintf("aproximity-runner register --server %s --token-stdin%s --config /etc/aflow/runner.json --data-dir /var/lib/aflow", quotedServer, options),
 		"systemd": `[Unit]
 Description=Aproximity Flow runner
 After=network-online.target docker.service

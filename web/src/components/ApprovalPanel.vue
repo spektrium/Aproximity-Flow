@@ -10,8 +10,8 @@ import { approvalDecisionError } from '../features/approvalError'
 import { useSessionStore } from '../stores/session'
 import { useToasts } from '../stores/toasts'
 
-const props = defineProps<{ item: ApprovalRecord; projectId?: string }>()
-const emit = defineEmits<{ decided: [] }>()
+const props = defineProps<{ item: ApprovalRecord; projectId?: string; disabled?: boolean }>()
+const emit = defineEmits<{ decided: [keepError?: boolean]; failed: [message: string] }>()
 const { t, te } = useI18n()
 const session = useSessionStore()
 const toasts = useToasts()
@@ -60,13 +60,15 @@ async function decide(decision: 'approve' | 'reject') {
     const result = await decideApproval(session.csrf, props.item.id, decision, comment.value)
     if (result.status !== 204 && result.status !== 200) {
       error.value = t(approvalDecisionError(result.status, apiCode(result.body)))
-      if (result.status === 409 || result.status === 404) emit('decided')
+      emit('failed', error.value)
+      if (result.status === 409 || result.status === 404 || result.status === 403) emit('decided', true)
       return
     }
     toasts.push('success', t('redesign.actionDone'))
     emit('decided')
   } catch {
     error.value = t('errors.network')
+    emit('failed', error.value)
   } finally {
     pending.value = ''
   }
@@ -157,7 +159,7 @@ async function decide(decision: 'approve' | 'reject') {
         v-if="item.can_approve"
         type="button"
         :pending="pending === 'approve'"
-        :disabled="pending !== ''"
+        :disabled="pending !== '' || disabled"
         @click="review = true"
       >
         {{ t('ux05.reviewApprove') }}
@@ -167,7 +169,7 @@ async function decide(decision: 'approve' | 'reject') {
         variant="outline"
         type="button"
         :pending="pending === 'reject'"
-        :disabled="pending !== ''"
+        :disabled="pending !== '' || disabled"
         @click="confirm = 'reject'"
       >
         {{ t('deployments.reject') }}

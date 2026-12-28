@@ -29,10 +29,10 @@ test('registers a runner, verifies the heartbeat and revokes it', async ({ page 
   await expect(token).toBeVisible()
   const secret = await token.textContent()
   await wizard.getByRole('button', { name: 'Installation', exact: true }).click()
-  await expect(wizard.locator('pre')).toContainText('aproximity-runner enroll')
+  await expect(wizard.locator('pre')).toContainText('aproximity-runner register')
   await expect(wizard.locator('pre')).toContainText('/etc/aflow/runner.json')
   await wizard.getByRole('button', { name: 'Verify', exact: true }).click()
-  await expect(wizard.getByText('Waiting for the first runner heartbeat.')).toBeVisible()
+  await expect(wizard.getByText(/Waiting for enrollment|Waiting for the first runner heartbeat|Registered. Waiting for the first heartbeat/)).toBeVisible()
   await expect(token).toHaveCount(0)
   const response = await page.request.post('/runner/v1/enroll', {
     data: { token: secret, version: 'e2e', protocol: 2, registration_request_id: randomUUID(), registration_proof: randomBytes(32).toString('base64url') },
@@ -40,7 +40,7 @@ test('registers a runner, verifies the heartbeat and revokes it', async ({ page 
   expect(response.status()).toBe(201)
   const credential = await response.json()
   await wizard.getByRole('button', { name: 'Check connection' }).click()
-  await expect(wizard.getByText('Waiting for the first runner heartbeat.')).toBeVisible()
+  await expect(wizard.getByText(/Waiting for the first runner heartbeat|Registered. Waiting for the first heartbeat/)).toBeVisible()
   const heartbeat = await page.request.post('/runner/v1/heartbeat', {
     headers: { Authorization: `Bearer ${credential.token}`, 'Aflow-Runner-Session': randomUUID() },
     data: { version: 'e2e', protocol: 2, executor_healthy: true },

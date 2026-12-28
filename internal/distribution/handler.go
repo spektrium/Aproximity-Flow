@@ -58,7 +58,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	view, err := h.Service.Current(r.Context())
+	view, err := h.Service.InstallCatalog(r.Context(), r.URL.Query().Get("version"))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -83,7 +83,7 @@ func (h *Handler) instructions(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	view, err := h.Service.Current(r.Context())
+	view, err := h.Service.InstallCatalog(r.Context(), r.URL.Query().Get("version"))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -174,7 +174,11 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := bearer(r)
-	version, err := h.Service.Consume(r.Context(), token, chi.URLParam(r, "os"), chi.URLParam(r, "arch"))
+	kind := r.URL.Query().Get("kind")
+	if kind == "" {
+		kind = "binary"
+	}
+	version, err := h.Service.Consume(r.Context(), token, chi.URLParam(r, "os"), chi.URLParam(r, "arch"), kind)
 	if err != nil {
 		h.fail(w, r, ErrInvalid)
 		return

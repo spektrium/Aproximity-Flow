@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,7 +28,11 @@ type Service struct {
 	PublicURL     string
 	ServerVersion string
 	Protocol      int
+	ModuleABIMax  int
 	Now           func() time.Time
+	PublicHTTP    *http.Client
+	catalogOnce   sync.Once
+	catalog       *catalogCache
 }
 
 // View is the public catalog. Credentials are not included.
@@ -49,6 +55,14 @@ type View struct {
 	Sources              map[string]string `json:"sources"`
 	Managed              map[string]bool   `json:"managed"`
 	Manifest             *Manifest         `json:"manifest,omitempty"`
+	Source               string            `json:"source,omitempty"`
+	Policy               string            `json:"policy,omitempty"`
+	Trust                string            `json:"trust,omitempty"`
+	ServerVersion        string            `json:"server_version,omitempty"`
+	RecommendedVersion   string            `json:"recommended_version,omitempty"`
+	CompatibleVersions   []string          `json:"compatible_versions,omitempty"`
+	PublicCatalog        string            `json:"public_catalog,omitempty"`
+	Public               *PublicManifest   `json:"public_manifest,omitempty"`
 }
 
 // Update changes database settings. Environment-managed fields are rejected.
@@ -66,6 +80,7 @@ type Update struct {
 	APTPackage      *string `json:"apt_package"`
 	Insecure        *bool   `json:"insecure"`
 	Token           *string `json:"token"`
+	PublicCatalog   *string `json:"public_catalog"`
 }
 
 func (s *Service) now() time.Time {
@@ -85,6 +100,9 @@ func (s *Service) resolved(ctx context.Context) (Resolved, error) {
 
 func (s *Service) load(ctx context.Context) (DB, error) {
 	var db DB
+	if s.Pool == nil {
+		return db, nil
+	}
 	rows, err := s.Pool.Query(ctx, `SELECT key, value FROM instance_settings`)
 	if err != nil {
 		return DB{}, err
@@ -132,18 +150,30 @@ func (s *Service) load(ctx context.Context) (DB, error) {
 				}
 				db.Token = string(plain)
 			}
+		case "public_runner_catalog":
+			db.PublicCatalog = value
 		}
 	}
 	return db, rows.Err()
 }
 
-// Current loads and verifies the release manifest. A failure leaves runners and pipelines running.
+// Current loads and verifies the signed private release manifest.
+// Runner updates keep using this path. A GitHub catalog is never substituted here.
 func (s *Service) Current(ctx context.Context) (View, error) {
 	resolved, err := s.resolved(ctx)
 	if err != nil {
 		return View{}, err
 	}
+	return s.currentCustom(ctx, resolved)
+}
+
+func (s *Service) currentCustom(ctx context.Context, resolved Resolved) (View, error) {
 	view := s.view(resolved)
+	view.Source = SourceCustom
+	view.Policy = PolicyCustom
+	view.Trust = TrustNone
+	view.ServerVersion = s.ServerVersion
+	view.PublicCatalog = resolved.PublicCatalog.Value
 	if len(s.PublicKey) != ed25519.PublicKeySize {
 		view.Detail = "signing_key_required"
 		return view, nil
@@ -170,6 +200,7 @@ func (s *Service) Current(ctx context.Context) (View, error) {
 		return view, nil
 	}
 	view.Manifest = &manifest
+	view.Trust = TrustSigned
 	if !manifest.Compatible(s.ServerVersion, s.Protocol) {
 		view.Detail = "incompatible"
 		return view, nil
@@ -181,6 +212,100 @@ func (s *Service) Current(ctx context.Context) (View, error) {
 		}
 	}
 	view.Available = true
+	view.RecommendedVersion = manifest.Version
+	return view, nil
+}
+
+// InstallCatalog resolves installation metadata for the runner wizard.
+// A configured private source fails closed. GitHub is used only when no custom
+// source is configured and the public catalog is enabled.
+func (s *Service) InstallCatalog(ctx context.Context, requested string) (View, error) {
+	resolved, err := s.resolved(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	if s.CustomConfigured(resolved) {
+		return s.currentCustom(ctx, resolved)
+	}
+	view := s.view(resolved)
+	view.ServerVersion = s.ServerVersion
+	view.PublicCatalog = resolved.PublicCatalog.Value
+	enabled, _, err := s.publicEnabled(ctx, resolved)
+	if err != nil {
+		return View{}, err
+	}
+	if !enabled {
+		view.Source = SourceManual
+		view.Policy = PolicyPublicDisabled
+		view.Trust = TrustNone
+		view.Detail = "public_catalog_disabled"
+		return view, nil
+	}
+	return s.currentPublic(ctx, view, requested)
+}
+
+func (s *Service) currentPublic(ctx context.Context, view View, requested string) (View, error) {
+	view.Source = SourceGitHub
+	view.Policy = PolicyPublicEnabled
+	view.Trust = TrustPublicChecksum
+	releases, err := s.loadPublicReleases(ctx)
+	if err != nil {
+		view.Detail = "distribution_unavailable"
+		return view, nil
+	}
+	abiMax := s.ModuleABIMax
+	if abiMax == 0 {
+		abiMax = 3
+	}
+	load := func(version string) (PublicManifest, error) {
+		return s.loadPublicManifest(ctx, version)
+	}
+	compatible := compatiblePublicVersions(releases, s.Protocol, abiMax, load)
+	view.CompatibleVersions = compatible
+	want := normalizeVersion(requested)
+	server := normalizeVersion(s.ServerVersion)
+	if want == "" {
+		if validPublicVersion(server) {
+			for _, item := range compatible {
+				if item == server {
+					want = server
+					break
+				}
+			}
+		}
+		if want == "" && validPublicVersion(server) {
+			view.Detail = "server_release_unpublished"
+			return view, nil
+		}
+		if want == "" {
+			view.Detail = "dev_build"
+			return view, nil
+		}
+	}
+	if !validPublicVersion(want) {
+		view.Detail = "incompatible"
+		return view, nil
+	}
+	allowed := false
+	for _, item := range compatible {
+		if item == want {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		view.Detail = "incompatible"
+		return view, nil
+	}
+	manifest, err := s.loadPublicManifest(ctx, want)
+	if err != nil {
+		view.Detail = "invalid_manifest"
+		return view, nil
+	}
+	view.Public = &manifest
+	view.Channel = manifest.Channel
+	view.RecommendedVersion = want
+	view.Available = true
 	return view, nil
 }
 
@@ -188,10 +313,12 @@ func (s *Service) view(resolved Resolved) View {
 	sources := map[string]string{
 		"distribution_url": resolved.DistributionURL.Source, "manifest_url": resolved.ManifestURL.Source,
 		"channel": resolved.Channel.Source, "image": resolved.Image.Source, "insecure": resolved.InsecureSource, "token": resolved.TokenSource,
+		"public_catalog": resolved.PublicCatalog.Source,
 	}
 	managed := map[string]bool{
 		"distribution_url": resolved.Managed("distribution_url"), "manifest_url": resolved.Managed("manifest_url"),
-		"channel": resolved.Managed("channel"), "image": resolved.Managed("image"), "insecure": resolved.Managed("insecure"), "token": resolved.Managed("token"),
+		"channel": resolved.Managed("channel"), "image": resolved.Managed("image"), "insecure": resolved.Managed("insecure"),
+		"token": resolved.Managed("token"), "public_catalog": resolved.Managed("public_catalog"),
 	}
 	for _, name := range []string{"registry", "apt_url", "apt_distribution", "apt_component", "apt_key_url", "apt_fingerprint", "apt_package"} {
 		sources[name] = resolved.field(name).Source
@@ -203,6 +330,7 @@ func (s *Service) view(resolved Resolved) View {
 		APTURL: resolved.APTURL.Value, APTDistribution: resolved.APTDistribution.Value, APTComponent: resolved.APTComponent.Value,
 		APTKeyURL: resolved.APTKeyURL.Value, APTFingerprint: resolved.APTFingerprint.Value, APTPackage: resolved.APTPackage.Value,
 		Insecure: resolved.Insecure, CredentialConfigured: resolved.Token != "", Sources: sources, Managed: managed,
+		PublicCatalog: resolved.PublicCatalog.Value, ServerVersion: s.ServerVersion,
 	}
 }
 
@@ -246,7 +374,8 @@ func (s *Service) Save(ctx context.Context, actor uuid.UUID, update Update) erro
 		update.APTDistribution != nil && resolved.Managed("apt_distribution") || update.APTComponent != nil && resolved.Managed("apt_component") ||
 		update.APTKeyURL != nil && resolved.Managed("apt_key_url") || update.APTFingerprint != nil && resolved.Managed("apt_fingerprint") ||
 		update.APTPackage != nil && resolved.Managed("apt_package") ||
-		update.Insecure != nil && resolved.Managed("insecure") || update.Token != nil && resolved.Managed("token") {
+		update.Insecure != nil && resolved.Managed("insecure") || update.Token != nil && resolved.Managed("token") ||
+		update.PublicCatalog != nil && resolved.Managed("public_catalog") {
 		return ErrInvalid
 	}
 	if update.Channel != nil && !ValidChannel(*update.Channel) {
@@ -351,6 +480,15 @@ func (s *Service) Save(ctx context.Context, actor uuid.UUID, update Update) erro
 			return err
 		}
 	}
+	if update.PublicCatalog != nil {
+		value := publicCatalogValue(*update.PublicCatalog)
+		if value == "on" {
+			value = ""
+		}
+		if err := write("public_runner_catalog", value); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at) VALUES ($1, $2, 'distribution.update', 'instance', 'ok', '', $3)`, uuid.New(), actor, now); err != nil {
 		return err
 	}
@@ -386,9 +524,9 @@ func (s *Service) Grant(ctx context.Context, actor uuid.UUID, osName, arch, kind
 	}
 	expires := s.now().Add(15 * time.Minute)
 	_, err = s.Pool.Exec(ctx, `
-		INSERT INTO distribution_grants (id, token_hash, os, arch, version, expires_at, created_by, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		uuid.New(), identity.TokenHash(token), osName, arch, view.Manifest.Version, expires, actor, s.now())
+		INSERT INTO distribution_grants (id, token_hash, os, arch, version, kind, sha256, source, expires_at, created_by, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		uuid.New(), identity.TokenHash(token), osName, arch, view.Manifest.Version, kind, artifact.SHA256, SourceCustom, expires, actor, s.now())
 	if err != nil {
 		return "", "", time.Time{}, err
 	}
@@ -434,20 +572,38 @@ func (s *Service) Open(ctx context.Context, osName, arch, kind, version string) 
 }
 
 // Consume checks a download grant once per request and does not delete it before expiry, so a retry can finish.
-func (s *Service) Consume(ctx context.Context, token, osName, arch string) (string, error) {
+// The grant is bound to os, arch, kind, checksum and the custom source snapshot.
+func (s *Service) Consume(ctx context.Context, token, osName, arch, kind string) (string, error) {
 	if token == "" {
 		return "", ErrInvalid
 	}
-	var version string
+	if kind == "" {
+		kind = "binary"
+	}
+	if kind != "binary" && kind != "deb" {
+		return "", ErrInvalid
+	}
+	var version, storedKind, sha, source string
 	var expires time.Time
 	err := s.Pool.QueryRow(ctx, `
-		SELECT version, expires_at FROM distribution_grants
-		WHERE token_hash = $1 AND os = $2 AND arch = $3`, identity.TokenHash(token), osName, arch).Scan(&version, &expires)
+		SELECT version, kind, sha256, source, expires_at FROM distribution_grants
+		WHERE token_hash = $1 AND os = $2 AND arch = $3`, identity.TokenHash(token), osName, arch).Scan(&version, &storedKind, &sha, &source, &expires)
 	if err != nil {
+		return "", ErrInvalid
+	}
+	if storedKind != kind || source != SourceCustom || !checksumOK(sha) {
 		return "", ErrInvalid
 	}
 	if !expires.After(s.now()) {
 		return "", ErrInvalid
+	}
+	view, err := s.Current(ctx)
+	if err != nil || !view.Available || view.Manifest == nil || view.Manifest.Version != version {
+		return "", ErrInvalid
+	}
+	artifact, err := view.Manifest.Of(osName, arch, kind)
+	if err != nil || artifact.SHA256 != sha {
+		return "", ErrMismatch
 	}
 	return version, nil
 }

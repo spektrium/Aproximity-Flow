@@ -114,7 +114,7 @@ async function refresh() {
     }
     const orgIDs = project.value ? [project.value.organization_id] : [...new Set(allProjects.value.map(item => item.organization_id))]
     if (attention.value && showRuns.value) {
-      const listed = await listAttention(page.value, id ?? '')
+      const listed = await listAttention(page.value, id ?? '', route.query.mine === '1', typeof route.query.reason === 'string' ? route.query.reason : '')
       if (current !== revision) return
       if (listed.status === 200) {
         attentionItems.value = listed.body.items ?? []
@@ -458,8 +458,41 @@ async function started(id: string) {
           v-else-if="showRuns && attention"
           class="pipeline-panel attention-page"
         >
+          <div
+            class="attention-filters"
+            role="group"
+            :aria-label="t('ux05.attentionFilter')"
+          >
+            <AppButton
+              size="sm"
+              :variant="route.query.mine === '1' ? 'secondary' : 'primary'"
+              @click="changeFilter('mine', '')"
+            >
+              {{ t('ux05.attentionAll') }}
+            </AppButton>
+            <AppButton
+              size="sm"
+              :variant="route.query.mine === '1' ? 'primary' : 'secondary'"
+              @click="changeFilter('mine', '1')"
+            >
+              {{ t('ux05.attentionMine') }}
+            </AppButton>
+          </div>
           <p
-            v-if="!attentionItems.length"
+            v-if="!attentionItems.length && attentionTotal > 0 && page > 1"
+            class="dashboard-empty"
+          >
+            {{ t('ux05.attentionLastPage') }}
+            <AppButton
+              size="sm"
+              variant="secondary"
+              @click="changeFilter('page', '1')"
+            >
+              {{ t('ux05.attentionFirst') }}
+            </AppButton>
+          </p>
+          <p
+            v-else-if="!attentionItems.length"
             class="dashboard-empty"
           >
             {{ t('ux05.attentionEmpty') }}

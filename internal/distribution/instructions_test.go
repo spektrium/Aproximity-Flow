@@ -43,6 +43,9 @@ func TestInstructionsUseTheVerifiedReleaseAndNoSecrets(t *testing.T) {
 	if !strings.Contains(doc.Methods["apt"].Text, "signed-by=") || !strings.Contains(doc.Methods["apt"].Text, "0123456789ABCDEF0123456789ABCDEF01234567") {
 		t.Fatal(doc.Methods["apt"].Text)
 	}
+	if !strings.Contains(doc.Methods["apt"].Text, "set -eu") {
+		t.Fatal("apt instructions are not fail-closed")
+	}
 	if strings.Contains(doc.Methods["compose"].Compose, "build:") || !strings.Contains(doc.Methods["compose"].Compose, "@sha256:") {
 		t.Fatal(doc.Methods["compose"].Compose)
 	}

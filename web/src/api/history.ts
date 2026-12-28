@@ -36,10 +36,16 @@ export async function listAccessibleHistory(_organizationIDs: string[], params: 
   }
 }
 
-export async function listAttention(page = 1, project = '') {
+export async function listAttention(page = 1, project = '', mine = false, reason = '') {
   const params = new URLSearchParams({ page: String(page) })
   if (project) params.set('project', project)
+  if (mine) params.set('mine', '1')
+  if (reason) params.set('reason', reason)
   return getJSON<{ items: AttentionItem[]; has_more: boolean; total: number }>(`/api/v1/attention?${params}`)
+}
+
+export async function searchWorkspace(q: string, signal?: AbortSignal) {
+  return getJSON<{ items: { kind: string; id: string; project_id: string; label: string; path?: string }[] }>(`/api/v1/search?q=${encodeURIComponent(q)}`, signal)
 }
 
 export function duplicateProjectNames(projects: { name: string }[]) {

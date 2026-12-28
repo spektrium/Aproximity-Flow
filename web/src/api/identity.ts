@@ -24,6 +24,7 @@ export interface Organization {
   name: string
   slug: string
   role: string
+  team_access?: boolean
   created_at: string
 }
 

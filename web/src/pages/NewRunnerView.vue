@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -13,6 +13,7 @@ import StatusBadge from '../components/StatusBadge.vue'
 import { apiCode, canManage } from '../api/identity'
 import { createDownloadGrant, getInstallInstructions, type InstallInstructions } from '../api/distribution'
 import { createRunner, getRunner, regenerateEnrollment, runnerAction, runnerConnection, type Enrollment } from '../api/runners'
+import { useDistributionText } from '../composables/distributionText'
 import { useIdentityText } from '../composables/identityText'
 import { formatStamp } from '../composables/runTime'
 import { useSessionStore } from '../stores/session'
@@ -21,6 +22,7 @@ import { useWorkspaceStore } from '../stores/workspace'
 
 const { t, locale } = useI18n()
 const { errorText } = useIdentityText()
+const { catalogText } = useDistributionText()
 const router = useRouter()
 const session = useSessionStore()
 const workspace = useWorkspaceStore()
@@ -36,26 +38,52 @@ const error = ref('')
 const enrollment = ref<Enrollment>()
 const confirmation = ref(false)
 const verified = ref(false)
-const instructions = ref('apt')
+const instructions = ref('deb')
 const runnerArch = ref('amd64')
+const runnerVersion = ref('')
 const downloadCommand = ref('')
+const downloadToken = ref('')
+const downloadExpiry = ref('')
 const downloadError = ref('')
 const installDoc = ref<InstallInstructions>()
 const installLoadError = ref('')
+let installGeneration = 0
+let installAbort: AbortController | undefined
+let verifyTimer: number | undefined
+const verifyUntil = ref(0)
+
+function clearDownload() {
+  downloadCommand.value = ''
+  downloadToken.value = ''
+  downloadExpiry.value = ''
+  downloadError.value = ''
+}
+
+function clearInstallSnapshot() {
+  clearDownload()
+  installDoc.value = undefined
+}
 
 async function downloadInstructions() {
+  const method = installDoc.value?.methods?.[instructions.value]
+  if (!method?.needs_grant) return
   downloadError.value = ''
   downloadCommand.value = ''
+  downloadToken.value = ''
   pending.value = 'download'
+  const current = installGeneration
   try {
     const result = await createDownloadGrant(session.csrf, 'linux', runnerArch.value, instructions.value === 'deb' ? 'deb' : 'binary')
-    if (result.status !== 201 || !result.body?.command) {
+    if (current !== installGeneration) return
+    if (result.status !== 201 || !result.body?.command || !result.body.download_token) {
       downloadError.value = errorText(apiCode(result.body) || 'unknown')
       return
     }
     downloadCommand.value = result.body.command
+    downloadToken.value = result.body.download_token
+    downloadExpiry.value = result.body.expires_at
   } catch {
-    downloadError.value = errorText('network')
+    if (current === installGeneration) downloadError.value = errorText('network')
   } finally {
     pending.value = ''
   }
@@ -68,32 +96,46 @@ const allowHTTP = ref(false)
 const customCA = ref(false)
 const usesHTTP = computed(() => endpoint.value.trim().startsWith('http:'))
 let connectionRequest = 0
-const installModes = [
-  { key: 'apt', label: 'APT' },
-  { key: 'deb', label: 'DEB' },
-  { key: 'compose', label: 'Docker Compose' },
-  { key: 'binary', label: 'Binary' },
-] as const
+const installModes = computed(() => {
+  const modes = [
+    { key: 'deb', label: 'DEB' },
+    { key: 'compose', label: 'Docker Compose' },
+    { key: 'binary', label: 'Binary' },
+  ]
+  if (installDoc.value?.source !== 'github' && installDoc.value?.methods?.apt?.available) {
+    modes.unshift({ key: 'apt', label: 'APT' })
+  }
+  return modes
+})
 
 async function loadInstallInstructions() {
   installLoadError.value = ''
+  clearInstallSnapshot()
+  const current = ++installGeneration
+  installAbort?.abort()
+  installAbort = new AbortController()
   try {
-    const result = await getInstallInstructions(runnerArch.value)
+    const result = await getInstallInstructions(runnerArch.value, runnerVersion.value, installAbort.signal)
+    if (current !== installGeneration) return
     if (result.status === 200 && result.body) {
       installDoc.value = result.body
+      if (!runnerVersion.value && result.body.version) runnerVersion.value = result.body.version
+      if (!result.body.methods?.[instructions.value]?.available) {
+        const next = installModes.value.find(mode => result.body.methods?.[mode.key]?.available)
+        if (next) instructions.value = next.key
+      }
       return
     }
-    installDoc.value = undefined
     installLoadError.value = errorText(apiCode(result.body) || 'unknown')
   } catch {
-    installDoc.value = undefined
-    installLoadError.value = errorText('network')
+    if (current === installGeneration && !installAbort.signal.aborted) installLoadError.value = errorText('network')
   }
 }
 
-watch([runnerArch, step], ([, current]) => {
+watch([runnerArch, runnerVersion, step], ([, , current]) => {
   if (current === 'installation') void loadInstallInstructions()
 })
+watch(instructions, () => { clearDownload() })
 
 const selectedMethod = computed(() => installDoc.value?.methods?.[instructions.value])
 const selectedText = computed(() => {
@@ -108,7 +150,9 @@ const verifyLabel = computed(() => {
   if (enrollment.value && Date.parse(enrollment.value.expires_at) < Date.now() && !runner.heartbeat_received) return 'runners.verifyExpired'
   if (verified.value) return 'redesign.connected'
   if ((runner.protocol_version ?? 0) > 2) return 'runners.verifyIncompatible'
-  return 'redesign.waitingRunner'
+  if (runner.heartbeat_received) return 'redesign.waitingRunner'
+  if (runner.version) return 'runners.verifyWaitingHeartbeat'
+  return 'runners.verifyWaitingEnrollment'
 })
 
 watch(manageable, items => {
@@ -202,6 +246,11 @@ async function revoke() {
   }
 }
 
+function stopVerifyPoll() {
+  if (verifyTimer) window.clearInterval(verifyTimer)
+  verifyTimer = undefined
+}
+
 async function verify() {
   if (pending.value || !enrollment.value) return
   step.value = 'verify'
@@ -217,16 +266,39 @@ async function verify() {
     const runner = result.body
     if (!runner || runner.status === 'revoked') {
       error.value = errorText('unknown')
+      stopVerifyPoll()
       return
     }
-    verified.value = (runner.connectivity === 'online' || runner.status === 'online') && runner.heartbeat_received
+    const fresh = Boolean(runner.heartbeat_received && runner.last_heartbeat && Date.parse(runner.last_heartbeat) > Date.now() - 120000)
+    verified.value = (runner.connectivity === 'online' || runner.status === 'online') && fresh && (runner.protocol_version ?? 0) <= 2
     enrollment.value.runner = runner
+    if (verified.value || runner.status === 'revoked') stopVerifyPoll()
   } catch {
     error.value = errorText('network')
   } finally {
     pending.value = ''
   }
 }
+
+watch(step, current => {
+  stopVerifyPoll()
+  if (current !== 'verify' || !enrollment.value) return
+  verifyUntil.value = Date.now() + 120000
+  void verify()
+  verifyTimer = window.setInterval(() => {
+    if (Date.now() > verifyUntil.value || verified.value) {
+      stopVerifyPoll()
+      return
+    }
+    void verify()
+  }, 4000)
+})
+
+onUnmounted(() => {
+  installGeneration++
+  installAbort?.abort()
+  stopVerifyPoll()
+})
 
 async function copy(value: string) {
   try {
@@ -428,6 +500,9 @@ async function copy(value: string) {
       <p class="caption">
         {{ t('runners.automatedHint') }}
       </p>
+      <p class="caption">
+        {{ t('distribution.archHint') }}
+      </p>
       <label
         class="field"
         for="runner-arch"
@@ -440,7 +515,48 @@ async function copy(value: string) {
           :options="[{ value: 'amd64', label: 'amd64' }, { value: 'arm64', label: 'arm64' }]"
         />
       </label>
+      <label
+        v-if="installDoc?.compatible_versions?.length"
+        class="field"
+        for="runner-version"
+      >
+        <span>{{ t('distribution.availableVersion') }}</span>
+        <AppSelect
+          id="runner-version"
+          v-model="runnerVersion"
+          :label="t('distribution.availableVersion')"
+          :options="installDoc.compatible_versions.map(item => ({ value: item, label: item }))"
+        />
+      </label>
+      <p
+        v-if="installDoc"
+        class="caption"
+      >
+        {{ t('distribution.serverVersion') }}: {{ installDoc.server_version || '—' }}
+        · {{ t('distribution.availableVersion') }}: {{ installDoc.version || '—' }}
+        · {{ catalogText('sourceLabel', installDoc.source) }}
+        · {{ t('distribution.protocol') }} {{ installDoc.protocol ?? '—' }}
+        · {{ runnerArch }}
+        · {{ catalogText('trustLabel', installDoc.trust) }}
+      </p>
+      <p
+        v-if="installDoc?.release_url"
+        class="caption"
+      >
+        <a
+          :href="installDoc.release_url"
+          rel="noreferrer"
+          target="_blank"
+        >{{ t('distribution.openRelease') }}</a>
+        <template v-if="selectedMethod?.download_url">
+          · <a
+            :href="selectedMethod.download_url"
+            rel="noreferrer"
+          >{{ t('distribution.directDownload') }}</a>
+        </template>
+      </p>
       <AppButton
+        v-if="selectedMethod?.needs_grant"
         variant="secondary"
         :pending="pending === 'download'"
         :disabled="pending !== ''"
@@ -454,6 +570,32 @@ async function copy(value: string) {
         role="alert"
       >
         {{ downloadError }}
+      </p>
+      <div
+        v-if="downloadToken"
+        class="code-copy"
+      >
+        <code>{{ downloadToken }}</code>
+        <button
+          type="button"
+          class="icon-button"
+          :aria-label="t('redesign.copy')"
+          @click="copy(downloadToken)"
+        >
+          {{ t('redesign.copy') }}
+        </button>
+      </div>
+      <p
+        v-if="downloadExpiry"
+        class="caption"
+      >
+        {{ t('redesign.expires', { time: formatStamp(downloadExpiry, locale) }) }}
+      </p>
+      <p
+        v-if="downloadToken"
+        class="caption"
+      >
+        {{ t('distribution.tokenStdin') }}
       </p>
       <div
         v-if="downloadCommand"

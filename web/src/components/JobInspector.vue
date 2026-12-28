@@ -40,23 +40,45 @@ const context = ref<JobContext | null>(null)
 const contextError = ref('')
 
 let poll: number | undefined
+let contextGeneration = 0
+let contextAbort: AbortController | undefined
+let contextInflight = false
+const contextStale = ref(false)
 async function loadContext(id: string, reset = false) {
   if (reset) {
     context.value = null
     contextError.value = ''
+    contextStale.value = false
   }
+  if (contextInflight && !reset) return
+  contextAbort?.abort()
+  contextAbort = new AbortController()
+  const current = ++contextGeneration
+  const signal = contextAbort.signal
+  contextInflight = true
   try {
-    const result = await jobContext(id)
-    if (id !== props.job.id) return
+    const result = await jobContext(id, signal)
+    if (current !== contextGeneration || id !== props.job.id) return
     if (result.status === 200) {
       context.value = result.body
       contextError.value = ''
+      contextStale.value = false
       return
     }
+    if (result.status === 403 || result.status === 404) context.value = null
     contextError.value = t(result.status === 403 ? 'identity.errors.forbidden' : result.status === 404 ? 'ux05.approvalMissing' : 'identity.errors.unknown')
+    contextStale.value = false
   } catch {
-    if (id === props.job.id) contextError.value = t('errors.network')
+    if (current !== contextGeneration || id !== props.job.id || signal.aborted) return
+    contextError.value = t('errors.network')
+    contextStale.value = Boolean(context.value)
+  } finally {
+    if (current === contextGeneration) contextInflight = false
   }
+}
+function onDecided(keepError = false) {
+  if (!keepError) contextError.value = ''
+  void loadContext(props.job.id, !keepError)
 }
 function stopPoll() {
   if (poll) window.clearInterval(poll)
@@ -73,7 +95,11 @@ watch([() => props.job.id, () => props.job.status, () => props.job.attempts.leng
   void loadContext(id, true)
   startPoll(id)
 }, { immediate: true })
-onUnmounted(stopPoll)
+onUnmounted(() => {
+  contextGeneration++
+  contextAbort?.abort()
+  stopPoll()
+})
 
 watch(() => props.job.attempts, attempts => {
   if (!attempts.some(item => item.id === attemptID.value)) attemptID.value = attempts.at(-1)?.id ?? ''
@@ -210,21 +236,23 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
         value="approval"
         class="inspector-content"
       >
+        <p
+          v-if="contextError"
+          class="alert"
+          role="alert"
+        >
+          {{ contextError }}{{ contextStale ? ` · ${t('ux05.staleData')}` : '' }}
+        </p>
         <ApprovalPanel
           v-if="context?.approval"
           :item="context.approval"
           :project-id="projectId"
-          @decided="loadContext(job.id, true)"
+          :disabled="contextStale || Boolean(contextError && !context)"
+          @decided="onDecided"
+          @failed="(message: string) => { contextError = message }"
         />
         <p
-          v-else-if="contextError"
-          class="alert"
-          role="alert"
-        >
-          {{ contextError }}
-        </p>
-        <p
-          v-else
+          v-else-if="!contextError"
           class="caption"
         >
           {{ t('engine.state.awaiting_approval') }}

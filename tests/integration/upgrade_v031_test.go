@@ -22,7 +22,7 @@ import (
 
 // TestUpgradeFromV031TagKeepsHistory blocks a context downgrade and restores a dump.
 // Migrations 00001–00023 in this tree match the v0.3.1 tag. The rehearsal applies that
-// set, inserts history, then applies 00024–00035 from the candidate.
+// set, inserts history, then applies 00024–00036 from the candidate.
 func TestUpgradeFromV031TagKeepsHistory(t *testing.T) {
 	ctx := context.Background()
 	source := disposableDatabase(t)

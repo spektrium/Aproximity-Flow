@@ -478,7 +478,7 @@ FROM pipeline_snapshots WHERE project_id=$2 ORDER BY created_at DESC LIMIT 1`, o
 	if err != nil || hiddenActive != 0 {
 		t.Fatalf("stranger active count: %d %v", hiddenActive, err)
 	}
-	items, more, total, err := queue.Attention(ctx, actor, 1, "")
+	items, more, total, err := queue.Attention(ctx, actor, engine.AttentionFilter{Page: 1})
 	if err != nil || more || total != len(items) {
 		t.Fatalf("attention: %+v more=%v total=%d err=%v", items, more, total, err)
 	}
@@ -500,7 +500,7 @@ func TestAttentionApprovalUsesRealCapability(t *testing.T) {
 	if len(run.Jobs) != 1 || run.Jobs[0].Status != "awaiting_approval" {
 		t.Fatalf("job status: %+v", run.Jobs)
 	}
-	author, more, total, err := queue.Attention(ctx, actor, 1, project.String())
+	author, more, total, err := queue.Attention(ctx, actor, engine.AttentionFilter{Page: 1, Project: project.String()})
 	if err != nil || more || total != 1 || len(author) != 1 || author[0].Reason != "approval" || author[0].CanAct {
 		t.Fatalf("author attention: %+v more=%v total=%d err=%v", author, more, total, err)
 	}
@@ -518,7 +518,7 @@ func TestAttentionApprovalUsesRealCapability(t *testing.T) {
 	if _, err := queue.Pool.Exec(ctx, `INSERT INTO project_memberships(project_id,user_id,role,created_at) VALUES ($1,$2,'admin',now())`, project, reviewer.ID); err != nil {
 		t.Fatal(err)
 	}
-	listed, more, total, err := queue.Attention(ctx, reviewer.ID, 1, project.String())
+	listed, more, total, err := queue.Attention(ctx, reviewer.ID, engine.AttentionFilter{Page: 1, Project: project.String()})
 	if err != nil || more || total != 1 || len(listed) != 1 || !listed[0].CanAct {
 		t.Fatalf("reviewer attention: %+v more=%v total=%d err=%v", listed, more, total, err)
 	}

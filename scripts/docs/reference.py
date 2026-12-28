@@ -129,6 +129,7 @@ SERVER_NOTES = {
     "RUNNER_MAINTENANCE": "Останавливает выдачу новых задач",
     "RUNNER_ALLOW_HTTP": "Допускает HTTP у протокола раннеров",
     "RUNNER_DISTRIBUTION_INSECURE": "Политика HTTP дистрибуции, если явно задана",
+    "PUBLIC_RUNNER_CATALOG": "Разрешает каталог официальных релизов GitHub, если частный источник не настроен. off отключает внешние запросы",
     "ARTIFACT_MAX_BYTES": "Лимит одного потокового артефакта, ноль оставляет лимит хранилища",
     "ARTIFACT_QUOTA": "Квота проекта, ноль оставляет лимит хранилища",
     "S3_ENDPOINT": "HTTPS origin, обязателен для s3",
@@ -204,6 +205,7 @@ def environment(repo):
         kind = {
             "AFLOW_TRUSTED_PROXIES": "Список CIDR",
             "AFLOW_STATE_PREVIOUS_KEYS": "Список Base64",
+            "AFLOW_PUBLIC_RUNNER_CATALOG": "Строка",
         }.get(name, "Boolean")
         server.setdefault(name, (kind, "Не задан"))
 
