@@ -55,22 +55,5 @@ func listProviderOrgs(ctx context.Context, client *http.Client, provider string,
 	if provider == "github" {
 		return listGitHubOrgs(ctx, client, base, token)
 	}
-	var page []struct {
-		Username string `json:"username"`
-		Login    string `json:"login"`
-	}
-	if err := call(ctx, client, http.MethodGet, base, token, "/api/v1/user/orgs?limit=50", nil, &page); err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(page))
-	for _, item := range page {
-		name := item.Username
-		if name == "" {
-			name = item.Login
-		}
-		if name != "" {
-			out = append(out, name)
-		}
-	}
-	return out, nil
+	return catalogOrgs(ctx, client, base, token, false)
 }

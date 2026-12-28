@@ -216,6 +216,11 @@ func (s *Store) Rotate(ctx context.Context, actor, id uuid.UUID, token, requestI
 	}
 	now := s.now()
 	return s.tx(ctx, func(tx pgx.Tx) error {
+		if tag, err := tx.Exec(ctx, `UPDATE git_integrations SET updated_at=$2 WHERE id=$1 AND status='active'`, id, now); err != nil {
+			return err
+		} else if tag.RowsAffected() != 1 {
+			return ErrConflict
+		}
 		if _, err := tx.Exec(ctx, `UPDATE git_credentials SET ciphertext = $2, key_id = $3, updated_at = $4 WHERE integration_id = $1`, id, sealed, keyID(s.Key), now); err != nil {
 			return err
 		}
@@ -264,41 +269,93 @@ func (s *Store) Repos(ctx context.Context, actor, id uuid.UUID) ([]Repo, error) 
 	return s.markImported(ctx, id, repos)
 }
 
-// Sync updates clone addresses of repositories that are already imported.
+// A catalog is scoped to a single integration version. xmin is only compared
+// across this bounded request, never persisted or used for ordering.
+type repoCatalog struct {
+	conn    connection
+	version string
+	repos   []Repo
+	byID    map[string]Repo
+}
+
+func (s *Store) catalog(ctx context.Context, actor, id uuid.UUID) (*repoCatalog, error) {
+	conn, err := s.visible(ctx, actor, id, true)
+	if err != nil {
+		return nil, err
+	}
+	if conn.Status != "active" {
+		return nil, ErrUnauthenticated
+	}
+	c := &repoCatalog{conn: conn, byID: map[string]Repo{}}
+	if err = s.Pool.QueryRow(ctx, `SELECT xmin::text FROM git_integrations WHERE id=$1 AND status='active'`, id).Scan(&c.version); err != nil {
+		return nil, err
+	}
+	c.repos, err = s.Repos(ctx, actor, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, repo := range c.repos {
+		c.byID[repo.ExternalID] = repo
+	}
+	return c, nil
+}
+
+func (c *repoCatalog) lock(ctx context.Context, tx pgx.Tx) error {
+	var version string
+	err := tx.QueryRow(ctx, `SELECT xmin::text FROM git_integrations WHERE id=$1 AND status='active' FOR UPDATE`, c.conn.ID).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && version != c.version {
+		return ErrConflict
+	}
+	return err
+}
+
+// Sync updates only known bindings. Visibility loss is not evidence of deletion.
 func (s *Store) Sync(ctx context.Context, actor, id uuid.UUID) ([]Repo, error) {
-	repos, err := s.Repos(ctx, actor, id)
+	c, err := s.catalog(ctx, actor, id)
 	if err != nil {
 		return nil, err
 	}
-	seen := map[string]Repo{}
 	now := s.now()
-	for _, repo := range repos {
-		seen[repo.ExternalID] = repo
-		_, _ = s.Pool.Exec(ctx, `
-			UPDATE repositories
-			SET clone_url = $3, default_branch = $4, owner = $5, name = $6, full_name = $7, private = $8, archived = $9, html_url = $10, removed_at = NULL, updated_at = $11
-			WHERE integration_id = $1 AND external_id = $2`,
-			id, repo.ExternalID, repo.CloneURL, repo.DefaultBranch, repo.Owner, repo.Name, repo.FullName, repo.Private, repo.Archived, repo.HTMLURL, now)
-	}
-	rows, err := s.Pool.Query(ctx, `SELECT external_id FROM repositories WHERE integration_id = $1 AND project_id IS NOT NULL AND removed_at IS NULL`, id)
+	err = s.tx(ctx, func(tx pgx.Tx) error {
+		if err := c.lock(ctx, tx); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT external_id FROM repositories WHERE integration_id=$1 AND project_id IS NOT NULL AND removed_at IS NULL FOR UPDATE`, id)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, external := range ids {
+			if _, ok := c.byID[external]; !ok {
+				return ErrUnavailable
+			}
+		}
+		for _, repo := range c.repos {
+			if !repo.Imported {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `
+ UPDATE repositories SET clone_url=$3,default_branch=$4,owner=$5,name=$6,full_name=$7,private=$8,archived=$9,html_url=$10,removed_at=NULL,updated_at=$11
+ WHERE integration_id=$1 AND external_id=$2`, id, repo.ExternalID, repo.CloneURL, repo.DefaultBranch, repo.Owner, repo.Name, repo.FullName, repo.Private, repo.Archived, repo.HTMLURL, now); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE git_integrations SET last_sync_at=$2,last_error='',updated_at=$2 WHERE id=$1`, id, now)
+		return err
+	})
 	if err != nil {
+		if !errors.Is(err, ErrConflict) {
+			_, noteErr := s.Pool.Exec(ctx, `UPDATE git_integrations SET last_error='sync_incomplete',updated_at=$2 WHERE id=$1 AND xmin::text=$3 AND status='active'`, id, now, c.version)
+			if noteErr != nil {
+				return nil, errors.Join(err, noteErr)
+			}
+		}
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var external string
-		if err := rows.Scan(&external); err != nil {
-			return nil, err
-		}
-		if _, ok := seen[external]; !ok {
-			_, _ = s.Pool.Exec(ctx, `UPDATE repositories SET removed_at = $3, updated_at = $3 WHERE integration_id = $1 AND external_id = $2`, id, external, now)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	_, _ = s.Pool.Exec(ctx, `UPDATE git_integrations SET last_sync_at = $2, last_error = '', updated_at = $2 WHERE id = $1`, id, now)
-	return repos, nil
+	return c.repos, nil
 }
 
 // Import binds one remote repository to a project. Repeating the same pair updates metadata and does not create a second row.

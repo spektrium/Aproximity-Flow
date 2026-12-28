@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 )
 
@@ -18,7 +17,7 @@ func probeGitHub(ctx context.Context, client *http.Client, base *url.URL, token 
 	if user.Login == "" {
 		return remoteInfo{}, ErrInvalid
 	}
-	info := remoteInfo{Login: user.Login, Capabilities: []string{"user", "statuses", "webhooks"}}
+	info := remoteInfo{Login: user.Login, Capabilities: []string{"user"}}
 	if _, err := listGitHubRepos(ctx, client, base, token); err == nil {
 		info.Capabilities = append(info.Capabilities, "repos")
 	}
@@ -29,72 +28,11 @@ func probeGitHub(ctx context.Context, client *http.Client, base *url.URL, token 
 }
 
 func listGitHubRepos(ctx context.Context, client *http.Client, base *url.URL, token string) ([]Repo, error) {
-	const limit = 100
-	seen := map[string]struct{}{}
-	out := []Repo{}
-	for page := 1; page <= 10; page++ {
-		var batch []struct {
-			ID       int64  `json:"id"`
-			Name     string `json:"name"`
-			FullName string `json:"full_name"`
-			Private  bool   `json:"private"`
-			Archived bool   `json:"archived"`
-			HTMLURL  string `json:"html_url"`
-			Owner    struct {
-				Login string `json:"login"`
-			} `json:"owner"`
-			CloneURL      string `json:"clone_url"`
-			DefaultBranch string `json:"default_branch"`
-			Permissions   struct {
-				Admin bool `json:"admin"`
-			} `json:"permissions"`
-		}
-		path := "/user/repos?per_page=" + strconv.Itoa(limit) + "&page=" + strconv.Itoa(page) + "&sort=full_name"
-		if err := callBearer(ctx, client, http.MethodGet, base, token, path, nil, &batch); err != nil {
-			return nil, err
-		}
-		added := 0
-		for _, item := range batch {
-			if item.ID == 0 || item.Owner.Login == "" || item.Name == "" || item.CloneURL == "" {
-				continue
-			}
-			id := strconv.FormatInt(item.ID, 10)
-			if _, dup := seen[id]; dup {
-				continue
-			}
-			seen[id] = struct{}{}
-			full := item.FullName
-			if full == "" {
-				full = item.Owner.Login + "/" + item.Name
-			}
-			out = append(out, Repo{
-				ExternalID: id, Owner: item.Owner.Login, Name: item.Name, FullName: full,
-				CloneURL: item.CloneURL, DefaultBranch: item.DefaultBranch, Private: item.Private,
-				Archived: item.Archived, HTMLURL: item.HTMLURL, CanAdmin: item.Permissions.Admin,
-			})
-			added++
-		}
-		if added == 0 || len(batch) < limit {
-			break
-		}
-	}
-	return out, nil
+	return catalogRepos(ctx, client, base, token, true)
 }
 
 func listGitHubOrgs(ctx context.Context, client *http.Client, base *url.URL, token string) ([]string, error) {
-	var page []struct {
-		Login string `json:"login"`
-	}
-	if err := callBearer(ctx, client, http.MethodGet, base, token, "/user/orgs?per_page=100", nil, &page); err != nil {
-		return nil, err
-	}
-	out := []string{}
-	for _, item := range page {
-		if item.Login != "" {
-			out = append(out, item.Login)
-		}
-	}
-	return out, nil
+	return catalogOrgs(ctx, client, base, token, true)
 }
 
 func postGitHubStatus(ctx context.Context, client *http.Client, base *url.URL, token, owner, name, sha, state, target, description string) error {
