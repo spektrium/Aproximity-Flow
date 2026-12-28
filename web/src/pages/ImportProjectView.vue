@@ -244,7 +244,7 @@ async function connect() {
       </p>
       <p
         v-if="notice"
-        class="alert"
+        :class="failures.length ? 'alert' : 'state-ok'"
         role="status"
       >
         {{ notice }}
@@ -332,6 +332,39 @@ async function connect() {
               />
             </label>
           </article>
+          <section v-if="outcomes.length" class="card import-results" aria-live="polite">
+            <div v-if="successful.length">
+              <h3 class="state-ok">{{ t('git.importSuccess') }}</h3>
+              <ul>
+                <li v-for="item in successful" :key="item.external_id">
+                  {{ item.name }}
+                  <span v-if="item.hook_status === 'setup_required'"> · {{ t('git.hookRequired') }}</span>
+                </li>
+              </ul>
+            </div>
+            <div v-if="failures.length">
+              <h3>{{ t('git.importFailed') }}</h3>
+              <ul>
+                <li v-for="item in failures" :key="item.external_id">
+                  <label>
+                    <input
+                      type="checkbox"
+                      :checked="selected.includes(item.external_id)"
+                      :disabled="!!pending"
+                      @change="toggle(item.external_id)"
+                    >
+                    {{ item.name }} · {{ t('git.importReasons.' + (item.code || 'unavailable')) }}
+                  </label>
+                </li>
+              </ul>
+              <AppButton
+                :disabled="!!pending || !selected.length || selected.some(id => !failures.some(item => item.external_id === id))"
+                @click="importSelected"
+              >
+                {{ t('git.retrySelected') }}
+              </AppButton>
+            </div>
+          </section>
           <article
             v-if="!manual && integrationID"
             class="card"
@@ -485,36 +518,6 @@ async function connect() {
               {{ t('git.import') }}
             </AppButton>
           </div>
-          <section v-if="outcomes.length" class="card" aria-live="polite">
-            <h3 v-if="successful.length">{{ t('git.importSuccess') }}</h3>
-            <ul v-if="successful.length">
-              <li v-for="item in successful" :key="item.external_id">
-                {{ item.name }}
-                <span v-if="item.hook_status === 'setup_required'"> · {{ t('git.hookRequired') }}</span>
-              </li>
-            </ul>
-            <h3 v-if="failures.length">{{ t('git.importFailed') }}</h3>
-            <ul v-if="failures.length">
-              <li v-for="item in failures" :key="item.external_id">
-                <label>
-                  <input
-                    type="checkbox"
-                    :checked="selected.includes(item.external_id)"
-                    :disabled="!!pending"
-                    @change="toggle(item.external_id)"
-                  >
-                  {{ item.name }} · {{ t('git.importReasons.' + (item.code || 'unavailable')) }}
-                </label>
-              </li>
-            </ul>
-            <AppButton
-              v-if="failures.length"
-              :disabled="!!pending || !selected.length || selected.some(id => !failures.some(item => item.external_id === id))"
-              @click="importSelected"
-            >
-              {{ t('git.retrySelected') }}
-            </AppButton>
-          </section>
         </template>
         <form
           v-else-if="manual && manageable"
@@ -575,4 +578,10 @@ async function connect() {
 .import-scope h2 { grid-column: 1/-1; margin: 0; }
 .import-scope .field { min-width: 0; margin: 0; }
 .manual-form { max-width: 48rem; }
+.import-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 16px; }
+.import-results > div { min-width: 0; overflow-wrap: anywhere; }
+.import-results h3 { margin: 0 0 8px; font-weight: 600; }
+.import-results ul { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.import-results label { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.import-results button { margin-top: 12px; }
 </style>
