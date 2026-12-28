@@ -5,9 +5,13 @@ package integration
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,8 +20,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"aproximity.dev/flow/internal/compiler"
 	"aproximity.dev/flow/internal/engine"
+	"aproximity.dev/flow/internal/git"
 	"aproximity.dev/flow/internal/logs"
 )
 
@@ -85,6 +92,7 @@ jobs:
       - run: echo MANUAL_RAN
 `
 	queue, actor, project, _ := engineFixture(t, source)
+	key, pin := bindCheckoutFixture(t, queue, actor, project, base+"/repo.git", gateway)
 	dir := t.TempDir()
 	buildRunnerAndServer(t, ctx, dir)
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -97,6 +105,7 @@ jobs:
 	startServer := func() func() {
 		server := exec.CommandContext(ctx, filepath.Join(dir, "server"))
 		server.Env = append(os.Environ(), "AFLOW_DATABASE_URL="+queue.Pool.Config().ConnString(), "AFLOW_AUTO_MIGRATE=false",
+			"AFLOW_CREDENTIAL_KEY="+base64.StdEncoding.EncodeToString(key), "AFLOW_GIT_ALLOWLIST=127.0.0.1,"+gateway,
 			"AFLOW_HTTP_ADDR="+addr, "AFLOW_ENV=development", "AFLOW_RUNNER_ALLOW_HTTP=true", "AFLOW_ARTIFACT_DIR="+filepath.Join(dir, "artifacts"), "AFLOW_WEB_DIR=")
 		stop := launchTestProcess(t, server, filepath.Join(dir, "server.log"))
 		ready := http.Client{Timeout: time.Second}
@@ -119,7 +128,7 @@ jobs:
 		}
 	}()
 	run, _, err := queue.CreateRun(ctx, actor, project, "v2-real", "test", engine.RunMeta{
-		Trigger: "manual", Repository: base + "/repo.git", SHA: sha, Ref: "refs/heads/main",
+		GitSource: pin, Trigger: "manual", Repository: base + "/repo.git", SHA: sha, Ref: "refs/heads/main",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -351,4 +360,53 @@ func gitExecPath(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// Use a real imported binding. A bare clone URL no longer proves which
+// integration may authorize checkout after a server restart.
+func bindCheckoutFixture(t *testing.T, queue *engine.Store, actor, project uuid.UUID, clone, gateway string) ([]byte, string) {
+	t.Helper()
+	ctx := t.Context()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	token := rand.Text()
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "token "+token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		repo := map[string]any{"id": 1, "name": "repo", "owner": map[string]string{"login": "lab"}, "clone_url": clone, "default_branch": "main"}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/version", "/api/v1/user":
+			_, _ = io.WriteString(w, `{"version":"test","login":"lab"}`)
+		case "/api/v1/user/repos":
+			_ = json.NewEncoder(w).Encode([]any{repo})
+		case "/api/v1/repos/lab/repo":
+			_ = json.NewEncoder(w).Encode(repo)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(api.Close)
+	store := &git.Store{Pool: queue.Pool, Accounts: queue.Accounts, Key: key, Allow: []string{"127.0.0.1", gateway}}
+	var org uuid.UUID
+	if err := queue.Pool.QueryRow(ctx, `SELECT organization_id FROM projects WHERE id=$1`, project).Scan(&org); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := store.Create(ctx, actor, org, git.Connect{Provider: "gitea", BaseURL: api.URL, Name: "checkout", Token: token}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Import(ctx, actor, conn.ID, project, "1", "test", false); err != nil {
+		t.Fatal(err)
+	}
+	var pin string
+	if err := queue.Pool.QueryRow(ctx, `SELECT `+engine.SourceSQL+` FROM repositories r WHERE project_id=$1`, project).Scan(&pin); err != nil {
+		t.Fatal(err)
+	}
+	queue.Checkout = store.CheckoutMaterial
+	return key, pin
 }
