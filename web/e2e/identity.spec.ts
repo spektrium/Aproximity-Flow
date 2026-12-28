@@ -60,8 +60,8 @@ test('first run, access screens, and both themes', async ({ page }) => {
   await expect(flow).toBeVisible()
   await screenshot(page, 'organization-light-1440.png')
 
-  await page.getByRole('link', { name: 'Admin Area' }).click()
-  await page.getByRole('link', { name: 'Users' }).click()
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Users' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Users')
   await expect(page.getByRole('cell', { name: 'ada', exact: true })).toBeVisible()
   const hopper = page.getByRole('cell', { name: 'hopper', exact: true })
   if (!(await hopper.isVisible())) {

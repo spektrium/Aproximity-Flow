@@ -4,6 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { apiCode, listOrganizations, listProjects, type Organization, type Project } from '../api/identity'
 import { connectManual, importRepositories, listIntegrations, searchRepos, type GitIntegration, type GitRepo } from '../api/git'
@@ -95,6 +96,8 @@ watch(organizationID, async (id, _, onCleanup) => {
 watch(integrationID, () => { outcomes.value = []; page.value = 1; void refresh() })
 watch(projectID, () => { selected.value = []; outcomes.value = []; notice.value = ''; limitations.value = [] })
 watch(manual, () => { outcomes.value = []; notice.value = ''; error.value = ''; void refresh() })
+watch(visibility, () => { page.value = 1; void refresh() })
+watch(archived, () => { page.value = 1; void refresh() })
 
 async function refresh() {
   const request = ++repoRequest
@@ -243,38 +246,29 @@ async function connect() {
               class="field"
               for="import-org"
             ><span>{{ t('git.organization') }}</span>
-              <select
+              <AppSelect
                 id="import-org"
                 v-model="organizationID"
+                :label="t('git.organization')"
                 :disabled="writing"
-              >
-                <option
-                  value=""
-                  disabled
-                >{{ t('ux.choose') }}</option>
-                <option
-                  v-for="organization in organizations"
-                  :key="organization.id"
-                  :value="organization.id"
-                >{{ organization.name }}</option>
-              </select>
+                :options="[
+                  { value: '', label: t('ux.choose') },
+                  ...organizations.map(organization => ({ value: organization.id, label: organization.name })),
+                ]"
+              />
             </label>
             <label
               v-if="!manual && integrations.length"
               class="field"
               for="import-integration"
             ><span>{{ t('git.connection') }}</span>
-              <select
+              <AppSelect
                 id="import-integration"
                 v-model="integrationID"
+                :label="t('git.connection')"
                 :disabled="writing"
-              >
-                <option
-                  v-for="integration in integrations"
-                  :key="integration.id"
-                  :value="integration.id"
-                >{{ integration.name }} · {{ integration.provider }}</option>
-              </select>
+                :options="integrations.map(integration => ({ value: integration.id, label: `${integration.name} · ${integration.provider}` }))"
+              />
             </label>
             <p
               v-if="!manual && discovering"
@@ -294,21 +288,16 @@ async function connect() {
               class="field"
               for="import-project"
             ><span>{{ t('git.project') }}</span>
-              <select
+              <AppSelect
                 id="import-project"
                 v-model="projectID"
+                :label="t('git.project')"
                 :disabled="writing"
-              >
-                <option
-                  value=""
-                  :disabled="manual"
-                >{{ t(manual ? 'git.project' : 'git.createProject') }}</option>
-                <option
-                  v-for="project in projects.filter((item) => item.organization_id === organizationID)"
-                  :key="project.id"
-                  :value="project.id"
-                >{{ project.name }}</option>
-              </select>
+                :options="[
+                  { value: '', label: t(manual ? 'git.project' : 'git.createProject') },
+                  ...projects.filter(item => item.organization_id === organizationID).map(project => ({ value: project.id, label: project.name })),
+                ]"
+              />
             </label>
           </article>
           <article
@@ -339,31 +328,33 @@ async function connect() {
               class="field"
               for="import-visibility"
             ><span>{{ t('git.visibility') }}</span>
-              <select
+              <AppSelect
                 id="import-visibility"
                 v-model="visibility"
+                :label="t('git.visibility')"
                 :disabled="writing"
-                @change="page = 1; refresh()"
-              >
-                <option value="">{{ t('git.any') }}</option>
-                <option value="public">{{ t('git.public') }}</option>
-                <option value="private">{{ t('git.private') }}</option>
-              </select>
+                :options="[
+                  { value: '', label: t('git.any') },
+                  { value: 'public', label: t('git.public') },
+                  { value: 'private', label: t('git.private') },
+                ]"
+              />
             </label>
             <label
               class="field"
               for="import-archived"
             ><span>{{ t('git.archived') }}</span>
-              <select
+              <AppSelect
                 id="import-archived"
                 v-model="archived"
+                :label="t('git.archived')"
                 :disabled="writing"
-                @change="page = 1; refresh()"
-              >
-                <option value="">{{ t('git.any') }}</option>
-                <option value="false">{{ t('git.hideArchived') }}</option>
-                <option value="true">{{ t('git.onlyArchived') }}</option>
-              </select>
+                :options="[
+                  { value: '', label: t('git.any') },
+                  { value: 'false', label: t('git.hideArchived') },
+                  { value: 'true', label: t('git.onlyArchived') },
+                ]"
+              />
             </label>
             <AppButton
               variant="secondary"

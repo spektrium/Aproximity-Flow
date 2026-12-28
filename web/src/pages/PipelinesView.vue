@@ -5,6 +5,7 @@ import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
 import AppIcon from '../components/AppIcon.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
@@ -113,10 +114,10 @@ async function refresh() {
     }
     const orgIDs = project.value ? [project.value.organization_id] : [...new Set(allProjects.value.map(item => item.organization_id))]
     if (attention.value && showRuns.value) {
-      const listed = await listAttention(page.value)
+      const listed = await listAttention(page.value, id ?? '')
       if (current !== revision) return
       if (listed.status === 200) {
-        attentionItems.value = (listed.body.items ?? []).filter(item => !id || item.project_id === id)
+        attentionItems.value = listed.body.items ?? []
         attentionTotal.value = listed.body.total ?? attentionItems.value.length
         more.value = Boolean(listed.body.has_more)
         runs.value = []
@@ -227,8 +228,8 @@ async function started(id: string) {
       />
       <header class="page-head">
         <div>
-          <h1>{{ t(!project && showRuns ? 'engine.title' : showRuns ? 'polish.projectSections.runs' : 'ux05.definitions') }}</h1><p class="summary">
-            {{ !ready ? t('ux05.loadingRuns') : showConfigurations && !route.query.project ? t('ux05.pickProject') : showConfigurations ? t('engine.launch.definitionsSummary') : project ? t('engine.summary') : t('engine.workspaceSummary') }}
+          <h1>{{ t(attention ? 'ux05.attention' : !project && showRuns ? 'engine.title' : showRuns ? 'polish.projectSections.runs' : 'ux05.definitions') }}</h1><p class="summary">
+            {{ !ready ? t('ux05.loadingRuns') : attention ? t('ux05.attentionCount', { count: attentionTotal }) : showConfigurations && !route.query.project ? t('ux05.pickProject') : showConfigurations ? t('engine.launch.definitionsSummary') : project ? t('engine.summary') : t('engine.workspaceSummary') }}
           </p>
         </div>
         <div
@@ -266,7 +267,7 @@ async function started(id: string) {
       <template v-else-if="projects.length">
         <div class="list-filters">
           <label
-            v-if="showRuns"
+            v-if="showRuns && !attention"
             class="log-filter"
           >
             <AppIcon name="search" />
@@ -279,30 +280,16 @@ async function started(id: string) {
               @input="changeFilter('q', ($event.target as HTMLInputElement).value)"
             >
           </label>
-          <select
+          <AppSelect
             v-if="!route.query.project && showRuns"
             id="run-project"
-            class="app-control"
-            :aria-label="t('engine.project')"
-            :value="project?.id || ''"
-            @change="changeFilter('project', ($event.target as HTMLSelectElement).value)"
-          >
-            <option
-              v-if="showRuns || !project"
-              value=""
-            >
-              {{ t('engine.allProjects') }}
-            </option>
-            <option
-              v-for="item in projects"
-              :key="item.id"
-              :value="item.id"
-            >
-              {{ projects.some(other => other.id !== item.id && other.name === item.name) ? item.organization_name + ' / ' + item.name : item.name }}
-            </option>
-          </select>
+            :model-value="project?.id || ''"
+            :label="t('engine.project')"
+            :options="[{ value: '', label: t('engine.allProjects') }, ...projects.map(item => ({ value: item.id, label: projects.some(other => other.id !== item.id && other.name === item.name) ? item.organization_name + ' / ' + item.name : item.name }))]"
+            @update:model-value="changeFilter('project', $event)"
+          />
           <input
-            v-if="showRuns"
+            v-if="showRuns && !attention"
             type="search"
             class="app-control"
             :placeholder="t('engine.launch.branch')"
@@ -310,45 +297,20 @@ async function started(id: string) {
             :value="route.query.ref"
             @input="changeFilter('ref', ($event.target as HTMLInputElement).value)"
           >
-          <select
-            v-if="showRuns && project && definitions.length"
-            class="app-control"
-            :aria-label="t('engine.launch.definition')"
-            :value="route.query.definition || ''"
-            @change="changeFilter('definition', ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">
-              {{ t('engine.allDocuments') }}
-            </option>
-            <option
-              v-for="doc in definitions"
-              :key="doc.id"
-              :value="doc.id"
-            >
-              {{ doc.name }}
-            </option>
-          </select>
-          <select
+          <AppSelect
+            v-if="showRuns && !attention && project && definitions.length"
+            :model-value="typeof route.query.definition === 'string' ? route.query.definition : ''"
+            :label="t('engine.launch.definition')"
+            :options="[{ value: '', label: t('engine.allDocuments') }, ...definitions.map(doc => ({ value: doc.id, label: doc.name }))]"
+            @update:model-value="changeFilter('definition', $event)"
+          />
+          <AppSelect
             v-if="showRuns"
-            class="app-control"
-            :aria-label="t('engine.status')"
-            :value="status"
-            @change="changeAttentionOrStatus(($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">
-              {{ t('redesign.allStatuses') }}
-            </option>
-            <option value="attention">
-              {{ t('ux05.attention') }}
-            </option>
-            <option
-              v-for="item in options"
-              :key="item"
-              :value="item"
-            >
-              {{ t(`dashboard.filters.${item}`) }}
-            </option>
-          </select>
+            :model-value="status"
+            :label="t('engine.status')"
+            :options="[{ value: '', label: t('redesign.allStatuses') }, { value: 'attention', label: t('ux05.attention') }, ...options.map(item => ({ value: item, label: t(`dashboard.filters.${item}`) }))]"
+            @update:model-value="changeAttentionOrStatus"
+          />
         </div>
         <div
           v-if="ready && showConfigurations && !route.query.project"
@@ -455,12 +417,13 @@ async function started(id: string) {
                 <tr
                   v-for="item in definitions"
                   :key="item.id"
+                  :data-selected="route.query.definition === item.id"
                 >
                   <td>
                     <strong>{{ item.name }}</strong><div class="caption mono">
                       {{ item.path }}
                     </div>
-                    <RouterLink :to="{ path: '/configuration', query: { project: project.id } }">{{ t('polish.pipelineYaml') }}</RouterLink>
+                    <RouterLink :to="{ path: '/configuration', query: { project: project.id, definition: item.id } }">{{ t('polish.pipelineYaml') }}</RouterLink>
                   </td>
                   <td>{{ item.source }}</td>
                   <td>
@@ -495,9 +458,6 @@ async function started(id: string) {
           v-else-if="showRuns && attention"
           class="pipeline-panel attention-page"
         >
-          <p class="caption">
-            {{ t('ux05.attentionCount', { count: attentionTotal }) }}
-          </p>
           <p
             v-if="!attentionItems.length"
             class="dashboard-empty"
@@ -517,7 +477,7 @@ async function started(id: string) {
               </RouterLink>
               <span>{{ item.project_name }}</span>
               <StatusBadge :status="item.status" />
-              <small>{{ item.can_act ? t('ux05.canAct') : t('ux05.viewOnly') }}</small>
+              <small>{{ item.reason === 'approval' ? (item.can_act ? t('ux05.canApprove') : t('ux05.cannotApprove')) : (item.can_act ? t('ux05.canAct') : t('ux05.viewOnly')) }}</small>
             </li>
           </ul>
         </div>
@@ -558,7 +518,7 @@ async function started(id: string) {
                   >{{ run.project_name }}</strong>
                   <RouterLink
                     class="link-button"
-                    :to="{ name: 'pipeline', params: { id: run.id }, query: { from: route.fullPath } }"
+                    :to="{ name: 'pipeline', params: { id: run.id }, query: { from: route.fullPath, project: run.project_id } }"
                   >#{{ run.number }}</RouterLink><strong
                     v-if="run.name"
                     class="pipeline-list-name"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AppSelect from './AppSelect.vue'
 import LogViewer from './LogViewer.vue'
 import { logDownloadURL, readLogs, type JobAttempt, type LogChunk, type LogLine } from '../api/logs'
 import { collectLog, LogTooLarge } from '../logs/export'
@@ -61,6 +62,10 @@ const error = ref('')
 const loading = ref(false)
 const connectionState = ref<'connecting' | 'live' | 'reconnect'>('connecting')
 const current = computed(() => props.attempts.find(attempt => attempt.id === attemptID.value))
+const attemptOptions = computed(() => props.attempts.map(attempt => ({
+  value: attempt.id,
+  label: `${attempt.number} · ${t(`engine.state.${attempt.status}`)}`,
+})))
 const active = computed(() => ['leased', 'running'].includes(current.value?.status ?? ''))
 let stream: EventSource | null = null
 let historyRequest: AbortController | undefined
@@ -255,18 +260,11 @@ function connect(id: string, retryDelay = 500) {
           class="attempt-control"
         >
           <span>{{ t('logs.attempt') }}</span>
-          <select
+          <AppSelect
             v-model="attemptID"
-            class="app-control"
-          >
-            <option
-              v-for="attempt in attempts"
-              :key="attempt.id"
-              :value="attempt.id"
-            >
-              {{ attempt.number }} · {{ t(`engine.state.${attempt.status}`) }}
-            </option>
-          </select>
+            :label="t('logs.attempt')"
+            :options="attemptOptions"
+          />
         </label>
       </LogViewer>
       <p

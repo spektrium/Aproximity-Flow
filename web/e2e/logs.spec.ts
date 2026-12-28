@@ -107,8 +107,11 @@ jobs:
   expect((await page.request.post('/runner/v1/start', { headers: bearer, data: activeLease })).ok()).toBeTruthy()
 
   const attempts = inspector.getByRole('combobox', { name: 'Attempt' })
-  await expect(attempts.locator('option')).toHaveCount(2)
-  await attempts.selectOption(activeLease.attempt_id)
+  await attempts.click()
+  await expect(page.getByRole('option')).toHaveCount(2)
+  await page.keyboard.press('Escape')
+  await attempts.click()
+  await page.getByRole('option', { name: /Running/ }).click()
   await expect(inspector.locator('.inspector-heading')).toContainText('Running')
   const longLiveLog = Array.from({ length: 150 }, (_, index) => `live record ${index}\n`).join('')
   const live = await page.request.post('/runner/v1/logs', {
@@ -129,7 +132,8 @@ jobs:
   await expect(page.locator('.inspector-heading')).toContainText('Running')
   expect((await page.request.post('/runner/v1/finish', { headers: bearer, data: { ...activeLease, result: 'succeeded' } })).ok()).toBeTruthy()
   await expect(inspector.locator('.inspector-heading')).toContainText('Succeeded')
-  await attempts.selectOption(failedLease!.attempt_id)
+  await attempts.click()
+  await page.getByRole('option', { name: /Failed/ }).click()
   await expect(inspector.locator('.inspector-heading')).toContainText('Failed')
   await expect(log).toContainText('historical 160')
   await expect(log).not.toContainText('Job: alpha')

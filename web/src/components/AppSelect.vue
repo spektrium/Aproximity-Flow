@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import {
+  SelectContent, SelectItem, SelectItemIndicator, SelectItemText, SelectPortal,
+  SelectRoot, SelectTrigger, SelectValue, SelectViewport,
+} from 'reka-ui'
+import AppIcon from './AppIcon.vue'
+
+const empty = '__empty__'
+const props = defineProps<{
+  modelValue: string
+  label: string
+  options: { value: string; label: string }[]
+  id?: string
+  disabled?: boolean
+}>()
+const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const selected = computed({
+  get: () => props.modelValue || empty,
+  set: (value: string) => emit('update:modelValue', value === empty ? '' : value),
+})
+const items = computed(() => props.options.map(item => ({ ...item, value: item.value || empty })))
+</script>
+
+<template>
+  <SelectRoot
+    v-model="selected"
+    :disabled="disabled"
+  >
+    <SelectTrigger
+      :id="id"
+      type="button"
+      class="app-control app-select"
+      :aria-label="label"
+      :disabled="disabled"
+    >
+      <SelectValue />
+      <AppIcon
+        name="down"
+        :size="13"
+      />
+    </SelectTrigger>
+    <SelectPortal>
+      <SelectContent
+        class="app-select-panel"
+        position="popper"
+        :side-offset="4"
+      >
+        <SelectViewport>
+          <SelectItem
+            v-for="item in items"
+            :key="item.value"
+            class="app-select-option"
+            :value="item.value"
+          >
+            <SelectItemText>{{ item.label }}</SelectItemText>
+            <SelectItemIndicator>
+              <AppIcon
+                name="check"
+                :size="13"
+              />
+            </SelectItemIndicator>
+          </SelectItem>
+        </SelectViewport>
+      </SelectContent>
+    </SelectPortal>
+  </SelectRoot>
+</template>

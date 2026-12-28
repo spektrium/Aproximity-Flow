@@ -11,6 +11,7 @@ import { useIdentityText } from '../composables/identityText'
 import { moduleDraft, type Draft } from '../features/moduleDraft'
 import { stageStep, clearStep } from '../features/stepTransfer'
 import AppButton from './AppButton.vue'
+import AppSelect from './AppSelect.vue'
 import ModuleFields from './ModuleFields.vue'
 
 const props = defineProps<{item:ModuleDescriptor;catalog:ModuleDescriptor[]}>()
@@ -179,17 +180,14 @@ async function copy() {
         </details>
         <section v-if="item.namespace === 'ssh' && item.name === 'session'">
           <label>{{ t('ux.child') }}
-            <select
+            <AppSelect
               v-model="nestedName"
-              class="app-control"
-            >
-              <option value="">—</option>
-              <option
-                v-for="entry in remote"
-                :key="entry.namespace+'.'+entry.name"
-                :value="entry.namespace+'.'+entry.name"
-              >{{ entry.namespace }}.{{ entry.name }}</option>
-            </select>
+              :label="t('ux.child')"
+              :options="[
+                { value: '', label: '—' },
+                ...remote.map(entry => ({ value: entry.namespace + '.' + entry.name, label: entry.namespace + '.' + entry.name })),
+              ]"
+            />
           </label>
           <ModuleFields
             v-if="nested"
@@ -255,18 +253,18 @@ v-for="(line,i) in highlighted"
           class="ux-tools"
         >
           <label>{{ t('ux.target') }}
-            <select
+            <AppSelect
               v-model="target"
-              class="app-control"
+              :label="t('ux.target')"
               :disabled="checking"
-            >
-              <option value="">—</option>
-              <option
-                v-for="project in projects"
-                :key="project.id"
-                :value="project.id"
-              >{{ projects.some(other => other.id !== project.id && other.name === project.name) ? project.organization_name + ' / ' + project.name : project.name }}</option>
-            </select>
+              :options="[
+                { value: '', label: '—' },
+                ...projects.map(project => ({
+                  value: project.id,
+                  label: projects.some(other => other.id !== project.id && other.name === project.name) ? project.organization_name + ' / ' + project.name : project.name,
+                })),
+              ]"
+            />
           </label>
           <AppButton
             variant="secondary"

@@ -6,6 +6,7 @@ import AppButton from './AppButton.vue'
 import AppModal from './AppModal.vue'
 import { apiCode } from '../api/identity'
 import { decideApproval, type ApprovalRecord } from '../api/deployments'
+import { approvalDecisionError } from '../features/approvalError'
 import { useSessionStore } from '../stores/session'
 import { useToasts } from '../stores/toasts'
 
@@ -58,12 +59,7 @@ async function decide(decision: 'approve' | 'reject') {
   try {
     const result = await decideApproval(session.csrf, props.item.id, decision, comment.value)
     if (result.status !== 204 && result.status !== 200) {
-      const code = apiCode(result.body)
-      if (result.status === 403 || code === 'forbidden') error.value = t('identity.errors.forbidden')
-      else if (result.status === 404 || code === 'not_found') error.value = t('ux05.approvalMissing')
-      else if (result.status === 409 || code === 'conflict' || code === 'revoked') error.value = t('ux05.approvalConflict')
-      else if (result.status === 400 || code === 'invalid' || code === 'invalid_field') error.value = t('ux05.approvalInvalid')
-      else error.value = t('errors.unknown')
+      error.value = t(approvalDecisionError(result.status, apiCode(result.body)))
       if (result.status === 409 || result.status === 404) emit('decided')
       return
     }
@@ -96,6 +92,12 @@ async function decide(decision: 'approve' | 'reject') {
     <p v-if="item.expires_at">
       {{ t('states.expires') }} {{ new Date(item.expires_at).toLocaleString() }}
     </p>
+    <p
+      v-else-if="item.status === 'pending'"
+      class="caption"
+    >
+      {{ t('ux05.approvalNoExpiry') }}
+    </p>
     <div
       v-if="plan"
       class="plan-review"
@@ -122,9 +124,10 @@ async function decide(decision: 'approve' | 'reject') {
     </div>
     <p
       v-else-if="item.payload_digest"
-      class="caption"
+      class="caption approval-digest"
     >
       {{ t('ops.payloadDigest') }}
+      <code :title="item.payload_digest">{{ item.payload_digest.slice(0, 18) }}…{{ item.payload_digest.slice(-8) }}</code>
     </p>
     <p
       v-if="deny && item.status === 'pending'"
@@ -308,6 +311,10 @@ async function decide(decision: 'approve' | 'reject') {
 
 <style scoped>
 .approval-panel { display: grid; gap: 8px; min-width: 0; }
+.approval-panel .caption { overflow-wrap: break-word; }
+.approval-panel code { overflow-wrap: anywhere; }
+.approval-digest { display: grid; gap: 4px; }
+.approval-digest code { display: block; font-size: 11px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .approval-panel header, .row-actions, .approval-source { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .approval-comment { display: grid; gap: 4px; }
 .approval-comment .app-control { width: 100%; }

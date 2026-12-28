@@ -4,9 +4,11 @@
 
 - База `17591dbb7e879d34213ca4f403de0fba663648f9`. Ветка `cursor/ux-design-overhaul-0.5.0-cd8d`. Тег, релиз, номер версии и merge не назначались.
 - Ежедневный UI больше не требует выбора организации. Bootstrap создаёт `Default` только если организаций ещё нет. Существующие tenant, ACL и секреты не переписываются.
-- Навигация разделена на обзор, проект и Admin Area. DAG и согласование собраны на странице запуска.
-- Локально прошли `go test ./...`, `go vet ./...`, frontend typecheck/lint/79 Vitest/build, `scripts/docs/check.sh`. Полный integration run: `ok tests/integration 396.460s`. Playwright: 40 passed, плюс 2 сценария author/reviewer/observer. OpenTofu plan/apply и managed approval прошли. Terraform CLI SKIP.
-- Отчёт: `artifacts/audit/ux-0.5.0/`. Локальная приёмка: READY FOR REVIEW. GitHub Actions этой ветки проверяются на pull request.
+- Навигация: обзор, проекты, запуски, «Требуют внимания», команды и доступ, администрирование. В проекте — вложенные Пайплайны, Конфигурация, Хранилище и Управление проектом. YAML остаётся в редакторе определения.
+- Пустой селектор проекта на странице запуска заменён Project Switcher. DAG получил Fit, масштаб, pan, minimap, сворачиваемый инспектор и ряды для длинных цепочек. Согласование открывается в инспекторе ожидающей задачи.
+- Глобальная история читает `GET /api/v1/pipelines`. Очередь внимания читает `GET /api/v1/attention` с полным счётчиком.
+- Локально прошли `go test ./...`, `go vet ./...`, frontend typecheck/lint/94 Vitest/build, `scripts/docs/check.sh`. Integration: `ok tests/integration 453.755s`. Race для engine и agent прошёл. OpenTofu plan/apply и `TestManagedStateCLI` для tofu и terraform прошли. Playwright `e2e/logs.spec.ts`: 5 passed. Полный Playwright и GitHub Actions записываются после push.
+- Отчёт: `artifacts/audit/ux-0.5.0/`. Это не merge, не тег и не релиз.
 
 ## Post-0.4.0 operational polish, схема 35
 

@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AppDrawer from '../components/AppDrawer.vue'
 import AppIcon from '../components/AppIcon.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -242,17 +243,14 @@ onMounted(() => { void setup() })
               :aria-label="t('projectStorage.name')"
               :placeholder="t('projectStorage.name')"
             >
-            <select
+            <AppSelect
               v-model="sort"
-              class="app-control"
-              :aria-label="ru ? 'Сортировка' : 'Sort by'"
-            >
-              <option value="name">
-                {{ t('projectStorage.name') }} ↑
-              </option><option value="revision">
-                {{ t('projectStorage.revision') }} ↓
-              </option>
-            </select>
+              :label="ru ? 'Сортировка' : 'Sort by'"
+              :options="[
+                { value: 'name', label: `${t('projectStorage.name')} ↑` },
+                { value: 'revision', label: `${t('projectStorage.revision')} ↓` },
+              ]"
+            />
           </template>
           <AppButton
             variant="secondary"

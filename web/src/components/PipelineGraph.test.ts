@@ -45,7 +45,7 @@ describe('pipeline graph groups', () => {
     sessionStorage.clear()
     const wrapper = graph()
     expect(wrapper.get('input').attributes('aria-label')).toBe('Search the graph')
-    expect(wrapper.get('select').attributes('aria-label')).toBe('Graph status')
+    expect(wrapper.get('.app-select').attributes('aria-label')).toBe('Graph status')
     expect(wrapper.text()).toContain('stands')
     expect(wrapper.text()).toContain('2 optional')
     expect(wrapper.text()).not.toContain('test-02')
@@ -62,7 +62,8 @@ describe('pipeline graph groups', () => {
     expect(wrapper.findAll('.graph-member').find(node => node.text().includes('test-02'))?.attributes('data-dimmed')).not.toBe('true')
 
     await wrapper.get('input').setValue('')
-    await wrapper.get('select').setValue('manual')
+    wrapper.getComponent({ name: 'AppSelect' }).vm.$emit('update:modelValue', 'manual')
+    await wrapper.vm.$nextTick()
     expect(wrapper.get('[data-dimmed="true"]').text()).toContain('test-01')
     expect(wrapper.text()).toContain('stands')
 
@@ -88,6 +89,106 @@ it('excludes restricted members and keeps disclosure across status refreshes', a
   expect(wrapper.findAll('.graph-play')).toHaveLength(0)
 })
 
+it('keeps a five-job chain at actual size when the viewport is narrower than the board', async () => {
+  sessionStorage.clear()
+  const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 420 : 0 },
+  })
+  Object.defineProperty(Element.prototype, 'clientHeight', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 280 : 0 },
+  })
+  const chain = ['preflight', 'plan', 'apply', 'inventory', 'configure-after-apply'].map((name, index, names) => {
+    const item = job(name, 'queued')
+    item.stage = 'build'
+    item.group = ''
+    item.logical_name = ''
+    item.display_name = ''
+    item.matrix = {}
+    item.manual = false
+    item.optional = false
+    item.needs = index ? [names[index - 1]] : []
+    return item
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chain, selected: 'preflight', writable: false, pending: false, now: 0 },
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  try {
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.graph-zoom').text()).toBe('100%')
+  } finally {
+    wrapper.unmount()
+    if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+    if (height) Object.defineProperty(Element.prototype, 'clientHeight', height)
+  }
+})
+
+it('keeps a five-job chain at a readable width on a wide canvas', async () => {
+  sessionStorage.clear()
+  const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 1600 : 0 },
+  })
+  const chain = ['step-1', 'step-2', 'step-3', 'step-4', 'step-5'].map((name, index, names) => {
+    const item = job(name, 'succeeded')
+    item.stage = 'build'
+    item.group = ''
+    item.logical_name = ''
+    item.display_name = ''
+    item.matrix = {}
+    item.manual = false
+    item.optional = false
+    item.needs = index ? [names[index - 1]] : []
+    return item
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chain, selected: 'step-1', writable: false, pending: false, now: 0 },
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  try {
+    await wrapper.vm.$nextTick()
+    const stage = Number.parseFloat((wrapper.get('.graph-stage').attributes('style') || '').replace(/[^\d.]/g, ''))
+    expect(stage).toBeGreaterThanOrEqual(148)
+    expect(stage).toBeLessThanOrEqual(220)
+  } finally {
+    wrapper.unmount()
+    if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+  }
+})
+
+it('shrinks a five-job chain to the viewport without dropping below a readable width', async () => {
+  sessionStorage.clear()
+  const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 900 : 0 },
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chainJobs(5), selected: 'n-1', writable: false, pending: false, now: 0 },
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  try {
+    await wrapper.vm.$nextTick()
+    const stage = Number.parseFloat((wrapper.get('.graph-stage').attributes('style') || '').replace(/[^\d.]/g, ''))
+    expect(stage).toBeGreaterThanOrEqual(148)
+    expect(stage).toBeLessThan(188)
+    const board = Number.parseFloat((wrapper.get('.graph-board').attributes('style') || '').match(/width:\s*([\d.]+)px/)?.[1] || '0')
+    expect(board).toBeLessThanOrEqual(900)
+    expect(wrapper.get('.graph-zoom').text()).toBe('100%')
+  } finally {
+    wrapper.unmount()
+    if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+  }
+})
+
 it('keeps a five-job chain readable with full names', () => {
   sessionStorage.clear()
   const chain = ['preflight', 'plan', 'apply', 'inventory', 'configure-after-apply'].map((name, index, names) => {
@@ -110,7 +211,251 @@ it('keeps a five-job chain readable with full names', () => {
   expect(wrapper.text()).toContain('configure-after-apply')
   expect(wrapper.findAll('.graph-edges > path')).toHaveLength(4)
   const stage = wrapper.get('.graph-stage').attributes('style') || ''
-  expect(Number.parseFloat(stage.replace(/[^\d.]/g, ''))).toBeGreaterThanOrEqual(188)
+  expect(Number.parseFloat(stage.replace(/[^\d.]/g, ''))).toBeGreaterThanOrEqual(132)
+})
+
+it('keeps a long chain on a readable node width instead of a single clipped strip', () => {
+  sessionStorage.clear()
+  const chain = Array.from({ length: 20 }, (_, index) => {
+    const item = job('n-' + (index + 1), 'queued')
+    item.stage = 'build'
+    item.group = ''
+    item.logical_name = ''
+    item.display_name = ''
+    item.matrix = {}
+    item.manual = false
+    item.optional = false
+    item.needs = index ? ['n-' + index] : []
+    return item
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chain, selected: 'n-1', writable: false, pending: false, now: 0 },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  expect(wrapper.findAll('.graph-job')).toHaveLength(20)
+  expect(wrapper.findAll('.graph-edges > path')).toHaveLength(19)
+  const stage = wrapper.get('.graph-stage').attributes('style') || ''
+  expect(Number.parseFloat(stage.replace(/[^\d.]/g, ''))).toBeGreaterThanOrEqual(176)
+})
+
+it('keeps folded connectors inside the board and on each row', async () => {
+  sessionStorage.clear()
+  const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 640 : 0 },
+  })
+  const chain = Array.from({ length: 20 }, (_, index) => {
+    const item = job('n-' + (index + 1), 'queued')
+    item.stage = 'build'
+    item.group = ''
+    item.logical_name = ''
+    item.display_name = ''
+    item.matrix = {}
+    item.manual = false
+    item.optional = false
+    item.needs = index ? ['n-' + index] : []
+    return item
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chain, selected: 'n-1', writable: false, pending: false, now: 0 },
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  try {
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.graph-columns').attributes('data-folded')).toBe('true')
+    const boardHeight = Number.parseFloat((wrapper.get('.graph-board').attributes('style') || '').match(/min-height:\s*([\d.]+)px/)?.[1] || '0')
+    const paths = wrapper.findAll('.graph-edges > path').map(node => node.attributes('d') || '')
+    expect(paths).toHaveLength(19)
+    const anchors = paths.map(path => [...path.matchAll(/[ ,](\d+(?:\.\d+)?),(\d+(?:\.\d+)?)/g)].map(match => Number(match[2])))
+    const ys = anchors.flat()
+    expect(Math.max(...ys)).toBeLessThanOrEqual(boardHeight)
+    const rowCenters = [...new Set(ys.map(value => Math.round(value)))].sort((a, b) => a - b)
+    expect(rowCenters[0]).toBe(45)
+    expect(rowCenters[1] - rowCenters[0]).toBe(112)
+  } finally {
+    wrapper.unmount()
+    if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+  }
+})
+
+function chainJobs(count: number) {
+  return Array.from({ length: count }, (_, index) => {
+    const item = job('n-' + (index + 1), 'queued')
+    item.stage = 'build'
+    item.group = ''
+    item.logical_name = ''
+    item.display_name = ''
+    item.matrix = {}
+    item.manual = false
+    item.optional = false
+    item.needs = index ? ['n-' + index] : []
+    return item
+  })
+}
+
+it('keeps a long chain readable until the user asks to fit the graph', async () => {
+  sessionStorage.clear()
+  const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 640 : 0 },
+  })
+  Object.defineProperty(Element.prototype, 'clientHeight', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 280 : 0 },
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chainJobs(50), selected: 'n-1', writable: false, pending: false, now: 0 },
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  try {
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.graph-zoom').text()).toBe('100%')
+    expect(wrapper.find('.graph-minimap').exists()).toBe(true)
+    expect(wrapper.get('.graph-columns').attributes('data-folded')).toBe('true')
+    const paths = wrapper.findAll('.graph-edges > path').map(node => node.attributes('d') || '')
+    expect(paths.some(path => path.includes(' V') && path.split(' H').length >= 3)).toBe(true)
+    const stageBefore = Number.parseFloat((wrapper.get('.graph-stage').attributes('style') || '').replace(/[^\d.]/g, ''))
+    await wrapper.get('button[aria-label="Fit graph"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    await wrapper.vm.$nextTick()
+    const fitted = Number.parseInt(wrapper.get('.graph-zoom').text(), 10)
+    expect(fitted).toBeLessThan(100)
+    expect(fitted).toBeGreaterThanOrEqual(12)
+    const stageAfter = Number.parseFloat((wrapper.get('.graph-stage').attributes('style') || '').replace(/[^\d.]/g, ''))
+    expect(stageAfter).toBeLessThan(stageBefore)
+    expect(stageAfter).toBeLessThanOrEqual(132)
+    expect(wrapper.get('.graph-viewport').attributes('data-fitting')).toBe('true')
+    const board = wrapper.get('.graph-board').attributes('style') || ''
+    const boardHeight = Number.parseFloat(board.match(/min-height:\s*([\d.]+)px/)?.[1] || '0')
+    expect(boardHeight * (fitted / 100)).toBeLessThanOrEqual(280)
+    const boardWidth = Number.parseFloat(board.match(/width:\s*([\d.]+)px/)?.[1] || '0')
+    expect(boardWidth * (fitted / 100)).toBeGreaterThan(280)
+  } finally {
+    wrapper.unmount()
+    if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+    if (height) Object.defineProperty(Element.prototype, 'clientHeight', height)
+  }
+})
+
+it('fits a five-job chain when the readable board is wider than the viewport', async () => {
+  sessionStorage.clear()
+  const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 824 : 0 },
+  })
+  Object.defineProperty(Element.prototype, 'clientHeight', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 420 : 0 },
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chainJobs(5), selected: 'n-1', writable: false, pending: false, now: 0 },
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  try {
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.graph-columns').attributes('data-folded')).toBe('true')
+    await wrapper.get('button[aria-label="Fit graph"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    await wrapper.vm.$nextTick()
+    const fitted = Number.parseInt(wrapper.get('.graph-zoom').text(), 10)
+    expect(fitted).toBeGreaterThanOrEqual(12)
+    expect(fitted).toBeLessThanOrEqual(100)
+    const board = wrapper.get('.graph-board').attributes('style') || ''
+    const boardWidth = Number.parseFloat(board.match(/width:\s*([\d.]+)px/)?.[1] || '0')
+    expect(boardWidth * (fitted / 100)).toBeLessThanOrEqual(824)
+  } finally {
+    wrapper.unmount()
+    if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+    if (height) Object.defineProperty(Element.prototype, 'clientHeight', height)
+  }
+})
+
+it('keeps Fit at actual size when the graph already fits the viewport', async () => {
+  sessionStorage.clear()
+  const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 1200 : 0 },
+  })
+  Object.defineProperty(Element.prototype, 'clientHeight', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 420 : 0 },
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chainJobs(5), selected: 'n-1', writable: false, pending: false, now: 0 },
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  try {
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.graph-zoom').text()).toBe('100%')
+    await wrapper.get('button[aria-label="Fit graph"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.graph-zoom').text()).toBe('100%')
+  } finally {
+    wrapper.unmount()
+    if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+    if (height) Object.defineProperty(Element.prototype, 'clientHeight', height)
+  }
+})
+
+it('shrinks a five-job chain so a medium canvas keeps four readable jobs on the first row', async () => {
+  sessionStorage.clear()
+  const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 740 : 0 },
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chainJobs(5), selected: 'n-1', writable: false, pending: false, now: 0 },
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  try {
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.graph-columns').attributes('data-folded')).toBe('true')
+    expect(wrapper.get('.graph-zoom').text()).toBe('100%')
+    const board = Number.parseFloat((wrapper.get('.graph-board').attributes('style') || '').match(/width:\s*([\d.]+)px/)?.[1] || '0')
+    expect(board).toBeLessThanOrEqual(700)
+    expect(board).toBeGreaterThan(148 * 3)
+  } finally {
+    wrapper.unmount()
+    if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+  }
+})
+
+it('reflows a five-job chain on a narrow canvas instead of clipping the last jobs', async () => {
+  sessionStorage.clear()
+  const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList?.contains('graph-viewport') ? 420 : 0 },
+  })
+  const wrapper = mount(PipelineGraph, {
+    props: { stages: ['build'], jobs: chainJobs(5), selected: 'n-1', writable: false, pending: false, now: 0 },
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages })] },
+  })
+  try {
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.graph-columns').attributes('data-folded')).toBe('true')
+    expect(wrapper.get('.graph-zoom').text()).toBe('100%')
+    const board = Number.parseFloat((wrapper.get('.graph-board').attributes('style') || '').match(/width:\s*([\d.]+)px/)?.[1] || '0')
+    expect(board).toBeLessThanOrEqual(420)
+  } finally {
+    wrapper.unmount()
+    if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+  }
 })
 
 it('shows the server queue reason beside a waiting job', () => {

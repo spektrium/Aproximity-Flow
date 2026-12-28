@@ -17,6 +17,7 @@ import {
   savePipeline,
   type PipelineSnapshot,
 } from '../api/compiler'
+import { listDefinitions, previewLaunch, type PipelineDefinition } from '../api/definitions'
 import { allows, listProjects, type Project } from '../api/identity'
 import { useApiFailure } from '../composables/apiFailure'
 import { useIdentityText } from '../composables/identityText'
@@ -42,6 +43,8 @@ const snippet = ref(takeStep(session.user?.id ?? '',String(route.query.project ?
 if (snippet.value) pane.value = 'problems'
 const insertionError = ref(false)
 const projectID = ref('')
+const definition = ref<PipelineDefinition>()
+const definitionLocked = computed(() => definition.value?.source === 'git')
 const source = ref('')
 const savedSource = ref('')
 const validatedSource = ref('')
@@ -107,7 +110,7 @@ const confirm = ref(false)
 const saved = ref(false)
 const writable = computed(() => {
   const project = projects.value.find((item) => item.id === projectID.value)
-  return allows(project, 'pipeline.write')
+  return allows(project, 'pipeline.write') && !definitionLocked.value
 })
 function warningText(warning: { code: string; message: string }) {
   const key = `compiler.warnings.${warning.code}`
@@ -147,7 +150,7 @@ watch(source, () => {
   fields.value = []
   void nextTick(syncLine)
 }, {flush:'sync'})
-watch(projectID, () => {
+watch([projectID, () => route.query.definition], () => {
   snapshot.value = null
   saved.value = false
   void loadLatest()
@@ -161,8 +164,32 @@ async function loadLatest() {
   validatedSource.value = ''
   error.value = ''
   fields.value = []
+  definition.value = undefined
   loading.value = true
   try {
+    const requested = typeof route.query.definition === 'string' ? route.query.definition : ''
+    if (requested) {
+      const listed = await listDefinitions(id)
+      if (id !== projectID.value) return
+      const match = listed.status === 200 ? listed.body.items.find(item => item.id === requested) : undefined
+      if (!match) {
+        error.value = errorText(listed.status === 200 ? 'not_found' : apiCode(listed.body) || 'unknown')
+        return
+      }
+      definition.value = match
+      if (match.source === 'git') {
+        const preview = await previewLaunch(csrf.value, id, match.id, '')
+        if (id !== projectID.value) return
+        if (preview.status === 200 && typeof preview.body?.source_preview === 'string') {
+          source.value = preview.body.source_preview
+          savedSource.value = preview.body.source_preview
+          validatedSource.value = preview.body.source_preview
+          return
+        }
+        error.value = errorText(apiCode(preview.body) || 'unknown')
+        return
+      }
+    }
     const result = await latestPipeline(id)
     if (id !== projectID.value) return
     if (result.status === 200 && typeof result.body?.source === 'string') {
@@ -248,8 +275,8 @@ function jobsFor(stage: string) {
       :aria-busy="pending !== ''"
     >
       <PageHeader
-        :title="t('compiler.title')"
-        :summary="t('ux.snapshot')"
+        :title="definition?.name || t('compiler.title')"
+        :summary="definition ? definition.path : t('ux.snapshot')"
       >
         <span
           v-if="version"
@@ -365,6 +392,7 @@ function jobsFor(stage: string) {
               ref="editor"
               v-model="source"
               :disabled="loading || pending !== '' || !projectID"
+              :readonly="definitionLocked"
               spellcheck="false"
               wrap="off"
               autocapitalize="off"

@@ -20,10 +20,15 @@ describe('project switcher', () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/projects', component: { template: '<div />' } }] })
     const wrapper = mount(ProjectSwitcher, {
       props: { projectID: project.id, current: project, choices: [], loading: true, failed: false, compact: false },
+      attachTo: document.body,
       global: { plugins: [createI18n({ legacy: false, locale: 'en', messages }), router] },
     })
     expect(wrapper.get('.project-switcher-trigger').text()).toContain('n100-lab')
     expect(wrapper.get('.project-switcher-trigger').text()).not.toBe('')
+    await wrapper.get('.project-switcher-trigger').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(document.body.textContent).toContain('n100-lab')
+    wrapper.unmount()
   })
 
   it('explains a failed catalog instead of leaving an empty control', () => {

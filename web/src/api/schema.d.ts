@@ -4058,6 +4058,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         has_more: boolean;
+                        /** @description Visible runs that are still created, queued, running, blocked, pending, or leased. Present only in dashboard days mode. */
+                        active?: number;
                         activity?: {
                             /** Format: date */
                             date: string;
@@ -4087,6 +4089,7 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number;
+                project?: string;
             };
             header?: never;
             path?: never;

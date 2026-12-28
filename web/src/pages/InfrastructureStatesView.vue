@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
 import ErrorState from '../components/ErrorState.vue'
@@ -264,17 +265,12 @@ onMounted(() => { void setup() })
             class="field"
           >
             {{ t('engine.project') }}
-            <select
-              v-model="project"
-              :disabled="loading || pending"
-              @change="router.push({ query: { project } })"
-            >
-              <option
-                v-for="item in projects"
-                :key="item.id"
-                :value="item.id"
-              >{{ item.name }}</option>
-            </select>
+            <AppSelect
+              :model-value="project"
+              :label="t('engine.project')"
+              :options="projects.map(item => ({ value: item.id, label: item.name }))"
+              @update:model-value="value => { project = value; router.push({ query: { project: value } }) }"
+            />
           </label>
           <AppButton
             variant="secondary"
@@ -286,16 +282,18 @@ onMounted(() => { void setup() })
           </AppButton>
           <form
             v-if="canManageState"
-            class="state-tools"
+            class="state-create"
             @submit.prevent="perform('create')"
           >
             <label class="field">
-              {{ t('states.newName') }}
+              <span class="sr-only">{{ t('states.newName') }}</span>
               <input
                 v-model.trim="stateName"
                 required
                 maxlength="63"
                 pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,62}"
+                :placeholder="t('states.newName')"
+                :aria-label="t('states.newName')"
                 :disabled="pending"
               >
             </label>
@@ -456,16 +454,12 @@ onMounted(() => { void setup() })
             >
               <label class="field">
                 {{ t('states.access') }}
-                <select
-                  v-model="writable"
-                  :disabled="pending"
-                >
-                  <option :value="false">{{ t('states.readOnly') }}</option>
-                  <option
-                    v-if="canWriteState"
-                    :value="true"
-                  >{{ t('states.writable') }}</option>
-                </select>
+                <AppSelect
+                  :model-value="writable ? 'write' : 'read'"
+                  :label="t('states.access')"
+                  :options="[{ value: 'read', label: t('states.readOnly') }, ...(canWriteState ? [{ value: 'write', label: t('states.writable') }] : [])]"
+                  @update:model-value="value => { writable = value === 'write' }"
+                />
               </label>
               <label class="field">
                 {{ t('states.duration') }}<input
@@ -542,9 +536,11 @@ onMounted(() => { void setup() })
 </template>
 
 <style scoped>
-.state-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
-.state-tools .field { margin: 0; min-width: 0; max-width: 100%; }
-.state-tools select { max-width: 100%; }
+.state-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: 12px; }
+.state-tools .field { display: grid; gap: 4px; margin: 0; min-width: 12rem; max-width: 100%; }
+.state-tools .app-select { min-width: 12rem; }
+.state-create { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.state-tools > .btn, .state-create > .btn { margin-bottom: 1px; }
 .state-copy { max-width: 36rem; margin-block: .75rem; }
 .state-copy input { width: 100%; }
 h2 { overflow-wrap: anywhere; }

@@ -69,26 +69,27 @@ async function searchRemote(keyword: string, current: number) {
   abort?.abort()
   abort = new AbortController()
   remote.value = []
-  if (keyword.length < 2) return
+  if (keyword.length < 2 && !/^#?\d+$/.test(keyword)) return
   loading.value = true
+  const signal = abort.signal
   try {
     const params = new URLSearchParams({ q: keyword, page: '1' })
-    const history = await listAccessibleHistory([], params)
+    const history = await listAccessibleHistory([], params, signal)
     if (current !== revision) return
     const runs = history.status === 200 ? history.items.slice(0, 6).map(run => ({
       to: `/pipelines/${run.id}?project=${encodeURIComponent(run.project_id)}`,
-      label: `#${run.number} ${run.name || run.project_name || ''}`.trim(),
+      label: `#${run.number} ${run.name || run.project_name || ''}${run.sha ? ' · ' + run.sha.slice(0, 8) : ''}`.trim(),
       icon: 'pipeline',
     })) : []
-    const readable = projects.value.filter(project => project.permissions?.includes('pipeline.read')).slice(0, 8)
+    const readable = projects.value.filter(project => project.permissions?.includes('pipeline.read'))
     const definitions = (await Promise.all(readable.map(async project => {
-      const listed = await listDefinitions(project.id)
-      if (listed.status !== 200) return []
+      const listed = await listDefinitions(project.id, signal)
+      if (signal.aborted || listed.status !== 200) return []
       return listed.body.items
         .filter(item => [item.name, item.path].some(part => part.toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))
         .slice(0, 3)
         .map(item => ({
-          to: `/configuration?project=${encodeURIComponent(project.id)}`,
+          to: `/configuration?project=${encodeURIComponent(project.id)}&definition=${encodeURIComponent(item.id)}`,
           label: `${project.name} · ${item.name}`,
           icon: 'layers',
         }))
@@ -97,7 +98,7 @@ async function searchRemote(keyword: string, current: number) {
     remote.value = [...runs, ...definitions].slice(0, 8)
     if (history.status !== 200) failed.value = true
   } catch {
-    if (current === revision) failed.value = true
+    if (current === revision && !signal.aborted) failed.value = true
   } finally {
     if (current === revision) loading.value = false
   }

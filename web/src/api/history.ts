@@ -22,21 +22,24 @@ export async function listOrganizationHistory(organizationID: string, params: UR
   return getJSON<{ items: HistoryRun[]; has_more: boolean; activity?: DailyRuns[] }>(`/api/v1/organizations/${organizationID}/pipelines?${params}`)
 }
 
-export async function listAccessibleHistory(_organizationIDs: string[], params: URLSearchParams) {
-  const response = await getJSON<{ items: HistoryRun[]; has_more: boolean; activity?: DailyRuns[] }>(`/api/v1/pipelines?${params}`)
+export async function listAccessibleHistory(_organizationIDs: string[], params: URLSearchParams, signal?: AbortSignal) {
+  const response = await getJSON<{ items: HistoryRun[]; has_more: boolean; activity?: DailyRuns[]; active?: number }>(`/api/v1/pipelines?${params}`, signal)
   if (response.status !== 200) {
-    return { status: response.status, items: [] as HistoryRun[], more: false, activity: [] as DailyRuns[], body: response.body }
+    return { status: response.status, items: [] as HistoryRun[], more: false, activity: [] as DailyRuns[], active: undefined as number | undefined, body: response.body }
   }
   return {
     status: 200,
     items: response.body.items ?? [],
     more: Boolean(response.body.has_more),
     activity: response.body.activity ?? [],
+    active: response.body.active,
   }
 }
 
-export async function listAttention(page = 1) {
-  return getJSON<{ items: AttentionItem[]; has_more: boolean; total: number }>(`/api/v1/attention?page=${page}`)
+export async function listAttention(page = 1, project = '') {
+  const params = new URLSearchParams({ page: String(page) })
+  if (project) params.set('project', project)
+  return getJSON<{ items: AttentionItem[]; has_more: boolean; total: number }>(`/api/v1/attention?${params}`)
 }
 
 export function duplicateProjectNames(projects: { name: string }[]) {

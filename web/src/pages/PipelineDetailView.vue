@@ -37,7 +37,15 @@ const contextProject = inject(shellProject)
 const now = ref(Date.now())
 watch(project, value => { if (contextProject) contextProject.value = value })
 const inspectorOpen = ref(true)
-const inspectorSize = ref(38)
+const inspectorSize = ref(readInspectorSize())
+const logsBoost = ref(true)
+watch(inspectorSize, value => {
+  try { localStorage.setItem('aflow.pipeline.inspectorSize', String(value)) } catch { /* The inspector still resizes when storage is unavailable. */ }
+})
+function readInspectorSize() {
+  const saved = Number(localStorage.getItem('aflow.pipeline.inspectorSize'))
+  return Number.isFinite(saved) ? Math.min(56, Math.max(26, Math.round(saved))) : 38
+}
 const pending = ref('')
 const error = ref('')
 const loadError = ref('')
@@ -54,7 +62,13 @@ const artifactsLoading = ref(false)
 const artifactsError = ref('')
 const tabs = ['overview', 'jobs', 'logs', 'artifacts'] as const
 const tab = computed(() => tabs.find(item => item === route.query.tab) ?? 'overview')
-const selectedJob = computed(() => orderedJobs.value.find(job => job.id === route.query.job) ?? orderedJobs.value[0])
+const workspaceInspectorSize = computed(() => tab.value === 'logs' && logsBoost.value ? Math.max(inspectorSize.value, 48) : inspectorSize.value)
+watch(tab, value => { if (value === 'logs') logsBoost.value = true })
+const selectedJob = computed(() => {
+  const requested = orderedJobs.value.find(job => job.id === route.query.job)
+  if (requested) return requested
+  return orderedJobs.value.find(job => job.status === 'awaiting_approval' || job.status === 'manual') ?? orderedJobs.value[0]
+})
 const failedJobs = computed(() => orderedJobs.value.filter(job => job.status === 'failed'))
 const deliveredRef = computed(() => run.value?.ref?.replace(/^refs\/(heads|tags)\//, ''))
 const refLabel = computed(() => {
@@ -188,6 +202,22 @@ async function loadArtifacts(projectID: string, current: number) {
 
 function updateTab(value: string | number) {
   void router.replace({ query: { ...route.query, tab: value === 'overview' ? undefined : String(value) } })
+}
+function startInspectorResize(event: PointerEvent) {
+  const workspace = (event.currentTarget as HTMLElement).parentElement
+  if (!workspace) return
+  logsBoost.value = false
+  const move = (next: PointerEvent) => {
+    const box = workspace.getBoundingClientRect()
+    const nextSize = ((box.right - next.clientX) / box.width) * 100
+    inspectorSize.value = Math.min(56, Math.max(26, Math.round(nextSize)))
+  }
+  const stop = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', stop)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop)
 }
 function selectJob(id: string, showLog = false) {
   void router.replace({ query: { ...route.query, job: id, tab: showLog ? 'logs' : route.query.tab } })
@@ -533,7 +563,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
               class="run-workspace"
               :data-logs="tab === 'logs'"
               :data-inspector="inspectorOpen ? 'open' : 'closed'"
-              :style="{ '--inspector-size': inspectorSize + '%' }"
+              :style="{ '--inspector-size': workspaceInspectorSize + '%' }"
             >
               <PipelineGraph
                 :stages="stages"
@@ -557,8 +587,9 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                 aria-orientation="vertical"
                 :aria-label="t('polish.resizePanels')"
                 tabindex="0"
-                @keydown.left.prevent="inspectorSize = Math.min(56, inspectorSize + 2)"
-                @keydown.right.prevent="inspectorSize = Math.max(26, inspectorSize - 2)"
+                @keydown.left.prevent="logsBoost = false; inspectorSize = Math.min(56, workspaceInspectorSize + 2)"
+                @keydown.right.prevent="logsBoost = false; inspectorSize = Math.max(26, workspaceInspectorSize - 2)"
+                @pointerdown="startInspectorResize"
               />
               <div
                 v-if="inspectorOpen"

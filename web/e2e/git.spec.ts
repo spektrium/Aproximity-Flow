@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { preference, screenshot, signIn } from './support'
+import { chooseAppOption, preference, screenshot, signIn } from './support'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -17,7 +17,7 @@ test('shows an empty git connection list', async ({ page }) => {
   const picker = page.locator('#git-org')
   await expect(page.locator('.admin-page')).toHaveAttribute('aria-busy', 'false')
   await expect(picker.or(empty)).toBeVisible()
-  if (await picker.isVisible()) await picker.selectOption({ label: 'Platform' })
+  if (await picker.isVisible()) await chooseAppOption(page, picker, 'label:Platform')
   await expect(empty).toBeVisible()
   await screenshot(page, 'git-light-1440.png')
   await preference(page, 'Dark')

@@ -456,6 +456,36 @@ func (s *Service) ListApprovals(ctx context.Context, actor, projectID uuid.UUID)
 	return items, nil
 }
 
+// CanApproveJob reports whether the actor can approve the current pending request for one job.
+func (s *Service) CanApproveJob(ctx context.Context, actor, jobID uuid.UUID) (bool, error) {
+	var projectID, envID uuid.UUID
+	var status string
+	var prevent, decided bool
+	var expires *time.Time
+	err := s.Pool.QueryRow(ctx, `
+		SELECT e.project_id, a.environment_id, a.status, a.expires_at, (a.prevent_self OR a.separation) AND p.created_by=$2,
+		       EXISTS(SELECT 1 FROM approval_decisions d WHERE d.approval_id=a.id AND d.actor_id=$2 AND d.decision='approve')
+		FROM approvals a
+		JOIN environments e ON e.id=a.environment_id
+		JOIN pipeline_runs p ON p.id=a.pipeline_id
+		WHERE a.job_id=$1
+		ORDER BY a.created_at DESC LIMIT 1`, jobID, actor).Scan(&projectID, &envID, &status, &expires, &prevent, &decided)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if status != "pending" || (expires != nil && !expires.After(s.now())) || prevent || decided {
+		return false, nil
+	}
+	project, err := s.Accounts.GetProject(ctx, actor, projectID)
+	if err != nil {
+		return false, err
+	}
+	return s.can(ctx, s.Pool, envID, actor, project.Role, "approve"), nil
+}
+
 // DecideApproval records one human decision. It does not move another pipeline run.
 func (s *Service) DecideApproval(ctx context.Context, actor, id uuid.UUID, decision, comment, requestID string) error {
 	if decision != "approve" && decision != "reject" && decision != "revoke" {

@@ -7,6 +7,7 @@ import { useApiFailure } from '../composables/apiFailure'
 import { useSessionStore } from '../stores/session'
 import { useToasts } from '../stores/toasts'
 import AppButton from './AppButton.vue'
+import AppSelect from './AppSelect.vue'
 import AppModal from './AppModal.vue'
 import type { Diagnostic } from '../api/errors'
 const AppMultiSelect = defineAsyncComponent(() => import('./AppMultiSelect.vue'))
@@ -182,19 +183,12 @@ async function submit() {
     >
       <label>
         {{ t('engine.launch.definition') }}
-        <select
+        <AppSelect
           v-model="definitionID"
-          class="app-control"
+          :label="t('engine.launch.definition')"
           :disabled="pending !== ''"
-        >
-          <option
-            v-for="item in usable"
-            :key="item.id"
-            :value="item.id"
-          >
-            {{ item.name }} · {{ item.path }} · {{ item.source }}
-          </option>
-        </select>
+          :options="usable.map(item => ({ value: item.id, label: `${item.name} · ${item.path} · ${item.source}` }))"
+        />
       </label>
       <div
         v-if="gitDocument"
@@ -202,18 +196,15 @@ async function submit() {
       >
         <label>
           {{ t('engine.launch.refKind') }}
-          <select
+          <AppSelect
             v-model="kind"
-            class="app-control"
+            :label="t('engine.launch.refKind')"
             :disabled="pending !== ''"
-          >
-            <option value="branch">
-              {{ t('engine.launch.branch') }}
-            </option>
-            <option value="tag">
-              {{ t('engine.launch.tag') }}
-            </option>
-          </select>
+            :options="[
+              { value: 'branch', label: t('engine.launch.branch') },
+              { value: 'tag', label: t('engine.launch.tag') },
+            ]"
+          />
         </label>
         <label>
           {{ t('engine.launch.refName') }}
@@ -333,21 +324,15 @@ async function submit() {
                 :required="input.required"
                 @input="setValue(input, ($event.target as HTMLInputElement).value === '' ? undefined : ($event.target as HTMLInputElement).valueAsNumber)"
               >
-              <select
+              <AppSelect
                 v-else-if="input.type === 'choice'"
                 :id="launchInputPrefix + input.name"
-                class="app-control"
-                :value="String(values[input.name] ?? '')"
-                @change="setValue(input, ($event.target as HTMLSelectElement).value)"
-              >
-                <option
-                  v-for="option in input.options"
-                  :key="option"
-                  :value="option"
-                >
-                  {{ option }}
-                </option>
-              </select>
+                :model-value="String(values[input.name] ?? '')"
+                :label="input.label || input.name"
+                :disabled="pending !== ''"
+                :options="(input.options ?? []).map(option => ({ value: option, label: option }))"
+                @update:model-value="setValue(input, $event)"
+              />
               <AppMultiSelect
                 v-else-if="input.type === 'multi_choice'"
                 :id="launchInputPrefix + input.name"

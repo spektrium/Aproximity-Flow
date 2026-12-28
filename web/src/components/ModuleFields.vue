@@ -2,20 +2,19 @@
 import { useI18n } from 'vue-i18n'
 import type { ModuleField } from '../api/modules'
 import { supported, type Draft } from '../features/moduleDraft'
+import AppSelect from './AppSelect.vue'
 const props = defineProps<{fields:ModuleField[]; prefix:string; aliases?: {name:string; source?:string}[]}>()
 const model = defineModel<Draft>({required:true})
 const {t} = useI18n()
-function update(key:string,event:Event) {
-  const control = event.target as HTMLInputElement
+function update(key:string, value:string, clearEmpty = false) {
   const next = {...model.value}
-  if (control.value === '' && control.tagName === 'SELECT') delete next[key]
-  else next[key] = control.value
+  if (value === '' && clearEmpty) delete next[key]
+  else next[key] = value
   model.value = next
 }
-function pickAlias(key:string, event:Event) {
-  const control = event.target as HTMLSelectElement
-  if (!control.value) return
-  model.value = {...model.value, [key]: '${{ secrets.' + control.value + ' }}'}
+function pickAlias(key:string, value:string) {
+  if (!value) return
+  model.value = {...model.value, [key]: '${{ secrets.' + value + ' }}'}
 }
 function unset(key:string) {
   const next = {...model.value}
@@ -51,39 +50,32 @@ function unset(key:string) {
         <small v-if="f.min != null || f.max != null">{{ f.min ?? '…' }} – {{ f.max ?? '…' }}</small>
         <small v-if="f.conflicts">{{ t('ux.conflicts') }} · {{ f.conflicts.join(', ') }}</small>
         <small v-if="f.sensitive || f.type === 'secret' || f.item_type === 'secret'">{{ t('ux.refOnly') }} <code v-text="'${{ secrets.NAME }}'" /></small>
-        <select
+        <AppSelect
           v-if="(f.sensitive || f.type === 'secret' || f.item_type === 'secret') && props.aliases?.length"
-          class="app-control"
-          :aria-label="t('variables.aliasPicker')"
-          :value="''"
-          @change="pickAlias(prefix+f.name, $event)"
-        >
-          <option value="">{{ t('variables.aliasPicker') }}</option>
-          <option
-            v-for="alias in props.aliases"
-            :key="alias.name"
-            :value="alias.name"
-          >{{ alias.name }} · {{ t(alias.source === 'external' ? 'variables.sourceExternal' : 'variables.sourceBuiltin') }}</option>
-        </select>
-        <select
+          model-value=""
+          :label="t('variables.aliasPicker')"
+          :options="[
+            { value: '', label: t('variables.aliasPicker') },
+            ...(props.aliases ?? []).map(alias => ({ value: alias.name, label: `${alias.name} · ${t(alias.source === 'external' ? 'variables.sourceExternal' : 'variables.sourceBuiltin')}` })),
+          ]"
+          @update:model-value="pickAlias(prefix+f.name, $event)"
+        />
+        <AppSelect
           v-if="f.enum || f.type === 'boolean'"
-          class="app-control"
-          :value="model[prefix+f.name] ?? ''"
-          @change="update(prefix+f.name,$event)"
-        >
-          <option value="">—</option>
-          <option
-            v-for="value in f.enum ?? ['true','false']"
-            :key="value"
-            :value="value"
-          >{{ value }}</option>
-        </select>
+          :model-value="String(model[prefix+f.name] ?? '')"
+          :label="f.name"
+          :options="[
+            { value: '', label: '—' },
+            ...(f.enum ?? ['true','false']).map(value => ({ value, label: value })),
+          ]"
+          @update:model-value="update(prefix+f.name, $event, true)"
+        />
         <textarea
           v-else-if="f.type === 'array' || f.type === 'string_map'"
           class="app-control"
           :placeholder="t(f.type === 'array' ? 'ux.lines' : 'ux.map')"
           :value="model[prefix+f.name]"
-          @input="update(prefix+f.name,$event)"
+          @input="update(prefix+f.name, ($event.target as HTMLTextAreaElement).value)"
         />
         <input
           v-else-if="supported.includes(f.type)"
@@ -94,7 +86,7 @@ function unset(key:string) {
           :step="f.type === 'integer' ? 1 : 'any'"
           autocomplete="off"
           :value="model[prefix+f.name]"
-          @input="update(prefix+f.name,$event)"
+          @input="update(prefix+f.name, ($event.target as HTMLInputElement).value)"
         >
         <small v-else>{{ t('ux.unsupported') }}</small>
       </label>

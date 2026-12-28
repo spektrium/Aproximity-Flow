@@ -15,6 +15,7 @@ import { sendJSON } from '../api/client'
 import AppModal from '../components/AppModal.vue'
 import { formatDuration, formatStamp } from '../composables/runTime'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import ApprovalPanel from '../components/ApprovalPanel.vue'
 import {
@@ -423,14 +424,13 @@ async function rollback(deploymentID: string) {
             placeholder="staging"
           ></label>
           <small>{{ ru ? 'До 41 символа. Начните с латинской строчной буквы, используйте a–z, 0–9 и дефис.' : 'Start with a lowercase letter. Use a–z, 0–9 and hyphens, up to 41 characters.' }}</small>
-          <label>{{ t('deployments.kind') }}<select
-            v-model="kind"
-            class="app-control"
-          ><option
-            v-for="item in kinds"
-            :key="item"
-            :value="item"
-          >{{ item }}</option></select></label>
+          <label>{{ t('deployments.kind') }}
+            <AppSelect
+              v-model="kind"
+              :label="t('deployments.kind')"
+              :options="kinds.map(item => ({ value: item, label: item }))"
+            />
+          </label>
           <label>{{ t('deployments.url') }}<input
             v-model="url"
             class="app-control"
@@ -824,31 +824,25 @@ async function rollback(deploymentID: string) {
           @submit.prevent="addAccess"
         >
           <label>{{ t('ops.pickProjectMember') }}
-            <select
+            <AppSelect
               v-model="accessUser"
-              class="app-control"
-            >
-              <option value="">
-                {{ t('ops.pickProjectMember') }}
-              </option>
-              <option
-                v-for="item in members"
-                :key="item.user_id"
-                :value="item.user_id"
-              >
-                {{ item.username }} · {{ item.role }}
-              </option>
-            </select>
+              :label="t('ops.pickProjectMember')"
+              :options="[
+                { value: '', label: t('ops.pickProjectMember') },
+                ...members.map(item => ({ value: item.user_id, label: `${item.username} · ${item.role}` })),
+              ]"
+            />
           </label>
           <label>{{ t('ops.environmentPermission') }}
-            <select
+            <AppSelect
               v-model="accessPermission"
-              class="app-control"
-            >
-              <option value="approve">approve</option>
-              <option value="deploy">deploy</option>
-              <option value="manage">manage</option>
-            </select>
+              :label="t('ops.environmentPermission')"
+              :options="[
+                { value: 'approve', label: 'approve' },
+                { value: 'deploy', label: 'deploy' },
+                { value: 'manage', label: 'manage' },
+              ]"
+            />
           </label>
           <AppButton
             type="submit"

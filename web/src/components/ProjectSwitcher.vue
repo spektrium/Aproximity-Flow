@@ -13,7 +13,7 @@ const props = defineProps<{
   failed: boolean
   compact: boolean
 }>()
-const emit = defineEmits<{ select: [id: string]; retry: [] }>()
+const emit = defineEmits<{ select: [id: string]; retry: []; expand: [] }>()
 const { t } = useI18n()
 const open = ref(false)
 const query = ref('')
@@ -67,13 +67,16 @@ function choose(id: string) {
     class="project-switcher"
     :data-compact="compact"
   >
-    <p
+    <button
       v-if="compact"
+      type="button"
       class="project-switcher-compact"
       :title="label"
+      :aria-label="t('shell.switchProject') + ': ' + label"
+      @click="emit('expand')"
     >
       <AppIcon name="folder" />
-    </p>
+    </button>
     <PopoverRoot
       v-else
       v-model:open="open"
@@ -93,8 +96,9 @@ function choose(id: string) {
       <PopoverPortal>
         <PopoverContent
           class="project-switcher-panel"
+          side="right"
           align="start"
-          :side-offset="6"
+          :side-offset="8"
         >
           <label class="project-switcher-search">
             <AppIcon
@@ -117,6 +121,24 @@ function choose(id: string) {
           >
             {{ t('ux05.switcherLoading') }}
           </p>
+          <ul
+            v-if="loading && current && current.id === projectID"
+            class="project-switcher-list"
+            role="listbox"
+            :aria-label="t('shell.switchProject')"
+          >
+            <li>
+              <button
+                type="button"
+                role="option"
+                aria-selected="true"
+                data-current="true"
+              >
+                <AppIcon name="folder" />
+                <span><strong>{{ current.name }}</strong></span>
+              </button>
+            </li>
+          </ul>
           <p
             v-else-if="failed"
             class="caption"

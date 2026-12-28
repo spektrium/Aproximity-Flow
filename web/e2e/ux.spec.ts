@@ -24,7 +24,7 @@ test('catalog validates a v3 step and requires explicit insertion before the gra
     release()
   }
   await choose.click()
-  await expect(page.getByRole('combobox', { name: 'Select a project for validation or insertion' })).toHaveValue(project.id)
+  await expect(page.getByRole('combobox', { name: 'Select a project for validation or insertion' })).toContainText(project.name)
   await page.getByRole('button',{name:'Check in a sample v3 job'}).click()
   await expect(page.getByText('Sample job passed compiler validation')).toBeVisible()
   await page.getByRole('button',{name:'Open in editor'}).click()
@@ -49,7 +49,8 @@ test('three aligned metrics, period switch and mobile width',async ({page})=>{
   const widths=await cards.evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().width))
   expect(Math.max(...widths)-Math.min(...widths)).toBeLessThan(1)
   const response=page.waitForResponse(r=>r.url().endsWith('pipelines?days=30'))
-  await page.locator('.period-control select').selectOption('30')
+  await page.locator('.period-control .app-select').click()
+  await page.getByRole('option', { name: /30/ }).click()
   expect((await response).status()).toBe(200)
   await page.setViewportSize({width:390,height:844})
   await expect(cards).toHaveCount(3)

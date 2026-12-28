@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AppIcon from '../components/AppIcon.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
@@ -214,38 +215,16 @@ async function act(runner: RunnerRecord, action: RunnerAction) {
               :placeholder="t('redesign.searchRunners')"
             >
           </label>
-          <select
+          <AppSelect
             v-model="status"
-            class="app-control"
-            :aria-label="t('engine.status')"
-          >
-            <option value="">
-              {{ t('redesign.allStatuses') }}
-            </option>
-            <option
-              v-for="key in ['online', 'offline', 'never_connected', 'degraded', 'paused', 'draining', 'busy', 'revoked']"
-              :key="key"
-              :value="key"
-            >
-              {{ t(`runners.state.${key}`) }}
-            </option>
-          </select>
-          <select
+            :label="t('engine.status')"
+            :options="[{ value: '', label: t('redesign.allStatuses') }, ...['online', 'offline', 'never_connected', 'degraded', 'paused', 'draining', 'busy', 'revoked'].map(key => ({ value: key, label: t(`runners.state.${key}`) }))]"
+          />
+          <AppSelect
             v-model="tag"
-            class="app-control"
-            :aria-label="t('runners.tags')"
-          >
-            <option value="">
-              {{ t('redesign.allTags') }}
-            </option>
-            <option
-              v-for="key in tags"
-              :key="key"
-              :value="key"
-            >
-              {{ key }}
-            </option>
-          </select>
+            :label="t('runners.tags')"
+            :options="[{ value: '', label: t('redesign.allTags') }, ...tags.map(key => ({ value: key, label: key }))]"
+          />
         </div>
         <div class="pipeline-panel table-wrap">
           <table

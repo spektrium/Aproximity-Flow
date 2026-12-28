@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import FormField from '../components/FormField.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -84,24 +85,12 @@ async function submit() {
           :label="t('ux05.chooseOrganization')"
           :error="!organizationID ? t('ux05.chooseOrgToContinue') : ''"
         >
-          <select
+          <AppSelect
             id="organization"
             v-model="organizationID"
-            class="app-control"
-            required
-            :aria-label="t('ux05.chooseOrganization')"
-          >
-            <option value="">
-              {{ t('ux05.chooseOrganization') }}
-            </option>
-            <option
-              v-for="item in manageable"
-              :key="item.id"
-              :value="item.id"
-            >
-              {{ item.name }}
-            </option>
-          </select>
+            :label="t('ux05.chooseOrganization')"
+            :options="[{ value: '', label: t('ux05.chooseOrganization') }, ...manageable.map(item => ({ value: item.id, label: item.name }))]"
+          />
         </FormField>
         <FormField
           name="project-name"

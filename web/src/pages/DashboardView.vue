@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../components/AppIcon.vue'
+import AppSelect from '../components/AppSelect.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -22,19 +23,19 @@ const totals = ref<DailyRuns[]>([])
 const runs = ref<HistoryRun[]>([])
 const attentionItems = ref<AttentionItem[]>([])
 const attentionTotal = ref(0)
+const activeTotal = ref(0)
 const day = 86_400_000
 const periodEnd = ref(new Date())
 const projectByID = computed(() => new Map(projects.value.map(project => [project.id, project])))
 const duplicates = computed(() => duplicateProjectNames(projects.value))
 const recent = computed(() => [...runs.value].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 8))
-const active = computed(() => runs.value.filter(run => ['created', 'queued', 'running', 'blocked', 'pending', 'leased'].includes(run.status)))
 const attention = computed(() => attentionItems.value.slice(0, 8))
 const metrics = computed(() => {
   const sum = (key: Exclude<keyof DailyRuns, 'date'>) => totals.value.reduce((count, item) => count + item[key], 0)
   const done = sum('succeeded') + sum('failed')
   return [
     { label: t('ux05.attention'), icon: 'clock', tone: 'warning', value: failed.value ? '—' : String(attentionTotal.value) },
-    { label: t('ux05.active'), icon: 'pipeline', tone: 'accent', value: failed.value ? '—' : String(active.value.length) },
+    { label: t('ux05.active'), icon: 'pipeline', tone: 'accent', value: failed.value ? '—' : String(activeTotal.value) },
     { label: t('dashboard.success'), icon: 'check', tone: 'success', value: done ? new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }).format(sum('succeeded') / done) : '—' },
   ]
 })
@@ -59,6 +60,7 @@ watch([() => workspace.ready, () => workspace.organizations.map(item => item.id)
   runs.value = []
   attentionItems.value = []
   attentionTotal.value = 0
+  activeTotal.value = 0
   totals.value = []
   failed.value = false
   projectsFailed.value = false
@@ -83,6 +85,7 @@ watch([() => workspace.ready, () => workspace.organizations.map(item => item.id)
     if (history.status !== 200) throw new Error('runs')
     runs.value = history.items
     totals.value = history.activity
+    activeTotal.value = history.active ?? 0
     const attention = await listAttention(1)
     if (current !== generation) return
     if (attention.status === 200) {
@@ -96,6 +99,10 @@ watch([() => workspace.ready, () => workspace.organizations.map(item => item.id)
   }
 }, { immediate: true })
 
+function attentionAction(item: AttentionItem) {
+  if (item.reason === 'approval') return item.can_act ? t('ux05.canApprove') : t('ux05.cannotApprove')
+  return item.can_act ? t('ux05.canAct') : t('ux05.viewOnly')
+}
 function projectLabel(project?: Project, fallback?: string) {
   if (!project) return fallback || '—'
   return duplicates.value.has(project.name) || workspace.multiple ? `${project.name} · ${project.organization_name}` : project.name
@@ -120,14 +127,12 @@ function barLabel(item: typeof activity.value[number]) {
     >
       <label class="period-control">
         <AppIcon name="calendar" />
-        <select
-          v-model.number="days"
-          class="app-control"
-          :aria-label="t('dashboard.range')"
-        >
-          <option :value="7">{{ t('dashboard.period', { days: 7 }) }}</option>
-          <option :value="30">{{ t('dashboard.period', { days: 30 }) }}</option>
-        </select>
+        <AppSelect
+          :model-value="String(days)"
+          :label="t('dashboard.range')"
+          :options="[{ value: '7', label: t('dashboard.period', { days: 7 }) }, { value: '30', label: t('dashboard.period', { days: 30 }) }]"
+          @update:model-value="days = Number($event)"
+        />
       </label>
       <RouterLink
         v-if="workspace.manageable.length"
@@ -222,7 +227,7 @@ function barLabel(item: typeof activity.value[number]) {
             </RouterLink>
             <span>{{ projectLabel(projectByID.get(item.project_id), item.project_name) }}</span>
             <StatusBadge :status="item.status" />
-            <small>{{ item.can_act ? t('ux05.canAct') : t('ux05.viewOnly') }}</small>
+            <small>{{ attentionAction(item) }}</small>
           </li>
         </ul>
       </section>

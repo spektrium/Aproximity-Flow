@@ -7,6 +7,7 @@ import { getJSON, sendJSON } from '../api/client'
 import { getOrganization, listProjects, type Member, type Project } from '../api/identity'
 import { useSessionStore } from '../stores/session'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AppDrawer from '../components/AppDrawer.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 
@@ -77,6 +78,21 @@ const preview = ref<Preview>()
 const draft = ref<Record<string,unknown>>({})
 const message = ref('')
 const available = computed(() => directory.value?.roles.filter(r => r.scope === scope.value) ?? [])
+watch(scope, () => { subject.value = ''; selectedRole.value = 'read' })
+const memberOptions = computed(() => members.value.map(m => ({ value: m.user_id, label: `${m.username} · ${m.display_name}` })))
+const projectOptions = computed(() => projects.value.map(p => ({ value: p.id, label: p.name })))
+const destinationOptions = computed(() => [
+  ...(action.value !== 'grant' && directory.value?.manage ? [{ value: '', label: orgName.value }] : []),
+  ...(directory.value?.groups.filter(g => g.id !== target.value && (directory.value?.manage || g.can_edit)).map(g => ({ value: g.id, label: g.name })) ?? []),
+])
+const grantSubjectOptions = computed(() => [
+  ...memberOptions.value,
+  ...(scope.value === 'project' ? (directory.value?.groups.map(g => ({ value: 'group:' + g.id, label: `${t('access.group')} · ${g.name}` })) ?? []) : []),
+])
+const roleOptions = computed(() => [
+  ...['read', 'write', 'admin', ...(scope.value === 'group' ? ['manager'] : [])].map(r => ({ value: r, label: t('access.' + (r === 'admin' ? 'maintainer' : r)) })),
+  ...available.value.map(r => ({ value: r.id, label: r.name })),
+])
 const subjectLabel = (item:Binding) => members.value.find(m => m.user_id === item.user_id)?.username || directory.value?.groups.find(g => g.id === item.subject_group)?.name || '—'
 const scopeLabel = (item:Binding) => projects.value.find(p => p.id === item.project_id)?.name || directory.value?.groups.find(g => g.id === item.group_id)?.name || orgName.value
 const roleLabel = (item:Binding) => item.builtin ? t('access.'+(item.builtin === 'admin' ? 'maintainer' : item.builtin)) : directory.value?.roles.find(r => r.id === item.role_id)?.name
@@ -359,30 +375,18 @@ function impactName(key:string) {
         @submit.prevent="router.push({path:'/projects/'+inspectProject+'/access',query:{user:inspectUser}})"
       >
         <label>{{ t('access.user') }}
-          <select
+          <AppSelect
             v-model="inspectUser"
-            class="app-control"
-            required
-          >
-            <option
-              v-for="m in members"
-              :key="m.user_id"
-              :value="m.user_id"
-            >{{ m.username }} · {{ m.display_name }}</option>
-          </select>
+            :label="t('access.user')"
+            :options="memberOptions"
+          />
         </label>
         <label>{{ t('access.project') }}
-          <select
+          <AppSelect
             v-model="inspectProject"
-            class="app-control"
-            required
-          >
-            <option
-              v-for="p in projects"
-              :key="p.id"
-              :value="p.id"
-            >{{ p.name }}</option>
-          </select>
+            :label="t('access.project')"
+            :options="projectOptions"
+          />
         </label>
         <AppButton
           type="submit"
@@ -504,17 +508,11 @@ function impactName(key:string) {
               <strong>{{ name || target }}</strong>
             </template>
             <label v-if="action === 'grant' || ['role.create','role.edit'].includes(action)">{{ t('access.scope') }}
-              <select
+              <AppSelect
                 v-model="scope"
-                class="app-control"
-                @change="subject=''; selectedRole='read'"
-              >
-                <option
-                  v-for="key in ['organization','group','project']"
-                  :key="key"
-                  :value="key"
-                >{{ t('access.'+key) }}</option>
-              </select>
+                :label="t('access.scope')"
+                :options="['organization', 'group', 'project'].map(key => ({ value: key, label: t('access.' + key) }))"
+              />
             </label>
             <template v-if="['role.create','role.edit'].includes(action)">
               <p class="summary">
@@ -554,71 +552,33 @@ function impactName(key:string) {
               </p>
             </template>
             <label v-if="action.endsWith('.move') || action === 'group.create' || (action === 'grant' && scope === 'group')">{{ t('access.target') }}
-              <select
+              <AppSelect
                 v-model="destination"
-                class="app-control"
-                :required="action === 'grant'"
-              >
-                <option
-                  v-if="action !== 'grant' && directory.manage"
-                  value=""
-                >{{ orgName }}</option>
-                <option
-                  v-for="g in directory.groups.filter(g => g.id !== target && (directory?.manage || g.can_edit))"
-                  :key="g.id"
-                  :value="g.id"
-                >{{ g.name }}</option>
-              </select>
+                :label="t('access.target')"
+                :options="destinationOptions"
+              />
             </label>
             <template v-if="action === 'grant'">
               <label v-if="scope === 'project'">{{ t('access.project') }}
-                <select
+                <AppSelect
                   v-model="projectID"
-                  class="app-control"
-                  required
-                >
-                  <option
-                    v-for="p in projects"
-                    :key="p.id"
-                    :value="p.id"
-                  >{{ p.name }}</option>
-                </select>
+                  :label="t('access.project')"
+                  :options="projectOptions"
+                />
               </label>
               <label>{{ t('access.user') }}
-                <select
+                <AppSelect
                   v-model="subject"
-                  class="app-control"
-                  required
-                >
-                  <option
-                    v-for="m in members"
-                    :key="m.user_id"
-                    :value="m.user_id"
-                  >{{ m.username }} · {{ m.display_name }}</option>
-                  <template v-if="scope === 'project'"><option
-                    v-for="g in directory.groups"
-                    :key="g.id"
-                    :value="'group:'+g.id"
-                  >{{ t('access.group') }} · {{ g.name }}</option></template>
-                </select>
+                  :label="t('access.user')"
+                  :options="grantSubjectOptions"
+                />
               </label>
               <label>{{ t('access.role') }}
-                <select
+                <AppSelect
                   v-model="selectedRole"
-                  class="app-control"
-                  required
-                >
-                  <option
-                    v-for="r in ['read','write','admin',...(scope === 'group' ? ['manager'] : [])]"
-                    :key="r"
-                    :value="r"
-                  >{{ t('access.'+(r === 'admin' ? 'maintainer' : r)) }}</option>
-                  <option
-                    v-for="r in available"
-                    :key="r.id"
-                    :value="r.id"
-                  >{{ r.name }}</option>
-                </select>
+                  :label="t('access.role')"
+                  :options="roleOptions"
+                />
               </label>
             </template>
           </template>

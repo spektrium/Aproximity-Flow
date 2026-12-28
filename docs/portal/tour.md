@@ -10,17 +10,17 @@ These screens show the development build with a disposable project, a real Docke
 
 ![Projects available to the signed-in user](../assets/screenshots/projects.png)
 
-![Catalog project settings](../assets/screenshots/project.png)
+![Project overview with recent runs and project actions](../assets/screenshots/project.png)
 
 ## Follow a run
 
-The package job streams its output while two regional checks wait. The graph groups the matrix instances. Select a job to inspect its attempt and logs.
+The run page keeps the pipeline graph beside the selected job. Select a job to inspect its attempt and logs. Fit shrinks a large graph into the canvas; the initial view stays at a readable scale.
 
-![Pipeline graph, regional matrix and live package log](../assets/screenshots/pipeline.png)
+![Five-job pipeline graph and the selected job log](../assets/screenshots/pipeline.png)
 
-After packaging, a manual preview waits for an operator. The review environment has a separate approval policy.
+A manual job waits for an operator. The review environment has a separate approval policy, shown on the waiting job.
 
-![Manual preview and completed matrix](../assets/screenshots/manual.png)
+![Manual job waiting in the run inspector](../assets/screenshots/manual.png)
 
 ![Pending approval on the waiting job in the run](../assets/screenshots/approval.png)
 

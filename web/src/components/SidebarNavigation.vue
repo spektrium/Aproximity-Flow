@@ -81,9 +81,9 @@ watch(() => props.project, (value) => {
   if (value?.id && value.id === projectID.value) currentProject.value = value
 })
 async function loadChoices(userID?: string) {
-  choices.value = []
   choicesFailed.value = false
   if (!userID) {
+    choices.value = []
     choicesLoading.value = false
     return
   }
@@ -102,7 +102,8 @@ async function loadChoices(userID?: string) {
     if (session.user?.id === userID) choicesLoading.value = false
   }
 }
-watch(() => [session.user?.id, workspace.projectsRevision] as const, ([userID]) => {
+watch(() => [session.user?.id, workspace.projectsRevision] as const, ([userID], previous) => {
+  if (!previous || previous[0] !== userID) choices.value = []
   void loadChoices(userID)
 }, { immediate: true })
 watch([project, () => workspace.ready], ([item, ready]) => {
@@ -272,6 +273,7 @@ function toggle(id: string) {
           :compact="compact"
           @select="switchProject"
           @retry="loadChoices(session.user?.id)"
+          @expand="emit('expand')"
         />
       </div>
       <template

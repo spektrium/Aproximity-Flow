@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../components/AppIcon.vue'
+import AppSelect from '../components/AppSelect.vue'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
 import AuthGate from '../components/AuthGate.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -109,22 +110,11 @@ function projectMeta(item: Project) {
           :placeholder="t('ux.projectSearch')"
           :aria-label="t('ux.projectSearch')"
         >
-        <select
+        <AppSelect
           v-model="role"
-          class="app-control"
-          :aria-label="t('identity.role')"
-        >
-          <option value="">
-            {{ t('identity.role') }} · {{ t('ux.all') }}
-          </option>
-          <option
-            v-for="item in roles"
-            :key="item"
-            :value="item"
-          >
-            {{ t('identity.roles.' + item) }}
-          </option>
-        </select>
+          :label="t('identity.role')"
+          :options="[{ value: '', label: t('identity.role') + ' · ' + t('ux.all') }, ...roles.map(item => ({ value: item, label: t('identity.roles.' + item) }))]"
+        />
         <span role="status">{{ visible.length }} / {{ scoped.length }}</span>
         <button
           v-if="search || role"

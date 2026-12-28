@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/httpx"
 )
 
@@ -83,6 +85,7 @@ func (h *Handler) accessibleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var activity []DailyRuns
+	var active *int
 	if activityDays {
 		var err error
 		activity, err = h.Store.ActivityAccessible(r.Context(), actor, *since)
@@ -90,6 +93,12 @@ func (h *Handler) accessibleHistory(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, r, err)
 			return
 		}
+		count, err := h.Store.ActiveAccessible(r.Context(), actor)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		active = &count
 	}
 	items, more, err := h.Store.HistoryAccessible(r.Context(), actor, filter)
 	if err != nil {
@@ -100,7 +109,8 @@ func (h *Handler) accessibleHistory(w http.ResponseWriter, r *http.Request) {
 		Items    []HistoryRow `json:"items"`
 		More     bool         `json:"has_more"`
 		Activity []DailyRuns  `json:"activity,omitempty"`
-	}{items, more, activity})
+		Active   *int         `json:"active,omitempty"`
+	}{items, more, activity, active})
 }
 
 func (h *Handler) attention(w http.ResponseWriter, r *http.Request) {
@@ -112,11 +122,12 @@ func (h *Handler) attention(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Has("page") {
 		page, _ = strconv.Atoi(r.URL.Query().Get("page"))
 	}
-	if page < 1 || page > 1000000 {
-		httpx.WriteError(w, r, http.StatusBadRequest, "invalid_field", "Invalid page")
+	project := r.URL.Query().Get("project")
+	if page < 1 || page > 1000000 || (project != "" && !validProjectFilter(project)) {
+		httpx.WriteError(w, r, http.StatusBadRequest, "invalid_field", "Invalid page or project")
 		return
 	}
-	items, more, total, err := h.Store.Attention(r.Context(), actor, page)
+	items, more, total, err := h.Store.Attention(r.Context(), actor, page, project)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -238,6 +249,14 @@ func (s *Store) HistoryAccessible(ctx context.Context, actor uuid.UUID, f Histor
 	return items, false, rows.Err()
 }
 
+func (s *Store) ActiveAccessible(ctx context.Context, actor uuid.UUID) (int, error) {
+	var count int
+	err := s.Pool.QueryRow(ctx, `
+ SELECT count(*) FROM pipeline_runs r `+accessibleScope+`
+ AND r.status IN ('created','queued','running','blocked','pending','leased')`, actor).Scan(&count)
+	return count, err
+}
+
 func (s *Store) ActivityAccessible(ctx context.Context, actor uuid.UUID, since time.Time) ([]DailyRuns, error) {
 	rows, err := s.Pool.Query(ctx, `
  SELECT to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD'),
@@ -277,7 +296,12 @@ type AttentionItem struct {
 
 // Attention lists jobs and runs that need a person: failed or unknown runs,
 // manual jobs, and approvals. Dependency waits are excluded.
-func (s *Store) Attention(ctx context.Context, actor uuid.UUID, page int) ([]AttentionItem, bool, int, error) {
+func validProjectFilter(value string) bool {
+	_, err := uuid.Parse(value)
+	return err == nil
+}
+
+func (s *Store) Attention(ctx context.Context, actor uuid.UUID, page int, project string) ([]AttentionItem, bool, int, error) {
 	const size = 25
 	rows, err := s.Pool.Query(ctx, `
  SELECT r.id, r.project_id, p.name, r.number, coalesce(s.compiled->>'name',''),
@@ -289,7 +313,22 @@ func (s *Store) Attention(ctx context.Context, actor uuid.UUID, page int) ([]Att
           ELSE 'failed'
         END,
         CASE
-          WHEN j.status='awaiting_approval' THEN (coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['environment.approve'] OR m.role IN ('owner','admin'))
+          WHEN j.status='awaiting_approval' THEN EXISTS (
+            SELECT 1 FROM approvals a
+            WHERE a.job_id=j.id AND a.status='pending'
+              AND (a.expires_at IS NULL OR a.expires_at > now())
+              AND NOT ((a.prevent_self OR a.separation) AND r.created_by=$1)
+              AND NOT EXISTS (SELECT 1 FROM approval_decisions d WHERE d.approval_id=a.id AND d.actor_id=$1 AND d.decision='approve')
+              AND (
+                m.role IN ('owner','admin') OR pm.role='admin'
+                OR coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['environment.approve']
+                OR EXISTS (
+                  SELECT 1 FROM environment_access ea
+                  WHERE ea.environment_id=a.environment_id AND ea.permission='approve'
+                    AND ea.subject_kind IN ('user','service_account') AND ea.subject_id=$1::text
+                )
+              )
+          )
           WHEN j.status='manual' THEN (coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['job.manual.run'] OR m.role IN ('owner','admin') OR pm.role IN ('write','admin'))
           WHEN r.status IN ('failed','unknown') OR j.status IN ('failed','unknown') THEN (coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['pipeline.retry'] OR m.role IN ('owner','admin') OR pm.role IN ('write','admin'))
           ELSE false
@@ -301,6 +340,7 @@ func (s *Store) Attention(ctx context.Context, actor uuid.UUID, page int) ([]Att
  LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
  LEFT JOIN job_runs j ON j.pipeline_id=r.id AND j.status IN ('manual','awaiting_approval','failed','unknown')
  WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
+   AND ($4='' OR p.id::text=$4)
    AND (
      j.id IS NOT NULL
      OR (r.status IN ('failed','unknown') AND NOT EXISTS (
@@ -308,7 +348,7 @@ func (s *Store) Attention(ctx context.Context, actor uuid.UUID, page int) ([]Att
      ))
    )
  ORDER BY r.created_at DESC, r.id DESC, j.name
- LIMIT $2 OFFSET $3`, actor, size+1, (max(1, page)-1)*size)
+ LIMIT $2 OFFSET $3`, actor, size+1, (max(1, page)-1)*size, project)
 	if err != nil {
 		return nil, false, 0, err
 	}
@@ -326,13 +366,17 @@ func (s *Store) Attention(ctx context.Context, actor uuid.UUID, page int) ([]Att
    LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
    LEFT JOIN job_runs j ON j.pipeline_id=r.id AND j.status IN ('manual','awaiting_approval','failed','unknown')
    WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
+     AND ($2='' OR p.id::text=$2)
      AND (
        j.id IS NOT NULL
        OR (r.status IN ('failed','unknown') AND NOT EXISTS (
          SELECT 1 FROM job_runs x WHERE x.pipeline_id=r.id AND x.status IN ('manual','awaiting_approval','failed','unknown')
        ))
      )
- ) counted`, actor).Scan(&total); err != nil {
+ ) counted`, actor, project).Scan(&total); err != nil {
+				return nil, false, 0, err
+			}
+			if err := s.refineApprovalActions(ctx, actor, items); err != nil {
 				return nil, false, 0, err
 			}
 			return items, true, total, nil
@@ -347,7 +391,31 @@ func (s *Store) Attention(ctx context.Context, actor uuid.UUID, page int) ([]Att
 	if err := rows.Err(); err != nil {
 		return nil, false, 0, err
 	}
+	if err := s.refineApprovalActions(ctx, actor, items); err != nil {
+		return nil, false, 0, err
+	}
 	return items, false, (max(1, page)-1)*size + len(items), nil
+}
+
+func (s *Store) refineApprovalActions(ctx context.Context, actor uuid.UUID, items []AttentionItem) error {
+	if s.Deploy == nil {
+		return nil
+	}
+	for i := range items {
+		if items[i].Reason != "approval" {
+			continue
+		}
+		can, err := s.Deploy.CanApproveJob(ctx, actor, items[i].JobID)
+		if err != nil {
+			if errors.Is(err, identity.ErrNotFound) || errors.Is(err, identity.ErrForbidden) {
+				items[i].CanAct = false
+				continue
+			}
+			return err
+		}
+		items[i].CanAct = can
+	}
+	return nil
 }
 
 type DailyRuns struct {

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { apiCode, listOrganizations, type Organization } from '../api/identity'
 import { listSecretProviders, setSecretProviderEnabled, testSecretProvider, type SecretProvider } from '../api/secretProviders'
@@ -18,6 +19,7 @@ const system = useSystemStore()
 const { csrf } = storeToRefs(session)
 const organizations = ref<Organization[]>([])
 const organizationID = ref('')
+watch(organizationID, () => { error.value = ''; void refresh() })
 const items = ref<SecretProvider[]>([])
 const pending = ref('')
 const error = ref('')
@@ -147,23 +149,16 @@ async function act(id: string, action: 'test' | 'disable' | 'enable') {
         for="provider-org"
       >
         <span>{{ t('git.organization') }}</span>
-        <select
+        <AppSelect
           id="provider-org"
           v-model="organizationID"
+          :label="t('git.organization')"
           :disabled="pending !== ''"
-          @change="error = ''; refresh()"
-        >
-          <option value="">
-            {{ t('ux05.chooseOrganization') }}
-          </option>
-          <option
-            v-for="organization in organizations"
-            :key="organization.id"
-            :value="organization.id"
-          >
-            {{ organization.name }}
-          </option>
-        </select>
+          :options="[
+            { value: '', label: t('ux05.chooseOrganization') },
+            ...organizations.map(organization => ({ value: organization.id, label: organization.name })),
+          ]"
+        />
       </label>
       <p
         v-if="enabled && loaded && organizations.length > 1 && !organizationID"

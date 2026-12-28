@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import AppSelect from './AppSelect.vue'
 import type { Project } from '../api/identity'
 
 defineProps<{ items: Project[] }>()
@@ -11,20 +12,11 @@ const { t, locale } = useI18n()
 <template>
   <label class="field admin-filter">
     {{ t('engine.project') }}
-    <select
-      class="app-control"
-      @change="router.push({ query: { project: ($event.target as HTMLSelectElement).value } })"
-    >
-      <option
-        value=""
-        disabled
-        selected
-      >{{ locale === 'ru' ? 'Выберите проект' : 'Select a project' }}</option>
-      <option
-        v-for="item in items"
-        :key="item.id"
-        :value="item.id"
-      >{{ item.organization_name }} / {{ item.name }}</option>
-    </select>
+    <AppSelect
+      model-value=""
+      :label="t('engine.project')"
+      :options="[{ value: '', label: locale === 'ru' ? 'Выберите проект' : 'Select a project' }, ...items.map(item => ({ value: item.id, label: item.organization_name + ' / ' + item.name }))]"
+      @update:model-value="value => value && router.push({ query: { project: value } })"
+    />
   </label>
 </template>

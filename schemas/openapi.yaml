@@ -940,6 +940,9 @@ paths:
                 required: [items, has_more]
                 properties:
                   has_more: {type: boolean}
+                  active:
+                    type: integer
+                    description: Visible runs that are still created, queued, running, blocked, pending, or leased. Present only in dashboard days mode.
                   activity:
                     type: array
                     items:
@@ -970,6 +973,7 @@ paths:
       summary: List visible jobs and runs that need a person
       parameters:
         - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 1000000, default: 1}}
+        - {name: project, in: query, schema: {type: string, format: uuid}}
       responses:
         "200":
           description: Failed, unknown, manual, and approval items. Dependency waits are omitted.

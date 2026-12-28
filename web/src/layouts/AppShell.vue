@@ -5,10 +5,11 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import AppIcon from '../components/AppIcon.vue'
+import AppSelect from '../components/AppSelect.vue'
 import GlobalSearch from '../components/GlobalSearch.vue'
 import SidebarNavigation from '../components/SidebarNavigation.vue'
 import { shellProject } from '../composables/shell'
-import type { Project } from '../api/identity'
+import { canManage, listProjects, type Project } from '../api/identity'
 import ToastHost from '../components/ToastHost.vue'
 import { useIdentityText } from '../composables/identityText'
 import { usePreferencesStore } from '../stores/preferences'
@@ -37,17 +38,12 @@ const loggingOut = ref(false)
 const accountOpen = ref(false)
 const mobileOpen = ref(false)
 const mobileToggle = ref<HTMLButtonElement>()
-async function switchWorkspace(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const id = select.value
+async function switchWorkspace(id: string) {
   const destination = route.name === 'organization' || route.name === 'access'
     ? '/organizations/' + id + (route.name === 'access' ? '/access' : '')
     : route.name === 'pipelines' ? '/pipelines'
     : projectContext.value || route.query.project || route.path.startsWith('/projects/') ? '/' : ''
-  if (destination && destination !== route.fullPath && await router.push(destination)) {
-    select.value = workspace.selected
-    return
-  }
+  if (destination && destination !== route.fullPath && await router.push(destination)) return
   workspace.select(id)
 }
 const projectContext = ref<Project>()
@@ -55,13 +51,31 @@ provide(shellProject, projectContext)
 
 const bare = computed(() => props.bare || route.name === 'login' || route.name === 'setup')
 const initials = computed(() => (user.value?.display_name || user.value?.username || '').trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase())
+const teamProjects = ref<Project[]>([])
+const teamOrgs = computed(() => {
+  const ids = new Set(workspace.organizations.filter(org => canManage(org.role)).map(org => org.id))
+  for (const project of teamProjects.value) {
+    if (project.permissions?.includes('group.manage')) ids.add(project.organization_id)
+  }
+  return workspace.organizations.filter(org => ids.has(org.id))
+})
+watch(() => [session.user?.id, workspace.projectsRevision] as const, async ([userID]) => {
+  teamProjects.value = []
+  if (!userID) return
+  try {
+    const response = await listProjects()
+    if (session.user?.id === userID && response.status === 200 && Array.isArray(response.body?.items)) teamProjects.value = response.body.items
+  } catch {
+    // Search stays usable without the delegated-team shortcut.
+  }
+}, { immediate: true })
 const searchPages = computed(() => [
   { to: '/', label: t('dashboard.title'), icon: 'dashboard' },
   { to: '/projects', label: t('nav.projects'), icon: 'folder' },
   { to: '/pipelines', label: t('ux05.runs'), icon: 'pipeline' },
   { to: '/modules', label: t('polish.modules.title'), icon: 'layers' },
   { to: '/pipelines?attention=1', label: t('ux05.attention'), icon: 'clock' },
-  ...(workspace.manageable.length ? [{ to: workspace.manageable.length === 1 ? '/organizations/' + workspace.manageable[0].id : '/organizations', label: t('ux05.teams'), icon: 'users' }] : []),
+  ...(teamOrgs.value.length ? [{ to: teamOrgs.value.length === 1 ? '/organizations/' + teamOrgs.value[0].id : '/organizations', label: t('ux05.teams'), icon: 'users' }] : []),
   ...(session.can('platform.admin.access') ? [{ to: '/admin', label: t('access.admin'), icon: 'health' }] : []),
 ])
 const themes = ['light', 'dark', 'system'] as const
@@ -340,29 +354,14 @@ async function logout() {
             class="workspace-picker"
           >
             <AppIcon name="workspace" />
-            <select
-              :aria-label="t('ux05.adminOrganization')"
-              :title="workspace.organization?.name"
-              :value="workspace.selected"
-              @change="switchWorkspace"
-            >
-              <option
-                value=""
-                disabled
-              >
-                {{ t('ux05.chooseOrganization') }}
-              </option>
-              <option
-                v-for="item in workspace.organizations"
-                :key="item.id"
-                :value="item.id"
-              >
-                {{ item.name }}
-              </option>
-            </select>
-            <AppIcon
-              name="down"
-              :size="13"
+            <AppSelect
+              :model-value="workspace.selected"
+              :label="t('ux05.adminOrganization')"
+              :options="[
+                { value: '', label: t('ux05.chooseOrganization') },
+                ...workspace.organizations.map(item => ({ value: item.id, label: item.name })),
+              ]"
+              @update:model-value="switchWorkspace"
             />
           </div>
           <SidebarNavigation

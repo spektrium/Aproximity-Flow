@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import AppSelect from '../components/AppSelect.vue'
 import AuthGate from '../components/AuthGate.vue'
 import FormField from '../components/FormField.vue'
 import { apiCode, listOrganizations, type Organization } from '../api/identity'
@@ -116,25 +117,15 @@ async function save() {
           :label="t('git.organization')"
           name="provider-create-org"
         >
-          <select
+          <AppSelect
             id="provider-create-org"
             v-model="organizationID"
-            required
-          >
-            <option
-              value=""
-              disabled
-            >
-              {{ t('ux05.chooseOrganization') }}
-            </option>
-            <option
-              v-for="organization in organizations"
-              :key="organization.id"
-              :value="organization.id"
-            >
-              {{ organization.name }}
-            </option>
-          </select>
+            :label="t('git.organization')"
+            :options="[
+              { value: '', label: t('ux05.chooseOrganization') },
+              ...organizations.map(organization => ({ value: organization.id, label: organization.name })),
+            ]"
+          />
         </FormField>
         <FormField
           :label="t('providers.name')"
@@ -161,20 +152,16 @@ async function save() {
           :label="t('providers.deployment')"
           name="provider-create-deployment"
         >
-          <select
+          <AppSelect
             id="provider-create-deployment"
             v-model="deployment"
-          >
-            <option value="cloud_us">
-              {{ t('providers.cloudUS') }}
-            </option>
-            <option value="cloud_eu">
-              {{ t('providers.cloudEU') }}
-            </option>
-            <option value="self_hosted">
-              {{ t('providers.selfHosted') }}
-            </option>
-          </select>
+            :label="t('providers.deployment')"
+            :options="[
+              { value: 'cloud_us', label: t('providers.cloudUS') },
+              { value: 'cloud_eu', label: t('providers.cloudEU') },
+              { value: 'self_hosted', label: t('providers.selfHosted') },
+            ]"
+          />
         </FormField>
         <FormField
           :label="t('providers.baseURL')"

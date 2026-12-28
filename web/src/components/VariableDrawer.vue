@@ -3,6 +3,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppButton from './AppButton.vue'
 import AppDrawer from './AppDrawer.vue'
+import AppMultiSelect from './AppMultiSelect.vue'
+import AppSelect from './AppSelect.vue'
 import FormField from './FormField.vue'
 import { APIClientError } from '../api/client'
 import { apiCode } from '../api/identity'
@@ -389,17 +391,15 @@ async function save() {
                 :label="t('variables.source')"
                 name="variable-editor-origin"
               >
-                <select
+                <AppSelect
                   id="variable-editor-origin"
                   v-model="secretOrigin"
-                >
-                  <option value="builtin">
-                    {{ t('variables.sourceBuiltin') }}
-                  </option>
-                  <option value="external">
-                    {{ t('variables.sourceExternal') }}
-                  </option>
-                </select>
+                  :label="t('variables.source')"
+                  :options="[
+                    { value: 'builtin', label: t('variables.sourceBuiltin') },
+                    { value: 'external', label: t('variables.sourceExternal') },
+                  ]"
+                />
               </FormField>
               <p
                 v-else-if="item?.source === 'external'"
@@ -418,22 +418,15 @@ async function save() {
                   :label="t('variables.mapping')"
                   name="variable-editor-mapping"
                 >
-                  <select
+                  <AppSelect
                     id="variable-editor-mapping"
                     v-model="mappingID"
-                    required
-                  >
-                    <option value="">
-                      —
-                    </option>
-                    <option
-                      v-for="mapping in mappings"
-                      :key="mapping.id"
-                      :value="mapping.id"
-                    >
-                      {{ mapping.provider_name || mapping.provider_id }} · {{ mapping.external_project_id }}
-                    </option>
-                  </select>
+                    :label="t('variables.mapping')"
+                    :options="[
+                      { value: '', label: '—' },
+                      ...mappings.map(mapping => ({ value: mapping.id, label: `${mapping.provider_name || mapping.provider_id} · ${mapping.external_project_id}` })),
+                    ]"
+                  />
                 </FormField>
                 <FormField
                   :label="t('variables.externalEnvironment')"
@@ -495,17 +488,15 @@ async function save() {
                 :label="t('variables.type')"
                 name="variable-editor-delivery"
               >
-                <select
+                <AppSelect
                   id="variable-editor-delivery"
                   v-model="delivery"
-                >
-                  <option value="env">
-                    {{ t('variables.deliveryEnv') }}
-                  </option>
-                  <option value="file">
-                    {{ t('variables.deliveryFile') }}
-                  </option>
-                </select>
+                  :label="t('variables.type')"
+                  :options="[
+                    { value: 'env', label: t('variables.deliveryEnv') },
+                    { value: 'file', label: t('variables.deliveryFile') },
+                  ]"
+                />
               </FormField>
               <p
                 v-if="mode === 'create' && secret"
@@ -537,21 +528,12 @@ async function save() {
                 :label="t('variables.launchSources')"
                 name="variable-editor-sources"
               >
-                <select
+                <AppMultiSelect
                   id="variable-editor-sources"
                   v-model="selectedSources"
-                  multiple
-                  size="3"
-                  aria-describedby="variable-editor-sources-hint"
-                >
-                  <option
-                    v-for="source in launchSources"
-                    :key="source"
-                    :value="source"
-                  >
-                    {{ t(`variables.sources.${source}`) }}
-                  </option>
-                </select>
+                  :label="t('variables.launchSources')"
+                  :options="launchSources.map(source => ({ value: source, label: t(`variables.sources.${source}`) }))"
+                />
               </FormField>
               <p
                 id="variable-editor-sources-hint"
@@ -564,27 +546,15 @@ async function save() {
                 :label="t('variables.environment')"
                 name="variable-editor-environments"
               >
-                <select
+                <AppMultiSelect
                   id="variable-editor-environments"
                   v-model="selectedEnvironments"
-                  multiple
-                  :aria-describedby="'variable-editor-environment-hint'"
-                >
-                  <option
-                    v-for="environment in environments"
-                    :key="environment.id"
-                    :value="environment.id"
-                  >
-                    {{ environment.name }}
-                  </option>
-                  <option
-                    v-for="id in selectedEnvironments.filter(id => !environments.some(environment => environment.id === id))"
-                    :key="id"
-                    :value="id"
-                  >
-                    {{ id }}
-                  </option>
-                </select>
+                  :label="t('variables.environment')"
+                  :options="[
+                    ...environments.map(environment => ({ value: environment.id, label: environment.name })),
+                    ...selectedEnvironments.filter(id => !environments.some(environment => environment.id === id)).map(id => ({ value: id, label: id })),
+                  ]"
+                />
               </FormField>
               <p
                 v-if="environmentStatus !== 'ready' || environments.length || selectedEnvironments.length"
@@ -600,18 +570,15 @@ async function save() {
                 :label="t('variables.fileSource')"
                 name="variable-editor-file-source"
               >
-                <select
+                <AppSelect
                   id="variable-editor-file-source"
                   v-model="valueSource"
-                  aria-describedby="variable-editor-file-hint"
-                >
-                  <option value="paste">
-                    {{ t('variables.filePaste') }}
-                  </option>
-                  <option value="file">
-                    {{ t('variables.fileUpload') }}
-                  </option>
-                </select>
+                  :label="t('variables.fileSource')"
+                  :options="[
+                    { value: 'paste', label: t('variables.filePaste') },
+                    { value: 'file', label: t('variables.fileUpload') },
+                  ]"
+                />
               </FormField>
               <p
                 v-if="fileSecret"

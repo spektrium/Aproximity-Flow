@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"aproximity.dev/flow/internal/compiler"
+	"aproximity.dev/flow/internal/deploy"
 	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/config"
@@ -432,7 +433,7 @@ func TestAccessibleHistoryIsGloballyChronological(t *testing.T) {
 	}
 	otherOrg := uuid.New()
 	otherProject := uuid.New()
-	if _, err := queue.Pool.Exec(ctx, `INSERT INTO organizations(id,name,slug,created_at) VALUES ($1,'Other','other-'||$1::text,now())`, otherOrg); err != nil {
+	if _, err := queue.Pool.Exec(ctx, `INSERT INTO organizations(id,name,slug,created_at) VALUES ($1,'Other',$2,now())`, otherOrg, "other-"+otherOrg.String()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := queue.Pool.Exec(ctx, `INSERT INTO memberships(organization_id,user_id,role,created_at) VALUES ($1,$2,'owner',now())`, otherOrg, actor); err != nil {
@@ -469,8 +470,56 @@ FROM pipeline_snapshots WHERE project_id=$2 ORDER BY created_at DESC LIMIT 1`, o
 	if err != nil || more || len(hidden) != 0 {
 		t.Fatalf("stranger history: %+v %v %v", hidden, more, err)
 	}
-	items, more, total, err := queue.Attention(ctx, actor, 1)
+	active, err := queue.ActiveAccessible(ctx, actor)
+	if err != nil || active != 2 {
+		t.Fatalf("active count: %d %v", active, err)
+	}
+	hiddenActive, err := queue.ActiveAccessible(ctx, uuid.New())
+	if err != nil || hiddenActive != 0 {
+		t.Fatalf("stranger active count: %d %v", hiddenActive, err)
+	}
+	items, more, total, err := queue.Attention(ctx, actor, 1, "")
 	if err != nil || more || total != len(items) {
 		t.Fatalf("attention: %+v more=%v total=%d err=%v", items, more, total, err)
+	}
+}
+
+func TestAttentionApprovalUsesRealCapability(t *testing.T) {
+	queue, actor, project, _ := engineFixture(t, "version: 3\nname: Gate\njobs:\n  ship:\n    image: alpine:3.22\n    environment: review\n    steps: [{run: echo ship}]\n")
+	ctx := context.Background()
+	queue.Deploy = &deploy.Service{Pool: queue.Pool, Accounts: queue.Accounts}
+	if _, err := queue.Deploy.CreateEnvironment(ctx, actor, project, deploy.Environment{
+		Name: "review", Kind: "staging", ApprovalPolicy: json.RawMessage(`{"required_count":1,"prevent_self":true}`),
+	}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	run, _, err := queue.CreateRun(ctx, actor, project, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(run.Jobs) != 1 || run.Jobs[0].Status != "awaiting_approval" {
+		t.Fatalf("job status: %+v", run.Jobs)
+	}
+	author, more, total, err := queue.Attention(ctx, actor, 1, project.String())
+	if err != nil || more || total != 1 || len(author) != 1 || author[0].Reason != "approval" || author[0].CanAct {
+		t.Fatalf("author attention: %+v more=%v total=%d err=%v", author, more, total, err)
+	}
+	reviewer, _, err := queue.Accounts.CreateUser(ctx, actor, "reviewer", "reviewer@example.test", "Reviewer", "member", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	details, err := queue.Accounts.GetProject(ctx, actor, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Accounts.AddMember(ctx, actor, details.OrganizationID, "reviewer", "member", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.Pool.Exec(ctx, `INSERT INTO project_memberships(project_id,user_id,role,created_at) VALUES ($1,$2,'admin',now())`, project, reviewer.ID); err != nil {
+		t.Fatal(err)
+	}
+	listed, more, total, err := queue.Attention(ctx, reviewer.ID, 1, project.String())
+	if err != nil || more || total != 1 || len(listed) != 1 || !listed[0].CanAct {
+		t.Fatalf("reviewer attention: %+v more=%v total=%d err=%v", listed, more, total, err)
 	}
 }
