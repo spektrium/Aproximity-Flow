@@ -1,3 +1,5 @@
+> Historical snapshot at d1ed8e4. See the [follow-up report](FINAL.md) and [native captures](FINAL-MANIFEST.md).
+
 # Visual acceptance · NOT READY
 
 Start with the same five-job run at 1440 × 900. Open [pre-redesign](screenshots/pre96/chain-1440.png), [0.4.5](screenshots/before/chain-1440.png) and [correction](screenshots/after/chain-1440.png) at original size. The final job returns to the same row as the first four. The old list no longer takes a third of the console. The terminal has room for the host, result and message. The long synthetic dependency line still requires horizontal scrolling or [wrap](screenshots/after/wrapped.png).

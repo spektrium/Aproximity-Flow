@@ -1,0 +1,83 @@
+{
+  "run": "be34a922-442c-4376-bfa4-a8f4fd1bd905",
+  "matrix-top": {
+    "scroll": 0,
+    "members": 12,
+    "edges": 14,
+    "errors": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "crossings": 0
+  },
+  "matrix-partial": {
+    "scroll": 101,
+    "members": 12,
+    "edges": 14,
+    "errors": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "crossings": 0
+  },
+  "matrix-bottom": {
+    "scroll": 216,
+    "members": 12,
+    "edges": 14,
+    "errors": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "crossings": 0
+  },
+  "matrix-centered": {
+    "scroll": 0,
+    "members": 12,
+    "edges": 14,
+    "errors": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "crossings": 0
+  }
+}

@@ -1,3 +1,5 @@
+> Historical snapshot at d1ed8e4. See the [follow-up report](FINAL.md) and [native captures](FINAL-MANIFEST.md).
+
 # Screenshot manifest
 
 Chromium 156.0.8078.79 on Linux, headless, DPR 1, browser zoom 100%. Dimensions are the PNG size in CSS pixels for viewport captures. The 720 × 450 case approximates 200% zoom on a 1440 × 900 display by changing the CSS viewport. It does not test native browser zoom. EN light except for names ending in -ru (RU dark). Synthetic administrator and project owner unless a role is named. The rejected decision uses the reviewer session.

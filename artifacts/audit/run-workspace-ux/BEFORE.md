@@ -1,3 +1,5 @@
+> Historical snapshot at d1ed8e4. See the [follow-up report](FINAL.md) and [native captures](FINAL-MANIFEST.md).
+
 # Run detail before the correction
 
 The clean checkout started at 17591dbb7e879d34213ca4f403de0fba663648f9 (PR #95). After `git fetch origin main --tags`, both origin/main and v0.4.5 resolved to 4f755c05badfeb853d7ee73deaa108ac57ae3d22 (PR #97). The GitHub releases API reported a published stable release on 2026-12-28 at 18:45:12 UTC. The release and version manifests remain unchanged. The proposed next patch number is 0.4.6 pending owner agreement.

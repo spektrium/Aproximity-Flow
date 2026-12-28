@@ -1,3 +1,5 @@
+> Historical snapshot at d1ed8e4. See the [follow-up report](FINAL.md) and [native captures](FINAL-MANIFEST.md).
+
 # Validation · NOT READY
 
 Base and server `4f755c05badfeb853d7ee73deaa108ac57ae3d22`. Web implementation `bbe0af0540695f173f965d478d4ee064d12d5811`. The audit commit also keeps the pending changelog note outside version headings consumed by the release validator. No publication command was run. The GitHub policy test uses its own simulated distribution and negative cases.

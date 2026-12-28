@@ -1,0 +1,15 @@
+{
+  "before": {
+    "dpr": 1,
+    "width": 1440,
+    "height": 813,
+    "overflow": 0
+  },
+  "zoom": 2,
+  "after": {
+    "dpr": 2,
+    "width": 720,
+    "height": 406,
+    "overflow": 0
+  }
+}

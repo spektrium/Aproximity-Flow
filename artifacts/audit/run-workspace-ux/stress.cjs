@@ -2,9 +2,9 @@
 const { chromium } = require('../../../web/node_modules/playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-async function stress() {
+async function stress(cookies) {
   const browser = await chromium.launch({executablePath: process.env.AFLOW_E2E_CHROMIUM_PATH})
-  const page = await browser.newPage({baseURL:'http://127.0.0.1:8084',viewport:{width:1440,height:900}})
+  const page = await browser.newPage({baseURL:process.env.UX_URL || 'http://127.0.0.1:8084',viewport:{width:1440,height:900}})
   const api = page.request
   await api.get('/api/v1/auth/csrf')
   async function post(path,data,headers) {
@@ -13,7 +13,8 @@ async function stress() {
     assert.ok(response.ok(),path+' '+response.status())
     return response.json().catch(()=>null)
   }
-  await post('/api/v1/auth/login',{username:'ada',password:process.env.UX_PASSWORD})
+  if(cookies) await page.context().addCookies(cookies)
+  else await post('/api/v1/auth/login',{username:'ada',password:process.env.UX_PASSWORD})
   const org=await post('/api/v1/organizations',{name:'Large console '+Date.now()})
   const project=await post('/api/v1/organizations/'+org.id+'/projects',{name:'console'})
   const prefix='/api/v1/projects/'+project.id
@@ -52,12 +53,14 @@ jobs:
     if(req.url().includes('/logs/stream')) streams++
     if(req.url().includes('/logs?after=0')) history++
   })
-  const dir=__dirname+'/screenshots/after/'
+  const dir=__dirname+'/screenshots/final/'
   const shot=name=>page.screenshot({path:dir+name+'.png'})
   const button=name=>page.getByRole('button',{name,exact:true})
   const screen=page.locator('.log-screen')
+  const begin=Date.now()
   await page.goto('/pipelines/'+run.id)
   await screen.getByText('worker 9999',{exact:false}).waitFor()
+  const initialMs=Date.now()-begin
   const count=await screen.locator('.log-line').count()
   assert.ok(count>0 && count<100)
   const baseline = await browser.newPage({baseURL:'http://127.0.0.1:8083',viewport:{width:1440,height:900}})
@@ -65,12 +68,14 @@ jobs:
   await baseline.goto('/pipelines/'+run.id)
   const oldScreen = baseline.locator('.log-screen')
   await oldScreen.getByText('worker 9999',{exact:false}).waitFor()
-  await baseline.screenshot({path:dir+'../before/live-10000.png'})
+  await baseline.screenshot({path:dir+'baseline-live-10000.png'})
   await shot('live-10000')
+  const sent=Date.now()
   await append('next batch\n')
   await screen.getByText('next batch').waitFor()
+  const appendMs=Date.now()-sent
   await oldScreen.getByText('next batch').waitFor()
-  await baseline.screenshot({path:dir+'../before/live-10001.png'})
+  await baseline.screenshot({path:dir+'baseline-live-10001.png'})
   await shot('live-10001')
   await screen.evaluate(el=>{el.scrollTop=90000})
   await page.waitForTimeout(500)
@@ -78,12 +83,18 @@ jobs:
   const anchor=await top()
   await append('after pause\n')
   await page.locator('.log-search').fill('worker')
+  await page.getByLabel('Log theme',{exact:true}).selectOption('dark')
   await button('Side').click()
   await page.waitForTimeout(500)
   assert.equal(await top(),anchor)
   await button('Bottom').click()
   await button('Fullscreen logs').click()
   await button('Exit fullscreen').waitFor()
+  await shot('fallback-logs')
+  await page.keyboard.press('Escape')
+  await button('Fullscreen graph').click()
+  await button('Exit fullscreen').waitFor()
+  await shot('fallback-graph')
   await page.keyboard.press('Escape')
   await button('Fullscreen logs').waitFor()
   await button('Collapse inspector').click()
@@ -91,10 +102,13 @@ jobs:
   await page.waitForTimeout(500)
   assert.equal(await top(),anchor)
   assert.equal(await page.locator('.log-search').inputValue(),'worker')
+  const delta=(await top())-anchor
+  assert.equal(await page.locator('.log-screen').getAttribute('data-terminal'),'dark')
   assert.equal(streams,1)
   assert.equal(history,1)
   await runner('finish',{...lease,result:'succeeded'})
-  fs.writeFileSync(__dirname+'/stress.json',JSON.stringify({id:run.id,count,anchor,streams,history},null,2))
+  fs.writeFileSync(dir+'stress.json',JSON.stringify({id:run.id,attempt_id,count,anchor,delta,streams,history,initialMs,appendMs},null,2))
   await browser.close()
 }
-stress().catch(e=>{console.error(e);process.exit(1)})
+module.exports=stress
+if(require.main===module) stress().catch(e=>{console.error(e);process.exit(1)})

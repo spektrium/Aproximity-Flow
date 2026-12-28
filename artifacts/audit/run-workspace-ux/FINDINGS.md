@@ -1,3 +1,5 @@
+> Historical snapshot at d1ed8e4. See the [follow-up report](FINAL.md) and [native captures](FINAL-MANIFEST.md).
+
 # Implementation and open review
 
 | Files | Change |
