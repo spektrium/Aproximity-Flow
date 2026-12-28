@@ -269,3 +269,36 @@ func postHook(t *testing.T, handler http.Handler, id, secret, delivery string, b
 	handler.ServeHTTP(res, req)
 	return res
 }
+
+func TestGitHubHTTPProbeUsesGitHubAPI(t *testing.T) {
+	first, accounts, csrf, cookie := identityFixture(t)
+	session := bootstrapAdmin(t, first, csrf, cookie)
+	cookies := []http.Cookie{session, cookie}
+	org := decodeID(t, call(t, first, http.MethodPost, "/api/v1/organizations", map[string]string{"name": "Probe"}, cookies, csrf))
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			w.WriteHeader(403)
+			return
+		}
+		switch r.URL.Path {
+		case "/user":
+			_, _ = w.Write([]byte(`{"login":"lab"}`))
+		case "/user/repos":
+			calls.Add(1)
+			_, _ = w.Write([]byte(`[{"id":1,"name":"ci","owner":{"login":"lab"},"clone_url":"https://github.com/lab/ci.git"}]`))
+		case "/user/orgs":
+			_, _ = w.Write([]byte("[]"))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer upstream.Close()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	connection := &git.Store{Pool: accounts.Pool, Accounts: accounts, Allow: []string{"127.0.0.1"}, Key: bytesRepeat()}
+	handler := server.NewHandler(server.Options{Config: config.Config{Environment: config.EnvDevelopment}, Logger: log, Identity: &identity.Handler{Service: accounts, Log: log}, Git: &git.Handler{Store: connection, Log: log}})
+	response := call(t, handler, http.MethodPost, "/api/v1/organizations/"+org+"/integrations/probe", map[string]string{"provider": "github", "base_url": upstream.URL, "token": t.Name()}, cookies, csrf)
+	if response.Code != 200 || calls.Load() != 1 || strings.Contains(response.Body.String(), "statuses") || strings.Contains(response.Body.String(), "webhooks") || !strings.Contains(response.Body.String(), "lab/ci") {
+		t.Fatalf("probe status=%d catalog calls=%d", response.Code, calls.Load())
+	}
+}

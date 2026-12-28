@@ -18,7 +18,8 @@ func probeGitHub(ctx context.Context, client *http.Client, base *url.URL, token 
 		return remoteInfo{}, ErrInvalid
 	}
 	info := remoteInfo{Login: user.Login, Capabilities: []string{"user"}}
-	if _, err := listGitHubRepos(ctx, client, base, token); err == nil {
+	info.Repos, info.CatalogError = listGitHubRepos(ctx, client, base, token)
+	if info.CatalogError == nil {
 		info.Capabilities = append(info.Capabilities, "repos")
 	}
 	if _, err := listGitHubOrgs(ctx, client, base, token); err == nil {

@@ -28,17 +28,23 @@ type Repo struct {
 }
 
 func probe(ctx context.Context, client *http.Client, base *url.URL, token string) ([]string, error) {
+	info, err := probeLocal(ctx, client, base, token)
+	return info.Capabilities, err
+}
+
+func probeLocal(ctx context.Context, client *http.Client, base *url.URL, token string) (remoteInfo, error) {
 	if err := call(ctx, client, http.MethodGet, base, token, "/api/v1/version", nil, nil); err != nil {
-		return nil, err
+		return remoteInfo{}, err
 	}
 	if err := call(ctx, client, http.MethodGet, base, token, "/api/v1/user", nil, nil); err != nil {
-		return nil, err
+		return remoteInfo{}, err
 	}
-	caps := []string{"version", "user", "statuses"}
-	if _, err := listRepos(ctx, client, base, token); err != nil {
-		return caps, nil
+	info := remoteInfo{Capabilities: []string{"version", "user"}}
+	info.Repos, info.CatalogError = listRepos(ctx, client, base, token)
+	if info.CatalogError == nil {
+		info.Capabilities = append(info.Capabilities, "repos")
 	}
-	return append(caps, "repos"), nil
+	return info, nil
 }
 
 func listRepos(ctx context.Context, client *http.Client, base *url.URL, token string) ([]Repo, error) {

@@ -11,17 +11,19 @@ type remoteInfo struct {
 	Capabilities []string
 	Version      string
 	Login        string
+	Repos        []Repo
+	CatalogError error
 }
 
 func probeProvider(ctx context.Context, client *http.Client, provider string, base *url.URL, token string) (remoteInfo, error) {
 	if provider == "github" {
 		return probeGitHub(ctx, client, base, token)
 	}
-	caps, err := probe(ctx, client, base, token)
+	info, err := probeLocal(ctx, client, base, token)
 	if err != nil {
 		return remoteInfo{}, err
 	}
-	info := remoteInfo{Capabilities: caps}
+
 	var version struct {
 		Version string `json:"version"`
 	}

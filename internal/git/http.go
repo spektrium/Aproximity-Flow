@@ -146,16 +146,16 @@ func (h *Handler) probe(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	caps, err := probe(r.Context(), client, base, body.Token)
+	info, err := probeProvider(r.Context(), client, body.Provider, base, body.Token)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	repos, err := listRepos(r.Context(), client, base, body.Token)
-	if err != nil {
-		repos = []Repo{}
+	if info.CatalogError != nil {
+		h.fail(w, r, info.CatalogError)
+		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"capabilities": caps, "repos": repos})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"capabilities": info.Capabilities, "repos": info.Repos})
 }
 
 func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
@@ -441,15 +441,24 @@ func (h *Handler) hook(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, ErrInvalid)
 		return
 	}
-	signature := r.Header.Get("X-Gitea-Signature")
+	signature := r.Header.Get("X-Forgejo-Signature")
+	if signature == "" {
+		signature = r.Header.Get("X-Gitea-Signature")
+	}
 	if signature == "" {
 		signature = trimSignaturePrefix(r.Header.Get("X-Hub-Signature-256"))
 	}
-	event := r.Header.Get("X-Gitea-Event")
+	event := r.Header.Get("X-Forgejo-Event")
+	if event == "" {
+		event = r.Header.Get("X-Gitea-Event")
+	}
 	if event == "" {
 		event = r.Header.Get("X-GitHub-Event")
 	}
-	delivery := r.Header.Get("X-Gitea-Delivery")
+	delivery := r.Header.Get("X-Forgejo-Delivery")
+	if delivery == "" {
+		delivery = r.Header.Get("X-Gitea-Delivery")
+	}
 	if delivery == "" {
 		delivery = r.Header.Get("X-GitHub-Delivery")
 	}

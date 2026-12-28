@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -58,7 +59,7 @@ func TestRevokedTokenIsUnauthenticated(t *testing.T) {
 		t.Fatalf("revoked: %v", err)
 	}
 	caps, err := probe(context.Background(), client, base, "live")
-	if err != nil || len(caps) != 4 {
+	if err != nil || strings.Join(caps, ",") != "version,user,repos" {
 		t.Fatalf("probe %v %+v", err, caps)
 	}
 }
