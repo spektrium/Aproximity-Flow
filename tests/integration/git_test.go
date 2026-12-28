@@ -30,7 +30,7 @@ import (
 
 func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	var statuses, catalogs, hooks atomic.Int32
-	var hidden atomic.Bool
+	var hidden, denyHooks atomic.Bool
 	provider := func(token string) *httptest.Server {
 		var server *httptest.Server
 		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +55,10 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 
 				_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + server.URL + `/ada/flow.git","default_branch":"main","permissions":{"admin":true}}]`))
 			case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/hooks"):
+				if denyHooks.Load() {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
 				hooks.Add(1)
 				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write([]byte(`{"id":9}`))
@@ -154,7 +158,7 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	if imported := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/import", map[string]string{"external_id": "1", "project_id": first}, cookies, csrf); imported.Code != http.StatusNoContent {
 		t.Fatalf("repeat import %d %s", imported.Code, imported.Body.String())
 	}
-	if hooks.Load() > 2 {
+	if hooks.Load() != 2 {
 		t.Errorf("duplicate hook after repeat import")
 	}
 	catalogs.Store(0)
@@ -249,10 +253,17 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	if got := call(t, handler, http.MethodPost, syncPath, nil, cookies, csrf); got.Code < 400 {
 		t.Error("failed write reported success")
 	}
+	denyHooks.Store(true)
+	if _, err := pool.Exec(ctx, `UPDATE webhook_registrations SET status='error', external_hook_id='' WHERE integration_id=$1`, giteaConn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/webhook/repair", nil, cookies, csrf); got.Code < 400 {
+		t.Error("failed repair reported success")
+	}
 	if disabled := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/disable", nil, cookies, csrf); disabled.Code != http.StatusNoContent {
 		t.Fatalf("disable %d %s", disabled.Code, disabled.Body.String())
 	}
-	if tested := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/test", map[string]string{}, cookies, csrf); tested.Code != http.StatusUnauthorized {
+	if tested := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/test", map[string]string{}, cookies, csrf); tested.Code != http.StatusUnauthorized || tested.Header().Get("X-Aflow-Git-Error") != "credential_rejected" {
 		t.Fatalf("revoked %d %s", tested.Code, tested.Body.String())
 	}
 }

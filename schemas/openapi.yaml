@@ -20,7 +20,10 @@ tags:
   - name: identity
     description: Local accounts, sessions, organizations, and project permissions.
   - name: git
-    description: Organization Git connections, project import and signed webhook delivery.
+    description: >-
+      Organization Git connections, project import and signed webhook delivery.
+      A provider credential rejection returns 401 with X-Aflow-Git-Error set to
+      credential_rejected and code git_credential_rejected. The Flow session remains valid.
 paths:
   /api/v1/organizations/{id}/integrations:
     parameters:
@@ -462,6 +465,9 @@ paths:
                 properties:
                   webhook_secret:
                     type: string
+                  repair_required:
+                    type: boolean
+                    description: Signing secret committed, one or more remote hooks need repair.
                 required:
                 - webhook_secret
         default:

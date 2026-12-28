@@ -3397,6 +3397,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         webhook_secret: string;
+                        /** @description Signing secret committed, one or more remote hooks need repair. */
+                        repair_required?: boolean;
                     };
                 };
             };

@@ -49,7 +49,8 @@ export async function sessionFetch(path: string, init: RequestInit) {
     if (cookie) headers.set('X-CSRF-Token', cookie.slice('aflow_csrf='.length))
   }
   const response = await fetch(path, { ...init, headers })
-  if (response.status === 401 && current === unauthorized && path !== '/api/v1/auth/logout') current?.()
+  const providerError = response.headers.get('X-Aflow-Git-Error') === 'credential_rejected'
+  if (response.status === 401 && !providerError && current === unauthorized && path !== '/api/v1/auth/logout') current?.()
   return response
 }
 

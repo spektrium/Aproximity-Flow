@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -31,7 +31,16 @@ const manageable = computed(() => {
 })
 
 let loadRequest = 0
+let generation = 0
+onUnmounted(() => {
+  generation++
+  loadRequest++
+  secret.value = ''
+})
 watch(id, () => {
+  generation++
+  pending.value = ''
+  organizations.value = []
   item.value = null
   bindings.value = []
   secret.value = ''
@@ -63,7 +72,8 @@ async function load() {
 
 async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | 'delete') {
   if (pending.value || !item.value || !manageable.value) return
-  const currentID = item.value.id
+  const current = generation
+  if (action === 'rotate') secret.value = ''
   pending.value = action
   error.value = ''
   try {
@@ -73,22 +83,25 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
           : action === 'repair' ? await repairWebhook(csrf.value, item.value.id)
             : action === 'rotate' ? await rotateWebhook(csrf.value, item.value.id)
               : await deleteIntegration(csrf.value, item.value.id, true)
-    if (currentID !== id.value) return
+    if (current !== generation) return
     confirm.value = ''
     if (result.status !== 200 && result.status !== 204) {
       error.value = errorText(apiCode(result.body) || 'unknown')
       return
     }
+    let repairRequired = false
     if (action === 'rotate' && result.status === 200) {
-      const body = result.body as { webhook_secret?: string }
+      const body = result.body as { webhook_secret?: string; repair_required?: boolean }
+      repairRequired = !!body.repair_required
       if (body.webhook_secret) secret.value = body.webhook_secret
     }
     if (action === 'delete' && result.status === 204) item.value = null
     else await load()
+    if (current === generation && repairRequired) error.value = errorText('webhook_repair_required')
   } catch {
-    error.value = errorText('network')
+    if (current === generation) error.value = errorText('network')
   } finally {
-    pending.value = ''
+    if (current === generation) pending.value = ''
   }
 }
 </script>

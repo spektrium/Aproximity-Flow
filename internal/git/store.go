@@ -28,6 +28,7 @@ import (
 // Store owns Git connections, imported repositories, and webhook deliveries.
 type Store struct {
 	publication [32]sync.Mutex
+	hooks       [32]sync.Mutex
 	Pool        *pgxpool.Pool
 	Accounts    *identity.Service
 	Engine      *engine.Store

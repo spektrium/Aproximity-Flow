@@ -369,7 +369,11 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) rotateWebhook(w http.ResponseWriter, r *http.Request) {
 	h.action(w, r, func(actor, id uuid.UUID) (any, int, error) {
 		secret, err := h.Store.RotateWebhook(r.Context(), actor, id, httpx.RequestID(r.Context()))
-		return map[string]string{"webhook_secret": secret}, http.StatusOK, err
+		// Once committed, the new signing secret must be returned even on partial repair.
+		if secret == "" {
+			return nil, 0, err
+		}
+		return map[string]any{"webhook_secret": secret, "repair_required": err != nil}, http.StatusOK, nil
 	})
 }
 
@@ -558,12 +562,13 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
 	case errors.Is(err, ErrUnauthenticated):
-		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "The Git token was rejected.")
+		w.Header().Set("X-Aflow-Git-Error", "credential_rejected")
+		httpx.WriteError(w, r, http.StatusUnauthorized, "git_credential_rejected", "The Git token was rejected.")
 	case errors.Is(err, ErrUnavailable):
-		httpx.WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Git credentials are not configured.")
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Git operation unavailable. Check connection and permissions.")
 	default:
 		if h.Log != nil {
-			h.Log.Error("git", "request_id", httpx.RequestID(r.Context()), "error", err.Error())
+			h.Log.Error("git", "request_id", httpx.RequestID(r.Context()), "reason", "internal_error")
 		}
 		httpx.WriteError(w, r, http.StatusInternalServerError, "internal_error", "The server could not complete the request.")
 	}
