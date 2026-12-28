@@ -21,7 +21,7 @@ describe('run preferences', () => {
   })
 
   it('ignores broken, unknown and inaccessible data and clamps each axis separately', () => {
-    for (const value of ['{', 'null', '{"version":2,"side":true}']) {
+    for (const value of ['{', 'null', '{"version":3,"side":true}']) {
       localStorage.setItem('a', value)
       expect(readPrefs('a')).toEqual(defaults())
     }
@@ -61,4 +61,14 @@ it('prefers valid links then stable selection, gates, faults, running and playab
   for (let i = jobs.length; i > 0; i--) expect(pickJob(jobs.slice(0, i), 'other', 'removed')).toBe(jobs[i-1])
   expect(pickJob([jobs[0], { ...jobs[1], play_blocked: 'forbidden' }], null)).toBe(jobs[0])
   expect(pickJob([], undefined)).toBeUndefined()
+})
+
+it('migrates v1 display settings without copying unknown data and validates terminal overrides', () => {
+  const previous = { side: true, right: 42, jobs: 28, bottom: 37, stages: true, wrapped: true, numbered: false, timestamps: true, follow: false }
+  localStorage.setItem('a', JSON.stringify({ ...previous, version: 1, terminal: 'dark', search: 'sensitive' }))
+  expect(readPrefs('a')).toEqual({ ...defaults(), ...previous, terminal: 'app', version: 2 })
+  for (const terminal of ['dark', 'light', 'system', null, 1]) {
+    localStorage.setItem('a', JSON.stringify({ version: 2, terminal }))
+    expect(readPrefs('a').terminal).toBe(terminal === 'dark' || terminal === 'light' ? terminal : 'app')
+  }
 })

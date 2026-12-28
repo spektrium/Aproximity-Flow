@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dagColumns, dependencyDepth, dagJobSpan, memberHeight, rowSpan, visibleMembers } from './jobGroups'
+import { dagColumns, dependencyDepth, dagJobSpan, memberCenter, memberHeight, rowSpan, visibleMembers } from './jobGroups'
 
 function job(name: string, needs: string[] = []) {
   return { id: name, name, stage: 'main', status: 'pending', needs }
@@ -46,7 +46,21 @@ describe('DAG layout', () => {
 })
 
 it('reserves a full card and bounds expanded matrix height by visible members', () => {
-  expect(rowSpan('job', 1, false, dagJobSpan)).toBe(72 + 6)
+  expect(rowSpan('job', 1, false, dagJobSpan)).toBe(48 + 6)
   expect(rowSpan('group', 160, false, dagJobSpan)).toBe(dagJobSpan)
-  expect(rowSpan('group', 160, true, dagJobSpan)).toBe(dagJobSpan + visibleMembers * memberHeight + 12)
+  expect(rowSpan('group', 160, true, dagJobSpan)).toBe(dagJobSpan + visibleMembers * memberHeight + 40)
+})
+
+it('keeps level numbers when a stage spans several dependency depths', () => {
+  expect(dagColumns([job('root'), job('join',['root'])], 'join', '').map(column => column.level)).toEqual([2])
+})
+
+it('routes hidden members to separate ports and partial rows to the visible midpoint', () => {
+  const offset = memberHeight * 2.5
+  expect(memberCenter(0, 12, offset)).toBe(10)
+  expect(memberCenter(2, 12, offset)).toBe(20 + memberHeight / 4)
+  expect(memberCenter(3, 12, offset)).toBe(20 + memberHeight)
+  expect(memberCenter(9, 12, offset)).toBe(30 + memberHeight * visibleMembers)
+  expect(memberCenter(8, 12, offset)).toBeLessThan(memberCenter(9, 12, offset))
+  expect(memberCenter(3, 4, 0)).toBe(3.5 * memberHeight)
 })

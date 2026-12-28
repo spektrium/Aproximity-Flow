@@ -19,5 +19,11 @@ it('keeps a bounded DOM for 10k ANSI lines and persists only display options', a
   await wrapper.get('.log-search').setValue('private')
   await wrapper.get('[aria-label="Wrap lines"]').trigger('click')
   expect(prefs.value).toEqual({ ...defaults(), wrapped: true })
+  const screen = wrapper.get('.log-screen').element
+  await wrapper.get('select[aria-label="Log theme"]').setValue('dark')
+  expect(wrapper.get('.log-screen').element).toBe(screen)
+  expect(screen.getAttribute('data-terminal')).toBe('dark')
+  expect(prefs.value.terminal).toBe('dark')
+  expect(wrapper.get<HTMLInputElement>('.log-search').element.value).toBe('private')
   wrapper.unmount()
 })

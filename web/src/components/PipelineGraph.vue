@@ -3,7 +3,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUnmounted, re
 import { useI18n } from 'vue-i18n'
 import type { JobRun } from '../api/engine'
 import { runningDuration, formatDuration } from '../composables/runTime'
-import { aggregate, dagColumns, dagJobSpan, jobSpan, memberHeight, visibleMembers, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
+import { aggregate, dagColumns, dagJobSpan, frame, memberCenter, memberHeight, visibleMembers, rowSpan, stageRows, type ClusterRow } from '../features/jobGroups'
 import AppIcon from './AppIcon.vue'
 import AppButton from './AppButton.vue'
 import AppSelect from './AppSelect.vue'
@@ -23,6 +23,8 @@ const mode = ref<'dag' | 'stages'>(prefs?.value.stages ? 'stages' : 'dag')
 watch(mode, value => { if (prefs) prefs.value.stages = value === 'stages' })
 watch(() => prefs?.value.stages, stages => { mode.value = stages ? 'stages' : 'dag' })
 const viewport = ref<HTMLElement>()
+const toolbar = ref<HTMLElement>()
+const chromeHeight = ref(64)
 const available = ref(0)
 const availableHeight = ref(0)
 const inset = ref(40)
@@ -32,17 +34,29 @@ const fitColumns = ref(0)
 const query = ref('')
 const statusFilter = ref('')
 const gap = computed(() => mode.value === 'dag' ? (fitting.value ? 10 : 18) : 24)
-const dagCard = computed(() => fitting.value ? 44 : 72)
-const nodeSpan = computed(() => mode.value === 'dag' ? (fitting.value ? 44 : dagJobSpan) : jobSpan)
-const rowGap = computed(() => fitting.value ? 10 : folded.value ? 34 : gap.value)
-const header = computed(() => mode.value === 'dag' ? 8 : 37)
+const nodeSpan = computed(() => fitting.value && mode.value === 'dag' ? 36 : dagJobSpan)
+const card = computed(() => nodeSpan.value - frame.gap)
+const rowGap = computed(() => fitting.value ? 14 : 22)
+const offsets = ref<Record<string, number>>({})
+function scrollMembers(key: string, event: Event) {
+  offsets.value[key] = (event.currentTarget as HTMLElement).scrollTop
+}
+function hidden(row: ClusterRow<JobRun>, above: boolean) {
+  const offset = (offsets.value[row.key] ?? 0) / memberHeight
+  return above ? Math.floor(offset) : Math.max(0, row.jobs.length - visibleMembers - Math.ceil(offset))
+}
+function pageMembers(event: MouseEvent, direction: number) {
+  const list = (event.currentTarget as HTMLElement).parentElement?.querySelector('.graph-group-members')
+  list?.scrollBy({ top: direction * visibleMembers * memberHeight })
+}
 const open = ref(new Set<string>())
 
 const dragging = ref(false)
 const columns = computed(() => {
   // Search and status filters dim unmatched jobs. They do not remove nodes or rewrite topology.
-  if (mode.value === 'dag') return dagColumns(props.jobs, '', '', true)
+  if (mode.value === 'dag') return dagColumns(props.jobs, '', '', true).map(column => ({ ...column, name: t('ux05.level', { level: column.level }) }))
   return props.stages.map(name => ({
+    level: null,
     name,
     rows: stageRows(props.jobs.filter(job => job.stage === name), query.value, statusFilter.value),
   })).filter(stage => stage.rows.length)
@@ -50,7 +64,7 @@ const columns = computed(() => {
 const longestName = computed(() => Math.max(0, ...props.jobs.map(job => (job.display_name || job.name).length)))
 const contentWidth = computed(() => Math.max(0, available.value - inset.value))
 const width = computed(() => {
-  const named = Math.min(220, Math.max(196, Math.round(64 + longestName.value * 7.4)))
+  const named = Math.min(220, Math.max(184, Math.round(78 + longestName.value * 7.4)))
   const floor = mode.value === 'dag' ? named : 180
   if (!available.value) return floor
   const fitted = Math.floor((contentWidth.value - (columns.value.length - 1) * gap.value) / Math.max(1, columns.value.length))
@@ -80,20 +94,16 @@ const folded = computed(() => mode.value === 'dag' && columns.value.length > col
 const layout = computed(() => {
   const nodes = new Map<string, { x: number; y: number; stage: number; ids: string[] }>()
   const span = nodeSpan.value
-  const dag = mode.value === 'dag'
-  // DAG columns already have a single top inset. Repeating the stage header in
-  // every folded row pushes connectors below the cards they should join.
-  const inset = dag ? 9 : header.value
-  const card = dag ? dagCard.value : 38
+  const first = frame.top + 1 + frame.title
   const columnHeights = columns.value.map((stage) => {
-    let cursor = dag ? 0 : header.value
+    let cursor = 0
     for (const row of stage.rows) cursor += rowSpan(row.kind, row.jobs.length, open.value.has(row.key), span)
-    return Math.max(cursor, dag ? span : header.value + 44)
+    return cursor + frame.title + 1 + frame.inset - frame.gap
   })
   const perRow = colsPerRow.value
   const rowHeights: number[] = []
   for (let index = 0; index < columns.value.length; index += perRow) {
-    rowHeights.push(Math.max(...columnHeights.slice(index, index + perRow), dag ? span : header.value + 44))
+    rowHeights.push(Math.max(...columnHeights.slice(index, index + perRow)))
   }
   const rowOffset = (column: number) => {
     let offset = 0
@@ -101,17 +111,16 @@ const layout = computed(() => {
     return offset
   }
   columns.value.forEach((stage, column) => {
-    let cursor = dag ? 0 : header.value
+    let cursor = 0
     const x = (column % perRow) * (width.value + gap.value)
     const yBase = rowOffset(column)
     for (const row of stage.rows) {
-      const point = { x, y: yBase + inset + cursor + card / 2, stage: column, ids: row.jobs.map(job => job.id) }
-      if (row.kind === 'group' && open.value.has(row.key) && dag) {
-        for (const job of row.jobs) nodes.set(job.name, point)
+      const point = { x, y: yBase + first + cursor + card.value / 2, stage: column, ids: row.jobs.map(job => job.id) }
+      if (row.kind === 'group' && open.value.has(row.key)) {
         row.jobs.forEach((job, index) => {
           nodes.set(job.name, {
             x: point.x,
-            y: yBase + inset + cursor + card + Math.min(index, visibleMembers - 1) * memberHeight + memberHeight / 2,
+            y: yBase + first + cursor + card.value - 1 + memberCenter(index, row.jobs.length, offsets.value[row.key] ?? 0),
             stage: column,
             ids: [job.id],
           })
@@ -123,7 +132,7 @@ const layout = computed(() => {
     }
   })
   const rows = rowHeights.reduce((sum, value) => sum + value, 0) + Math.max(0, rowHeights.length - 1) * rowGap.value
-  return { nodes, rowOffset, height: (dag ? inset : 0) + rows + 12 }
+  return { nodes, rowOffset, height: frame.top + rows + 3 }
 })
 const positions = computed(() => layout.value.nodes)
 const boardWidth = computed(() => Math.max(width.value, Math.min(columns.value.length, colsPerRow.value) * (width.value + gap.value) - gap.value))
@@ -156,9 +165,9 @@ const edges = computed(() => {
         outbound: source.ids.includes(props.selected),
         related: related.has(need) || related.has(job.name),
       }
-      const x = source.x + width.value
-      const right = x + 6
-      const end = target.x
+      const x = source.x + width.value - frame.inset
+      const right = x + frame.inset + 5
+      const end = target.x + frame.inset
       if (source.stage === target.stage) return [{ ...edge, path: `M${x},${source.y} H${right} V${target.y} H${x + 1}` }]
       const sourceRow = Math.floor(source.stage / colsPerRow.value)
       const targetRow = Math.floor(target.stage / colsPerRow.value)
@@ -166,17 +175,17 @@ const edges = computed(() => {
         // Route along the gutter above the target row, even when several
         // folded rows separate two dependent jobs.
         const between = layout.value.rowOffset(target.stage) + 3
-        return [{ ...edge, path: `M${x},${source.y} H${right} V${between} H${end - 6} V${target.y} H${end - 1}` }]
+        return [{ ...edge, path: `M${x},${source.y} H${right} V${between} H${end - frame.inset - 5} V${target.y} H${end}` }]
       }
-      const left = end - 6
+      const left = end - frame.inset - 5
       if (target.stage > source.stage + 1 || target.stage < source.stage) {
-        return [{ ...edge, path: `M${x},${source.y} H${right} V${layout.value.rowOffset(target.stage) + 3} H${left} V${target.y} H${end - 1}` }]
+        return [{ ...edge, path: `M${x},${source.y} H${right} V${layout.value.rowOffset(target.stage) + 3} H${left} V${target.y} H${end}` }]
       }
       const mid = (x + end) / 2
       if (Math.abs(source.y - target.y) > 8) {
-        return [{ ...edge, path: `M${x},${source.y} H${mid} V${target.y} H${end - 1}` }]
+        return [{ ...edge, path: `M${x},${source.y} H${mid} V${target.y} H${end}` }]
       }
-      return [{ ...edge, path: `M${x},${source.y} C${mid},${source.y} ${mid},${target.y} ${end - 1},${target.y}` }]
+      return [{ ...edge, path: `M${x},${source.y} C${mid},${source.y} ${mid},${target.y} ${end},${target.y}` }]
     })
   })
 })
@@ -184,6 +193,11 @@ let observer: ResizeObserver | undefined
 function measureViewport() {
   const element = viewport.value
   if (!element?.clientWidth) return
+  if (toolbar.value?.offsetHeight && graph.value?.offsetHeight && !expanded.value) {
+    // Account for wrapping controls and viewport padding, independent of the split.
+    const padding = getComputedStyle(element)
+    chromeHeight.value = toolbar.value.offsetHeight + parseFloat(padding.paddingTop) + parseFloat(padding.paddingBottom) + 3
+  }
   available.value = element.clientWidth
   availableHeight.value = element.clientHeight
   const styles = getComputedStyle(element)
@@ -199,13 +213,14 @@ onMounted(() => {
   if (typeof ResizeObserver === 'undefined') return
   observer = new ResizeObserver(() => { measureViewport() })
   observer.observe(viewport.value)
+  if (toolbar.value) observer.observe(toolbar.value)
 })
 onUnmounted(() => observer?.disconnect())
 onBeforeUnmount(() => {
   window.removeEventListener('pagehide', saveGraph)
   saveGraph()
 })
-watch([boardHeight, mode], ([height, view]) => emit('height', view === 'dag' ? height + 77 : 320), { immediate: true })
+watch([boardHeight, mode, chromeHeight], ([height, view, controls]) => emit('height', view === 'dag' ? height + controls : 320), { immediate: true })
 const relatedNames = computed(() => {
   const selected = props.jobs.find(job => job.id === props.selected)
   const names = new Set<string>()
@@ -252,6 +267,7 @@ function setOpen(key: string) {
   const next = new Set(open.value)
   if (next.has(key)) next.delete(key)
   else next.add(key)
+  offsets.value[key] = 0
   open.value = next
   saveGraph()
 }
@@ -279,7 +295,7 @@ function bestFitColumns() {
   if (total <= 8) return total
   const box = viewportBox()
   const nodeW = Math.min(132, Math.max(112, width.value || 112))
-  const nodeH = Math.max(nodeSpan.value + rowGap.value, 56)
+  const nodeH = Math.max(nodeSpan.value + frame.title + rowGap.value, 56)
   let best = Math.max(1, Math.floor((box.width + gap.value) / (nodeW + gap.value)))
   let bestScale = 0
   for (let cols = 1; cols <= total; cols++) {
@@ -318,6 +334,7 @@ function actualSize() {
 function resetView() {
   actualSize()
   open.value = new Set()
+  offsets.value = {}
   query.value = ''
   statusFilter.value = ''
   viewport.value?.scrollTo?.({ left: 0, top: 0 })
@@ -335,7 +352,13 @@ async function centerSelected() {
     setOpen(group)
     await nextTick()
   }
-  graph.value?.querySelector<HTMLElement>('.graph-member[data-selected=true]')?.scrollIntoView?.({ block: 'nearest' })
+  const member = graph.value?.querySelector<HTMLElement>('.graph-member[data-selected=true]')
+  const list = member?.parentElement
+  if (group && member && list) {
+    list.scrollTop = member.offsetTop - (list.clientHeight - memberHeight) / 2
+    offsets.value[group] = list.scrollTop
+    await nextTick()
+  }
   const job = props.jobs.find(item => item.id === props.selected)
   const point = job ? positions.value.get(job.name) : undefined
   const view = viewport.value
@@ -413,9 +436,12 @@ function duration(job: JobRun) {
   const attempt = job.attempts.at(-1)
   return formatDuration(runningDuration(attempt?.created_at, attempt?.finished_at, job.status === 'running', props.now), locale.value)
 }
-function stateLabel(job: JobRun) {
+function compactState(job: JobRun) {
   if (job.status === 'manual' && job.optional) return t('compiler.optionalManual')
-  const state = t(`engine.state.${job.status}`)
+  return t(`engine.state.${job.status}`)
+}
+function stateLabel(job: JobRun) {
+  const state = compactState(job)
   if (!job.queue_reason || !['queued', 'pending', 'waiting_lock'].includes(job.status)) return state
   const key = `runners.waiting.${job.queue_reason}`
   return te(key) ? `${state} · ${t(key)}` : state
@@ -454,9 +480,7 @@ function memberName(job: JobRun, jobs: JobRun[]) {
 }
 function groupStyle(row: ClusterRow<JobRun>) {
   if (!open.value.has(row.key)) return undefined
-  // Reserve three pixels between cards after accounting for both borders
-  // and the divider, keeping the final member fully visible.
-  return { height: `${rowSpan('group', row.jobs.length, true, nodeSpan.value) - 3}px`, marginBottom: '3px' }
+  return { height: (rowSpan('group', row.jobs.length, true, nodeSpan.value) - frame.gap) + 'px' }
 }
 function manualIds(row: ClusterRow<JobRun>) {
   return row.jobs.filter(job => job.status === 'manual' && !job.play_blocked && jobVisible(job)).map(job => job.id)
@@ -497,7 +521,10 @@ function onKey(event: KeyboardEvent) {
     :data-expanded="fallback"
     :aria-label="t('polish.pipelineGraph')"
   >
-    <header class="graph-header">
+    <header
+      ref="toolbar"
+      class="graph-header"
+    >
       <h2><AppIcon name="graph" />{{ t('polish.pipelineGraph') }}</h2>
       <div class="graph-tools">
         <label class="log-filter graph-filter">
@@ -564,7 +591,7 @@ function onKey(event: KeyboardEvent) {
           />
           <IconButton
             size="sm"
-            icon="fit"
+            icon="scan"
             :label="t('redesign.graphFit')"
             :disabled="mode === 'stages'"
             @click="fit()"
@@ -601,6 +628,7 @@ function onKey(event: KeyboardEvent) {
       <div
         ref="viewport"
         class="graph-viewport"
+        :style="{ '--node': card + 'px', '--member': memberHeight + 'px', '--port': frame.port + 'px', '--title': frame.title + 'px', '--pad': (frame.inset - 1) + 'px', '--space': frame.gap + 'px', '--top': frame.top + 'px' }"
         :data-view="mode"
         :data-compact-nodes="width < 188"
         :data-compact-scale="mode === 'dag' && scale < .7"
@@ -625,223 +653,248 @@ function onKey(event: KeyboardEvent) {
         </p>
         <div
           v-else
-          class="graph-board"
-          :style="mode === 'dag' ? { width: boardWidth + 'px', minHeight: boardHeight + 'px', zoom: scale } : undefined"
+          :class="{ 'graph-extent': mode === 'dag' }"
+          :style="mode === 'dag' ? { width: boardWidth * scale + 'px', height: boardHeight * scale + 'px' } : undefined"
         >
-          <svg
-            v-if="mode === 'dag'"
-            class="graph-edges"
-            :viewBox="`0 0 ${boardWidth} ${boardHeight}`"
-            :width="boardWidth"
-            :height="boardHeight"
-            aria-hidden="true"
-          >
-            <defs>
-              <marker
-                :id="marker"
-                viewBox="0 0 8 8"
-                refX="7"
-                refY="4"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto-start-reverse"
-              >
-                <path
-                  d="M1 1 7 4 1 7"
-                  fill="none"
-                  stroke="context-stroke"
-                />
-              </marker>
-            </defs>
-            <path
-              v-for="edge in edges"
-              :key="edge.key"
-              :d="edge.path"
-              :data-selected="edge.selected"
-              :data-inbound="edge.inbound"
-              :data-outbound="edge.outbound"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.65"
-              :marker-end="`url(#${marker})`"
-            />
-          </svg>
           <div
-            class="graph-columns"
-            :data-folded="folded"
-            :style="{ gap: gap + 'px', rowGap: rowGap + 'px', width: mode === 'dag' ? boardWidth + 'px' : undefined }"
+            class="graph-board"
+            :style="mode === 'dag' ? { width: boardWidth + 'px', minHeight: boardHeight + 'px', transform: 'scale(' + scale + ')' } : undefined"
           >
-            <section
-              v-for="(stage, index) in columns"
-              :key="(stage.name || 'dag') + '-' + index"
-              class="graph-stage"
-              :style="mode === 'dag' ? { width: width + 'px' } : undefined"
-              :data-complete="stageJobs(stage.rows).every(job => job.status === 'succeeded')"
+            <svg
+              v-if="mode === 'dag'"
+              class="graph-edges"
+              :viewBox="`0 0 ${boardWidth} ${boardHeight}`"
+              :width="boardWidth"
+              :height="boardHeight"
+              aria-hidden="true"
             >
-              <h2 v-if="mode === 'stages' || stage.name">
-                <strong
-                  class="graph-stage-name"
-                  :title="stage.name"
-                >{{ stage.name }}</strong>
-                <span
-                  :title="stageProgress(stageJobs(stage.rows))"
-                  :aria-label="stageProgress(stageJobs(stage.rows))"
+              <defs>
+                <marker
+                  :id="marker"
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
                 >
-                  {{ finished(stageJobs(stage.rows)) }}/{{ stageJobs(stage.rows).length }}
-                </span>
-              </h2>
-              <template
-                v-for="row in stage.rows"
-                :key="row.key"
+                  <path
+                    d="M1 1 7 4 1 7"
+                    fill="none"
+                    stroke="context-stroke"
+                  />
+                </marker>
+              </defs>
+              <path
+                v-for="edge in edges"
+                :key="edge.key"
+                :d="edge.path"
+                :data-selected="edge.selected"
+                :data-inbound="edge.inbound"
+                :data-outbound="edge.outbound"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                :marker-end="`url(#${marker})`"
+              />
+            </svg>
+            <div
+              class="graph-columns"
+              :data-folded="folded"
+              :style="{ gap: gap + 'px', rowGap: rowGap + 'px', width: mode === 'dag' ? boardWidth + 'px' : undefined }"
+            >
+              <section
+                v-for="stage in columns"
+                :key="stage.level ?? stage.name"
+                class="graph-stage"
+                :style="mode === 'dag' ? { width: width + 'px' } : undefined"
+                :data-complete="stageJobs(stage.rows).every(job => job.status === 'succeeded')"
               >
-                <article
-                  v-if="row.kind === 'job'"
-                  class="graph-job"
-                  :data-selected="row.jobs[0].id === selected"
-                  :data-status="row.jobs[0].status"
-                  :data-related="relatedNames.has(row.jobs[0].name)"
-                  :data-approval="approvalGate(row.jobs[0])"
-                  :data-dimmed="Boolean((query || statusFilter) && !jobVisible(row.jobs[0]))"
-                >
-                  <button
-                    type="button"
-                    class="graph-select"
-                    :aria-pressed="row.jobs[0].id === selected"
-                    @click="emit('select', row.jobs[0].id)"
+                <h2>
+                  <strong
+                    class="graph-stage-name"
+                    :title="stage.name"
+                  >{{ stage.name }}</strong>
+                  <span
+                    :title="stageProgress(stageJobs(stage.rows))"
+                    :aria-label="stageProgress(stageJobs(stage.rows))"
                   >
-                    <StatusIcon
-                      :status="row.jobs[0].status"
-                      :size="mode === 'dag' && !fitting ? 17 : 12"
-                    />
-                    <span><strong :title="row.jobs[0].display_name || row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small :title="stateLabel(row.jobs[0])">{{ stateLabel(row.jobs[0]) }}</small><small
-                      v-if="approvalGate(row.jobs[0])"
-                      class="graph-gate"
-                    >{{ t('ux05.approvalGate') }}</small></span>
-                    <span class="graph-duration">{{ duration(row.jobs[0]) }}</span>
-                  </button>
-                  <div
-                    v-if="canPlay(row.jobs[0]) || canRetry(row.jobs[0])"
-                    class="graph-actions"
-                  >
-                    <IconButton
-                      v-if="canPlay(row.jobs[0])"
-                      class="graph-play"
-                      size="xs"
-                      icon="play"
-                      :disabled="pending || Boolean(row.jobs[0].play_blocked)"
-                      :label="row.jobs[0].play_blocked ? t(`polish.playBlocked.${row.jobs[0].play_blocked}`) : t('engine.play')"
-                      @click="emit('play', row.jobs[0].id)"
-                    />
-                    <IconButton
-                      v-if="canRetry(row.jobs[0])"
-                      class="graph-play"
-                      size="xs"
-                      icon="refresh"
-                      :disabled="pending"
-                      :label="t('engine.retry')"
-                      @click="emit('retry', row.jobs[0].id)"
-                    />
-                  </div>
-                </article>
-                <article
-                  v-else
-                  class="graph-job graph-group"
-                  :style="groupStyle(row)"
-                  :data-selected="row.jobs.some(job => job.id === selected)"
-                  :data-status="tone(row.jobs)"
-                  :data-open="open.has(row.key)"
+                    {{ finished(stageJobs(stage.rows)) }}/{{ stageJobs(stage.rows).length }}
+                  </span>
+                </h2>
+                <template
+                  v-for="row in stage.rows"
+                  :key="row.key"
                 >
-                  <div class="graph-group-head">
+                  <article
+                    v-if="row.kind === 'job'"
+                    class="graph-job"
+                    :data-selected="row.jobs[0].id === selected"
+                    :data-status="row.jobs[0].status"
+                    :data-related="relatedNames.has(row.jobs[0].name)"
+                    :data-approval="approvalGate(row.jobs[0])"
+                    :data-dimmed="Boolean((query || statusFilter) && !jobVisible(row.jobs[0]))"
+                  >
                     <button
                       type="button"
                       class="graph-select"
-                      :aria-pressed="row.jobs.some(job => job.id === selected)"
-                      @click="emit('select', (row.jobs.find(job => job.id === selected) ?? row.jobs[0]).id)"
+                      :aria-pressed="row.jobs[0].id === selected"
+                      :aria-description="stateLabel(row.jobs[0])"
+                      @click="emit('select', row.jobs[0].id)"
                     >
                       <StatusIcon
-                        :status="tone(row.jobs)"
-                        :size="mode === 'dag' && !fitting ? 17 : 12"
+                        :status="row.jobs[0].status"
+                        :size="mode === 'dag' && !fitting ? 16 : 12"
                       />
-                      <span>
-                        <strong :title="row.name">{{ row.name }}</strong>
-                        <small :title="summary(row.jobs)">{{ t('polish.groupJobs', { count: row.jobs.length }) }} · {{ summary(row.jobs) }}</small>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      class="graph-disclose"
-                      :aria-expanded="open.has(row.key)"
-                      :aria-label="t(open.has(row.key) ? 'polish.collapseGroup' : 'polish.expandGroup', { group: row.name })"
-                      @click="setOpen(row.key)"
-                    >
-                      <AppIcon
-                        :name="open.has(row.key) ? 'down' : 'chevron'"
-                        :size="14"
-                      />
+                      <span><strong :title="row.jobs[0].display_name || row.jobs[0].name">{{ row.jobs[0].display_name || row.jobs[0].name }}</strong><small :title="stateLabel(row.jobs[0])">{{ compactState(row.jobs[0]) }}</small></span>
+                      <span class="graph-duration">{{ duration(row.jobs[0]) }}</span>
                     </button>
                     <div
-                      v-if="(writable || playOnly) && manualIds(row).length"
+                      v-if="canPlay(row.jobs[0]) || canRetry(row.jobs[0])"
                       class="graph-actions"
                     >
                       <IconButton
+                        v-if="canPlay(row.jobs[0])"
                         class="graph-play"
                         size="xs"
                         icon="play"
+                        :disabled="pending || Boolean(row.jobs[0].play_blocked)"
+                        :label="row.jobs[0].play_blocked ? t(`polish.playBlocked.${row.jobs[0].play_blocked}`) : t('engine.play')"
+                        @click="emit('play', row.jobs[0].id)"
+                      />
+                      <IconButton
+                        v-if="canRetry(row.jobs[0])"
+                        class="graph-play"
+                        size="xs"
+                        icon="refresh"
                         :disabled="pending"
-                        :label="t('polish.playAll', { group: row.name })"
-                        @click="emit('playGroup', { name: row.name, ids: manualIds(row) })"
+                        :label="t('engine.retry')"
+                        @click="emit('retry', row.jobs[0].id)"
                       />
                     </div>
-                  </div>
-                  <div
-                    v-if="open.has(row.key)"
-                    class="graph-group-members"
+                  </article>
+                  <article
+                    v-else
+                    class="graph-job graph-group"
+                    :style="groupStyle(row)"
+                    :data-selected="row.jobs.some(job => job.id === selected)"
+                    :data-status="tone(row.jobs)"
+                    :data-open="open.has(row.key)"
                   >
-                    <div
-                      v-for="job in row.jobs"
-                      :key="job.id"
-                      class="graph-member"
-                      :data-selected="job.id === selected"
-                      :data-status="job.status"
-                      :data-dimmed="Boolean((query || statusFilter) && !jobVisible(job))"
-                    >
+                    <div class="graph-group-head">
                       <button
                         type="button"
                         class="graph-select"
-                        :aria-pressed="job.id === selected"
-                        @click="emit('select', job.id)"
+                        :aria-pressed="row.jobs.some(job => job.id === selected)"
+                        @click="emit('select', (row.jobs.find(job => job.id === selected) ?? row.jobs[0]).id)"
                       >
-                        <StatusIcon :status="job.status" />
-                        <span><strong :title="job.name">{{ memberName(job, row.jobs) }}</strong><small>{{ stateLabel(job) }}</small></span>
+                        <StatusIcon
+                          :status="tone(row.jobs)"
+                          :size="mode === 'dag' && !fitting ? 16 : 12"
+                        />
+                        <span>
+                          <strong :title="row.name">{{ row.name }}</strong>
+                          <small :title="summary(row.jobs)">{{ t('polish.groupJobs', { count: row.jobs.length }) }} · {{ summary(row.jobs) }}</small>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        class="graph-disclose"
+                        :aria-expanded="open.has(row.key)"
+                        :aria-label="t(open.has(row.key) ? 'polish.collapseGroup' : 'polish.expandGroup', { group: row.name })"
+                        @click="setOpen(row.key)"
+                      >
+                        <AppIcon
+                          :name="open.has(row.key) ? 'down' : 'chevron'"
+                          :size="14"
+                        />
                       </button>
                       <div
-                        v-if="canPlay(job) || canRetry(job)"
+                        v-if="(writable || playOnly) && manualIds(row).length"
                         class="graph-actions"
                       >
                         <IconButton
-                          v-if="canPlay(job)"
                           class="graph-play"
                           size="xs"
                           icon="play"
-                          :disabled="pending || Boolean(job.play_blocked)"
-                          :label="job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play')"
-                          @click="emit('play', job.id)"
-                        />
-                        <IconButton
-                          v-if="canRetry(job)"
-                          class="graph-play"
-                          size="xs"
-                          icon="refresh"
                           :disabled="pending"
-                          :label="t('engine.retry')"
-                          @click="emit('retry', job.id)"
+                          :label="t('polish.playAll', { group: row.name })"
+                          @click="emit('playGroup', { name: row.name, ids: manualIds(row) })"
                         />
                       </div>
                     </div>
-                  </div>
-                </article>
-              </template>
-            </section>
+                    <button
+                      v-if="open.has(row.key) && row.jobs.length > visibleMembers"
+                      type="button"
+                      class="graph-port"
+                      :disabled="!hidden(row, true)"
+                      :aria-label="t('ux05.above', { count: hidden(row, true) })"
+                      @click="pageMembers($event, -1)"
+                    >
+                      ↑ {{ hidden(row, true) }}
+                    </button>
+                    <div
+                      v-if="open.has(row.key)"
+                      class="graph-group-members"
+                      @scroll="scrollMembers(row.key, $event)"
+                    >
+                      <div
+                        v-for="job in row.jobs"
+                        :key="job.id"
+                        class="graph-member"
+                        :data-selected="job.id === selected"
+                        :data-status="job.status"
+                        :data-dimmed="Boolean((query || statusFilter) && !jobVisible(job))"
+                      >
+                        <button
+                          type="button"
+                          class="graph-select"
+                          :aria-pressed="job.id === selected"
+                          :aria-description="job.name + ' · ' + stateLabel(job)"
+                          @click="emit('select', job.id)"
+                        >
+                          <StatusIcon :status="job.status" />
+                          <span><strong :title="job.name">{{ memberName(job, row.jobs) }}</strong><small :title="stateLabel(job)">{{ compactState(job) }}</small></span>
+                        </button>
+                        <div
+                          v-if="canPlay(job) || canRetry(job)"
+                          class="graph-actions"
+                        >
+                          <IconButton
+                            v-if="canPlay(job)"
+                            class="graph-play"
+                            size="xs"
+                            icon="play"
+                            :disabled="pending || Boolean(job.play_blocked)"
+                            :label="job.play_blocked ? t(`polish.playBlocked.${job.play_blocked}`) : t('engine.play')"
+                            @click="emit('play', job.id)"
+                          />
+                          <IconButton
+                            v-if="canRetry(job)"
+                            class="graph-play"
+                            size="xs"
+                            icon="refresh"
+                            :disabled="pending"
+                            :label="t('engine.retry')"
+                            @click="emit('retry', job.id)"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      v-if="open.has(row.key) && row.jobs.length > visibleMembers"
+                      type="button"
+                      class="graph-port"
+                      :disabled="!hidden(row, false)"
+                      :aria-label="t('ux05.below', { count: hidden(row, false) })"
+                      @click="pageMembers($event, 1)"
+                    >
+                      ↓ {{ hidden(row, false) }}
+                    </button>
+                  </article>
+                </template>
+              </section>
+            </div>
           </div>
         </div>
       </div>

@@ -15,7 +15,7 @@ import SkeletonBlock from './SkeletonBlock.vue'
 import StatusBadge from './StatusBadge.vue'
 
 const props = defineProps<{ focusLogs?: boolean; job: JobRun; projectId: string; writable: boolean; playOnly?: boolean; retryOnly?: boolean; pending: boolean; now: number }>()
-const emit = defineEmits<{ play: [id: string]; retry: [id: string] }>()
+const emit = defineEmits<{ reconcile: [id: string, status: string]; play: [id: string]; retry: [id: string] }>()
 const { t, te, locale } = useI18n()
 const waitingLabel = computed(() => {
   const reasons = props.job.queue_reasons?.length ? props.job.queue_reasons : props.job.queue_reason ? [props.job.queue_reason] : []
@@ -61,14 +61,20 @@ async function loadContext(id: string, reset = false) {
     const result = await jobContext(id, signal)
     if (current !== contextGeneration || id !== props.job.id) return
     if (result.status === 200) {
+      const previous = context.value?.approval
+      const next = result.body.approval
       context.value = result.body
+      if (props.job.status === 'awaiting_approval' && next && (
+        (next.status !== 'pending' && previous?.status !== next.status) ||
+        (previous && (previous.can_approve !== next.can_approve || previous.can_reject !== next.can_reject || previous.received_count !== next.received_count))
+      )) emit('reconcile', id, next.status)
       contextError.value = ''
       contextStale.value = false
       return
     }
     if (result.status === 403 || result.status === 404) context.value = null
     contextError.value = t(result.status === 403 ? 'identity.errors.forbidden' : result.status === 404 ? 'ux05.approvalMissing' : 'identity.errors.unknown')
-    contextStale.value = false
+    contextStale.value = Boolean(context.value)
   } catch {
     if (current !== contextGeneration || id !== props.job.id || signal.aborted) return
     contextError.value = t('errors.network')
@@ -79,6 +85,9 @@ async function loadContext(id: string, reset = false) {
 }
 function onDecided(keepError = false) {
   if (!keepError) contextError.value = ''
+  // Fence any context request started before the decision.
+  contextInflight = false
+  contextStale.value = true
   void loadContext(props.job.id, !keepError)
 }
 function stopPoll() {
@@ -144,10 +153,17 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
             </template>
           </p>
         </div>
-        <StatusBadge :status="attempt?.status ?? job.status" />
+        <StatusBadge :status="job.status" />
+        <span
+          v-if="attempt && (attempt.id !== job.attempts.at(-1)?.id || attempt.status !== job.status)"
+          class="inspector-attempt caption"
+        >
+          {{ t('ux05.history') }} #{{ attempt.number }}
+          <StatusBadge :status="attempt.status" />
+        </span>
       </div>
       <p
-        v-if="waitingLabel"
+        v-if="waitingLabel && !approvalJob"
         class="caption"
       >
         {{ t('runners.waitingReason') }}: {{ waitingLabel }}
@@ -248,7 +264,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           v-if="context?.approval"
           :item="context.approval"
           :project-id="projectId"
-          :disabled="contextStale || Boolean(contextError && !context)"
+          :disabled="contextStale || (context.approval.status === 'pending' && job.status !== 'awaiting_approval')"
           @decided="onDecided"
           @failed="(message: string) => { contextError = message }"
         />
@@ -256,7 +272,7 @@ watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id,
           v-else-if="!contextError"
           class="caption"
         >
-          {{ t('engine.state.awaiting_approval') }}
+          {{ t('engine.state.' + job.status) }}
         </p>
       </TabsContent>
       <TabsContent

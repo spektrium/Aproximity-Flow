@@ -225,6 +225,23 @@ function toggleGroups() {
         role="group"
         :aria-label="t('logs.display')"
       >
+        <select
+          v-if="prefs"
+          v-model="prefs.terminal"
+          class="log-theme"
+          :aria-label="t('ux05.logTheme')"
+          :title="t('ux05.logTheme')"
+        >
+          <option value="app">
+            {{ t('ux05.appTheme') }}
+          </option>
+          <option value="light">
+            {{ t('ux05.lightLog') }}
+          </option>
+          <option value="dark">
+            {{ t('ux05.darkLog') }}
+          </option>
+        </select>
         <IconButton
           v-if="hasGroups"
           size="sm"
@@ -296,6 +313,7 @@ function toggleGroups() {
     <div
       ref="scroller"
       class="log-screen"
+      :data-terminal="prefs?.terminal"
       :data-wrap="wrapped"
       tabindex="0"
       :aria-label="t('engine.logs')"

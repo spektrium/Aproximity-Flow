@@ -12,7 +12,7 @@ export function pickJob(jobs: JobRun[], requested: unknown, previous?: string) {
 
 export function defaults() {
   return {
-    version: 1, side: false, closed: false, right: 35, bottom: 0, jobs: 34,
+    version: 2, terminal: 'app' as 'app' | 'light' | 'dark', side: false, closed: false, right: 35, bottom: 0, jobs: 34,
     numbered: true, timestamps: false, wrapped: false, follow: true, stages: false,
   }
 }
@@ -30,7 +30,8 @@ export function readPrefs(key: string) {
       return result
     }
     const saved = JSON.parse(raw)
-    if (saved?.version !== 1) return result
+    if (saved?.version !== 1 && saved?.version !== 2) return result
+    if (saved.version === 2 && ['app', 'light', 'dark'].includes(saved.terminal)) result.terminal = saved.terminal
     for (const name of ['side', 'closed', 'numbered', 'timestamps', 'wrapped', 'follow', 'stages'] as const) {
       if (typeof saved[name] === 'boolean') result[name] = saved[name]
     }
@@ -47,7 +48,7 @@ export function useWorkspace(user: Ref<string | undefined>, tab: Ref<string>) {
   provide(workspacePrefs, prefs)
   const width = ref(0)
   const height = ref(0)
-  const graphHeight = ref(176)
+  const graphHeight = ref(150)
   const narrow = computed(() => width.value < 900)
   const layout = computed(() => {
     if (tab.value !== 'overview') return tab.value
@@ -59,12 +60,12 @@ export function useWorkspace(user: Ref<string | undefined>, tab: Ref<string>) {
     const { jobs, right, bottom } = prefs.value
     const h = height.value || 500
     if (horizontal.value) {
-      const min = Math.ceil(145 * 100 / h)
+      const min = Math.ceil(132 * 100 / h)
       const max = Math.max(min, Math.min(75, Math.floor(100 - 250 * 100 / h)))
-      const auto = Math.min(Math.max(176, graphHeight.value), Math.max(176, h * .45))
+      const auto = Math.min(Math.max(150, graphHeight.value), Math.max(150, h * .45 + 20))
       return { min, max, value: clamp(bottom || auto * 100 / h, min, max) }
     }
-    const w = width.value || 1000
+    const w = Math.max(900, width.value)
     const min = layout.value === 'jobs' ? Math.max(23, Math.ceil(285 * 100 / w)) : 44
     const max = layout.value === 'jobs' ? 48 : Math.min(74, Math.floor(100 - 350 * 100 / w))
     return { min, max, value: clamp(layout.value === 'jobs' ? jobs : 100 - right, min, max) }

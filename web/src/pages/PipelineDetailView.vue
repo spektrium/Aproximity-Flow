@@ -107,7 +107,16 @@ const orderedJobs = computed(() => stages.value.flatMap(stage => {
   return ordered
 }))
 const criticalBanner = computed(() => ['failed', 'blocked', 'unknown', 'canceled'].includes(run.value?.status ?? ''))
-const bannerText = computed(() => run.value ? t(pipelineWaitKey(run.value.status, run.value.jobs)) : '')
+const reconciling = ref('')
+const bannerText = computed(() => {
+  if (reconciling.value && run.value?.jobs.some(job => job.id === reconciling.value && job.status === 'awaiting_approval')) return t('ux05.syncing')
+  return run.value ? t(pipelineWaitKey(run.value.status, run.value.jobs)) : ''
+})
+function reconcile(id: string, status: string) {
+  if (!run.value || id !== selectedJob.value?.id || pending.value) return
+  if (status !== 'pending') reconciling.value = id
+  void refresh(run.value.id, ++generation)
+}
 let generation = 0
 let timer: number | undefined
 let artifactGeneration = 0
@@ -116,6 +125,7 @@ watch(selectedJob, job => { previousJob.value = job?.id })
 watch([() => route.params.id, () => session.user?.id, () => route.query.project], ([id, userID]) => {
   generation++
   previousJob.value = undefined
+  reconciling.value = ''
   window.clearTimeout(timer)
   run.value = undefined
   project.value = undefined
@@ -161,6 +171,7 @@ async function refresh(id: string, current: number) {
       return
     }
     run.value = result.body
+    if (!run.value.jobs.some(job => job.id === reconciling.value && job.status === 'awaiting_approval')) reconciling.value = ''
     now.value = Date.now()
     missing.value = false
     loadError.value = ''
@@ -666,6 +677,7 @@ async function act(kind: 'retry' | 'play' | 'cancel' | 'retryFailed' | 'rerun' |
                 :play-only="play"
                 :pending="pending !== ''"
                 :now="now"
+                @reconcile="reconcile"
                 @play="actOnJob('play', $event)"
                 @retry="actOnJob('retry', $event)"
               />

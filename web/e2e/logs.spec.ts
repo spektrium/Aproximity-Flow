@@ -89,9 +89,19 @@ jobs:
   await expect.poll(async () => (await graph.boundingBox())!.height).toBeLessThan(initial.height)
   await divider.press('ArrowDown')
   await expect.poll(async () => (await graph.boundingBox())!.height).toBeCloseTo(initial.height, 0)
+  for (const [key, arrow, limit] of [['Home', 'ArrowUp', 'min'], ['End', 'ArrowDown', 'max']]) {
+    await divider.press(key)
+    const value = await divider.getAttribute('aria-value' + limit)
+    await expect(divider).toHaveAttribute('aria-valuenow', value!)
+    await divider.press(arrow)
+    await expect(divider).toHaveAttribute('aria-valuenow', value!)
+  }
+  const theme = page.getByRole('combobox', { name: 'Log theme' })
+  await theme.selectOption('dark')
   await page.getByRole('button', { name: 'Side', exact: true }).click()
   await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
   await page.reload()
+  await expect(theme).toHaveValue('dark')
   await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
   await page.getByRole('button', { name: 'Bottom', exact: true }).click()
   await page.getByRole('button', { name: 'Collapse inspector' }).click()
@@ -99,6 +109,7 @@ jobs:
   await graph.locator('.graph-select').filter({ hasText: 'beta' }).click()
   await expect(inspector).toBeVisible()
   await page.getByRole('button', { name: 'Reset workspace settings' }).click()
+  await expect(theme).toHaveValue('app')
   const baseline = process.env.AFLOW_E2E_POLISH_BASELINE
   if (baseline) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
