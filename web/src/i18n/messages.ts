@@ -866,6 +866,14 @@ export const messages = {
       aliasPicker: 'Insert a project secret alias',
     },
     providers: {
+      done: 'Operation completed.', refresh: 'Refresh details',
+      uncertain: 'Could not confirm the result. Check the connection before trying again.',
+      failures: {
+        authentication_failed: 'Infisical rejected the credentials.', permission_denied: 'The machine identity lacks permission.',
+        network_policy_denied: 'Network policy blocks this connection.', tls_verification_failed: 'Unable to verify the TLS certificate.',
+        provider_in_use: 'This provider is in use. Review its bindings.', invalid_mapping: 'Check the project, environment and allowed paths.',
+        request_timeout: 'The request timed out.', provider_disabled: 'This provider is disabled.',
+      },
       title: 'Secret providers',
       summary: 'Organization connections to external secret stores. Last test results are snapshots, not continuous health checks.',
       formSummary: 'Connect Infisical with a machine identity. Credentials stay write-only.',
@@ -2089,6 +2097,14 @@ export const messages = {
       aliasPicker: 'Вставить псевдоним секрета проекта',
     },
     providers: {
+      done: 'Операция выполнена.', refresh: 'Обновить данные',
+      uncertain: 'Не удалось подтвердить результат. Проверьте состояние подключения перед повтором.',
+      failures: {
+        authentication_failed: 'Infisical отклонил учётные данные.', permission_denied: 'У машинной учётной записи недостаточно прав.',
+        network_policy_denied: 'Сетевая политика запрещает соединение.', tls_verification_failed: 'Не удалось проверить сертификат TLS.',
+        provider_in_use: 'Провайдер используется. Проверьте привязки.', invalid_mapping: 'Проверьте проект, окружение и разрешённые пути.',
+        request_timeout: 'Истекло время ожидания ответа.', provider_disabled: 'Провайдер отключён.',
+      },
       title: 'Провайдеры секретов',
       summary: 'Подключения организации к внешним хранилищам. Результат последней проверки — снимок, а не непрерывный мониторинг.',
       formSummary: 'Подключите Infisical через Machine Identity. Учётные данные доступны только для записи.',
