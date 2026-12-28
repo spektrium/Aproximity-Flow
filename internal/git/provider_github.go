@@ -35,12 +35,12 @@ func listGitHubOrgs(ctx context.Context, client *http.Client, base *url.URL, tok
 	return catalogOrgs(ctx, client, base, token, true)
 }
 
-func postGitHubStatus(ctx context.Context, client *http.Client, base *url.URL, token, owner, name, sha, state, target, description string) error {
+func postGitHubStatus(ctx context.Context, client *http.Client, base *url.URL, token, owner, name, sha, state, target, description, label string) error {
 	mapped := state
 	if mapped == "pending" {
 		mapped = "pending"
 	}
-	body := map[string]string{"context": "aproximity/pipeline", "description": description, "state": mapped}
+	body := map[string]string{"context": label, "description": description, "state": mapped}
 	if target != "" {
 		body["target_url"] = target
 	}

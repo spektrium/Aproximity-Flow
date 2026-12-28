@@ -146,9 +146,9 @@ func toRepo(item catalogRepo) (Repo, bool) {
 	}, true
 }
 
-func postStatus(ctx context.Context, client *http.Client, base *url.URL, token, owner, name, sha, state, target, description string) error {
+func postStatus(ctx context.Context, client *http.Client, base *url.URL, token, owner, name, sha, state, target, description, label string) error {
 	body := map[string]string{
-		"context":     "aproximity/pipeline",
+		"context":     label,
 		"description": description,
 		"state":       state,
 	}

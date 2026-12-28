@@ -29,7 +29,8 @@ import (
 )
 
 func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
-	var statuses atomic.Int32
+	var statuses, catalogs, hooks atomic.Int32
+	var hidden atomic.Bool
 	provider := func(token string) *httptest.Server {
 		var server *httptest.Server
 		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,9 +44,18 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 				_, _ = w.Write([]byte(`{"version":"test"}`))
 			case r.URL.Path == "/api/v1/user":
 				_, _ = w.Write([]byte(`{"login":"ada"}`))
+			case r.URL.Path == "/api/v1/repos/ada/flow":
+				_, _ = w.Write([]byte(`{"id":1,"clone_url":"` + server.URL + `/ada/flow.git"}`))
 			case r.URL.Path == "/api/v1/user/repos":
+				catalogs.Add(1)
+				if hidden.Load() {
+					_, _ = w.Write([]byte("[]"))
+					return
+				}
+
 				_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + server.URL + `/ada/flow.git","default_branch":"main","permissions":{"admin":true}}]`))
 			case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/hooks"):
+				hooks.Add(1)
 				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write([]byte(`{"id":9}`))
 			case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/statuses/"):
@@ -144,6 +154,14 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	if imported := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/import", map[string]string{"external_id": "1", "project_id": first}, cookies, csrf); imported.Code != http.StatusNoContent {
 		t.Fatalf("repeat import %d %s", imported.Code, imported.Body.String())
 	}
+	if hooks.Load() > 2 {
+		t.Errorf("duplicate hook after repeat import")
+	}
+	catalogs.Store(0)
+	batch := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/import", map[string]any{"items": []map[string]string{{"external_id": "1", "project_id": second}, {"external_id": "2", "project_id": first}}}, cookies, csrf)
+	if catalogs.Load() != 1 || batch.Code != 200 || !strings.Contains(batch.Body.String(), `"code":"conflict"`) || !strings.Contains(batch.Body.String(), `"code":"not_found"`) {
+		t.Errorf("batch calls %d, status %d, missing safe reason", catalogs.Load(), batch.Code)
+	}
 	var names int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM repositories WHERE integration_id = $1`, giteaConn.ID).Scan(&names); err != nil || names != 1 {
 		t.Fatalf("repeat rows %d %v", names, err)
@@ -200,6 +218,36 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	handler.ServeHTTP(res, req)
 	if res.Code != http.StatusUnauthorized {
 		t.Fatalf("signature %d %s", res.Code, res.Body.String())
+	}
+	before := statuses.Load()
+	if _, err := pool.Exec(ctx, `UPDATE repositories SET external_id='other', private=true WHERE project_id=$1`, first); err != nil {
+		t.Fatal(err)
+	}
+	connections.Publish(ctx, run.ID)
+	if statuses.Load() != before {
+		t.Error("late publication crossed source")
+	}
+	if _, secret, err := connections.CheckoutMaterial(ctx, run.ID); err == nil || secret != "" {
+		t.Error("checkout crossed source")
+	}
+	hidden.Store(true)
+	syncPath := "/api/v1/integrations/" + giteaConn.ID + "/sync"
+	if got := call(t, handler, http.MethodPost, syncPath, nil, cookies, csrf); got.Code < 400 {
+		t.Error("missing repo reported success")
+	}
+	var removed bool
+	if err := pool.QueryRow(ctx, `SELECT removed_at IS NOT NULL FROM repositories WHERE project_id=$1`, first).Scan(&removed); err != nil || removed {
+		t.Error("visibility loss became removal", err)
+	}
+	hidden.Store(false)
+	if _, err := pool.Exec(ctx, `UPDATE repositories SET external_id='1',removed_at=NULL WHERE project_id=$1`, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE repositories ADD CONSTRAINT test_reject_update CHECK(private) NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(t, handler, http.MethodPost, syncPath, nil, cookies, csrf); got.Code < 400 {
+		t.Error("failed write reported success")
 	}
 	if disabled := call(t, handler, http.MethodPost, "/api/v1/integrations/"+giteaConn.ID+"/disable", nil, cookies, csrf); disabled.Code != http.StatusNoContent {
 		t.Fatalf("disable %d %s", disabled.Code, disabled.Body.String())

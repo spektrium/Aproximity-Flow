@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
 )
 
@@ -334,33 +335,30 @@ func (s *Store) ConnectManual(ctx context.Context, actor, orgID, projectID uuid.
 	return ManualResult{Binding: binding, Limitations: limits}, nil
 }
 
-// CheckoutMaterial returns a credential for the checkout container of a private repository.
-// The job container must not receive the same value. Public repositories return an empty secret.
-func (s *Store) CheckoutMaterial(ctx context.Context, pipelineID uuid.UUID) (string, string) {
-	if s.ready() != nil || pipelineID == uuid.Nil {
-		return "", ""
-	}
-	var provider string
-	var ciphertext []byte
-	err := s.Pool.QueryRow(ctx, `
-		SELECT i.provider, c.ciphertext
-		FROM pipeline_runs p
-		JOIN repositories r ON r.project_id = p.project_id
-		JOIN git_integrations i ON i.id = r.integration_id
-		JOIN git_credentials c ON c.integration_id = i.id
-		WHERE p.id = $1 AND r.private = true AND r.archived = false AND r.removed_at IS NULL AND i.status = 'active'`, pipelineID).Scan(&provider, &ciphertext)
+func (s *Store) runRemote(ctx context.Context, pipelineID uuid.UUID) (projectRemote, string, string, string, bool, error) {
+	var project uuid.UUID
+	var source string
+	var private bool
+	err := s.Pool.QueryRow(ctx, `SELECT p.project_id,p.system_context->>'git_source',r.private
+ FROM pipeline_runs p JOIN repositories r ON r.project_id=p.project_id
+ WHERE p.id=$1 AND `+engine.SourceSQL+`=p.system_context->>'git_source' AND r.clone_url=p.repository`, pipelineID).Scan(&project, &source, &private)
 	if err != nil {
-		return "", ""
+		return projectRemote{}, "", "", "", false, err
 	}
-	token, err := open(s.Key, ciphertext)
-	if err != nil {
-		return "", ""
+	remote, owner, name, _, token, err := s.projectRemote(engine.WithGitSource(ctx, source), project)
+	return remote, owner, name, token, private, err
+}
+
+// CheckoutMaterial also checks public repositories before authorizing a grant.
+func (s *Store) CheckoutMaterial(ctx context.Context, pipelineID uuid.UUID) (string, string, error) {
+	remote, _, _, token, private, err := s.runRemote(ctx, pipelineID)
+	if err != nil || !private {
+		return "", "", err
 	}
-	user := "aflow"
-	if provider == "github" {
-		user = "x-access-token"
+	if remote.provider == "github" {
+		return "x-access-token", token, nil
 	}
-	return user, string(token)
+	return "aflow", token, nil
 }
 
 func (s *Store) notePipeline(ctx context.Context, actor, id uuid.UUID, repo *Repo) {

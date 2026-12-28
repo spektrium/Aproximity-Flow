@@ -340,16 +340,8 @@ func (h *Handler) importRepo(w http.ResponseWriter, r *http.Request) {
 				} else {
 					row.Hook = "setup_required"
 				}
-			case errors.Is(err, ErrConflict):
-				row.Code = "conflict"
-			case errors.Is(err, ErrNotFound), errors.Is(err, identity.ErrNotFound):
-				row.Code = "not_found"
-			case errors.Is(err, ErrForbidden), errors.Is(err, identity.ErrForbidden):
-				row.Code = "forbidden"
-			case errors.Is(err, ErrInvalid):
-				row.Code = "invalid"
 			default:
-				row.Code = "unavailable"
+				row.Code = importCode(err)
 			}
 			results = append(results, row)
 		}
@@ -596,4 +588,19 @@ func atoi(raw string) int {
 		n = n*10 + int(r-'0')
 	}
 	return n
+}
+
+func importCode(err error) string {
+	switch {
+	case errors.Is(err, ErrConflict):
+		return "conflict"
+	case errors.Is(err, ErrNotFound), errors.Is(err, identity.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, ErrForbidden), errors.Is(err, identity.ErrForbidden):
+		return "forbidden"
+	case errors.Is(err, ErrInvalid):
+		return "invalid"
+	default:
+		return "unavailable"
+	}
 }

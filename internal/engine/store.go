@@ -41,7 +41,7 @@ type Store struct {
 	ManagedStateEnv    func(context.Context, uuid.UUID, string) (map[string]string, error)
 	OutputMasks        func(context.Context, pgx.Tx, uuid.UUID) ([]string, error)
 	// Checkout supplies a private-repository credential for the checkout container only.
-	Checkout func(ctx context.Context, pipelineID uuid.UUID) (user, secret string)
+	Checkout func(ctx context.Context, pipelineID uuid.UUID) (user, secret string, err error)
 	// Resolve asks the linked Git host which commit a ref currently names.
 	// Contains reports whether a stored commit is still on that ref.
 	Resolve  func(ctx context.Context, projectID uuid.UUID, ref string) (sha, repository string, err error)
@@ -224,6 +224,7 @@ type Renewal struct {
 
 // RunMeta is optional execution context stored with a run.
 type RunMeta struct {
+	GitSource          string
 	SHA                string
 	Repository         string
 	Protected          bool
@@ -337,12 +338,17 @@ func (s *Store) RerunConfirmed(ctx context.Context, actor, originalID uuid.UUID,
 	if err != nil {
 		return Run{}, false, err
 	}
+	var pinned sysenv.Record
+	_ = json.Unmarshal(system, &pinned)
+	if repository != "" && pinned.GitSource == "" && s.Checkout != nil {
+		return Run{}, false, ErrConflict
+	}
 	verified := false
 	switch {
 	case trigger == "pull_request" || strings.HasPrefix(ref, "refs/pull/"):
 		verified = false
 	case s.Contains != nil && ref != "" && exactSHA(sha):
-		ok, err := s.Contains(ctx, projectID, ref, sha)
+		ok, err := s.Contains(WithGitSource(ctx, pinned.GitSource), projectID, ref, sha)
 		verified = err == nil && ok
 	case s.Contains == nil && trigger == "webhook" && ref != "" && exactSHA(sha):
 		// A deployment that has not wired Git still re-checks protected_refs.
@@ -352,13 +358,12 @@ func (s *Store) RerunConfirmed(ctx context.Context, actor, originalID uuid.UUID,
 	if idempotencyKey != "" {
 		idempotencyKey = "rerun:" + originalID.String() + ":" + idempotencyKey
 	}
-	var pinned sysenv.Record
-	_ = json.Unmarshal(system, &pinned)
+
 	return s.createRun(ctx, actor, projectID, originalID, idempotencyKey, requestID, RunMeta{
 		Trigger: "rerun", OriginalTrigger: trigger, SHA: sha, Repository: repository, Ref: ref,
 		Verified: verified, confirmUnknown: confirmUnknown,
 		BeforeSHA: pinned.BeforeSHA, DefaultBranch: pinned.DefaultBranch, Provider: pinned.Provider,
-		RepositoryName: pinned.Repository, TagMoved: pinned.TagMoved, System: system,
+		RepositoryName: pinned.Repository, TagMoved: pinned.TagMoved, System: system, GitSource: pinned.GitSource,
 	}, nil)
 }
 
@@ -420,6 +425,16 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 	err = s.tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE`, projectID); err != nil {
 			return err
+		}
+		if meta.Repository != "" && (meta.GitSource != "" || s.Checkout != nil) {
+			if meta.Trigger == "rollback" {
+				if err := tx.QueryRow(ctx, `SELECT coalesce(system_context->>'git_source','') FROM pipeline_runs WHERE id=$1`, originalID).Scan(&meta.GitSource); err != nil {
+					return err
+				}
+			}
+			if err := matchSource(ctx, tx, projectID, meta.GitSource, meta.Repository); err != nil {
+				return err
+			}
 		}
 		if meta.webhookIntegration != uuid.Nil {
 			// Serialize every document against changes to the repository binding.
@@ -1020,6 +1035,18 @@ func (s *Store) Retry(ctx context.Context, actor, jobID uuid.UUID, requestID str
 
 func (s *Store) RetryJob(ctx context.Context, actor, jobID uuid.UUID, requestID string, confirmUnknown bool) error {
 	return s.withJob(ctx, actor, jobID, identity.PermPipelineRetry, func(tx pgx.Tx, job jobRow, _ []jobRow) error {
+		if s.Checkout != nil {
+			var project uuid.UUID
+			var clone, source string
+			if err := tx.QueryRow(ctx, `SELECT project_id,repository,coalesce(system_context->>'git_source','') FROM pipeline_runs WHERE id=$1`, job.PipelineID).Scan(&project, &clone, &source); err != nil {
+				return err
+			}
+			if clone != "" {
+				if err := matchSource(ctx, tx, project, source, clone); err != nil {
+					return err
+				}
+			}
+		}
 		switch job.Status {
 		case "unknown":
 			if !confirmUnknown {
@@ -1343,7 +1370,7 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 	if err != nil || grant == nil {
 		return grant, err
 	}
-	if err := s.attachEnv(ctx, grant); err != nil {
+	if err := s.prepareGrant(ctx, grant); err != nil {
 		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
 			return nil, errors.Join(err, cleanErr)
 		}
@@ -1355,7 +1382,6 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 		}
 		return nil, err
 	}
-	s.attachCheckout(ctx, grant)
 	return grant, nil
 }
 
@@ -1382,7 +1408,7 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 	if err != nil || grant == nil {
 		return grant, err
 	}
-	if err := s.attachEnv(ctx, grant); err != nil {
+	if err := s.prepareGrant(ctx, grant); err != nil {
 		if cleanErr := s.abandonGrant(grant); cleanErr != nil {
 			return nil, errors.Join(err, cleanErr)
 		}
@@ -1401,7 +1427,6 @@ func (s *Store) ReplayAssignment(ctx context.Context, token string, key uuid.UUI
 		}
 		grant.LogMasks = masks
 	}
-	s.attachCheckout(ctx, grant)
 	return grant, nil
 }
 
@@ -1800,8 +1825,11 @@ func (s *Store) confirmGrant(ctx context.Context, grant *Grant) error {
 		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
 		WHERE a.id = $1 AND l.id = $2 AND a.fencing_epoch = $3 AND l.runner_id = $4
 		AND a.status IN ('leased', 'running') AND l.expires_at > $5 AND r.status <> 'revoked'
-		AND (a.status <> 'leased' OR (NOT j.cancel_requested AND NOT pr.cancel_requested))`,
-		grant.AttemptID, grant.LeaseID, grant.FencingEpoch, grant.RunnerID, s.now()).Scan(&live)
+		AND (a.status <> 'leased' OR (NOT j.cancel_requested AND NOT pr.cancel_requested))
+ AND (NOT $6 OR EXISTS(SELECT FROM repositories r JOIN git_integrations i ON i.id=r.integration_id
+ WHERE r.project_id=pr.project_id AND r.clone_url=pr.repository AND `+SourceSQL+`=pr.system_context->>'git_source'
+ AND r.removed_at IS NULL AND NOT r.archived AND i.status='active'))`,
+		grant.AttemptID, grant.LeaseID, grant.FencingEpoch, grant.RunnerID, s.now(), s.Checkout != nil && grant.Repository != "").Scan(&live)
 	if err != nil {
 		return ErrStale
 	}
@@ -2093,16 +2121,15 @@ func (s *Store) recheckLease(ctx context.Context, tx pgx.Tx, grant *Grant, now t
 	return nil
 }
 
-func (s *Store) attachCheckout(ctx context.Context, grant *Grant) {
-	if s.Checkout == nil || grant == nil || grant.Repository == "" {
-		return
+func (s *Store) prepareGrant(ctx context.Context, grant *Grant) error {
+	if s.Checkout != nil && grant.Repository != "" {
+		user, secret, err := s.Checkout(ctx, grant.PipelineID)
+		if err != nil || strings.ContainsAny(secret, "\r\n") || strings.ContainsAny(user, "\r\n") {
+			return ErrConflict
+		}
+		grant.CheckoutUser, grant.CheckoutSecret = user, secret
 	}
-	user, secret := s.Checkout(ctx, grant.PipelineID)
-	if secret == "" || strings.ContainsAny(secret, "\r\n") || strings.ContainsAny(user, "\r\n") {
-		return
-	}
-	grant.CheckoutUser = user
-	grant.CheckoutSecret = secret
+	return s.attachEnv(ctx, grant)
 }
 
 func (s *Store) fillGrant(ctx context.Context, tx pgx.Tx, grant *Grant, runner Runner) error {

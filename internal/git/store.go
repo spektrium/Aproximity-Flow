@@ -7,10 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,14 +27,15 @@ import (
 
 // Store owns Git connections, imported repositories, and webhook deliveries.
 type Store struct {
-	Pool      *pgxpool.Pool
-	Accounts  *identity.Service
-	Engine    *engine.Store
-	Documents *compiler.Store
-	Key       []byte
-	Allow     []string
-	PublicURL string
-	Now       func() time.Time
+	publication [32]sync.Mutex
+	Pool        *pgxpool.Pool
+	Accounts    *identity.Service
+	Engine      *engine.Store
+	Documents   *compiler.Store
+	Key         []byte
+	Allow       []string
+	PublicURL   string
+	Now         func() time.Time
 }
 
 // Integration is a public connection. The token is never included.
@@ -515,6 +518,7 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 		_, err := s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, meta)
 		return err
 	}
+	ctx = engine.WithGitSource(ctx, meta.GitSource)
 	files, err := s.ListPipelineFiles(ctx, projectID, meta.SHA)
 	if err != nil {
 		_, recErr := s.record(ctx, conn.ID, deliveryID, "push", "files_unavailable", nil)
@@ -633,40 +637,30 @@ func (s *Store) Publish(ctx context.Context, pipelineID uuid.UUID) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	var projectID uuid.UUID
-	var sha, status string
-	if err := s.Pool.QueryRow(ctx, `SELECT project_id, sha, status FROM pipeline_runs WHERE id = $1`, pipelineID).Scan(&projectID, &sha, &status); err != nil || !exactSHA(sha) {
+	// Read the current state after serialization, including for a late callback.
+	lock := &s.publication[pipelineID[0]%32]
+	lock.Lock()
+	defer lock.Unlock()
+	var sha, status, definition string
+	if err := s.Pool.QueryRow(ctx, `SELECT sha,status,coalesce(definition_id::text,'') FROM pipeline_runs WHERE id=$1`, pipelineID).Scan(&sha, &status, &definition); err != nil || !exactSHA(sha) {
 		return
 	}
-	var owner, name, base, ca, provider string
-	var ciphertext []byte
-	err := s.Pool.QueryRow(ctx, `
-		SELECT r.owner, r.name, i.base_url, i.ca_pem, i.provider, c.ciphertext
-		FROM repositories r
-		JOIN git_integrations i ON i.id = r.integration_id
-		JOIN git_credentials c ON c.integration_id = i.id
-		WHERE r.project_id = $1 AND i.status = 'active' AND r.removed_at IS NULL`, projectID).Scan(&owner, &name, &base, &ca, &provider, &ciphertext)
+	remote, owner, name, token, _, err := s.runRemote(ctx, pipelineID)
 	if err != nil {
-		return
-	}
-	token, err := open(s.Key, ciphertext)
-	if err != nil {
-		return
-	}
-	defer clear(token)
-	parsed, err := authorizeURL(ctx, base, s.Allow)
-	if err != nil {
-		return
-	}
-	client, err := newClient(s.Allow, ca)
-	if err != nil {
+		slog.Warn("git status skipped", "pipeline_id", pipelineID, "reason", "source_unavailable")
 		return
 	}
 	target := ""
 	if s.PublicURL != "" {
 		target = strings.TrimRight(s.PublicURL, "/") + "/pipelines/" + pipelineID.String()
 	}
-	_ = postProviderStatus(ctx, client, provider, parsed, string(token), owner, name, sha, statusState(status), target, "pipeline "+status)
+	label := "aproximity/pipeline"
+	if definition != "" {
+		label += "/" + definition
+	}
+	if err := postProviderStatus(ctx, remote.client, remote.provider, remote.base, token, owner, name, sha, statusState(status), target, "pipeline "+status, label); err != nil {
+		slog.Warn("git status failed", "pipeline_id", pipelineID, "reason", importCode(err))
+	}
 }
 
 func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string, *uuid.UUID, engine.RunMeta, error) {
@@ -696,13 +690,13 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 		return "", nil, engine.RunMeta{}, ErrInvalid
 	}
 	var projectID uuid.UUID
-	var cloneURL, owner, name string
+	var cloneURL, owner, name, source string
 	var archived bool
 	var removed *time.Time
 	err := s.Pool.QueryRow(ctx, `
-		SELECT project_id, clone_url, owner, name, archived, removed_at FROM repositories
+		SELECT project_id, clone_url, owner, name, archived, removed_at, `+engine.SourceSQL+` FROM repositories r
 		WHERE integration_id = $1 AND external_id = $2 AND project_id IS NOT NULL`,
-		conn.ID, strconv.FormatInt(payload.Repository.ID, 10)).Scan(&projectID, &cloneURL, &owner, &name, &archived, &removed)
+		conn.ID, strconv.FormatInt(payload.Repository.ID, 10)).Scan(&projectID, &cloneURL, &owner, &name, &archived, &removed, &source)
 	if err == nil && (archived || removed != nil) {
 		detail := "archived"
 		if removed != nil {
@@ -717,7 +711,7 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 		return "", nil, engine.RunMeta{}, err
 	}
 	meta := engine.RunMeta{
-		SHA: payload.After, Repository: cloneURL, Trigger: "webhook", Verified: true,
+		GitSource: source, SHA: payload.After, Repository: cloneURL, Trigger: "webhook", Verified: true,
 		Provider: conn.Provider, RepositoryName: owner + "/" + name, DefaultBranch: payload.Repository.DefaultBranch,
 	}
 	if exactSHA(payload.Before) {

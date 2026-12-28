@@ -163,7 +163,7 @@ func (s *Store) RunSchedule(ctx context.Context, actor, scheduleID uuid.UUID, re
 		if s.Resolve == nil {
 			return Run{}, ErrRefUnresolved
 		}
-		sha, repository, resolveErr := s.Resolve(ctx, projectID, ref)
+		sha, repository, resolveErr := s.resolveSource(ctx, projectID, ref, &meta)
 		if resolveErr != nil || !exactSHA(sha) || repository == "" {
 			return Run{}, ErrRefUnresolved
 		}

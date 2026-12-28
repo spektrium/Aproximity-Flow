@@ -44,11 +44,11 @@ func listProviderRepos(ctx context.Context, client *http.Client, provider string
 	return listRepos(ctx, client, base, token)
 }
 
-func postProviderStatus(ctx context.Context, client *http.Client, provider string, base *url.URL, token, owner, name, sha, state, target, description string) error {
+func postProviderStatus(ctx context.Context, client *http.Client, provider string, base *url.URL, token, owner, name, sha, state, target, description, label string) error {
 	if provider == "github" {
-		return postGitHubStatus(ctx, client, base, token, owner, name, sha, state, target, description)
+		return postGitHubStatus(ctx, client, base, token, owner, name, sha, state, target, description, label)
 	}
-	return postStatus(ctx, client, base, token, owner, name, sha, state, target, description)
+	return postStatus(ctx, client, base, token, owner, name, sha, state, target, description, label)
 }
 
 func listProviderOrgs(ctx context.Context, client *http.Client, provider string, base *url.URL, token string) ([]string, error) {
