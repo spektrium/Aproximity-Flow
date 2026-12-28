@@ -1,3 +1,4 @@
+import type { components } from './schema'
 import { getJSON, sendJSON } from './client'
 
 export interface GitIntegration {
@@ -114,8 +115,10 @@ export function importRepository(csrf: string, id: string, body: { external_id: 
   return sendJSON<unknown>(`/api/v1/integrations/${id}/import`, 'POST', body, csrf)
 }
 
+export type ImportResult = components['schemas']['GitImportResult']
+
 export function importRepositories(csrf: string, id: string, items: { external_id: string; project_id?: string; create_project?: boolean }[]) {
-  return sendJSON<{ items: { external_id: string; status: string }[] }>(`/api/v1/integrations/${id}/import`, 'POST', { items }, csrf)
+  return sendJSON<{ items: ImportResult[] }>(`/api/v1/integrations/${id}/import`, 'POST', { items }, csrf)
 }
 
 export function deleteIntegration(csrf: string, id: string, webhooks: boolean) {
