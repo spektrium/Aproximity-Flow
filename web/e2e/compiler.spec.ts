@@ -28,10 +28,12 @@ test('validate and store a pipeline snapshot', async ({ page }) => {
 
   await page.goto('/configuration')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Configuration')
-  if (await page.locator('#pipeline-source').count() === 0) {
-    await page.getByRole('link', { name: /flow$/ }).first().click()
-  }
-  await page.locator('#pipeline-source').fill(source)
+  // The heading appears before the selected project's editor has loaded.
+  const editor = page.locator('#pipeline-source')
+  const project = page.getByRole('link', { name: /flow$/ }).first()
+  await expect(editor.or(project).first()).toBeVisible()
+  if (!await editor.isVisible()) await project.click()
+  await editor.fill(source)
   await page.getByRole('button', { name: 'Validate' }).click()
   await expect(page.getByRole('article').filter({ hasText: 'build' })).toBeVisible()
   await expect(page.getByRole('article').filter({ hasText: 'test' })).toBeVisible()
