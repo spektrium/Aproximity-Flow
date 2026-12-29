@@ -35,6 +35,10 @@ export interface GitRepo {
 }
 
 export interface GitBinding {
+  reserved?: boolean
+  return_integration_id?: string
+  return_external_id?: string
+  webhook_url?: string
   id: string
   project_id?: string
   external_id: string
@@ -147,4 +151,15 @@ export function getProtectedRefs(projectID: string) {
 
 export function setProtectedRefs(csrf: string, projectID: string, refs: string[]) {
   return sendJSON<{ refs: string[] }>(`/api/v1/projects/${projectID}/protected-refs`, 'PUT', { refs }, csrf)
+}
+
+type GitSwitchTarget = components['schemas']['GitSwitchTarget']
+export type GitSwitchPreview = components['schemas']['GitSwitchPreview']
+
+export function previewSwitch(csrf: string, project: string, body: GitSwitchTarget) {
+  return sendJSON<GitSwitchPreview>(`/api/v1/projects/${project}/source-switch/preview`, 'POST', body, csrf)
+}
+
+export function switchSource(csrf: string, project: string, target: GitSwitchTarget, confirmation: string) {
+  return sendJSON<{ switched: boolean; cleanup_required: boolean }>(`/api/v1/projects/${project}/source-switch`, 'POST', { ...target, confirmation, approve_trust: true }, csrf)
 }

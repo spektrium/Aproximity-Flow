@@ -76,3 +76,62 @@ test('separates webhook setup from failed imports and retries only selected fail
   await expect(result).toHaveCount(0)
   await expect(submit).toBeDisabled()
 })
+
+test('reviews a source switch and requires fresh trust approval before returning', async ({ page }) => {
+  const integrations = ['forgejo', 'github'].map(provider => ({
+    id: provider, provider, name: provider === 'forgejo' ? 'Local' : 'Cloud',
+    organization_id: 'lab', status: 'active', base_url: 'https://git.example.org', capabilities: [],
+  }))
+  const changes: string[] = []
+  await page.route('**/api/v1/organizations', route => route.fulfill({ json: { items: [{ id: 'lab', role: 'owner', name: 'Lab' }] } }))
+  await page.route('**/organizations/lab/integrations', route => route.fulfill({ json: { items: integrations } }))
+  for (const integration of integrations) {
+    await page.route('**/api/v1/integrations/' + integration.id, route => route.fulfill({ json: integration }))
+    await page.route('**/api/v1/integrations/' + integration.id + '/bindings', route => {
+      const active = (integration.provider === 'github') === (changes.length === 1)
+      return route.fulfill({ json: { items: [{
+        id: integration.id + '-repo', name: 'flow', full_name: 'lab/flow', binding: 'integration',
+        project_id: active ? 'project' : undefined, reserved: !active, hook_status: 'active',
+        return_integration_id: changes.length ? (integration.provider === 'github' ? 'forgejo' : 'github') : undefined,
+        return_external_id: changes.length ? '1' : undefined,
+      }] } })
+    })
+  }
+  await page.route('**/integrations/github/repos?*', route => route.fulfill({ json: { items: [{ external_id: '1', full_name: 'lab/flow' }] } }))
+  const sha = '1'.repeat(40)
+  await page.route('**/projects/project/source-switch/preview', route => {
+    const urls = ['https://git.example.org/lab/flow.git', 'https://github.com/lab/flow.git']
+    return route.fulfill({ json: {
+      from: urls[changes.length], to: urls[1 - changes.length], protected_refs: ['refs/heads/main'],
+      tips: { 'refs/heads/main': sha }, confirmation: 'preview-' + changes.length,
+    } })
+  })
+  await page.route('**/projects/project/source-switch', route => {
+    const body = route.request().postDataJSON()
+    expect(body.approve_trust).toBe(true)
+    expect(body.confirmation).toBe('preview-' + changes.length)
+    changes.push(body.integration_id)
+    return route.fulfill({ json: { switched: true, cleanup_required: changes.length === 2 } })
+  })
+  await page.goto('/integrations/forgejo')
+  const modal = page.getByRole('dialog')
+  for (const name of ['Switch to GitHub', 'Return to mirror']) {
+    await page.getByRole('button', { name }).click()
+    if (!changes.length) {
+      await modal.getByPlaceholder('owner/repo').fill('lab/flow')
+      await modal.getByRole('button', { name: 'Find repository' }).click()
+      await chooseAppOption(page, modal.locator('#switch-repo'), 'label:lab/flow · 1')
+    }
+    await modal.getByRole('button', { name: 'Compare refs' }).click()
+    await expect(modal.getByText(sha)).toBeVisible()
+    const submit = modal.getByRole('button', { name })
+    await expect(submit).toBeDisabled()
+    await modal.getByRole('checkbox').check()
+    await screenshot(page, changes.length ? 'return-to-mirror.png' : 'switch-to-github.png')
+    await submit.click()
+    await expect(modal).toHaveCount(0)
+    if (changes.length === 1) await page.getByRole('link', { name: 'Open active connection' }).click()
+  }
+  await expect(page.getByText(/previous Flow webhook/)).toBeVisible()
+  expect(changes).toEqual(['github', 'forgejo'])
+})
