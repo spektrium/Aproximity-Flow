@@ -522,4 +522,12 @@ func TestAttentionApprovalUsesRealCapability(t *testing.T) {
 	if err != nil || more || total != 1 || len(listed) != 1 || !listed[0].CanAct {
 		t.Fatalf("reviewer attention: %+v more=%v total=%d err=%v", listed, more, total, err)
 	}
+	for _, mutation := range []string{"expires_at=now()-interval '1 minute'", "expires_at=NULL,status='rejected'"} {
+		if _, err := queue.Pool.Exec(ctx, "UPDATE approvals SET "+mutation+" WHERE job_id=$1", run.Jobs[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if items, _, count, err := queue.Attention(ctx, reviewer.ID, engine.AttentionFilter{Reason: "approval"}); err != nil || count != 0 || len(items) != 0 {
+			t.Fatal(items, count, err)
+		}
+	}
 }
