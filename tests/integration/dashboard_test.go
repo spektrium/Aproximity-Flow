@@ -147,3 +147,59 @@ func TestDashboardIdentityAndRetry(t *testing.T) {
 	exec("insert into job_runs(id,pipeline_id,name,stage,status,manual,optional,allow_failure,needs,tags,version,cancel_requested,created_at) select gen_random_uuid(),pipeline_id,'build[2]',stage,status,manual,optional,allow_failure,needs,tags,version,cancel_requested,created_at from job_runs where id=$1", failure.Jobs[0].ID)
 	check(2)
 }
+
+func TestDashboardVisibility(t *testing.T) {
+	q, owner, project, _ := engineFixture(t, "version: 1\nstages: [build]\njobs:\n  build:\n    stage: build\n    image: alpine:3.22\n    steps: [{run: echo build}]\n")
+	ctx := context.Background()
+	r, _, err := q.CreateRun(ctx, owner, project, "", "test", engine.RunMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := q.Pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("update pipeline_runs set status='blocked' where id=$1", r.ID)
+	exec("update job_runs set status='manual' where pipeline_id=$1", r.ID)
+	viewer, _, err := q.Accounts.CreateUser(ctx, owner, "viewer", "viewer@example.test", "Viewer", "admin", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(actor uuid.UUID, n int) {
+		t.Helper()
+		_, err := q.GetRun(ctx, actor, r.ID)
+		if (err == nil) != (n == 1) {
+			t.Fatal("run access", err)
+		}
+		rows, _, err := q.HistoryAccessible(ctx, actor, engine.HistoryFilter{})
+		if err != nil || len(rows) != n {
+			t.Fatal("history", rows, err)
+		}
+		if active, err := q.ActiveAccessible(ctx, actor); err != nil || active != n {
+			t.Fatal("active", active, err)
+		}
+		if activity, err := q.ActivityAccessible(ctx, actor, time.Unix(0, 0)); err != nil || len(activity) != n {
+			t.Fatal("days", activity, err)
+		}
+		items, _, total, err := q.Attention(ctx, actor, engine.AttentionFilter{})
+		if err != nil || total != n || len(items) != n || n == 1 && (items[0].Reason != "manual" || items[0].CanAct) {
+			t.Fatal("all", items, total, err)
+		}
+		if _, _, n, err := q.Attention(ctx, actor, engine.AttentionFilter{Mine: true}); err != nil || n != 0 {
+			t.Fatal("mine", n, err)
+		}
+	}
+	check(viewer.ID, 0)
+	exec("insert into project_memberships(project_id,user_id,role,created_at) values ($1,$2,'read',now())", project, viewer.ID)
+	check(viewer.ID, 1)
+	exec("delete from project_memberships where project_id=$1 and user_id=$2", project, viewer.ID)
+	check(viewer.ID, 0)
+	exec("update pipeline_runs set status='canceled',finished_at=now() where id=$1", r.ID)
+	if _, _, n, err := q.Attention(ctx, owner, engine.AttentionFilter{}); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	exec("update users set status='disabled' where id=$1", owner)
+	check(owner, 0)
+}
