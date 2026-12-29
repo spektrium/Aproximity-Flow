@@ -105,6 +105,8 @@ jobs:
 			_, _ = w.Write([]byte(`{"version":"test"}`))
 		case "/api/v1/user":
 			_, _ = w.Write([]byte(`{"login":"ada"}`))
+		case "/api/v1/repos/ada/flow":
+			_, _ = w.Write([]byte(`{"id":1,"clone_url":"` + gitServer.URL + `/ada/flow.git"}`))
 		case "/api/v1/user/repos":
 			_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + gitServer.URL + `/ada/flow.git","default_branch":"main"}]`))
 		case "/api/v1/repos/ada/flow/branches/main":

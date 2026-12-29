@@ -111,10 +111,11 @@ onUnmounted(() => {
   stopPoll()
 })
 
-watch(() => props.job.attempts, attempts => {
-  if (!attempts.some(item => item.id === attemptID.value)) attemptID.value = attempts.at(-1)?.id ?? ''
+watch(() => props.job.attempts, (attempts, previous) => {
+  const following = !attemptID.value || attemptID.value === previous?.at(-1)?.id
+  if (following || !attempts.some(item => item.id === attemptID.value)) attemptID.value = attempts.at(-1)?.id ?? ''
 }, { immediate: true })
-watch([tab, () => attempt.value?.id, () => props.projectId], async ([active, id, project], _, onCleanup) => {
+watch([tab, () => attempt.value?.id, () => props.projectId, () => attempt.value?.status], async ([active, id, project], _, onCleanup) => {
   if (active !== 'artifacts') return
   files.value = []
   failed.value = false

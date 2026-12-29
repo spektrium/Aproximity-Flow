@@ -24,6 +24,7 @@ type Record struct {
 
 // Store persists immutable pipeline snapshots.
 type Store struct {
+	gitTx    pgx.Tx
 	Pool     *pgxpool.Pool
 	Accounts *identity.Service
 	Now      func() time.Time
@@ -173,7 +174,7 @@ func (s *Store) compileSource(ctx context.Context, projectID uuid.UUID, source s
 }
 
 func (s *Store) byDigest(ctx context.Context, projectID uuid.UUID, digest string) (Record, error) {
-	return s.scan(s.Pool.QueryRow(ctx, `
+	return s.scan(s.writer().QueryRow(ctx, `
 		SELECT id, project_id, source_yaml, compiled, created_at
 		FROM pipeline_snapshots WHERE project_id = $1 AND digest = $2`, projectID, digest))
 }

@@ -34,6 +34,19 @@
 | `POST /api/v1/instance/storage/migrate` | `migrateArtifactStorage` | Copy local artifacts to S3 | 200 |
 | `GET /api/v1/instance/trust` | `getTrustBundle` | Instance trust bundle | 200 |
 | `PUT /api/v1/instance/trust` | `setTrustBundle` | Update instance trust settings | 204 |
+| `GET /api/v1/integrations/{id}` | `getGitIntegration` | — | 200, default |
+| `GET /api/v1/integrations/{id}/bindings` | `listGitBindings` | — | 200, default |
+| `POST /api/v1/integrations/{id}/delete` | `deleteGitIntegration` | — | 204, default |
+| `GET /api/v1/integrations/{id}/deliveries` | `listGitDeliveries` | — | 200, default |
+| `POST /api/v1/integrations/{id}/disable` | `disableGitIntegration` | — | 204, default |
+| `POST /api/v1/integrations/{id}/import` | `importGitRepositories` | — | 200, 204, default |
+| `GET /api/v1/integrations/{id}/orgs` | `listGitOrganizations` | — | 200, default |
+| `GET /api/v1/integrations/{id}/repos` | `searchGitRepositories` | — | 200, default |
+| `POST /api/v1/integrations/{id}/rotate` | `rotateGitToken` | — | 204, default |
+| `POST /api/v1/integrations/{id}/sync` | `syncGitIntegration` | — | 200, default |
+| `POST /api/v1/integrations/{id}/test` | `testGitIntegration` | — | 200, default |
+| `POST /api/v1/integrations/{id}/webhook/repair` | `repairGitWebhook` | — | 204, default |
+| `POST /api/v1/integrations/{id}/webhook/rotate` | `rotateGitWebhook` | — | 200, default |
 | `GET /api/v1/jobs/{id}/context` | `getJobContext` | Environment, approval, network, and service context for a job | 200 |
 | `POST /api/v1/jobs/{id}/play` | `playManualJob` | Start a manual job after its prerequisite gates | 204, 401, 403, 404, 409 |
 | `GET /api/v1/jobs/{id}/private-data` | `listPrivateJobData` | List private job data metadata | 200, 403, 404 |
@@ -45,6 +58,9 @@
 | `GET /api/v1/organizations/{id}` | `getOrganization` | — | 200, 404 |
 | `GET /api/v1/organizations/{id}/access` | `organizationAccess` | Visible groups and delegable permissions. Managers also receive roles and bindings. | 200, 404 |
 | `POST /api/v1/organizations/{id}/access` | `changeAccess` | Preview an access change or commit with the returned fingerprint and CSRF token. | 200, 400, 403, 404, 409 |
+| `GET /api/v1/organizations/{id}/integrations` | `listGitIntegrations` | — | 200, default |
+| `POST /api/v1/organizations/{id}/integrations` | `createGitIntegration` | — | 201, default |
+| `POST /api/v1/organizations/{id}/integrations/probe` | `probeGitIntegration` | — | 200, default |
 | `POST /api/v1/organizations/{id}/members` | `addMember` | — | 204 |
 | `PATCH /api/v1/organizations/{id}/members/{userID}` | `setMemberRole` | — | 204, 409 |
 | `DELETE /api/v1/organizations/{id}/members/{userID}` | `removeMember` | — | 204, 409 |
@@ -52,6 +68,7 @@
 | `PUT /api/v1/organizations/{id}/network-profiles/{name}` | `setNetworkProfile` | Enable or disable a network profile | 204 |
 | `GET /api/v1/organizations/{id}/pipelines` | `listWorkspaceRuns` | List up to 25 visible project runs, newest first | 200, 400 |
 | `POST /api/v1/organizations/{id}/projects` | `createProject` | — | 201 |
+| `POST /api/v1/organizations/{id}/repositories` | `connectManualRepository` | — | 201, default |
 | `GET /api/v1/organizations/{id}/runner-connection` | `runnerConnection` | Read the deployment's suggested endpoint and cleartext policy | 200, 404 |
 | `GET /api/v1/organizations/{id}/runner-metrics` | `runnerMetrics` | Read organization-scoped queue and runner gauges | 200, 404 |
 | `GET /api/v1/organizations/{id}/runners` | `listRunners` | List runners in a visible organization | 200, 401, 404 |
@@ -87,6 +104,8 @@
 | `POST /api/v1/projects/{id}/secret-bindings/validate` | `validateSecretBinding` | Resolve a reference and discard the value | 200 |
 | `GET /api/v1/projects/{id}/secret-provider-mappings` | `listProjectSecretMappings` | Mappings visible to a project | 200 |
 | `GET /api/v1/projects/{id}/secret-provider-mappings/{mappingID}/browse` | `browseSecretMapping` | Metadata inside an allowed mapping. Values are omitted. | 200 |
+| `POST /api/v1/projects/{id}/source-switch` | `switchGitSource` | Activate the reviewed repository or return to the reserved one after explicit trust approval | 200, 409, default |
+| `POST /api/v1/projects/{id}/source-switch/preview` | `previewGitSourceSwitch` | Compare source identity, protected refs and scheduled tips without changing the project | 200, 409, default |
 | `GET /api/v1/projects/{project}/storage` | `listProjectStorage` | — | 200 |
 | `POST /api/v1/projects/{project}/storage` | `createProjectStorageObject` | — | 201 |
 | `DELETE /api/v1/projects/{project}/storage/{id}` | `deleteProjectStorageObject` | — | 200, 409 |
@@ -131,6 +150,8 @@
 | `POST /api/v1/users/{id}/enable` | `enableUser` | — | 204 |
 | `POST /api/v1/users/{id}/sessions/revoke` | `revokeUserSessions` | — | 204 |
 | `GET /healthz` | `getLiveness` | Process liveness | 200, 503 |
+| `POST /hooks/{id}` | `receiveGitWebhook` | — | 200, 202, default |
+| `POST /hooks/{id}/{epoch}` | `receiveActivatedGitWebhook` | Accept a signed delivery for one repository activation | 200, 202, default |
 | `GET /readyz` | `getReadiness` | Traffic readiness | 200, 503 |
 | `POST /runner/v1/acquire` | `acquireRunnerAssignment` | Claim a job or replay an existing assignment | 200, 204, 409, 503 |
 | `POST /runner/v1/diagnose` | `diagnoseRunnerCredential` | Verify authentication and read protocol range without claiming a session | 200, 401 |

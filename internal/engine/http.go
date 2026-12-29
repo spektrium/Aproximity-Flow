@@ -155,12 +155,12 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 				h.fail(w, r, ErrLaunchChanged)
 				return
 			}
-			source, err := h.Store.ReadFile(r.Context(), projectID, meta.SHA, def.Path)
+			source, err := h.Store.ReadFile(WithGitSource(r.Context(), meta.GitSource), projectID, meta.SHA, def.Path)
 			if err != nil {
 				h.fail(w, r, ErrRefUnresolved)
 				return
 			}
-			saved, record, err := h.Store.Documents.SaveGitSource(r.Context(), actor, projectID, def.Path, source, meta.SHA, httpx.RequestID(r.Context()))
+			saved, record, err := h.Store.Documents.SaveGitSource(WithGitSource(r.Context(), meta.GitSource), actor, projectID, def.Path, source, meta.SHA, httpx.RequestID(r.Context()))
 			if err != nil {
 				h.fail(w, r, err)
 				return
@@ -201,7 +201,7 @@ func (h *Handler) bindRef(w http.ResponseWriter, r *http.Request, projectID uuid
 		h.fail(w, r, ErrRefUnresolved)
 		return false
 	}
-	sha, repository, err := h.Store.Resolve(r.Context(), projectID, meta.Ref)
+	sha, repository, err := h.Store.resolveSource(r.Context(), projectID, meta.Ref, meta)
 	if err != nil || !exactSHA(sha) || repository == "" {
 		h.fail(w, r, ErrRefUnresolved)
 		return false

@@ -58,6 +58,7 @@ func (s *Store) systemRecord(ctx context.Context, tx pgx.Tx, projectID, actor uu
 		actorID = actor.String()
 	}
 	rec := sysenv.Record{
+		GitSource: meta.GitSource,
 		BeforeSHA: meta.BeforeSHA, DefaultBranch: sysenv.CleanBranch(meta.DefaultBranch), Provider: provider,
 		Repository: name, RepositoryURL: sysenv.SanitizeURL(repositoryURL), ProjectName: projectName,
 		PipelineName: pipelineName, ActorID: actorID, TagMoved: meta.TagMoved,

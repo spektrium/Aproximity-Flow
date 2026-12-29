@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"aproximity.dev/flow/internal/engine"
 	"aproximity.dev/flow/internal/identity"
 )
 
@@ -35,21 +36,26 @@ type RepoPage struct {
 
 // Binding is an imported or manually connected repository.
 type Binding struct {
-	ID            uuid.UUID  `json:"id"`
-	ProjectID     *uuid.UUID `json:"project_id,omitempty"`
-	ExternalID    string     `json:"external_id"`
-	Owner         string     `json:"owner"`
-	Name          string     `json:"name"`
-	FullName      string     `json:"full_name,omitempty"`
-	CloneURL      string     `json:"clone_url"`
-	DefaultBranch string     `json:"default_branch"`
-	Private       bool       `json:"private"`
-	Archived      bool       `json:"archived"`
-	Binding       string     `json:"binding"`
-	PipelinePath  string     `json:"pipeline_path,omitempty"`
-	HookStatus    string     `json:"hook_status,omitempty"`
-	HookError     string     `json:"hook_error,omitempty"`
-	RemovedAt     *time.Time `json:"removed_at,omitempty"`
+	epoch             string
+	Reserved          bool       `json:"reserved,omitempty"`
+	ReturnIntegration string     `json:"return_integration_id,omitempty"`
+	ReturnExternal    string     `json:"return_external_id,omitempty"`
+	WebhookURL        string     `json:"webhook_url,omitempty"`
+	ID                uuid.UUID  `json:"id"`
+	ProjectID         *uuid.UUID `json:"project_id,omitempty"`
+	ExternalID        string     `json:"external_id"`
+	Owner             string     `json:"owner"`
+	Name              string     `json:"name"`
+	FullName          string     `json:"full_name,omitempty"`
+	CloneURL          string     `json:"clone_url"`
+	DefaultBranch     string     `json:"default_branch"`
+	Private           bool       `json:"private"`
+	Archived          bool       `json:"archived"`
+	Binding           string     `json:"binding"`
+	PipelinePath      string     `json:"pipeline_path,omitempty"`
+	HookStatus        string     `json:"hook_status,omitempty"`
+	HookError         string     `json:"hook_error,omitempty"`
+	RemovedAt         *time.Time `json:"removed_at,omitempty"`
 }
 
 // ManualResult describes a repository connected without a provider integration.
@@ -175,16 +181,28 @@ func (s *Store) Bindings(ctx context.Context, actor, id uuid.UUID) ([]Binding, e
 	rows, err := s.Pool.Query(ctx, `
 		SELECT r.id, r.project_id, r.external_id, r.owner, r.name, r.full_name, r.clone_url, r.default_branch,
 		       r.private, r.archived, r.binding, r.pipeline_path, r.removed_at,
-		       coalesce(w.status, ''), coalesce(w.last_error, '')
+		       coalesce(w.status, ''), coalesce(w.last_error, ''),
+ r.reserved_project_id IS NOT NULL,coalesce(b.integration_id::text,''),coalesce(b.external_id,''),coalesce(r.source_epoch::text,'')
 		FROM repositories r
 		LEFT JOIN webhook_registrations w ON w.repository_id = r.id
+ LEFT JOIN repositories b ON b.reserved_project_id=r.project_id
 		WHERE r.integration_id = $1
 		ORDER BY r.created_at`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanBindings(rows)
+	items, err := scanBindings(rows)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		epoch := items[i].epoch
+		if epoch != "" && items[i].ProjectID != nil && s.PublicURL != "" {
+			items[i].WebhookURL = strings.TrimRight(s.PublicURL, "/") + "/hooks/" + id.String() + "/" + epoch
+		}
+	}
+	return items, nil
 }
 
 // Orgs lists organizations the integration credential can see.
@@ -208,7 +226,9 @@ func (s *Store) Delete(ctx context.Context, actor, id uuid.UUID, webhooks bool, 
 		return err
 	}
 	if webhooks {
-		s.deleteHooks(ctx, conn)
+		if err := s.deleteHooks(ctx, conn); err != nil {
+			return err
+		}
 	}
 	now := s.now()
 	return s.tx(ctx, func(tx pgx.Tx) error {
@@ -244,12 +264,14 @@ func (s *Store) RotateWebhook(ctx context.Context, actor, id uuid.UUID, requestI
 		if _, err := tx.Exec(ctx, `UPDATE git_integrations SET webhook_secret = $2, key_id = $3, updated_at = $4 WHERE id = $1`, id, sealed, keyID(s.Key), now); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE webhook_registrations SET status='error',last_error='rotation_pending',updated_at=$2 WHERE integration_id=$1`, id, now); err != nil {
+			return err
+		}
 		return s.audit(ctx, tx, actor, "git.webhook.rotate", id.String(), requestID, now)
 	}); err != nil {
 		return "", err
 	}
-	s.repairHooks(ctx, id, true)
-	return secret, nil
+	return secret, s.repairHooks(ctx, id, true)
 }
 
 // RepairHooks recreates missing webhooks for imported repositories.
@@ -257,8 +279,7 @@ func (s *Store) RepairHooks(ctx context.Context, actor, id uuid.UUID) error {
 	if _, err := s.visible(ctx, actor, id, true); err != nil {
 		return err
 	}
-	s.repairHooks(ctx, id, false)
-	return nil
+	return s.repairHooks(ctx, id, false)
 }
 
 // ConnectManual stores one clone URL without a provider integration.
@@ -334,49 +355,30 @@ func (s *Store) ConnectManual(ctx context.Context, actor, orgID, projectID uuid.
 	return ManualResult{Binding: binding, Limitations: limits}, nil
 }
 
-// CheckoutMaterial returns a credential for the checkout container of a private repository.
-// The job container must not receive the same value. Public repositories return an empty secret.
-func (s *Store) CheckoutMaterial(ctx context.Context, pipelineID uuid.UUID) (string, string) {
-	if s.ready() != nil || pipelineID == uuid.Nil {
-		return "", ""
-	}
-	var provider string
-	var ciphertext []byte
-	err := s.Pool.QueryRow(ctx, `
-		SELECT i.provider, c.ciphertext
-		FROM pipeline_runs p
-		JOIN repositories r ON r.project_id = p.project_id
-		JOIN git_integrations i ON i.id = r.integration_id
-		JOIN git_credentials c ON c.integration_id = i.id
-		WHERE p.id = $1 AND r.private = true AND r.archived = false AND r.removed_at IS NULL AND i.status = 'active'`, pipelineID).Scan(&provider, &ciphertext)
+func (s *Store) runRemote(ctx context.Context, pipelineID uuid.UUID) (projectRemote, string, string, string, bool, error) {
+	var project uuid.UUID
+	var source string
+	var private bool
+	err := s.Pool.QueryRow(ctx, `SELECT p.project_id,p.system_context->>'git_source',r.private
+ FROM pipeline_runs p JOIN repositories r ON r.project_id=p.project_id
+ WHERE p.id=$1 AND `+engine.SourceSQL+`=p.system_context->>'git_source' AND r.clone_url=p.repository`, pipelineID).Scan(&project, &source, &private)
 	if err != nil {
-		return "", ""
+		return projectRemote{}, "", "", "", false, err
 	}
-	token, err := open(s.Key, ciphertext)
-	if err != nil {
-		return "", ""
-	}
-	user := "aflow"
-	if provider == "github" {
-		user = "x-access-token"
-	}
-	return user, string(token)
+	remote, owner, name, _, token, err := s.projectRemote(engine.WithGitSource(ctx, source), project)
+	return remote, owner, name, token, private, err
 }
 
-func (s *Store) projectForRepo(ctx context.Context, actor, orgID uuid.UUID, name, requestID string) (uuid.UUID, error) {
-	project, err := s.Accounts.CreateProject(ctx, actor, orgID, name, requestID)
-	if err == nil {
-		return project.ID, nil
+// CheckoutMaterial also checks public repositories before authorizing a grant.
+func (s *Store) CheckoutMaterial(ctx context.Context, pipelineID uuid.UUID) (string, string, error) {
+	remote, _, _, token, private, err := s.runRemote(ctx, pipelineID)
+	if err != nil || !private {
+		return "", "", err
 	}
-	if !errors.Is(err, identity.ErrConflict) {
-		return uuid.Nil, err
+	if remote.provider == "github" {
+		return "x-access-token", token, nil
 	}
-	var id uuid.UUID
-	err = s.Pool.QueryRow(ctx, `SELECT id FROM projects WHERE organization_id = $1 AND slug = $2`, orgID, projectSlug(name)).Scan(&id)
-	if err != nil {
-		return uuid.Nil, ErrConflict
-	}
-	return id, nil
+	return "aflow", token, nil
 }
 
 func (s *Store) notePipeline(ctx context.Context, actor, id uuid.UUID, repo *Repo) {
@@ -400,108 +402,137 @@ func (s *Store) ensureHook(ctx context.Context, integrationID uuid.UUID, repo *R
 	s.installHook(ctx, integrationID, repo, false)
 }
 
-func (s *Store) repairHooks(ctx context.Context, integrationID uuid.UUID, force bool) {
+func (s *Store) repairHooks(ctx context.Context, integrationID uuid.UUID, force bool) error {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT external_id, owner, name, clone_url, default_branch FROM repositories
 		WHERE integration_id = $1 AND project_id IS NOT NULL AND removed_at IS NULL AND archived = false`, integrationID)
 	if err != nil {
-		return
+		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
+	repos, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Repo, error) {
 		var repo Repo
-		if err := rows.Scan(&repo.ExternalID, &repo.Owner, &repo.Name, &repo.CloneURL, &repo.DefaultBranch); err != nil {
-			return
-		}
-		s.installHook(ctx, integrationID, &repo, force)
+		err := row.Scan(&repo.ExternalID, &repo.Owner, &repo.Name, &repo.CloneURL, &repo.DefaultBranch)
+		return repo, err
+	})
+	if err != nil {
+		return err
 	}
+	var failed error
+	for i := range repos {
+		if err := s.installHook(ctx, integrationID, &repos[i], force); err != nil {
+			failed = ErrUnavailable
+		}
+	}
+	return failed
 }
 
-func (s *Store) installHook(ctx context.Context, integrationID uuid.UUID, repo *Repo, force bool) {
-	if strings.TrimSpace(s.PublicURL) == "" {
-		s.saveHook(ctx, integrationID, repo, "", "error", "public_url_required")
-		return
-	}
-	var repositoryID uuid.UUID
-	var existing string
-	var status string
+func (s *Store) installHook(ctx context.Context, integrationID uuid.UUID, repo *Repo, force bool) error {
+	lock := &s.hooks[int(integrationID[0])%len(s.hooks)]
+	lock.Lock()
+	defer lock.Unlock()
+	var epoch *uuid.UUID
+	var existing, status string
 	err := s.Pool.QueryRow(ctx, `
-		SELECT r.id, coalesce(w.external_hook_id, ''), coalesce(w.status, '')
+		SELECT coalesce(w.external_hook_id, ''), coalesce(w.status, ''),r.source_epoch
 		FROM repositories r
 		LEFT JOIN webhook_registrations w ON w.repository_id = r.id
-		WHERE r.integration_id = $1 AND r.external_id = $2`, integrationID, repo.ExternalID).Scan(&repositoryID, &existing, &status)
+		WHERE r.integration_id = $1 AND r.external_id = $2 AND r.removed_at IS NULL AND r.project_id IS NOT NULL`, integrationID, repo.ExternalID).Scan(&existing, &status, &epoch)
 	if err != nil {
-		return
+		return err
 	}
 	if status == "active" && existing != "" && !force {
-		return
+		return nil
+	}
+	fail := func(reason string) error {
+		return errors.Join(ErrUnavailable, s.saveHook(ctx, integrationID, repo, existing, "error", reason))
+	}
+	if strings.TrimSpace(s.PublicURL) == "" {
+		return fail("public_url_required")
 	}
 	conn, secret, err := s.webhookSecret(ctx, integrationID)
 	if err != nil || conn.Status != "active" {
-		return
+		return fail("connection")
 	}
 	token, err := s.token(ctx, integrationID)
 	if err != nil {
-		s.saveHook(ctx, integrationID, repo, "", "error", "credential")
-		return
+		return fail("credential")
 	}
 	defer clear(token)
 	base, client, err := s.remote(ctx, conn)
 	if err != nil {
-		s.saveHook(ctx, integrationID, repo, "", "error", "connection")
-		return
+		return fail("connection")
 	}
-	if force && existing != "" {
-		_ = deleteProviderHook(ctx, client, conn.Provider, base, string(token), repo.Owner, repo.Name, existing)
+	if existing != "" {
+		if err := deleteProviderHook(ctx, client, conn.Provider, base, string(token), repo.Owner, repo.Name, existing); err != nil && !errors.Is(err, ErrNotFound) {
+			return fail("webhook_delete")
+		}
+		existing = ""
 	}
 	target := strings.TrimRight(s.PublicURL, "/") + "/hooks/" + integrationID.String()
-	hookID, err := createProviderHook(ctx, client, conn.Provider, base, string(token), repo.Owner, repo.Name, target, secret)
-	if err != nil {
-		detail := "webhook"
-		if errors.Is(err, ErrForbidden) {
-			detail = "webhook_permission"
-		}
-		s.saveHook(ctx, integrationID, repo, "", "error", detail)
-		return
+	if epoch != nil {
+		target += "/" + epoch.String()
+		secret = epochSecret(secret, *epoch)
 	}
-	s.saveHook(ctx, integrationID, repo, hookID, "active", "")
+	hookID, err := createProviderHook(ctx, client, conn.Provider, base, string(token), repo.Owner, repo.Name, target, secret)
+	if errors.Is(err, ErrForbidden) {
+		return fail("webhook_permission")
+	}
+	if err != nil {
+		return fail("webhook")
+	}
+	return s.saveHook(ctx, integrationID, repo, hookID, "active", "")
 }
 
-func (s *Store) saveHook(ctx context.Context, integrationID uuid.UUID, repo *Repo, hookID, status, detail string) {
+func (s *Store) saveHook(ctx context.Context, integrationID uuid.UUID, repo *Repo, hookID, status, detail string) error {
 	now := s.now()
-	_, _ = s.Pool.Exec(ctx, `
+	tag, err := s.Pool.Exec(ctx, `
 		INSERT INTO webhook_registrations (id, repository_id, integration_id, external_hook_id, status, last_error, created_at, updated_at)
 		SELECT $1, r.id, r.integration_id, $3, $4, $5, $6, $6
-		FROM repositories r WHERE r.integration_id = $2 AND r.external_id = $7
+		FROM repositories r WHERE r.integration_id = $2 AND r.external_id = $7 AND r.project_id IS NOT NULL
 		ON CONFLICT (repository_id) DO UPDATE SET external_hook_id = EXCLUDED.external_hook_id, status = EXCLUDED.status, last_error = EXCLUDED.last_error, updated_at = EXCLUDED.updated_at`,
 		uuid.New(), integrationID, hookID, status, detail, now, repo.ExternalID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
+	}
+	return nil
 }
 
-func (s *Store) deleteHooks(ctx context.Context, conn connection) {
+func (s *Store) deleteHooks(ctx context.Context, conn connection) error {
 	token, err := s.token(ctx, conn.ID)
 	if err != nil {
-		return
+		return err
 	}
 	defer clear(token)
 	base, client, err := s.remote(ctx, conn)
 	if err != nil {
-		return
+		return err
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT r.owner, r.name, w.external_hook_id
 		FROM webhook_registrations w JOIN repositories r ON r.id = w.repository_id
 		WHERE w.integration_id = $1 AND w.external_hook_id <> ''`, conn.ID)
 	if err != nil {
-		return
+		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var owner, name, hookID string
-		if err := rows.Scan(&owner, &name, &hookID); err != nil {
-			return
+	type hook struct{ owner, name, id string }
+	hooks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (hook, error) {
+		var h hook
+		err := row.Scan(&h.owner, &h.name, &h.id)
+		return h, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, h := range hooks {
+		err := deleteProviderHook(ctx, client, conn.Provider, base, string(token), h.owner, h.name, h.id)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
 		}
-		_ = deleteProviderHook(ctx, client, conn.Provider, base, string(token), owner, name, hookID)
 	}
+	return nil
 }
 
 func (s *Store) token(ctx context.Context, id uuid.UUID) ([]byte, error) {
@@ -548,31 +579,12 @@ func manualExternalID(cloneURL string) string {
 	return "manual:" + hex.EncodeToString(sum[:])
 }
 
-func projectSlug(name string) string {
-	name = strings.ToLower(strings.TrimSpace(name))
-	var b strings.Builder
-	dash := false
-	for _, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
-			b.WriteRune(r)
-			dash = false
-		default:
-			if !dash && b.Len() > 0 {
-				b.WriteByte('-')
-				dash = true
-			}
-		}
-	}
-	return strings.Trim(b.String(), "-")
-}
-
 func scanBindings(rows pgx.Rows) ([]Binding, error) {
 	items := []Binding{}
 	for rows.Next() {
 		var item Binding
 		if err := rows.Scan(&item.ID, &item.ProjectID, &item.ExternalID, &item.Owner, &item.Name, &item.FullName, &item.CloneURL, &item.DefaultBranch,
-			&item.Private, &item.Archived, &item.Binding, &item.PipelinePath, &item.RemovedAt, &item.HookStatus, &item.HookError); err != nil {
+			&item.Private, &item.Archived, &item.Binding, &item.PipelinePath, &item.RemovedAt, &item.HookStatus, &item.HookError, &item.Reserved, &item.ReturnIntegration, &item.ReturnExternal, &item.epoch); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

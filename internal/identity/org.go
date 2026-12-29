@@ -243,6 +243,33 @@ func (s *Service) CreateProject(ctx context.Context, actor, orgID uuid.UUID, nam
 	if !CanManageOrgMembers(role) {
 		return Project{}, ErrForbidden
 	}
+	project, err := s.insertProject(ctx, tx, orgID, name, role)
+	if err != nil {
+		return Project{}, err
+	}
+	return project, s.commitMembership(ctx, tx, actor, "identity.project.create", project.ID.String(), requestID)
+}
+
+// CreateProjectTx lets an integration create and bind a project in one commit.
+func (s *Service) CreateProjectTx(ctx context.Context, tx pgx.Tx, actor, orgID uuid.UUID, name, requestID string) (Project, error) {
+	if err := lockOrg(ctx, tx, orgID); err != nil {
+		return Project{}, err
+	}
+	var role string
+	if err := tx.QueryRow(ctx, `SELECT role FROM memberships JOIN users ON users.id=user_id WHERE organization_id=$1 AND user_id=$2 AND status='active'`, orgID, actor).Scan(&role); err != nil {
+		return Project{}, err
+	}
+	if !CanManageOrgMembers(role) {
+		return Project{}, ErrForbidden
+	}
+	project, err := s.insertProject(ctx, tx, orgID, name, role)
+	if err != nil {
+		return Project{}, err
+	}
+	return project, insertAudit(ctx, tx, &actor, "identity.project.create", project.ID.String(), "ok", requestID, s.now())
+}
+
+func (s *Service) insertProject(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, name, role string) (Project, error) {
 	name = trimName(name)
 	slug := slugify(name)
 	if slug == "" || utf8.RuneCountInString(name) > 80 {
@@ -259,7 +286,7 @@ func (s *Service) CreateProject(ctx context.Context, actor, orgID uuid.UUID, nam
 		}
 		return Project{}, err
 	}
-	return project, s.commitMembership(ctx, tx, actor, "identity.project.create", project.ID.String(), requestID)
+	return project, nil
 }
 
 // ListProjects returns projects the caller can read.

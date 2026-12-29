@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -24,6 +24,7 @@ import {
   type SecretProviderMapping,
 } from '../api/secretProviders'
 import { useIdentityText } from '../composables/identityText'
+import { useWorkspaceStore } from '../stores/workspace'
 import { useSessionStore } from '../stores/session'
 
 const { t, locale } = useI18n()
@@ -49,38 +50,75 @@ const loaded = ref(false)
 
 const id = computed(() => String(route.params.id || ''))
 
-async function load() {
-  error.value = ''
+const workspace = useWorkspaceStore()
+const sectionErrors = ref<string[]>([])
+const notice = ref('')
+let generation = 0
+
+function failure(result: { status: number; body: unknown }) {
+  const code = apiCode(result.body)
+  const known = ['authentication_failed', 'permission_denied', 'network_policy_denied', 'tls_verification_failed', 'provider_in_use', 'invalid_mapping', 'request_timeout', 'provider_disabled']
+  if (known.includes(code)) return t('providers.failures.' + code)
+  const codes: Record<number, string> = { 400: 'invalid', 401: 'unauthenticated', 403: 'forbidden', 404: 'not_found', 409: 'stale', 412: 'stale', 422: 'invalid', 429: 'rate_limited' }
+  return errorText(codes[result.status] || 'service')
+}
+
+async function load(current: number, keepInput = false) {
+  const target = id.value
+  sectionErrors.value = []
+  loaded.value = false
   try {
-    const [provider, mapped, listed] = await Promise.all([
-      getSecretProvider(id.value),
-      listProviderMappings(id.value),
-      listProjects(),
-    ])
-    if (provider.status !== 200) {
-      error.value = provider.status === 404 ? t('identity.notFound') : errorText(apiCode(provider.body) || 'unknown')
+    const provider = await getSecretProvider(target)
+    if (current !== generation) return
+    if (provider.status !== 200 || provider.body?.id !== target) {
+      item.value = undefined
+      sectionErrors.value.push(failure(provider))
       return
     }
     item.value = provider.body
-    name.value = provider.body.name
-    description.value = provider.body.description
-    mappings.value = mapped.status === 200 && Array.isArray(mapped.body?.items) ? mapped.body.items : []
-    projects.value = listed.status === 200 && Array.isArray(listed.body?.items)
-      ? listed.body.items.filter(project => project.organization_id === provider.body.organization_id)
-      : []
-    if (projectID.value && !projects.value.some(project => project.id === projectID.value)) projectID.value = ''
-    const catalog = await listExternalProjects(id.value)
-    if (catalog.status === 200 && Array.isArray(catalog.body?.items)) externalProjects.value = catalog.body.items
-    if (!externalProjectID.value && externalProjects.value.length === 1) externalProjectID.value = externalProjects.value[0].id
+    if (!keepInput) {
+      name.value = provider.body.name
+      description.value = provider.body.description
+    }
+    const [mapped, listed, catalog] = await Promise.allSettled([
+      listProviderMappings(target), listProjects(), listExternalProjects(target),
+    ])
+    if (current !== generation) return
+    function items<T>(result: PromiseSettledResult<{ status: number; body: { items: T[] } }>, label: string): T[] {
+      if (result.status === 'fulfilled' && result.value.status === 200 && Array.isArray(result.value.body?.items)) return result.value.body.items
+      const reason = result.status === 'fulfilled' ? failure(result.value) : errorText('network')
+      sectionErrors.value.push(t(label) + ' — ' + reason)
+      return []
+    }
+    mappings.value = items(mapped, 'providers.mapping')
+    projects.value = items(listed, 'nav.projects').filter(project => project.organization_id === provider.body.organization_id)
+    externalProjects.value = items(catalog, 'providers.externalProject')
+    if (!projects.value.some(project => project.id === projectID.value)) projectID.value = ''
+    if (!externalProjects.value.some(project => project.id === externalProjectID.value)) {
+      externalProjectID.value = externalProjects.value.length === 1 ? externalProjects.value[0].id : ''
+    }
   } catch {
-    error.value = errorText('network')
+    if (current !== generation) return
+    item.value = undefined
+    sectionErrors.value.push(errorText('network'))
   } finally {
-    loaded.value = true
+    if (current === generation) loaded.value = true
   }
 }
 
-onMounted(() => { void load() })
-watch(id, () => { loaded.value = false; void load() })
+watch([id, () => session.user?.id, () => workspace.selected], () => {
+  generation++
+  item.value = undefined
+  mappings.value = []
+  projects.value = []
+  externalProjects.value = []
+  projectID.value = externalProjectID.value = environments.value = prefixes.value = ''
+  rotateSecret.value = name.value = description.value = ''
+  error.value = notice.value = pending.value = ''
+  sectionErrors.value = []
+  if (session.user && id.value) void load(generation)
+}, { immediate: true, flush: 'sync' })
+onUnmounted(() => { generation++ })
 
 function projectName(id: string) {
   return projects.value.find(project => project.id === id)?.name || id
@@ -92,7 +130,7 @@ function externalName(id: string) {
 
 function testLabel(result?: string) {
   if (result === 'ok' || result === 'failed') return t(`providers.result.${result}`)
-  return result || t('providers.neverTested')
+  return t('providers.neverTested')
 }
 
 function stamp(value?: string) {
@@ -101,16 +139,24 @@ function stamp(value?: string) {
 
 async function run(action: string, fn: () => Promise<{ status: number; body: unknown }>) {
   if (pending.value) return
+  const current = generation
   pending.value = action
-  error.value = ''
+  error.value = notice.value = ''
   try {
     const result = await fn()
-    if (result.status >= 400) error.value = errorText(apiCode(result.body) || 'unknown')
-    await load()
+    if (current !== generation) return
+    if (result.status < 200 || result.status >= 300) error.value = failure(result)
+    else if (action === 'delete' && result.status === 204) {
+      await router.push('/secret-providers')
+      return
+    } else notice.value = t('providers.done')
+    await load(current, action !== 'save' || !!error.value)
   } catch {
-    error.value = errorText('network')
+    if (current !== generation) return
+    error.value = t('providers.uncertain')
+    await load(current, true)
   } finally {
-    pending.value = ''
+    if (current === generation) pending.value = ''
   }
 }
 
@@ -119,13 +165,16 @@ async function save() {
 }
 
 async function rotate() {
+  const current = generation
+  const target = id.value
   await run('rotate', async () => {
-    const staged = await rotateSecretProvider(csrf.value, id.value, { client_secret: rotateSecret.value })
+    const request = rotateSecretProvider(csrf.value, target, { client_secret: rotateSecret.value })
     rotateSecret.value = ''
-    if (staged.status !== 200) return staged
-    const tested = await testSecretProvider(csrf.value, id.value, true)
-    if (tested.status !== 200) return tested
-    return activateSecretProviderRotation(csrf.value, id.value)
+    const staged = await request
+    if (current !== generation || staged.status !== 200) return staged
+    const tested = await testSecretProvider(csrf.value, target, true)
+    if (current !== generation || tested.status !== 200) return tested
+    return activateSecretProviderRotation(csrf.value, target)
   })
 }
 
@@ -139,11 +188,7 @@ async function assign() {
 }
 
 async function remove() {
-  await run('delete', async () => {
-    const result = await deleteSecretProvider(csrf.value, id.value)
-    if (result.status === 204) await router.push('/secret-providers')
-    return result
-  })
+  await run('delete', () => deleteSecretProvider(csrf.value, id.value))
 }
 </script>
 
@@ -174,6 +219,11 @@ async function remove() {
       >
         {{ t('providers.loading') }}
       </p>
+      <p v-if="notice" role="status">{{ notice }}</p>
+      <p v-for="message in sectionErrors" :key="message" class="alert" role="alert">{{ message }}</p>
+      <AppButton v-if="sectionErrors.length" variant="secondary" :disabled="!!pending || !loaded" @click="load(generation, true)">
+        {{ t('providers.refresh') }}
+      </AppButton>
       <template v-if="item">
         <p class="summary">
           {{ t(item.enabled ? 'providers.enabled' : 'providers.disabled') }}
@@ -332,7 +382,7 @@ async function remove() {
           </FormField>
           <AppButton
             type="submit"
-            :disabled="pending !== ''"
+            :disabled="!!pending || !loaded || !projectID || !externalProjectID"
           >
             {{ t('providers.assign') }}
           </AppButton>

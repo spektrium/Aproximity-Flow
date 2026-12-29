@@ -42,6 +42,17 @@ func (s *Store) SaveGitSource(ctx context.Context, actor, projectID uuid.UUID, f
 	if err != nil {
 		return Definition{}, Record{}, err
 	}
+	var item Definition
+	var record Record
+	err = s.withSource(ctx, projectID, func(st *Store) error {
+		var e error
+		item, record, e = st.saveGitSource(ctx, actor, projectID, filePath, source, sha, requestID, project)
+		return e
+	})
+	return item, record, err
+}
+
+func (s *Store) saveGitSource(ctx context.Context, actor, projectID uuid.UUID, filePath, source, sha, requestID string, project identity.Project) (Definition, Record, error) {
 	if !ValidPipelinePath(filePath) {
 		return Definition{}, Record{}, ErrInvalidPath
 	}
@@ -60,27 +71,38 @@ func (s *Store) SaveGitSource(ctx context.Context, actor, projectID uuid.UUID, f
 	if err := s.syncSchedules(ctx, actor, projectID, record.ID, snapshot, canProtect(project), id, false); err != nil {
 		return Definition{}, Record{}, err
 	}
-	_, _ = s.Pool.Exec(ctx, `
+	_, _ = s.writer().Exec(ctx, `
 		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
 		VALUES ($1, $2, 'compiler.definition', $3, 'ok', $4, $5)`,
 		uuid.New(), actor, id.String(), requestID, s.now())
-	item, err := s.GetDefinition(ctx, actor, projectID, id)
+	item, err := s.readDefinition(ctx, projectID, id)
 	return item, record, err
 }
 
 // ApplyGitFiles updates git definitions to the files of one commit and marks
 // removed paths missing. It does not create a run.
 func (s *Store) ApplyGitFiles(ctx context.Context, actor, projectID uuid.UUID, sha string, files []PipelineFile, requestID string) (Discovery, error) {
-	if _, err := s.maintainDefinitions(ctx, actor, projectID); err != nil {
+	project, err := s.maintainDefinitions(ctx, actor, projectID)
+	if err != nil {
 		return Discovery{}, err
 	}
+	var result Discovery
+	err = s.withSource(ctx, projectID, func(st *Store) error {
+		var e error
+		result, e = st.applyGitFiles(ctx, actor, projectID, sha, files, requestID, project)
+		return e
+	})
+	return result, err
+}
+
+func (s *Store) applyGitFiles(ctx context.Context, actor, projectID uuid.UUID, sha string, files []PipelineFile, requestID string, project identity.Project) (Discovery, error) {
 	found := Discovery{Definitions: []Definition{}, Failures: []Failure{}}
 	present := make([]string, 0, len(files))
 	for _, file := range files {
 		if !ValidPipelinePath(file.Path) {
 			continue
 		}
-		item, record, err := s.SaveGitSource(ctx, actor, projectID, file.Path, file.Source, sha, requestID)
+		item, record, err := s.saveGitSource(ctx, actor, projectID, file.Path, file.Source, sha, requestID, project)
 		if err != nil {
 			var invalid *Invalid
 			if errors.As(err, &invalid) {
@@ -111,7 +133,7 @@ func (s *Store) ApplyGitFiles(ctx context.Context, actor, projectID uuid.UUID, s
 }
 
 func (s *Store) keepInvalidGitFile(ctx context.Context, actor, projectID uuid.UUID, filePath, sha string) (Definition, error) {
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.writer().Exec(ctx, `
 		UPDATE pipeline_definitions SET missing = false, commit_sha = $3, updated_at = $4
 		WHERE project_id = $1 AND source_kind = 'git' AND path = $2`, projectID, filePath, sha, s.now())
 	if err != nil {
@@ -123,10 +145,10 @@ func (s *Store) keepInvalidGitFile(ctx context.Context, actor, projectID uuid.UU
 		}
 	}
 	var id uuid.UUID
-	if err := s.Pool.QueryRow(ctx, `SELECT id FROM pipeline_definitions WHERE project_id = $1 AND source_kind = 'git' AND path = $2`, projectID, filePath).Scan(&id); err != nil {
+	if err := s.writer().QueryRow(ctx, `SELECT id FROM pipeline_definitions WHERE project_id = $1 AND source_kind = 'git' AND path = $2`, projectID, filePath).Scan(&id); err != nil {
 		return Definition{}, err
 	}
-	return s.GetDefinition(ctx, actor, projectID, id)
+	return s.readDefinition(ctx, projectID, id)
 }
 
 func (s *Store) insertSnapshot(ctx context.Context, actor, projectID uuid.UUID, source string, snapshot Snapshot) (Record, error) {
@@ -135,7 +157,7 @@ func (s *Store) insertSnapshot(ctx context.Context, actor, projectID uuid.UUID, 
 		return Record{}, err
 	}
 	record := Record{ID: uuid.New(), ProjectID: projectID, Source: source, Snapshot: snapshot, CreatedAt: s.now()}
-	err = s.Pool.QueryRow(ctx, `
+	err = s.writer().QueryRow(ctx, `
 		INSERT INTO pipeline_snapshots (id, project_id, source_yaml, compiled, compiler_version, digest, created_by, created_at)
 		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
 		ON CONFLICT (project_id, digest) DO NOTHING
@@ -148,12 +170,12 @@ func (s *Store) insertSnapshot(ctx context.Context, actor, projectID uuid.UUID, 
 			return Record{}, err
 		}
 		var role string
-		if err := s.Pool.QueryRow(ctx, `SELECT role FROM pipeline_snapshots WHERE id = $1`, existing.ID).Scan(&role); err != nil {
+		if err := s.writer().QueryRow(ctx, `SELECT role FROM pipeline_snapshots WHERE id = $1`, existing.ID).Scan(&role); err != nil {
 			return Record{}, err
 		}
 		if role == "execution" {
 			now := s.now()
-			if _, err := s.Pool.Exec(ctx, `UPDATE pipeline_snapshots SET role = 'configuration', created_at = $2 WHERE id = $1 AND role = 'execution'`, existing.ID, now); err != nil {
+			if _, err := s.writer().Exec(ctx, `UPDATE pipeline_snapshots SET role = 'configuration', created_at = $2 WHERE id = $1 AND role = 'execution'`, existing.ID, now); err != nil {
 				return Record{}, err
 			}
 			existing.CreatedAt = now

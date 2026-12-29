@@ -11,17 +11,19 @@ type remoteInfo struct {
 	Capabilities []string
 	Version      string
 	Login        string
+	Repos        []Repo
+	CatalogError error
 }
 
 func probeProvider(ctx context.Context, client *http.Client, provider string, base *url.URL, token string) (remoteInfo, error) {
 	if provider == "github" {
 		return probeGitHub(ctx, client, base, token)
 	}
-	caps, err := probe(ctx, client, base, token)
+	info, err := probeLocal(ctx, client, base, token)
 	if err != nil {
 		return remoteInfo{}, err
 	}
-	info := remoteInfo{Capabilities: caps}
+
 	var version struct {
 		Version string `json:"version"`
 	}
@@ -44,33 +46,16 @@ func listProviderRepos(ctx context.Context, client *http.Client, provider string
 	return listRepos(ctx, client, base, token)
 }
 
-func postProviderStatus(ctx context.Context, client *http.Client, provider string, base *url.URL, token, owner, name, sha, state, target, description string) error {
+func postProviderStatus(ctx context.Context, client *http.Client, provider string, base *url.URL, token, owner, name, sha, state, target, description, label string) error {
 	if provider == "github" {
-		return postGitHubStatus(ctx, client, base, token, owner, name, sha, state, target, description)
+		return postGitHubStatus(ctx, client, base, token, owner, name, sha, state, target, description, label)
 	}
-	return postStatus(ctx, client, base, token, owner, name, sha, state, target, description)
+	return postStatus(ctx, client, base, token, owner, name, sha, state, target, description, label)
 }
 
 func listProviderOrgs(ctx context.Context, client *http.Client, provider string, base *url.URL, token string) ([]string, error) {
 	if provider == "github" {
 		return listGitHubOrgs(ctx, client, base, token)
 	}
-	var page []struct {
-		Username string `json:"username"`
-		Login    string `json:"login"`
-	}
-	if err := call(ctx, client, http.MethodGet, base, token, "/api/v1/user/orgs?limit=50", nil, &page); err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(page))
-	for _, item := range page {
-		name := item.Username
-		if name == "" {
-			name = item.Login
-		}
-		if name != "" {
-			out = append(out, name)
-		}
-	}
-	return out, nil
+	return catalogOrgs(ctx, client, base, token, false)
 }

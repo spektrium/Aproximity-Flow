@@ -87,11 +87,14 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 			occurrence:         &scheduleOccurrence{id: item.id, minute: minute.UTC(), snapshot: item.snapshot, next: nextAt},
 		}
 		if item.ref != "" && s.Resolve != nil {
-			sha, repository, err := s.Resolve(ctx, item.project, item.ref)
+			sha, repository, err := s.resolveSource(ctx, item.project, item.ref, &meta)
 			if err == nil && exactSHA(sha) && repository != "" {
 				meta.SHA = sha
 				meta.Repository = repository
 				meta.Verified = true
+			} else {
+				s.recordScheduleSkip(ctx, item.id, "pipeline_file_unavailable")
+				continue
 			}
 		}
 		if item.missing || !item.enabled {
@@ -151,11 +154,11 @@ func (s *Store) bindScheduleSource(ctx context.Context, actor, project, definiti
 		if !meta.Verified || s.ReadFile == nil || s.Documents == nil {
 			return errScheduleFile
 		}
-		body, err := s.ReadFile(ctx, project, meta.SHA, path)
+		body, err := s.ReadFile(WithGitSource(ctx, meta.GitSource), project, meta.SHA, path)
 		if err != nil {
 			return errScheduleFile
 		}
-		saved, record, err := s.Documents.SaveGitSource(ctx, actor, project, path, body, meta.SHA, meta.Trigger)
+		saved, record, err := s.Documents.SaveGitSource(WithGitSource(ctx, meta.GitSource), actor, project, path, body, meta.SHA, meta.Trigger)
 		if err != nil {
 			return err
 		}

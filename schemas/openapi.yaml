@@ -19,7 +19,713 @@ tags:
     description: Environments, approvals, locks, network profiles, and trust bundles.
   - name: identity
     description: Local accounts, sessions, organizations, and project permissions.
+  - name: git
+    description: >-
+      Organization Git connections, project import and signed webhook delivery.
+      A provider credential rejection returns 401 with X-Aflow-Git-Error set to
+      credential_rejected and code git_credential_rejected. The Flow session remains valid.
 paths:
+  /api/v1/organizations/{id}/integrations:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    get:
+      operationId: listGitIntegrations
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GitIntegration'
+                required:
+                - items
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: createGitIntegration
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitIntegration'
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider:
+                  type: string
+                  enum:
+                  - github
+                  - gitea
+                  - forgejo
+                base_url:
+                  type: string
+                token:
+                  type: string
+                  writeOnly: true
+                ca_pem:
+                  type: string
+                name:
+                  type: string
+                auth_type:
+                  type: string
+                  enum:
+                  - personal_access_token
+                  - service_account
+              required:
+              - provider
+              - name
+              - base_url
+              - token
+  /api/v1/organizations/{id}/integrations/probe:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: probeGitIntegration
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  capabilities:
+                    type: array
+                    items:
+                      type: string
+                  repos:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GitRepo'
+                required:
+                - capabilities
+                - repos
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider:
+                  type: string
+                  enum:
+                  - github
+                  - gitea
+                  - forgejo
+                base_url:
+                  type: string
+                token:
+                  type: string
+                  writeOnly: true
+                ca_pem:
+                  type: string
+              required:
+              - provider
+              - base_url
+              - token
+  /api/v1/organizations/{id}/repositories:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: connectManualRepository
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  binding:
+                    $ref: '#/components/schemas/GitBinding'
+                  limitations:
+                    type: array
+                    items:
+                      type: string
+                required:
+                - binding
+                - limitations
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                project_id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                clone_url:
+                  type: string
+              required:
+              - project_id
+              - name
+              - clone_url
+  /api/v1/integrations/{id}/orgs:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    get:
+      operationId: listGitOrganizations
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: string
+                required:
+                - items
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/integrations/{id}/bindings:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    get:
+      operationId: listGitBindings
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GitBinding'
+                required:
+                - items
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/integrations/{id}/deliveries:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    get:
+      operationId: listGitDeliveries
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GitDelivery'
+                required:
+                - items
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/integrations/{id}:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    get:
+      operationId: getGitIntegration
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitIntegration'
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/integrations/{id}/repos:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    get:
+      operationId: searchGitRepositories
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GitRepo'
+                  page:
+                    type: integer
+                  per_page:
+                    type: integer
+                  total:
+                    type: integer
+                required:
+                - items
+                - page
+                - per_page
+                - total
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: org
+        in: query
+        schema:
+          type: string
+      - name: visibility
+        in: query
+        schema:
+          type: string
+      - name: archived
+        in: query
+        schema:
+          type: string
+      - name: page
+        in: query
+        schema:
+          type: integer
+      - name: per_page
+        in: query
+        schema:
+          type: integer
+  /api/v1/integrations/{id}/test:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: testGitIntegration
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitIntegration'
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+  /api/v1/integrations/{id}/sync:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: syncGitIntegration
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GitRepo'
+                required:
+                - items
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+  /api/v1/integrations/{id}/webhook/rotate:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: rotateGitWebhook
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  webhook_secret:
+                    type: string
+                  repair_required:
+                    type: boolean
+                    description: Signing secret committed, one or more remote hooks need repair.
+                required:
+                - webhook_secret
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+  /api/v1/integrations/{id}/disable:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: disableGitIntegration
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+  /api/v1/integrations/{id}/delete:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: deleteGitIntegration
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                webhooks:
+                  type: boolean
+  /api/v1/integrations/{id}/rotate:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: rotateGitToken
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  writeOnly: true
+              required:
+              - token
+  /api/v1/integrations/{id}/webhook/repair:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: repairGitWebhook
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: Success
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+  /api/v1/integrations/{id}/import:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: importGitRepositories
+      tags:
+      - git
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GitImportResult'
+                required:
+                - items
+        default:
+          description: Access, validation, conflict or provider failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '204':
+          description: Single import committed. Check bindings for webhook status.
+      parameters:
+      - $ref: '#/components/parameters/CSRFHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/components/schemas/GitImport'
+              - type: object
+                properties:
+                  items:
+                    type: array
+                    minItems: 1
+                    items:
+                      $ref: '#/components/schemas/GitImport'
+                required:
+                - items
+  /api/v1/projects/{id}/source-switch/preview:
+    parameters:
+      - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: previewGitSourceSwitch
+      tags: [git]
+      summary: Compare source identity, protected refs and scheduled tips without changing the project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GitSwitchTarget' }
+      responses:
+        '200':
+          description: Actor-bound confirmation for this exact source and destination
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitSwitchPreview' }
+        '409':
+          description: Project busy, different refs or unavailable binding
+        default:
+          description: Invalid request, denied or unavailable provider
+  /api/v1/projects/{id}/source-switch:
+    parameters:
+      - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: switchGitSource
+      tags: [git]
+      summary: Activate the reviewed repository or return to the reserved one after explicit trust approval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/GitSwitchTarget'
+                - type: object
+                  required: [confirmation, approve_trust]
+                  properties:
+                    confirmation: {type: string}
+                    approve_trust: {type: boolean, enum: [true]}
+      responses:
+        '200':
+          description: Binding changed. Inspect cleanup_required before removing any old Flow hook.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [switched, cleanup_required]
+                properties:
+                  switched: {type: boolean}
+                  cleanup_required: {type: boolean}
+        '409':
+          description: Stale confirmation, project busy or mismatched refs
+        default:
+          description: Invalid request, denied or unavailable provider
+  /hooks/{id}/{epoch}:
+    parameters:
+      - $ref: '#/components/parameters/UUID'
+      - name: epoch
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: receiveActivatedGitWebhook
+      tags: [git]
+      summary: Accept a signed delivery for one repository activation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '202': {description: Accepted or ignored}
+        '200': {description: Duplicate}
+        default: {description: Rejected delivery}
+  /hooks/{id}:
+    parameters:
+    - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: receiveGitWebhook
+      tags:
+      - git
+      description: Provider protocol outside the session API. Sign the raw body. Use GitHub X-Hub-Signature-256,
+        X-GitHub-Event and X-GitHub-Delivery, or the equivalent Gitea or Forgejo headers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '202':
+          description: Accepted or ignored
+        '200':
+          description: Duplicate
+        default:
+          description: Rejected delivery
   /api/v1/organizations/{id}/access:
     parameters:
       - $ref: "#/components/parameters/UUID"
@@ -2470,6 +3176,230 @@ components:
         minLength: 1
         maxLength: 128
   schemas:
+    GitIntegration:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+          enum:
+          - github
+          - gitea
+          - forgejo
+        name:
+          type: string
+        base_url:
+          type: string
+        auth_type:
+          type: string
+        status:
+          type: string
+          enum:
+          - active
+          - disabled
+        capabilities:
+          type: array
+          items:
+            type: string
+        repo_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        last_sync_at:
+          type: string
+          format: date-time
+        last_success_at:
+          type: string
+          format: date-time
+        last_error:
+          type: string
+        provider_version:
+          type: string
+        identity:
+          type: string
+        webhook_url:
+          type: string
+        webhook_secret:
+          type: string
+          description: Returned only on creation. Store securely.
+      required:
+      - id
+      - organization_id
+      - provider
+      - name
+      - base_url
+      - capabilities
+      - status
+      - created_at
+      - repo_count
+    GitRepo:
+      type: object
+      properties:
+        owner:
+          type: string
+        name:
+          type: string
+        external_id:
+          type: string
+        clone_url:
+          type: string
+        full_name:
+          type: string
+        default_branch:
+          type: string
+        private:
+          type: boolean
+        archived:
+          type: boolean
+        html_url:
+          type: string
+        imported:
+          type: boolean
+        can_admin:
+          type: boolean
+      required:
+      - external_id
+      - owner
+      - name
+      - clone_url
+      - default_branch
+    GitSwitchTarget:
+      type: object
+      required: [binding_id, integration_id, external_id]
+      properties:
+        binding_id: {type: string, format: uuid}
+        integration_id: {type: string, format: uuid}
+        external_id: {type: string}
+    GitSwitchPreview:
+      type: object
+      required: [from, to, protected_refs, tips, confirmation]
+      properties:
+        from: {type: string}
+        to: {type: string}
+        protected_refs: {type: array, items: {type: string}}
+        tips:
+          type: object
+          additionalProperties: {type: string}
+        confirmation: {type: string}
+    GitBinding:
+      type: object
+      properties:
+        reserved: {type: boolean}
+        return_integration_id: {type: string, format: uuid}
+        return_external_id: {type: string}
+        webhook_url: {type: string}
+        owner:
+          type: string
+        name:
+          type: string
+        external_id:
+          type: string
+        clone_url:
+          type: string
+        full_name:
+          type: string
+        default_branch:
+          type: string
+        private:
+          type: boolean
+        archived:
+          type: boolean
+        html_url:
+          type: string
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        binding:
+          type: string
+          enum:
+          - manual
+          - integration
+        hook_status:
+          type: string
+        hook_error:
+          type: string
+        pipeline_path:
+          type: string
+        removed_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - external_id
+      - name
+      - binding
+    GitImport:
+      type: object
+      properties:
+        external_id:
+          type: string
+        create_project:
+          type: boolean
+        project_id:
+          type: string
+          format: uuid
+      required:
+      - external_id
+      description: Choose an existing project_id or set create_project to true. Conflicts never move a binding.
+    GitImportResult:
+      type: object
+      properties:
+        external_id:
+          type: string
+        status:
+          type: string
+          enum:
+          - imported
+          - error
+        code:
+          type: string
+          enum:
+          - conflict
+          - forbidden
+          - invalid
+          - not_found
+          - unavailable
+        hook_status:
+          type: string
+          enum:
+          - active
+          - setup_required
+      required:
+      - external_id
+      - status
+    GitDelivery:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        delivery_id:
+          type: string
+        event:
+          type: string
+        detail:
+          type: string
+        pipeline_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - delivery_id
+      - event
+      - detail
+      - created_at
     EnvironmentSettings:
       type: object
       properties:

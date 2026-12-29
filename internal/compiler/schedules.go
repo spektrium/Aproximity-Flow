@@ -25,7 +25,7 @@ func (s *Store) syncSchedules(ctx context.Context, actor, projectID, snapshotID 
 				key = definitionID.String() + "\n" + key
 			}
 			keys = append(keys, key)
-			if _, err := s.Pool.Exec(ctx, `
+			if _, err := s.writer().Exec(ctx, `
 				INSERT INTO pipeline_schedules (
 					id, project_id, snapshot_id, schedule_key, cron, timezone, active, version, misfire, actor_id, git_ref, trust_authorized, definition_id
 				) VALUES ($1, $2, $3, $4, $5, $6, true, 1, 'skip', $7, $8, $9, $10)
@@ -47,7 +47,7 @@ func (s *Store) syncSchedules(ctx context.Context, actor, projectID, snapshotID 
 			}
 		}
 	}
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.writer().Exec(ctx, `
 		UPDATE pipeline_schedules SET active = false
 		WHERE project_id = $1
 		AND (definition_id = $2 OR ($3 AND definition_id IS NULL))

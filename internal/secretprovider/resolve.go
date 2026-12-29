@@ -150,45 +150,56 @@ type Binding struct {
 
 // ValidateBinding checks mapping, provider state, and path policy without returning a value.
 func (s *Store) ValidateBinding(ctx context.Context, projectID uuid.UUID, binding Binding) error {
-	_, _, _, err := s.loadBinding(ctx, projectID, binding)
+	_, err := s.loadBinding(ctx, projectID, binding)
 	return err
 }
 
-func (s *Store) loadBinding(ctx context.Context, projectID uuid.UUID, binding Binding) (PublicConfig, []byte, Mapping, error) {
+// The credential and both cache generations must come from the same MVCC snapshot.
+type bindingSnapshot struct {
+	config           PublicConfig
+	blob             []byte
+	mapping          Mapping
+	revision, policy int64
+	kind             string
+}
+
+func (s *Store) loadBinding(ctx context.Context, projectID uuid.UUID, binding Binding) (bindingSnapshot, error) {
 	pathValue, err := NormalizePath(binding.Path)
 	if err != nil || !validSecretKey(binding.Key) {
-		return PublicConfig{}, nil, Mapping{}, fail(CategoryMapping, false)
+		return bindingSnapshot{}, fail(CategoryMapping, false)
 	}
 	binding.Path = pathValue
 	var mapping Mapping
 	var enabled bool
 	var raw, blob []byte
-	var org uuid.UUID
+	var snap bindingSnapshot
 	err = s.Pool.QueryRow(ctx, `
 		SELECT m.id, m.provider_id, m.project_id, m.external_project_id, m.allowed_environments, m.allowed_path_prefixes, m.created_at, m.updated_at,
-			p.enabled, p.public_config, p.credential_ciphertext, p.organization_id
+			p.enabled, p.public_config, p.credential_ciphertext, p.config_revision, p.provider_type, policy.revision
 		FROM secret_provider_mappings m
 		JOIN secret_providers p ON p.id = m.provider_id
-		WHERE m.id = $1 AND m.project_id = $2 AND m.provider_id = $3`, binding.MappingID, projectID, binding.ProviderID).
+		JOIN secret_provider_network_policy policy ON policy.id=1
+ WHERE m.id = $1 AND m.project_id = $2 AND m.provider_id = $3`, binding.MappingID, projectID, binding.ProviderID).
 		Scan(&mapping.ID, &mapping.ProviderID, &mapping.ProjectID, &mapping.ExternalProjectID, &mapping.AllowedEnvironments, &mapping.AllowedPathPrefixes, &mapping.CreatedAt, &mapping.UpdatedAt,
-			&enabled, &raw, &blob, &org)
+			&enabled, &raw, &blob, &snap.revision, &snap.kind, &snap.policy)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return PublicConfig{}, nil, Mapping{}, fail(CategoryMapping, false)
+		return bindingSnapshot{}, fail(CategoryMapping, false)
 	}
 	if err != nil {
-		return PublicConfig{}, nil, Mapping{}, err
+		return bindingSnapshot{}, err
 	}
 	if !enabled {
-		return PublicConfig{}, nil, Mapping{}, fail(CategoryDisabled, false)
+		return bindingSnapshot{}, fail(CategoryDisabled, false)
 	}
 	if !EnvironmentAllowed(binding.Environment, mapping.AllowedEnvironments) || !PathAllowed(binding.Path, mapping.AllowedPathPrefixes) {
-		return PublicConfig{}, nil, Mapping{}, fail(CategoryMapping, false)
+		return bindingSnapshot{}, fail(CategoryMapping, false)
 	}
 	var cfg PublicConfig
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return PublicConfig{}, nil, Mapping{}, err
+		return bindingSnapshot{}, err
 	}
-	return cfg, blob, mapping, nil
+	snap.config, snap.blob, snap.mapping = cfg, blob, mapping
+	return snap, nil
 }
 
 func (s *Store) sessionFor(ctx context.Context, providerID uuid.UUID, revision, policyRevision int64, kind string, cfg PublicConfig, blob []byte) (Session, error) {
@@ -218,19 +229,7 @@ func (s *Store) sessionFor(ctx context.Context, providerID uuid.UUID, revision, 
 // ResolveBinding fetches one secret after mapping checks. The value is not stored.
 func (s *Store) ResolveBinding(ctx context.Context, projectID uuid.UUID, binding Binding) (Resolved, error) {
 	started := time.Now()
-	cfg, blob, mapping, err := s.loadBinding(ctx, projectID, binding)
-	if err != nil {
-		s.Metrics.observe(err, time.Since(started).Milliseconds())
-		return Resolved{}, err
-	}
-	var revision int64
-	var kind string
-	if err := s.Pool.QueryRow(ctx, `SELECT config_revision, provider_type FROM secret_providers WHERE id = $1 AND enabled`, binding.ProviderID).Scan(&revision, &kind); err != nil {
-		err = fail(CategoryDisabled, false)
-		s.Metrics.observe(err, time.Since(started).Milliseconds())
-		return Resolved{}, err
-	}
-	policy, err := s.Policy(ctx)
+	snap, err := s.loadBinding(ctx, projectID, binding)
 	if err != nil {
 		s.Metrics.observe(err, time.Since(started).Milliseconds())
 		return Resolved{}, err
@@ -244,14 +243,14 @@ func (s *Store) ResolveBinding(ctx context.Context, projectID uuid.UUID, binding
 	defer cancel()
 	var resolved Resolved
 	err = withRetry(ctx, 3, func(ctx context.Context) error {
-		session, err := s.sessionFor(ctx, binding.ProviderID, revision, policy.Revision, kind, cfg, blob)
+		session, err := s.sessionFor(ctx, binding.ProviderID, snap.revision, snap.policy, snap.kind, snap.config, snap.blob)
 		if err != nil {
 			if categoryOf(err) == CategoryAuthFailed {
 				s.tokens().Invalidate(binding.ProviderID)
 			}
 			return err
 		}
-		value, err := session.ResolveSecret(ctx, Reference{Project: mapping.ExternalProjectID, Environment: binding.Environment, Path: binding.Path, Key: binding.Key})
+		value, err := session.ResolveSecret(ctx, Reference{Project: snap.mapping.ExternalProjectID, Environment: binding.Environment, Path: binding.Path, Key: binding.Key})
 		if categoryOf(err) == CategoryAuthFailed {
 			s.tokens().Invalidate(binding.ProviderID)
 		}
@@ -259,25 +258,21 @@ func (s *Store) ResolveBinding(ctx context.Context, projectID uuid.UUID, binding
 		return err
 	})
 	if err == nil {
-		if _, _, _, err = s.loadBinding(ctx, projectID, binding); err != nil {
-			s.Metrics.observe(err, time.Since(started).Milliseconds())
-			return Resolved{}, err
-		}
-		var current int64
-		var enabled bool
-		if err = s.Pool.QueryRow(ctx, `SELECT config_revision, enabled FROM secret_providers WHERE id = $1`, binding.ProviderID).Scan(&current, &enabled); err != nil || !enabled || current != revision {
-			err = fail(CategoryConflict, false)
-			s.Metrics.observe(err, time.Since(started).Milliseconds())
-			return Resolved{}, err
-		}
-		after, policyErr := s.Policy(ctx)
-		if policyErr != nil || after.Revision != policy.Revision {
-			err = fail(CategoryNetwork, false)
-			s.Metrics.observe(err, time.Since(started).Milliseconds())
-			return Resolved{}, err
+		var current bindingSnapshot
+		current, err = s.loadBinding(ctx, projectID, binding)
+		if err == nil {
+			switch {
+			case current.policy != snap.policy:
+				err = fail(CategoryNetwork, false)
+			case current.revision != snap.revision || current.mapping.ExternalProjectID != snap.mapping.ExternalProjectID || !current.mapping.UpdatedAt.Equal(snap.mapping.UpdatedAt):
+				err = fail(CategoryConflict, false)
+			}
 		}
 	}
 	s.Metrics.observe(err, time.Since(started).Milliseconds())
+	if err != nil {
+		return Resolved{}, err
+	}
 	return resolved, err
 }
 

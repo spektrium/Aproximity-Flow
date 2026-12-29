@@ -14,9 +14,9 @@ These screens show the development build with a disposable project, a real Docke
 
 ## Follow a run
 
-The run page keeps the pipeline graph beside the selected job. Select a job to inspect its attempt and logs. Fit shrinks a large graph into the canvas; the initial view stays at a readable scale.
+The 0.4.6 candidate opens the graph at full width with a resizable inspector below. Select a job to inspect attempts and logs. Switch to the side layout for a narrow graph or use the Logs tab for longer output. The 0.4.5 illustration below shows the earlier layout.
 
-![Five-job pipeline graph and the selected job log](../assets/screenshots/pipeline.png)
+![Earlier layout with a five-job graph and the selected job log](../assets/screenshots/pipeline.png)
 
 A manual job waits for an operator. The review environment has a separate approval policy, shown on the waiting job.
 

@@ -47,6 +47,8 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/integrations/{id}/webhook/rotate", h.rotateWebhook)
 			write.Post("/integrations/{id}/webhook/repair", h.repairWebhook)
 			write.Put("/projects/{id}/protected-refs", h.setProtectedRefs)
+			write.Post("/projects/{id}/source-switch/preview", h.sourceSwitch(true))
+			write.Post("/projects/{id}/source-switch", h.sourceSwitch(false))
 		})
 	})
 }
@@ -54,6 +56,7 @@ func (h *Handler) Mount(r chi.Router) {
 // MountProtocol registers the unsigned webhook on the server root.
 func (h *Handler) MountProtocol(r chi.Router) {
 	r.Post("/hooks/{id}", h.hook)
+	r.Post("/hooks/{id}/{epoch}", h.hook)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -146,16 +149,16 @@ func (h *Handler) probe(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	caps, err := probe(r.Context(), client, base, body.Token)
+	info, err := probeProvider(r.Context(), client, body.Provider, base, body.Token)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	repos, err := listRepos(r.Context(), client, base, body.Token)
-	if err != nil {
-		repos = []Repo{}
+	if info.CatalogError != nil {
+		h.fail(w, r, info.CatalogError)
+		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"capabilities": caps, "repos": repos})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"capabilities": info.Capabilities, "repos": info.Repos})
 }
 
 func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
@@ -318,15 +321,32 @@ func (h *Handler) importRepo(w http.ResponseWriter, r *http.Request) {
 		type result struct {
 			ExternalID string `json:"external_id"`
 			Status     string `json:"status"`
+			Code       string `json:"code,omitempty"`
+			Hook       string `json:"hook_status,omitempty"`
+		}
+		ctx := r.Context()
+		catalog, err := h.Store.catalog(ctx, actor, id)
+		if err != nil {
+			return nil, 0, err
 		}
 		results := make([]result, 0, len(body.Items))
 		for _, item := range body.Items {
-			err := h.Store.Import(r.Context(), actor, id, item.ProjectID, item.ExternalID, httpx.RequestID(r.Context()), item.CreateProject)
-			status := "imported"
-			if err != nil {
-				status = "error"
+			row := result{ExternalID: item.ExternalID, Status: "error"}
+			err := h.Store.importRepo(ctx, actor, catalog, item.ProjectID, item.ExternalID, httpx.RequestID(ctx), item.CreateProject)
+			switch {
+			case err == nil:
+				row.Status = "imported"
+				var active bool
+				err = h.Store.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM webhook_registrations w JOIN repositories r ON r.id=w.repository_id WHERE r.integration_id=$1 AND r.external_id=$2 AND w.status='active')`, id, item.ExternalID).Scan(&active)
+				if err == nil && active {
+					row.Hook = "active"
+				} else {
+					row.Hook = "setup_required"
+				}
+			default:
+				row.Code = importCode(err)
 			}
-			results = append(results, result{ExternalID: item.ExternalID, Status: status})
+			results = append(results, row)
 		}
 		return map[string]any{"items": results}, http.StatusOK, nil
 	})
@@ -352,7 +372,11 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) rotateWebhook(w http.ResponseWriter, r *http.Request) {
 	h.action(w, r, func(actor, id uuid.UUID) (any, int, error) {
 		secret, err := h.Store.RotateWebhook(r.Context(), actor, id, httpx.RequestID(r.Context()))
-		return map[string]string{"webhook_secret": secret}, http.StatusOK, err
+		// Once committed, the new signing secret must be returned even on partial repair.
+		if secret == "" {
+			return nil, 0, err
+		}
+		return map[string]any{"webhook_secret": secret, "repair_required": err != nil}, http.StatusOK, nil
 	})
 }
 
@@ -424,19 +448,36 @@ func (h *Handler) hook(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, ErrInvalid)
 		return
 	}
-	signature := r.Header.Get("X-Gitea-Signature")
+	signature := r.Header.Get("X-Forgejo-Signature")
+	if signature == "" {
+		signature = r.Header.Get("X-Gitea-Signature")
+	}
 	if signature == "" {
 		signature = trimSignaturePrefix(r.Header.Get("X-Hub-Signature-256"))
 	}
-	event := r.Header.Get("X-Gitea-Event")
+	event := r.Header.Get("X-Forgejo-Event")
+	if event == "" {
+		event = r.Header.Get("X-Gitea-Event")
+	}
 	if event == "" {
 		event = r.Header.Get("X-GitHub-Event")
 	}
-	delivery := r.Header.Get("X-Gitea-Delivery")
+	delivery := r.Header.Get("X-Forgejo-Delivery")
+	if delivery == "" {
+		delivery = r.Header.Get("X-Gitea-Delivery")
+	}
 	if delivery == "" {
 		delivery = r.Header.Get("X-GitHub-Delivery")
 	}
-	err = h.Store.Receive(r.Context(), id, event, delivery, signature, body)
+	var epoch *uuid.UUID
+	if chi.URLParam(r, "epoch") != "" {
+		value, ok := pathID(w, r, "epoch")
+		if !ok {
+			return
+		}
+		epoch = &value
+	}
+	err = h.Store.receive(r.Context(), id, epoch, event, delivery, signature, body)
 	if errors.Is(err, ErrDuplicate) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"detail": "duplicate"})
 		return
@@ -532,12 +573,13 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid", "The request is not valid.")
 	case errors.Is(err, ErrUnauthenticated):
-		httpx.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "The Git token was rejected.")
+		w.Header().Set("X-Aflow-Git-Error", "credential_rejected")
+		httpx.WriteError(w, r, http.StatusUnauthorized, "git_credential_rejected", "The Git token was rejected.")
 	case errors.Is(err, ErrUnavailable):
-		httpx.WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Git credentials are not configured.")
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Git operation unavailable. Check connection and permissions.")
 	default:
 		if h.Log != nil {
-			h.Log.Error("git", "request_id", httpx.RequestID(r.Context()), "error", err.Error())
+			h.Log.Error("git", "request_id", httpx.RequestID(r.Context()), "reason", "internal_error")
 		}
 		httpx.WriteError(w, r, http.StatusInternalServerError, "internal_error", "The server could not complete the request.")
 	}
@@ -571,4 +613,19 @@ func atoi(raw string) int {
 		n = n*10 + int(r-'0')
 	}
 	return n
+}
+
+func importCode(err error) string {
+	switch {
+	case errors.Is(err, ErrConflict):
+		return "conflict"
+	case errors.Is(err, ErrNotFound), errors.Is(err, identity.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, ErrForbidden), errors.Is(err, identity.ErrForbidden):
+		return "forbidden"
+	case errors.Is(err, ErrInvalid):
+		return "invalid"
+	default:
+		return "unavailable"
+	}
 }

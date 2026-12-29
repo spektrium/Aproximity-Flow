@@ -1,3 +1,4 @@
+import type { components } from './schema'
 import { getJSON, sendJSON } from './client'
 
 export interface GitIntegration {
@@ -34,6 +35,10 @@ export interface GitRepo {
 }
 
 export interface GitBinding {
+  reserved?: boolean
+  return_integration_id?: string
+  return_external_id?: string
+  webhook_url?: string
   id: string
   project_id?: string
   external_id: string
@@ -114,8 +119,10 @@ export function importRepository(csrf: string, id: string, body: { external_id: 
   return sendJSON<unknown>(`/api/v1/integrations/${id}/import`, 'POST', body, csrf)
 }
 
+export type ImportResult = components['schemas']['GitImportResult']
+
 export function importRepositories(csrf: string, id: string, items: { external_id: string; project_id?: string; create_project?: boolean }[]) {
-  return sendJSON<{ items: { external_id: string; status: string }[] }>(`/api/v1/integrations/${id}/import`, 'POST', { items }, csrf)
+  return sendJSON<{ items: ImportResult[] }>(`/api/v1/integrations/${id}/import`, 'POST', { items }, csrf)
 }
 
 export function deleteIntegration(csrf: string, id: string, webhooks: boolean) {
@@ -144,4 +151,15 @@ export function getProtectedRefs(projectID: string) {
 
 export function setProtectedRefs(csrf: string, projectID: string, refs: string[]) {
   return sendJSON<{ refs: string[] }>(`/api/v1/projects/${projectID}/protected-refs`, 'PUT', { refs }, csrf)
+}
+
+type GitSwitchTarget = components['schemas']['GitSwitchTarget']
+export type GitSwitchPreview = components['schemas']['GitSwitchPreview']
+
+export function previewSwitch(csrf: string, project: string, body: GitSwitchTarget) {
+  return sendJSON<GitSwitchPreview>(`/api/v1/projects/${project}/source-switch/preview`, 'POST', body, csrf)
+}
+
+export function switchSource(csrf: string, project: string, target: GitSwitchTarget, confirmation: string) {
+  return sendJSON<{ switched: boolean; cleanup_required: boolean }>(`/api/v1/projects/${project}/source-switch`, 'POST', { ...target, confirmation, approve_trust: true }, csrf)
 }

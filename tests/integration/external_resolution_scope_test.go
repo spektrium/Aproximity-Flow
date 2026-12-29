@@ -53,13 +53,20 @@ func (r *recordingResolver) DeliveryMasks(context.Context, uuid.UUID) ([]string,
 }
 
 func TestV3ResolvesOnlyRequestedExternalAlias(t *testing.T) {
+	t.Run("one", func(t *testing.T) { checkV3Scope(t, true) })
+	t.Run("empty", func(t *testing.T) { checkV3Scope(t, false) })
+}
+func checkV3Scope(t *testing.T, requested bool) {
 	ctx := t.Context()
+	secrets := ""
+	if requested {
+		secrets = "    secrets: [USED]\n"
+	}
 	queue, actor, project, _ := engineFixture(t, `version: 3
 jobs:
   verify:
     image: alpine:3.22
-    secrets: [USED]
-    steps:
+`+secrets+`    steps:
       - run: "true"
 `)
 	recorder := &recordingResolver{block: map[string]error{"OTHER": variables.ErrUnavailable, "BROKEN": variables.ErrUnavailable}}
@@ -116,11 +123,17 @@ jobs:
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &grant) != nil || grant.PipelineID != run.ID {
 		t.Fatalf("acquire %d %s", rec.Code, rec.Body.String())
 	}
-	if grant.Secrets["USED"] != "external-USED-value" || grant.Secrets["OTHER"] != "" || grant.Secrets["BROKEN"] != "" {
-		t.Fatalf("secrets %#v", grant.Secrets)
-	}
 	recorder.mu.Lock()
 	defer recorder.mu.Unlock()
+	if !requested {
+		if len(grant.Secrets) != 0 || len(recorder.keys) != 0 {
+			t.Fatal("empty scope resolved aliases")
+		}
+		return
+	}
+	if grant.Secrets["USED"] != "external-USED-value" || grant.Secrets["OTHER"] != "" || grant.Secrets["BROKEN"] != "" {
+		t.Fatal("wrong alias scope")
+	}
 	if len(recorder.keys) != 1 || recorder.keys[0] != "USED" {
 		t.Fatalf("provider calls %#v", recorder.keys)
 	}

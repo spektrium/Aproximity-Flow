@@ -36,6 +36,7 @@ func talk(t *testing.T, image, provider string) {
 		"-e", "GITEA__server__DOMAIN=127.0.0.1",
 		"-e", "GITEA__server__HTTP_PORT=3000",
 		"-e", "GITEA__server__DISABLE_SSH=true",
+		"-e", "GITEA__webhook__ALLOWED_HOST_LIST=loopback",
 		image)
 	// docker run can pull the image on a cold CI runner. Its progress goes
 	// to stderr; only stdout contains the container identifier.
@@ -100,6 +101,7 @@ func talk(t *testing.T, image, provider string) {
 	if len(listed) != 1 || listed[0].Name != "flow" || listed[0].ID != repo.ID {
 		t.Fatalf("%s list %+v", provider, listed)
 	}
+	checkLocalReturn(t, provider, base, token, file, repo.ID)
 }
 
 func waitReady(t *testing.T, raw string) {

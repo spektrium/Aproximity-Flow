@@ -64,6 +64,7 @@ type Context struct {
 // Record is the immutable slice stored on the run.
 // SHA, ref, trigger, and the protection bit stay in their existing columns.
 type Record struct {
+	GitSource     string `json:"git_source,omitempty"`
 	BeforeSHA     string `json:"before_sha,omitempty"`
 	DefaultBranch string `json:"default_branch,omitempty"`
 	Provider      string `json:"provider,omitempty"`

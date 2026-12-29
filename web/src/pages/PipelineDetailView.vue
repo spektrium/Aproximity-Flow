@@ -140,7 +140,11 @@ watch([() => route.params.id, () => session.user?.id, () => route.query.project]
   if (typeof id === 'string' && userID) void refresh(id, generation)
 }, { immediate: true })
 
-watch([() => run.value?.project_id, tab], ([projectID, activeTab]) => {
+// A retry can finish between two reads, leaving the run status unchanged.
+const artifactVersion = computed(() => run.value?.jobs.map(job =>
+  [job.id, job.status, job.attempts.at(-1)?.id].join('/')
+).join(','))
+watch([() => run.value?.project_id, tab, artifactVersion], ([projectID, activeTab]) => {
   artifactGeneration++
   artifacts.value = []
   artifactsError.value = ''
@@ -148,42 +152,80 @@ watch([() => run.value?.project_id, tab], ([projectID, activeTab]) => {
   if (projectID && activeTab === 'artifacts') void loadArtifacts(projectID, artifactGeneration)
 })
 
+function resume() {
+  const id = route.params.id
+  if (document.hidden || pending.value || !session.user || missing.value || typeof id !== 'string') return
+  void refresh(id, ++generation, true)
+}
+function visibility() {
+  if (document.hidden) window.clearTimeout(timer)
+  else resume()
+}
+document.addEventListener('visibilitychange', visibility)
+window.addEventListener('focus', resume)
+window.addEventListener('online', resume)
+
 onUnmounted(() => {
+  document.removeEventListener('visibilitychange', visibility)
+  window.removeEventListener('focus', resume)
+  window.removeEventListener('online', resume)
   if (contextProject) contextProject.value = undefined
   generation++
   artifactGeneration++
   window.clearTimeout(timer)
 })
 
-async function refresh(id: string, current: number) {
+function inaccessible() {
+  run.value = undefined
+  project.value = undefined
+  confirmAction.value = undefined
+  playReport.value = []
+  missing.value = true
+  loadError.value = error.value = ''
+}
+
+async function refresh(id: string, current: number, checkAccess = false) {
   window.clearTimeout(timer)
   try {
     const result = await getRun(id)
     if (current !== generation) return
-    if (result.status === 404 || (route.query.project && result.body?.project_id !== route.query.project)) {
-      run.value = undefined
-      project.value = undefined
-      missing.value = true
+    if ([401, 403, 404].includes(result.status) ||
+      (result.status === 200 && route.query.project && result.body?.project_id !== route.query.project)) {
+      inaccessible()
       return
     }
     if (result.status !== 200 || !result.body?.id) {
       loadError.value = errorText(apiCode(result.body) || 'unknown')
       return
     }
+    const reopened = Boolean(run.value?.finished_at && !result.body.finished_at)
     run.value = result.body
     if (!run.value.jobs.some(job => job.id === reconciling.value && job.status === 'awaiting_approval')) reconciling.value = ''
     now.value = Date.now()
     missing.value = false
     loadError.value = ''
-    if (project.value?.id !== result.body.project_id) {
+    if (checkAccess || reopened || project.value?.id !== result.body.project_id) {
       const details = await getProject(result.body.project_id)
-      if (current === generation && details.status === 200) project.value = details.body.project
+      if (current !== generation) return
+      if ([401, 403, 404].includes(details.status)) inaccessible()
+      else if (details.status === 200) project.value = details.body.project
+      else {
+        project.value = undefined
+        loadError.value = errorText('service')
+      }
     }
   } catch {
     if (current === generation) loadError.value = errorText('network')
   } finally {
-    if (current === generation && (['created', 'queued', 'running', 'blocked'].includes(run.value?.status ?? '') || run.value?.jobs.some(job => job.status === 'awaiting_approval'))) {
-      timer = window.setTimeout(() => { if (!pending.value) void refresh(id, current) }, 2000)
+    if (current === generation && !missing.value && !document.hidden) {
+      const active = ['created', 'queued', 'running', 'blocked'].includes(run.value?.status ?? '') ||
+        run.value?.jobs.some(job => job.status === 'awaiting_approval')
+      // A single timer for the visible run. Successful closed runs refresh on focus only.
+      if (active || loadError.value || run.value?.jobs.some(canRetry)) {
+        timer = window.setTimeout(() => {
+          if (!pending.value && current === generation && !document.hidden) void refresh(id, current)
+        }, active && !loadError.value ? 2000 : 15000)
+      }
     }
   }
 }

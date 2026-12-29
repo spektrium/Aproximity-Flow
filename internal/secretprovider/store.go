@@ -409,11 +409,14 @@ func (s *Store) Update(ctx context.Context, actor, id uuid.UUID, name, descripti
 	if cfg != nil {
 		revision++
 	}
-	_, err = s.Pool.Exec(ctx, `
+	tag, err := s.Pool.Exec(ctx, `
 		UPDATE secret_providers SET name = COALESCE($2, name), description = COALESCE($3, description), public_config = $4, config_revision = $5, updated_at = $6
-		WHERE id = $1`, id, name, description, raw, revision, s.now())
+		WHERE id = $1 AND config_revision=$7`, id, name, description, raw, revision, s.now(), item.ConfigRevision)
 	if err != nil {
 		return Provider{}, err
+	}
+	if tag.RowsAffected() != 1 {
+		return Provider{}, fail(CategoryConflict, false)
 	}
 	s.tokens().Invalidate(id)
 	_ = s.audit(ctx, actor, "secret_provider.update", item.OrganizationID.String()+"/"+id.String(), requestID)

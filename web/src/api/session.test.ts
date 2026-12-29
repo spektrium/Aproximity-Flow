@@ -26,6 +26,15 @@ describe('authentication boundaries', () => {
     expect(new Headers(request.mock.calls[0][1].headers).get('X-CSRF-Token')).toBe('rotated')
   })
 
+  it('keeps the Flow session when Git credentials fail', async () => {
+    const logout = vi.fn()
+    onUnauthorized(logout)
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 401, headers: { 'X-Aflow-Git-Error': 'credential_rejected' } }))
+    const result = await getJSON('/api/v1/integrations/source/repos')
+    expect(result.status).toBe(401)
+    expect(logout).not.toHaveBeenCalled()
+  })
+
   it('ignores a stale 401 after another sign-in', async () => {
     const old = vi.fn()
     const current = vi.fn()

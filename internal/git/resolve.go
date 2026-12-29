@@ -1,9 +1,11 @@
 package git
 
 import (
+	"aproximity.dev/flow/internal/engine"
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -60,14 +62,16 @@ type projectRemote struct {
 func (s *Store) projectRemote(ctx context.Context, projectID uuid.UUID) (projectRemote, string, string, string, string, error) {
 	var owner, name, clone, binding, provider, baseURL, status, caPEM string
 	var integrationID uuid.UUID
+	var external string
 	err := s.Pool.QueryRow(ctx, `
-		SELECT r.owner, r.name, r.clone_url, r.binding,
+		SELECT r.owner, r.name, r.clone_url, r.binding,r.external_id,
 		       coalesce(i.id, '00000000-0000-0000-0000-000000000000'),
 		       coalesce(i.provider, ''), coalesce(i.base_url, ''), coalesce(i.status, ''), coalesce(i.ca_pem, '')
 		FROM repositories r
 		LEFT JOIN git_integrations i ON i.id = r.integration_id
-		WHERE r.project_id = $1 AND r.removed_at IS NULL`, projectID).
-		Scan(&owner, &name, &clone, &binding, &integrationID, &provider, &baseURL, &status, &caPEM)
+		WHERE r.project_id = $1 AND r.removed_at IS NULL AND NOT r.archived
+ AND ($2='' OR `+engine.SourceSQL+`=$2)`, projectID, engine.GitSource(ctx)).
+		Scan(&owner, &name, &clone, &binding, &external, &integrationID, &provider, &baseURL, &status, &caPEM)
 	if err != nil {
 		return projectRemote{}, "", "", "", "", err
 	}
@@ -80,6 +84,10 @@ func (s *Store) projectRemote(ctx context.Context, projectID uuid.UUID) (project
 	}
 	base, client, err := s.remote(ctx, connection{Integration: Integration{Provider: provider, BaseURL: baseURL}, CAPEM: caPEM})
 	if err != nil {
+		return projectRemote{}, "", "", "", "", err
+	}
+	defer clear(raw)
+	if err := verifyRepo(ctx, client, base, provider, string(raw), owner, name, external, clone); err != nil {
 		return projectRemote{}, "", "", "", "", err
 	}
 	return projectRemote{provider: provider, base: base, client: client}, owner, name, clone, string(raw), nil
@@ -225,4 +233,20 @@ func pathRef(value string) string {
 		parts[i] = url.PathEscape(part)
 	}
 	return strings.Join(parts, "/")
+}
+
+// A name may have been reused at the provider since the last sync.
+func verifyRepo(ctx context.Context, client *http.Client, base *url.URL, provider, token, owner, name, external, clone string) error {
+	fetch, prefix := call, "/api/v1/repos/"
+	if provider == "github" {
+		fetch, prefix = callBearer, "/repos/"
+	}
+	var repo catalogRepo
+	if err := fetch(ctx, client, http.MethodGet, base, token, prefix+url.PathEscape(owner)+"/"+url.PathEscape(name), nil, &repo); err != nil {
+		return err
+	}
+	if repo.Archived || repo.ID <= 0 || strconv.FormatInt(repo.ID, 10) != external || repo.CloneURL != clone {
+		return ErrConflict
+	}
+	return nil
 }

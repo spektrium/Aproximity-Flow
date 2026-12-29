@@ -1,6 +1,6 @@
 # Install a public release
 
-The published stable release is [v0.4.0](https://github.com/spektrium/Aproximity-Flow/releases/tag/v0.4.0). Use only a [release](https://github.com/spektrium/Aproximity-Flow/releases) that lists the files below and whose GHCR packages are public. Do not invent a `v0.4.5` download until that tag is published. Historical empty releases `v0.3.3`, `v0.3.5` and `v0.3.6`, and the draft `v0.3.7`, are not install sources. For a source build see [local build](../development/local-build.md).
+The published stable release is [v0.4.5](https://github.com/spektrium/Aproximity-Flow/releases/tag/v0.4.5). Use only a [release](https://github.com/spektrium/Aproximity-Flow/releases) that lists the files below and whose GHCR packages are public. The 0.4.6 candidate has no public download. Historical empty releases `v0.3.3`, `v0.3.5` and `v0.3.6`, and the draft `v0.3.7`, are not install sources. For a source build see [local build](../development/local-build.md).
 
 When no private Distribution is configured, the New runner wizard reads the official GitHub catalog for install metadata. That catalog is not a signed JFrog manifest and it is not an automatic updater. Checksums detect corruption. They do not prove who published the file. Where GitHub artifact attestations exist, verify a downloaded asset with `gh attestation verify <asset> --repo spektrium/Aproximity-Flow`. The GitHub CLI is optional for a DEB install. An air-gapped instance can set `AFLOW_PUBLIC_RUNNER_CATALOG=off` and install from a trusted local copy.
 

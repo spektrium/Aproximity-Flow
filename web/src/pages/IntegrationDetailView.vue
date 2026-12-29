@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../components/AppButton.vue'
+import GitSourceSwitch from '../components/GitSourceSwitch.vue'
 import AppModal from '../components/AppModal.vue'
 import AuthGate from '../components/AuthGate.vue'
 import { apiCode, listOrganizations, type Organization } from '../api/identity'
@@ -24,6 +25,16 @@ const loaded = ref(false)
 const pending = ref('')
 const secret = ref('')
 const confirm = ref('')
+const switching = ref<GitBinding>()
+const switched = ref('')
+const cleanup = ref(false)
+
+function switchedSource(required: boolean, target: string) {
+  switching.value = undefined
+  cleanup.value = required
+  switched.value = target
+  void load()
+}
 const id = computed(() => String(route.params.id))
 const manageable = computed(() => {
   const organization = organizations.value.find((entry) => entry.id === item.value?.organization_id)
@@ -31,7 +42,18 @@ const manageable = computed(() => {
 })
 
 let loadRequest = 0
+let generation = 0
+onUnmounted(() => {
+  generation++
+  loadRequest++
+  secret.value = ''
+})
 watch(id, () => {
+  switching.value = undefined
+  switched.value = ''
+  generation++
+  pending.value = ''
+  organizations.value = []
   item.value = null
   bindings.value = []
   secret.value = ''
@@ -63,7 +85,8 @@ async function load() {
 
 async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | 'delete') {
   if (pending.value || !item.value || !manageable.value) return
-  const currentID = item.value.id
+  const current = generation
+  if (action === 'rotate') secret.value = ''
   pending.value = action
   error.value = ''
   try {
@@ -73,22 +96,25 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
           : action === 'repair' ? await repairWebhook(csrf.value, item.value.id)
             : action === 'rotate' ? await rotateWebhook(csrf.value, item.value.id)
               : await deleteIntegration(csrf.value, item.value.id, true)
-    if (currentID !== id.value) return
+    if (current !== generation) return
     confirm.value = ''
     if (result.status !== 200 && result.status !== 204) {
       error.value = errorText(apiCode(result.body) || 'unknown')
       return
     }
+    let repairRequired = false
     if (action === 'rotate' && result.status === 200) {
-      const body = result.body as { webhook_secret?: string }
+      const body = result.body as { webhook_secret?: string; repair_required?: boolean }
+      repairRequired = !!body.repair_required
       if (body.webhook_secret) secret.value = body.webhook_secret
     }
     if (action === 'delete' && result.status === 204) item.value = null
     else await load()
+    if (current === generation && repairRequired) error.value = errorText('webhook_repair_required')
   } catch {
-    error.value = errorText('network')
+    if (current === generation) error.value = errorText('network')
   } finally {
-    pending.value = ''
+    if (current === generation) pending.value = ''
   }
 }
 </script>
@@ -237,6 +263,22 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
           </div>
         </article>
       </div>
+      <p
+        v-if="switched"
+        role="status"
+        :class="cleanup ? 'alert' : 'state-ok'"
+      >
+        {{ t(cleanup ? 'git.cleanupSource' : 'git.switched') }}
+        <RouterLink :to="{ name: 'integration-detail', params: { id: switched } }">{{ t('git.openSource') }}</RouterLink>
+      </p>
+      <GitSourceSwitch
+        v-if="switching && item && manageable"
+        :key="switching.id"
+        :binding="switching"
+        :source="item"
+        @close="switching = undefined"
+        @done="switchedSource"
+      />
       <div
         v-if="bindings.length"
         class="table-wrap"
@@ -256,8 +298,25 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
               :key="binding.id"
             >
               <td>{{ binding.full_name || binding.name }}</td>
-              <td>{{ binding.binding }}<span v-if="binding.removed_at"> · {{ t('git.removed') }}</span><span v-if="binding.archived"> · {{ t('git.archived') }}</span></td>
-              <td>{{ binding.hook_status || t('git.hookMissing') }}<span v-if="binding.hook_error"> · {{ binding.hook_error }}</span></td>
+              <td>
+                {{ binding.reserved ? t('git.reservedSource') : binding.binding }}
+                <AppButton
+                  v-if="manageable && binding.project_id && !binding.archived && !binding.removed_at && item?.status === 'active' && (item.provider !== 'github' || binding.return_integration_id)"
+                  size="sm"
+                  variant="secondary"
+                  :disabled="!!pending"
+                  @click="switching = binding"
+                >
+                  {{ t(item.provider === 'github' ? 'git.returnSource' : 'git.changeSource') }}
+                </AppButton><span v-if="binding.removed_at"> · {{ t('git.removed') }}</span><span v-if="binding.archived"> · {{ t('git.archived') }}</span>
+              </td>
+              <td>
+                <code
+                  v-if="binding.webhook_url"
+                  class="source-hook"
+                >{{ binding.webhook_url }}</code>
+                {{ binding.hook_status || t('git.hookMissing') }}<span v-if="binding.hook_error"> · {{ binding.hook_error }}</span>
+              </td>
               <td>{{ binding.pipeline_path || t('git.noPipeline') }}</td>
             </tr>
           </tbody>
@@ -288,3 +347,7 @@ async function act(action: 'test' | 'sync' | 'disable' | 'repair' | 'rotate' | '
     </section>
   </AuthGate>
 </template>
+
+<style scoped>
+.source-hook { display: block; max-width: 32ch; white-space: normal; overflow-wrap: anywhere; }
+</style>

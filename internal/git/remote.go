@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Repo is a repository returned by a provider. It is not stored until imported.
@@ -27,24 +28,30 @@ type Repo struct {
 }
 
 func probe(ctx context.Context, client *http.Client, base *url.URL, token string) ([]string, error) {
+	info, err := probeLocal(ctx, client, base, token)
+	return info.Capabilities, err
+}
+
+func probeLocal(ctx context.Context, client *http.Client, base *url.URL, token string) (remoteInfo, error) {
 	if err := call(ctx, client, http.MethodGet, base, token, "/api/v1/version", nil, nil); err != nil {
-		return nil, err
+		return remoteInfo{}, err
 	}
 	if err := call(ctx, client, http.MethodGet, base, token, "/api/v1/user", nil, nil); err != nil {
-		return nil, err
+		return remoteInfo{}, err
 	}
-	caps := []string{"version", "user", "statuses"}
-	if _, err := listRepos(ctx, client, base, token); err != nil {
-		return caps, nil
+	info := remoteInfo{Capabilities: []string{"version", "user"}}
+	info.Repos, info.CatalogError = listRepos(ctx, client, base, token)
+	if info.CatalogError == nil {
+		info.Capabilities = append(info.Capabilities, "repos")
 	}
-	return append(caps, "repos"), nil
+	return info, nil
 }
 
 func listRepos(ctx context.Context, client *http.Client, base *url.URL, token string) ([]Repo, error) {
 	return listGiteaRepos(ctx, client, base, token)
 }
 
-type giteaRepo struct {
+type catalogRepo struct {
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	FullName string `json:"full_name"`
@@ -62,36 +69,68 @@ type giteaRepo struct {
 }
 
 func listGiteaRepos(ctx context.Context, client *http.Client, base *url.URL, token string) ([]Repo, error) {
-	const limit = 50
-	seen := map[string]struct{}{}
-	out := []Repo{}
-	for page := 1; page <= 10; page++ {
-		var batch []giteaRepo
-		path := "/api/v1/user/repos?limit=" + strconv.Itoa(limit) + "&page=" + strconv.Itoa(page)
-		if err := call(ctx, client, http.MethodGet, base, token, path, nil, &batch); err != nil {
-			return nil, err
-		}
-		added := 0
-		for _, item := range batch {
-			repo, ok := giteaToRepo(item)
-			if !ok {
-				continue
-			}
-			if _, dup := seen[repo.ExternalID]; dup {
-				continue
-			}
-			seen[repo.ExternalID] = struct{}{}
-			out = append(out, repo)
-			added++
-		}
-		if added == 0 || len(batch) < limit {
-			break
-		}
-	}
-	return out, nil
+	return catalogRepos(ctx, client, base, token, false)
 }
 
-func giteaToRepo(item giteaRepo) (Repo, bool) {
+func catalogRepos(ctx context.Context, client *http.Client, base *url.URL, token string, github bool) ([]Repo, error) {
+	return catalog(ctx, client, base, token, github, "repos", func(item catalogRepo) (Repo, string) {
+		repo, _ := toRepo(item)
+		return repo, repo.ExternalID
+	})
+}
+
+type catalogOrg struct {
+	Username string `json:"username"`
+	Login    string `json:"login"`
+}
+
+func catalogOrgs(ctx context.Context, client *http.Client, base *url.URL, token string, github bool) ([]string, error) {
+	return catalog(ctx, client, base, token, github, "orgs", func(item catalogOrg) (string, string) {
+		name := item.Login
+		if name == "" {
+			name = item.Username
+		}
+		return name, name
+	})
+}
+
+// A repeated ID can indicate a moving page boundary. Never treat that as EOF.
+func catalog[T, R any](ctx context.Context, client *http.Client, base *url.URL, token string, github bool, kind string, decode func(T) (R, string)) ([]R, error) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	fetch, limit, path := call, 50, "/api/v1/user/"+kind+"?limit=50"
+	if github {
+		fetch, limit, path = callBearer, 100, "/user/"+kind+"?per_page=100"
+		if kind == "repos" {
+			path += "&sort=full_name"
+		}
+	}
+	seen := map[string]bool{}
+	out := []R{}
+	for page := 1; page <= 1000; page++ {
+		var batch []T
+		if err := fetch(ctx, client, http.MethodGet, base, token, path+"&page="+strconv.Itoa(page), nil, &batch); err != nil {
+			return nil, err
+		}
+		if batch == nil {
+			return nil, ErrUnavailable
+		}
+		for _, item := range batch {
+			value, id := decode(item)
+			if id == "" || seen[id] {
+				return nil, ErrUnavailable
+			}
+			seen[id] = true
+			out = append(out, value)
+		}
+		if len(batch) < limit {
+			return out, nil
+		}
+	}
+	return nil, ErrUnavailable
+}
+
+func toRepo(item catalogRepo) (Repo, bool) {
 	if item.ID == 0 || item.Owner.Login == "" || item.Name == "" || item.CloneURL == "" {
 		return Repo{}, false
 	}
@@ -113,9 +152,9 @@ func giteaToRepo(item giteaRepo) (Repo, bool) {
 	}, true
 }
 
-func postStatus(ctx context.Context, client *http.Client, base *url.URL, token, owner, name, sha, state, target, description string) error {
+func postStatus(ctx context.Context, client *http.Client, base *url.URL, token, owner, name, sha, state, target, description, label string) error {
 	body := map[string]string{
-		"context":     "aproximity/pipeline",
+		"context":     label,
 		"description": description,
 		"state":       state,
 	}
@@ -167,7 +206,7 @@ func callAuth(ctx context.Context, client *http.Client, method string, base *url
 		if readErr != nil {
 			return ErrInvalid
 		}
-		if (res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusServiceUnavailable) && attempt == 0 {
+		if (res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusServiceUnavailable) && method == http.MethodGet && attempt == 0 {
 			last = ErrInvalid
 			continue
 		}

@@ -484,3 +484,24 @@ func TestConcurrentRotationKeepsOneCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExternalSecretBarrierProjectChange(t *testing.T) {
+	lab := newBarrierLab(t)
+	done := make(chan error, 1)
+	go func() {
+		_, err := lab.providers.ResolveBinding(t.Context(), lab.project, secretprovider.Binding{ProviderID: lab.provider, MappingID: lab.mapping, Environment: "prod", Path: "/", Key: "USED"})
+		done <- err
+	}()
+	select {
+	case <-lab.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no provider fetch")
+	}
+	if _, err := lab.queue.Pool.Exec(t.Context(), `UPDATE secret_provider_mappings SET external_project_id='changed' WHERE id=$1`, lab.mapping); err != nil {
+		t.Fatal(err)
+	}
+	close(lab.release)
+	if <-done == nil {
+		t.Fatal("accepted result after mapping target changed")
+	}
+}

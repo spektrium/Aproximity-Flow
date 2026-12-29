@@ -73,7 +73,11 @@ func (s *Store) GetDefinition(ctx context.Context, actor, projectID, id uuid.UUI
 	if _, err := s.Accounts.GetProject(ctx, actor, projectID); err != nil {
 		return Definition{}, err
 	}
-	row := s.Pool.QueryRow(ctx, `
+	return s.readDefinition(ctx, projectID, id)
+}
+
+func (s *Store) readDefinition(ctx context.Context, projectID, id uuid.UUID) (Definition, error) {
+	row := s.writer().QueryRow(ctx, `
 		SELECT id, project_id, path, name, description, source_kind, enabled, missing, snapshot_id, commit_sha, updated_at
 		FROM pipeline_definitions WHERE id = $1 AND project_id = $2`, id, projectID)
 	item, err := scanDefinition(row)
@@ -142,7 +146,7 @@ func (s *Store) ensureDefinition(ctx context.Context, actor, projectID uuid.UUID
 	}
 	now := s.now()
 	var id uuid.UUID
-	err := s.Pool.QueryRow(ctx, `
+	err := s.writer().QueryRow(ctx, `
 		INSERT INTO pipeline_definitions (
 			id, project_id, path, name, description, source_kind, enabled, missing, snapshot_id, commit_sha, created_at, updated_at
 		) VALUES ($1, $2, $3, $4, '', $5, true, $6, $7, $8, $9, $9)
@@ -158,14 +162,14 @@ func (s *Store) ensureDefinition(ctx context.Context, actor, projectID uuid.UUID
 }
 
 func (s *Store) markMissingGit(ctx context.Context, projectID uuid.UUID, present []string) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.writer().Exec(ctx, `
 		UPDATE pipeline_definitions SET missing = true, updated_at = $3
 		WHERE project_id = $1 AND source_kind = 'git' AND NOT (path = ANY ($2::text[]))`,
 		projectID, present, s.now())
 	if err != nil {
 		return err
 	}
-	_, err = s.Pool.Exec(ctx, `
+	_, err = s.writer().Exec(ctx, `
 		UPDATE pipeline_schedules SET active = false
 		WHERE definition_id IN (
 			SELECT id FROM pipeline_definitions WHERE project_id = $1 AND source_kind = 'git' AND missing
