@@ -1193,6 +1193,8 @@ button.nav-link { width: 100%; border: 0; background: transparent; color: var(--
 .field .app-select, label .app-select, .admin-filter .app-select, .parameter .app-select, .form-row .app-select, .runner-wizard-form .app-select, .ux-tools .app-select, .resource-tools .app-select, .page-head .app-select, .access-form .app-select, .launch-form .app-select { width: 100%; min-width: 0; }
 .app-select:disabled, .app-select[data-disabled] { opacity: .55; cursor: not-allowed; }
 .workspace-picker .app-select { width: 100%; min-width: 0; min-height: 34px; padding: 0 28px 0 32px; border: 0; background: transparent; font-weight: 650; }
+.app-select-viewport { position: relative; flex: 1; overflow: hidden auto; scrollbar-width: none; }
+.app-select-viewport::-webkit-scrollbar { display: none; }
 .app-select-panel { z-index: 40; min-width: var(--reka-select-trigger-width); max-height: 280px; padding: 4px; border: 1px solid var(--af-border); border-radius: 8px; background: var(--af-surface); box-shadow: var(--af-overlay); }
 .app-select-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: var(--af-radius-control); }
 .app-select-option[data-highlighted] { background: var(--af-tint); outline: none; }
