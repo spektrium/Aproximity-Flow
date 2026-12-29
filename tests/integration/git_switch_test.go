@@ -50,7 +50,8 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 		return result.Body.Bytes()
 	}
 	const sha = "0123456789abcdef0123456789abcdef01234567"
-	var diverge, deny atomic.Bool
+	var diverge, deny, raceQueue atomic.Bool
+	var compensated atomic.Int32
 	var statuses atomic.Int32
 	var mu sync.Mutex
 	type hook struct{ URL, Secret string }
@@ -96,6 +97,13 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 					w.WriteHeader(403)
 					return
 				}
+				if kind == "github" && raceQueue.Swap(false) {
+					// Simulate an operator admitting work after remote checks but
+					// before the database transaction can change the binding.
+					if _, err := pool.Exec(ctx, `UPDATE job_runs SET status='queued' WHERE pipeline_id IN (SELECT id FROM pipeline_runs WHERE project_id=$1)`, project); err != nil {
+						t.Error(err)
+					}
+				}
 				var payload struct{ Config hook }
 				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 					w.WriteHeader(400)
@@ -106,6 +114,9 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 				mu.Unlock()
 				body = map[string]int{"id": 9}
 			case "/repos/lab/flow/hooks/9":
+				if kind == "github" && r.Method == "DELETE" {
+					compensated.Add(1)
+				}
 				w.WriteHeader(204)
 				return
 			case "/repos/lab/flow/statuses/" + sha:
@@ -255,6 +266,18 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 		t.Fatalf("36 to 37: %v", err)
 	}
 	request["confirmation"] = preview()
+	request["confirmation"] = "invalid"
+	post(path, request, 409)
+	request["confirmation"] = preview()
+	if res := call(t, handler, "POST", "/api/v1/"+path, request, cookies); res.Code != 403 {
+		t.Fatalf("missing csrf: %d", res.Code)
+	}
+	raceQueue.Store(true)
+	post(path, request, 409)
+	if compensated.Load() != 1 || binding(project) != original {
+		t.Fatal("queue race left the new hook or changed source")
+	}
+	must("UPDATE job_runs SET status='canceled' WHERE id=$1", job)
 	deny.Store(true)
 	post(path, request, 503)
 	deny.Store(false)
@@ -314,7 +337,9 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 		t.Fatal("no cloud status")
 	}
 	statuses.Store(0)
-	request = map[string]any{"binding_id": binding(project), "integration_id": local.ID, "external_id": "1"}
+	request = map[string]any{"binding_id": binding(project), "integration_id": local.ID, "external_id": "2"}
+	post(path+"/preview", request, 409)
+	request["external_id"] = "1"
 	request["confirmation"] = preview()
 	request["approve_trust"] = true
 	post(path, request, 200)
