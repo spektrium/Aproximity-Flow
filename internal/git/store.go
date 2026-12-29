@@ -400,10 +400,13 @@ func (s *Store) importRepo(ctx context.Context, actor uuid.UUID, c *repoCatalog,
 		if err := c.lock(ctx, tx); err != nil {
 			return err
 		}
-		var existing *uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT project_id FROM repositories WHERE integration_id=$1 AND external_id=$2 FOR UPDATE`, id, externalID).Scan(&existing)
+		var existing, reserved *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT project_id,reserved_project_id FROM repositories WHERE integration_id=$1 AND external_id=$2 FOR UPDATE`, id, externalID).Scan(&existing, &reserved)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		if reserved != nil {
+			return ErrConflict
 		}
 		if existing != nil {
 			if !createProject && *existing != projectID {
@@ -475,6 +478,10 @@ func (s *Store) Deliveries(ctx context.Context, actor, id uuid.UUID) ([]Delivery
 
 // Receive verifies a provider signature and starts at most one pipeline for a delivery.
 func (s *Store) Receive(ctx context.Context, id uuid.UUID, event, deliveryID, signature string, body []byte) error {
+	return s.receive(ctx, id, nil, event, deliveryID, signature, body)
+}
+
+func (s *Store) receive(ctx context.Context, id uuid.UUID, epoch *uuid.UUID, event, deliveryID, signature string, body []byte) error {
 	if err := s.ready(); err != nil {
 		return err
 	}
@@ -488,6 +495,9 @@ func (s *Store) Receive(ctx context.Context, id uuid.UUID, event, deliveryID, si
 	if conn.Status != "active" {
 		return ErrConflict
 	}
+	if epoch != nil {
+		secret = epochSecret(secret, *epoch)
+	}
 	if !validSignature(body, secret, signature) {
 		return ErrUnauthenticated
 	}
@@ -495,7 +505,7 @@ func (s *Store) Receive(ctx context.Context, id uuid.UUID, event, deliveryID, si
 	var projectID *uuid.UUID
 	var meta engine.RunMeta
 	if event == "push" {
-		detail, projectID, meta, err = s.plan(ctx, conn, body)
+		detail, projectID, meta, err = s.plan(ctx, conn, body, epoch)
 		if err != nil {
 			return err
 		}
@@ -664,7 +674,7 @@ func (s *Store) Publish(ctx context.Context, pipelineID uuid.UUID) {
 	}
 }
 
-func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string, *uuid.UUID, engine.RunMeta, error) {
+func (s *Store) plan(ctx context.Context, conn connection, body []byte, epoch *uuid.UUID) (string, *uuid.UUID, engine.RunMeta, error) {
 	var payload struct {
 		After      string `json:"after"`
 		Before     string `json:"before"`
@@ -696,8 +706,8 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte) (string,
 	var removed *time.Time
 	err := s.Pool.QueryRow(ctx, `
 		SELECT project_id, clone_url, owner, name, archived, removed_at, `+engine.SourceSQL+` FROM repositories r
-		WHERE integration_id = $1 AND external_id = $2 AND project_id IS NOT NULL`,
-		conn.ID, strconv.FormatInt(payload.Repository.ID, 10)).Scan(&projectID, &cloneURL, &owner, &name, &archived, &removed, &source)
+		WHERE integration_id = $1 AND external_id = $2 AND project_id IS NOT NULL AND source_epoch IS NOT DISTINCT FROM $3::uuid`,
+		conn.ID, strconv.FormatInt(payload.Repository.ID, 10), epoch).Scan(&projectID, &cloneURL, &owner, &name, &archived, &removed, &source)
 	if err == nil && (archived || removed != nil) {
 		detail := "archived"
 		if removed != nil {

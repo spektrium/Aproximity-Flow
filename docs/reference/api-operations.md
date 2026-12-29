@@ -104,6 +104,8 @@
 | `POST /api/v1/projects/{id}/secret-bindings/validate` | `validateSecretBinding` | Resolve a reference and discard the value | 200 |
 | `GET /api/v1/projects/{id}/secret-provider-mappings` | `listProjectSecretMappings` | Mappings visible to a project | 200 |
 | `GET /api/v1/projects/{id}/secret-provider-mappings/{mappingID}/browse` | `browseSecretMapping` | Metadata inside an allowed mapping. Values are omitted. | 200 |
+| `POST /api/v1/projects/{id}/source-switch` | `switchGitSource` | Activate the reviewed repository or return to the reserved one after explicit trust approval | 200, 409, default |
+| `POST /api/v1/projects/{id}/source-switch/preview` | `previewGitSourceSwitch` | Compare source identity, protected refs and scheduled tips without changing the project | 200, 409, default |
 | `GET /api/v1/projects/{project}/storage` | `listProjectStorage` | — | 200 |
 | `POST /api/v1/projects/{project}/storage` | `createProjectStorageObject` | — | 201 |
 | `DELETE /api/v1/projects/{project}/storage/{id}` | `deleteProjectStorageObject` | — | 200, 409 |
@@ -149,6 +151,7 @@
 | `POST /api/v1/users/{id}/sessions/revoke` | `revokeUserSessions` | — | 204 |
 | `GET /healthz` | `getLiveness` | Process liveness | 200, 503 |
 | `POST /hooks/{id}` | `receiveGitWebhook` | — | 200, 202, default |
+| `POST /hooks/{id}/{epoch}` | `receiveActivatedGitWebhook` | Accept a signed delivery for one repository activation | 200, 202, default |
 | `GET /readyz` | `getReadiness` | Traffic readiness | 200, 503 |
 | `POST /runner/v1/acquire` | `acquireRunnerAssignment` | Claim a job or replay an existing assignment | 200, 204, 409, 503 |
 | `POST /runner/v1/diagnose` | `diagnoseRunnerCredential` | Verify authentication and read protocol range without claiming a session | 200, 401 |

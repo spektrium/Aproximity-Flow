@@ -47,6 +47,8 @@ func (h *Handler) Mount(r chi.Router) {
 			write.Post("/integrations/{id}/webhook/rotate", h.rotateWebhook)
 			write.Post("/integrations/{id}/webhook/repair", h.repairWebhook)
 			write.Put("/projects/{id}/protected-refs", h.setProtectedRefs)
+			write.Post("/projects/{id}/source-switch/preview", h.sourceSwitch(true))
+			write.Post("/projects/{id}/source-switch", h.sourceSwitch(false))
 		})
 	})
 }
@@ -54,6 +56,7 @@ func (h *Handler) Mount(r chi.Router) {
 // MountProtocol registers the unsigned webhook on the server root.
 func (h *Handler) MountProtocol(r chi.Router) {
 	r.Post("/hooks/{id}", h.hook)
+	r.Post("/hooks/{id}/{epoch}", h.hook)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -466,7 +469,15 @@ func (h *Handler) hook(w http.ResponseWriter, r *http.Request) {
 	if delivery == "" {
 		delivery = r.Header.Get("X-GitHub-Delivery")
 	}
-	err = h.Store.Receive(r.Context(), id, event, delivery, signature, body)
+	var epoch *uuid.UUID
+	if chi.URLParam(r, "epoch") != "" {
+		value, ok := pathID(w, r, "epoch")
+		if !ok {
+			return
+		}
+		epoch = &value
+	}
+	err = h.Store.receive(r.Context(), id, epoch, event, delivery, signature, body)
 	if errors.Is(err, ErrDuplicate) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"detail": "duplicate"})
 		return

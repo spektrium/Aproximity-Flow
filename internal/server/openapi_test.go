@@ -47,7 +47,7 @@ func TestOpenAPIOperationsAreMounted(t *testing.T) {
 	}
 	for key := range routes {
 		method, path, _ := strings.Cut(key, " ")
-		if strings.Contains(path, "/integrations") || strings.HasPrefix(path, "/hooks/") {
+		if strings.Contains(path, "/integrations") || strings.Contains(path, "/source-switch") || strings.HasPrefix(path, "/hooks/") {
 			if spec.Paths[path][strings.ToLower(method)] == nil {
 				t.Errorf("undocumented Git operation %s", key)
 			}

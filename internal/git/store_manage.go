@@ -36,21 +36,26 @@ type RepoPage struct {
 
 // Binding is an imported or manually connected repository.
 type Binding struct {
-	ID            uuid.UUID  `json:"id"`
-	ProjectID     *uuid.UUID `json:"project_id,omitempty"`
-	ExternalID    string     `json:"external_id"`
-	Owner         string     `json:"owner"`
-	Name          string     `json:"name"`
-	FullName      string     `json:"full_name,omitempty"`
-	CloneURL      string     `json:"clone_url"`
-	DefaultBranch string     `json:"default_branch"`
-	Private       bool       `json:"private"`
-	Archived      bool       `json:"archived"`
-	Binding       string     `json:"binding"`
-	PipelinePath  string     `json:"pipeline_path,omitempty"`
-	HookStatus    string     `json:"hook_status,omitempty"`
-	HookError     string     `json:"hook_error,omitempty"`
-	RemovedAt     *time.Time `json:"removed_at,omitempty"`
+	epoch             string
+	Reserved          bool       `json:"reserved,omitempty"`
+	ReturnIntegration string     `json:"return_integration_id,omitempty"`
+	ReturnExternal    string     `json:"return_external_id,omitempty"`
+	WebhookURL        string     `json:"webhook_url,omitempty"`
+	ID                uuid.UUID  `json:"id"`
+	ProjectID         *uuid.UUID `json:"project_id,omitempty"`
+	ExternalID        string     `json:"external_id"`
+	Owner             string     `json:"owner"`
+	Name              string     `json:"name"`
+	FullName          string     `json:"full_name,omitempty"`
+	CloneURL          string     `json:"clone_url"`
+	DefaultBranch     string     `json:"default_branch"`
+	Private           bool       `json:"private"`
+	Archived          bool       `json:"archived"`
+	Binding           string     `json:"binding"`
+	PipelinePath      string     `json:"pipeline_path,omitempty"`
+	HookStatus        string     `json:"hook_status,omitempty"`
+	HookError         string     `json:"hook_error,omitempty"`
+	RemovedAt         *time.Time `json:"removed_at,omitempty"`
 }
 
 // ManualResult describes a repository connected without a provider integration.
@@ -176,16 +181,28 @@ func (s *Store) Bindings(ctx context.Context, actor, id uuid.UUID) ([]Binding, e
 	rows, err := s.Pool.Query(ctx, `
 		SELECT r.id, r.project_id, r.external_id, r.owner, r.name, r.full_name, r.clone_url, r.default_branch,
 		       r.private, r.archived, r.binding, r.pipeline_path, r.removed_at,
-		       coalesce(w.status, ''), coalesce(w.last_error, '')
+		       coalesce(w.status, ''), coalesce(w.last_error, ''),
+ r.reserved_project_id IS NOT NULL,coalesce(b.integration_id::text,''),coalesce(b.external_id,''),coalesce(r.source_epoch::text,'')
 		FROM repositories r
 		LEFT JOIN webhook_registrations w ON w.repository_id = r.id
+ LEFT JOIN repositories b ON b.reserved_project_id=r.project_id
 		WHERE r.integration_id = $1
 		ORDER BY r.created_at`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanBindings(rows)
+	items, err := scanBindings(rows)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		epoch := items[i].epoch
+		if epoch != "" && items[i].ProjectID != nil && s.PublicURL != "" {
+			items[i].WebhookURL = strings.TrimRight(s.PublicURL, "/") + "/hooks/" + id.String() + "/" + epoch
+		}
+	}
+	return items, nil
 }
 
 // Orgs lists organizations the integration credential can see.
@@ -413,12 +430,13 @@ func (s *Store) installHook(ctx context.Context, integrationID uuid.UUID, repo *
 	lock := &s.hooks[int(integrationID[0])%len(s.hooks)]
 	lock.Lock()
 	defer lock.Unlock()
+	var epoch *uuid.UUID
 	var existing, status string
 	err := s.Pool.QueryRow(ctx, `
-		SELECT coalesce(w.external_hook_id, ''), coalesce(w.status, '')
+		SELECT coalesce(w.external_hook_id, ''), coalesce(w.status, ''),r.source_epoch
 		FROM repositories r
 		LEFT JOIN webhook_registrations w ON w.repository_id = r.id
-		WHERE r.integration_id = $1 AND r.external_id = $2 AND r.removed_at IS NULL`, integrationID, repo.ExternalID).Scan(&existing, &status)
+		WHERE r.integration_id = $1 AND r.external_id = $2 AND r.removed_at IS NULL AND r.project_id IS NOT NULL`, integrationID, repo.ExternalID).Scan(&existing, &status, &epoch)
 	if err != nil {
 		return err
 	}
@@ -451,6 +469,10 @@ func (s *Store) installHook(ctx context.Context, integrationID uuid.UUID, repo *
 		existing = ""
 	}
 	target := strings.TrimRight(s.PublicURL, "/") + "/hooks/" + integrationID.String()
+	if epoch != nil {
+		target += "/" + epoch.String()
+		secret = epochSecret(secret, *epoch)
+	}
 	hookID, err := createProviderHook(ctx, client, conn.Provider, base, string(token), repo.Owner, repo.Name, target, secret)
 	if errors.Is(err, ErrForbidden) {
 		return fail("webhook_permission")
@@ -466,7 +488,7 @@ func (s *Store) saveHook(ctx context.Context, integrationID uuid.UUID, repo *Rep
 	tag, err := s.Pool.Exec(ctx, `
 		INSERT INTO webhook_registrations (id, repository_id, integration_id, external_hook_id, status, last_error, created_at, updated_at)
 		SELECT $1, r.id, r.integration_id, $3, $4, $5, $6, $6
-		FROM repositories r WHERE r.integration_id = $2 AND r.external_id = $7
+		FROM repositories r WHERE r.integration_id = $2 AND r.external_id = $7 AND r.project_id IS NOT NULL
 		ON CONFLICT (repository_id) DO UPDATE SET external_hook_id = EXCLUDED.external_hook_id, status = EXCLUDED.status, last_error = EXCLUDED.last_error, updated_at = EXCLUDED.updated_at`,
 		uuid.New(), integrationID, hookID, status, detail, now, repo.ExternalID)
 	if err != nil {
@@ -562,7 +584,7 @@ func scanBindings(rows pgx.Rows) ([]Binding, error) {
 	for rows.Next() {
 		var item Binding
 		if err := rows.Scan(&item.ID, &item.ProjectID, &item.ExternalID, &item.Owner, &item.Name, &item.FullName, &item.CloneURL, &item.DefaultBranch,
-			&item.Private, &item.Archived, &item.Binding, &item.PipelinePath, &item.RemovedAt, &item.HookStatus, &item.HookError); err != nil {
+			&item.Private, &item.Archived, &item.Binding, &item.PipelinePath, &item.RemovedAt, &item.HookStatus, &item.HookError, &item.Reserved, &item.ReturnIntegration, &item.ReturnExternal, &item.epoch); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

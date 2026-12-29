@@ -628,6 +628,82 @@ paths:
                       $ref: '#/components/schemas/GitImport'
                 required:
                 - items
+  /api/v1/projects/{id}/source-switch/preview:
+    parameters:
+      - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: previewGitSourceSwitch
+      tags: [git]
+      summary: Compare source identity, protected refs and scheduled tips without changing the project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GitSwitchTarget' }
+      responses:
+        '200':
+          description: Actor-bound confirmation for this exact source and destination
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitSwitchPreview' }
+        '409':
+          description: Project busy, different refs or unavailable binding
+        default:
+          description: Invalid request, denied or unavailable provider
+  /api/v1/projects/{id}/source-switch:
+    parameters:
+      - $ref: '#/components/parameters/UUID'
+    post:
+      operationId: switchGitSource
+      tags: [git]
+      summary: Activate the reviewed repository or return to the reserved one after explicit trust approval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/GitSwitchTarget'
+                - type: object
+                  required: [confirmation, approve_trust]
+                  properties:
+                    confirmation: {type: string}
+                    approve_trust: {type: boolean, enum: [true]}
+      responses:
+        '200':
+          description: Binding changed. Inspect cleanup_required before removing any old Flow hook.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [switched, cleanup_required]
+                properties:
+                  switched: {type: boolean}
+                  cleanup_required: {type: boolean}
+        '409':
+          description: Stale confirmation, project busy or mismatched refs
+        default:
+          description: Invalid request, denied or unavailable provider
+  /hooks/{id}/{epoch}:
+    parameters:
+      - $ref: '#/components/parameters/UUID'
+      - name: epoch
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: receiveActivatedGitWebhook
+      tags: [git]
+      summary: Accept a signed delivery for one repository activation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '202': {description: Accepted or ignored}
+        '200': {description: Duplicate}
+        default: {description: Rejected delivery}
   /hooks/{id}:
     parameters:
     - $ref: '#/components/parameters/UUID'
@@ -3193,9 +3269,31 @@ components:
       - name
       - clone_url
       - default_branch
+    GitSwitchTarget:
+      type: object
+      required: [binding_id, integration_id, external_id]
+      properties:
+        binding_id: {type: string, format: uuid}
+        integration_id: {type: string, format: uuid}
+        external_id: {type: string}
+    GitSwitchPreview:
+      type: object
+      required: [from, to, protected_refs, tips, confirmation]
+      properties:
+        from: {type: string}
+        to: {type: string}
+        protected_refs: {type: array, items: {type: string}}
+        tips:
+          type: object
+          additionalProperties: {type: string}
+        confirmation: {type: string}
     GitBinding:
       type: object
       properties:
+        reserved: {type: boolean}
+        return_integration_id: {type: string, format: uuid}
+        return_external_id: {type: string}
+        webhook_url: {type: string}
         owner:
           type: string
         name:

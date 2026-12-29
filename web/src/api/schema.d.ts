@@ -292,6 +292,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/source-switch/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare source identity, protected refs and scheduled tips without changing the project */
+        post: operations["previewGitSourceSwitch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/source-switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate the reviewed repository or return to the reserved one after explicit trust approval */
+        post: operations["switchGitSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hooks/{id}/{epoch}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+                epoch: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept a signed delivery for one repository activation */
+        post: operations["receiveActivatedGitWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hooks/{id}": {
         parameters: {
             query?: never;
@@ -2380,7 +2438,28 @@ export interface components {
             imported?: boolean;
             can_admin?: boolean;
         };
+        GitSwitchTarget: {
+            /** Format: uuid */
+            binding_id: string;
+            /** Format: uuid */
+            integration_id: string;
+            external_id: string;
+        };
+        GitSwitchPreview: {
+            from: string;
+            to: string;
+            protected_refs: string[];
+            tips: {
+                [key: string]: string;
+            };
+            confirmation: string;
+        };
         GitBinding: {
+            reserved?: boolean;
+            /** Format: uuid */
+            return_integration_id?: string;
+            return_external_id?: string;
+            webhook_url?: string;
             owner?: string;
             name: string;
             external_id: string;
@@ -3594,6 +3673,132 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    previewGitSourceSwitch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GitSwitchTarget"];
+            };
+        };
+        responses: {
+            /** @description Actor-bound confirmation for this exact source and destination */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitSwitchPreview"];
+                };
+            };
+            /** @description Project busy, different refs or unavailable binding */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request, denied or unavailable provider */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    switchGitSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GitSwitchTarget"] & {
+                    confirmation: string;
+                    /** @enum {boolean} */
+                    approve_trust: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Binding changed. Inspect cleanup_required before removing any old Flow hook. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        switched: boolean;
+                        cleanup_required: boolean;
+                    };
+                };
+            };
+            /** @description Stale confirmation, project busy or mismatched refs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request, denied or unavailable provider */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    receiveActivatedGitWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["UUID"];
+                epoch: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Duplicate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Accepted or ignored */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rejected delivery */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
