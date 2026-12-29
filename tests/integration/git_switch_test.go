@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -365,5 +366,140 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 	refs, err := store.ProtectedRefs(ctx, actor.ID, pid)
 	if err != nil || len(refs) != 1 || refs[0] != "refs/heads/release" {
 		t.Fatal("policy lost")
+	}
+}
+
+// Use the real local catalog, branch APIs, registration and hook deletion.
+// The opposite endpoint only implements the GitHub HTTP contract. No push
+// delivery or public DNS is needed for this isolated provider check.
+func checkLocalReturn(t *testing.T, provider, base, token, sha string, external int64) {
+	t.Helper()
+	ctx := t.Context()
+	var meta struct {
+		Default string `json:"default_branch"`
+	}
+	path := base + "/api/v1/repos/flow/flow"
+	callProvider(t, "GET", path, token, "", &meta)
+	if meta.Default == "" {
+		t.Fatal("no default branch")
+	}
+	var other providerRepo
+	callProvider(t, "POST", base+"/api/v1/user/repos", token, `{"name":"neighbor","auto_init":true}`, &other)
+	var upstream *httptest.Server
+	upstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body any
+		switch r.URL.Path {
+		case "/user":
+			body = map[string]string{"login": "flow"}
+		case "/user/orgs":
+			body = []string{}
+		case "/user/repos", "/repos/flow/flow":
+			body = map[string]any{"name": "flow", "owner": map[string]string{"login": "flow"}, "id": 1, "clone_url": upstream.URL + "/flow/flow.git", "default_branch": meta.Default}
+			if r.URL.Path == "/user/repos" {
+				body = []any{body}
+			}
+		case "/repos/flow/flow/branches/" + meta.Default:
+			body = map[string]any{"commit": map[string]string{"sha": sha}}
+		case "/repos/flow/flow/hooks":
+			body = map[string]int{"id": 42}
+		case "/repos/flow/flow/hooks/42":
+			w.WriteHeader(204)
+			return
+		default:
+			w.WriteHeader(404)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(body)
+	}))
+	defer upstream.Close()
+	first, accounts, csrf, cookie := identityFixture(t)
+	cookies := []http.Cookie{bootstrapAdmin(t, first, csrf, cookie), cookie}
+	org := decodeID(t, call(t, first, "POST", "/api/v1/organizations", map[string]string{"name": "Local"}, cookies, csrf))
+	actor, _, err := accounts.LookupSession(ctx, cookies[0].Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &git.Store{Pool: accounts.Pool, Accounts: accounts, Allow: []string{"127.0.0.1"}, Key: bytesRepeat(), PublicURL: "https://127.0.0.1:1"}
+	connect := func(kind, url, key string) uuid.UUID {
+		conn, err := store.Create(ctx, actor.ID, uuid.MustParse(org), git.Connect{Provider: kind, Name: kind, BaseURL: url, Token: key}, "connect")
+		if err != nil {
+			t.Fatalf("%s connection: %v", kind, err)
+		}
+		return conn.ID
+	}
+	local, cloud := connect(provider, base, token), connect("github", upstream.URL, uuid.NewString())
+	bind := func(name string, id int64) uuid.UUID {
+		project, err := accounts.CreateProject(ctx, actor.ID, uuid.MustParse(org), name, "add")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = store.Import(ctx, actor.ID, local, project.ID, fmt.Sprint(id), "test", false); err != nil {
+			t.Fatalf("import: %v", err)
+		}
+		return project.ID
+	}
+	project, peer := bind("primary", external), bind("neighbor", other.ID)
+	get := func(integration, id uuid.UUID) git.Binding {
+		items, e := store.Bindings(ctx, actor.ID, integration)
+		if e != nil {
+			t.Fatal(e)
+		}
+		for _, item := range items {
+			if item.ProjectID != nil && *item.ProjectID == id {
+				if item.HookStatus != "active" {
+					t.Fatalf("%s hook: %s", provider, item.HookError)
+				}
+				return item
+			}
+		}
+		t.Fatal("missing binding")
+		return git.Binding{}
+	}
+	before, neighbor := get(local, project), get(local, peer)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := server.NewHandler(server.Options{Config: config.Config{Environment: config.EnvDevelopment}, Logger: log, Identity: &identity.Handler{Service: accounts, Log: log}, Git: &git.Handler{Store: store, Log: log}})
+	endpoint := "/api/v1/projects/" + project.String() + "/source-switch"
+	change := func(from git.Binding, to uuid.UUID, repo string) {
+		t.Helper()
+		in := map[string]any{"binding_id": from.ID, "integration_id": to, "external_id": repo}
+		pre := call(t, handler, "POST", endpoint+"/preview", in, cookies, csrf)
+		var review struct{ Confirmation string }
+		if pre.Code != 200 || json.Unmarshal(pre.Body.Bytes(), &review) != nil || review.Confirmation == "" {
+			t.Fatalf("local preview %d", pre.Code)
+		}
+		in["confirmation"] = review.Confirmation
+		in["approve_trust"] = true
+		result := call(t, handler, "POST", endpoint, in, cookies, csrf)
+		if result.Code != 200 || !strings.Contains(result.Body.String(), `"cleanup_required":false`) {
+			t.Fatalf("local switch %d", result.Code)
+		}
+		if get(local, peer).ID != neighbor.ID {
+			t.Fatal("neighbor changed")
+		}
+	}
+	hooks := func(repo string) []int64 {
+		var items []struct {
+			ID int64 `json:"id"`
+		}
+		callProvider(t, "GET", base+"/api/v1/repos/flow/"+repo+"/hooks", token, "", &items)
+		var ids []int64
+		for _, item := range items {
+			ids = append(ids, item.ID)
+		}
+		return ids
+	}
+	old := hooks("neighbor")
+	if len(old) != 1 || len(hooks("flow")) != 1 {
+		t.Fatal("initial hooks")
+	}
+	change(before, cloud, "1")
+	active := get(cloud, project)
+	if len(hooks("flow")) != 0 || active.ReturnIntegration != local.String() || active.ReturnExternal != fmt.Sprint(external) {
+		t.Fatal("wrong return route")
+	}
+	change(active, local, active.ReturnExternal)
+	after := get(local, project)
+	if after.ID != before.ID || after.WebhookURL == "" || len(hooks("flow")) != 1 || !slices.Equal(old, hooks("neighbor")) {
+		t.Fatal("wrong hooks after return")
 	}
 }
