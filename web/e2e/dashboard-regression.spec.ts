@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { createServer } from 'node:https'
 import { expect, test, type Page } from '@playwright/test'
+import { csrfHeader } from './support'
 
 const sizes = [[390,844], [768,1024], [1280,720], [1366,768], [1440,900], [1920,1080], [2560,1440]]
 const project = process.env.AFLOW_UI_PROJECT
@@ -69,10 +70,14 @@ if (!project) {
     await page.goto('/')
     await checkDashboard(page)
   })
-  test('unavailable attention keeps history and activity visible', async ({ page }) => {
-    await page.route('**/api/v1/attention?*', route => route.fulfill({ status: 500, json: {} }))
+  for (const failure of ['500', 'timeout', 'malformed']) test('attention outage preserves history and activity: ' + failure, async ({ page }) => {
+    await page.route('**/api/v1/attention?*', route => failure === 'timeout'
+      ? route.abort('timedout')
+      : route.fulfill({ status: failure === '500' ? 500 : 200, json: {} }))
     await page.goto('/')
-    await expect(page.locator('.dashboard-attention [role=alert]')).toContainText('500')
+    const alert = page.locator('.dashboard-attention [role=alert]')
+    await expect(alert).toBeVisible()
+    if (failure === '500') await expect(alert).toContainText('500')
     await expect(page.locator('.bar-stack')).toHaveCount(7)
     await expect(page.locator('.dashboard-recent [role=alert]')).toHaveCount(0)
     await page.unroute('**/api/v1/attention?*')
@@ -85,7 +90,7 @@ if (!project) {
   let page: Page
   let origin: string
   let proxy: ReturnType<typeof createServer>
-  let before: { id: string }[]
+  let before: { id: string; project_id: string }[]
   const errors: string[] = []
   test.beforeAll(async ({ browser, baseURL }) => {
     page = await browser.newPage({ ignoreHTTPSErrors: true })
@@ -175,6 +180,39 @@ if (!project) {
     await page.goto(origin)
     await links.first().click()
     await expect(page).toHaveURL(new RegExp(before[0].id))
+    expect(errors).toEqual([])
+  })
+  test('new queued run is active and does not resolve an earlier failure', async () => {
+    const headers = await csrfHeader(page)
+    const created = await page.request.post(origin + '/api/v1/projects/' + before[6].project_id + '/pipelines', { headers, data: {} })
+    expect(created.status()).toBe(201)
+    const run = await created.json()
+    await page.goto(origin)
+    await expect(page.locator('.dashboard-metric strong')).toHaveText(['3', '1', '—'])
+    await expect(page.locator('.dashboard-runs li a').first()).toHaveAttribute('href', new RegExp(run.id))
+    await expect(page.locator('.bar-stack')).toHaveCount(7)
+    expect(errors).toEqual([])
+  })
+  test('a new account cannot read any of the seeded projects or runs', async () => {
+    const username = 'visitor'
+    const created = await page.request.post(origin + '/api/v1/users', {
+      headers: await csrfHeader(page),
+      data: { username, display_name: 'Visitor', email: 'visitor@example.test', platform_role: 'member' },
+    })
+    expect(created.status()).toBe(201)
+    await page.context().clearCookies()
+    await page.goto(origin + '/login')
+    await page.locator('#username').fill(username)
+    await page.locator('#password').fill((await created.json()).temporary_password)
+    await page.locator('form button[type=submit]').click()
+    await expect(page.locator('.dashboard-metric strong')).toHaveText(['0', '0', '—'])
+    await expect(page.locator('.dashboard-runs li, .dashboard-projects li, .dashboard-attention li')).toHaveCount(0)
+    expect(await history()).toEqual([])
+    for (const path of ['attention', 'projects']) {
+      const response = await page.request.get(origin + '/api/v1/' + path)
+      expect(response.status()).toBe(200)
+      expect((await response.json()).items).toEqual([])
+    }
     expect(errors).toEqual([])
   })
 }
