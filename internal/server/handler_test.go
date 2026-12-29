@@ -168,7 +168,9 @@ func TestStaticRoot(t *testing.T) {
 	assertBody(http.MethodGet, "/", http.StatusOK, "HOME")
 	assertBody(http.MethodGet, "/projects/1", http.StatusOK, "HOME")
 	assertBody(http.MethodGet, "/assets/app.js", http.StatusOK, "JS")
-	assertBody(http.MethodGet, "/assets/missing.js", http.StatusNotFound, "not_found")
+	for _, ext := range []string{"js", "css", "svg"} {
+		assertBody(http.MethodGet, "/assets/missing."+ext, http.StatusNotFound, "not_found")
+	}
 	assertBody(http.MethodGet, "/../"+filepath.Base(secret), http.StatusNotFound, "not_found")
 	assertBody(http.MethodGet, "/../../"+filepath.Base(secret), http.StatusNotFound, "not_found")
 	assertBody(http.MethodGet, "/.env", http.StatusNotFound, "not_found")
@@ -184,6 +186,9 @@ func TestBuiltFrontend(t *testing.T) {
 	}
 	dir := filepath.Join(filepath.Dir(file), "..", "..", "web", "dist")
 	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
+		if os.Getenv("AFLOW_REQUIRE_WEB_BUILD") == "1" {
+			t.Fatal(err)
+		}
 		t.Skip("frontend build is absent")
 	}
 	root, err := OpenWebRoot(dir)
@@ -204,7 +209,7 @@ func TestBuiltFrontend(t *testing.T) {
 	}
 	icon := httptest.NewRecorder()
 	handler.ServeHTTP(icon, httptest.NewRequest(http.MethodGet, "/favicon.svg", nil))
-	if icon.Code != http.StatusOK || !strings.Contains(icon.Body.String(), "<svg") {
+	if icon.Code != http.StatusOK || icon.Header().Get("Content-Type") != "image/svg+xml" || !strings.Contains(icon.Body.String(), "<svg") {
 		t.Fatalf("icon %d %s", icon.Code, icon.Body.String())
 	}
 }

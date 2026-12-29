@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import brandMark from '/favicon.svg?inline'
 import { useI18n } from 'vue-i18n'
 import { GitBranch, Box, Terminal, Rocket, Check, Sun, Moon, Monitor, Layers } from '@lucide/vue'
 import { usePreferencesStore } from '../stores/preferences'
@@ -24,7 +25,7 @@ const nodes = [
   <main class="auth">
     <div class="auth-brand">
       <img
-        src="/favicon.svg"
+        :src="brandMark"
         width="36"
         height="36"
         alt=""
