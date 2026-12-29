@@ -1,0 +1,323 @@
+BEGIN
+INSERT 0 10000
+INSERT 0 10000
+ANALYZE
+ANALYZE
+PREPARE
+Aggregate  (cost=39377.59..39377.60 rows=1 width=40) (actual time=153.043..153.111 rows=1.00 loops=1)
+  Buffers: shared hit=759
+  CTE visible
+    ->  Nested Loop  (cost=2237.90..2270.01 rows=332 width=145) (actual time=0.660..0.689 rows=4.00 loops=1)
+          Buffers: shared hit=10
+          ->  Index Scan using users_pkey on users u  (cost=0.15..8.17 rows=1 width=0) (actual time=0.060..0.062 rows=1.00 loops=1)
+                Index Cond: (id = '00000000-0000-0000-0000-000000000001'::uuid)
+                Filter: (status = 'active'::text)
+                Index Searches: 1
+                Buffers: shared hit=2
+          ->  Hash Left Join  (cost=2237.75..2256.86 rows=332 width=144) (actual time=0.595..0.619 rows=4.00 loops=1)
+                Hash Cond: (p_1.organization_id = m.organization_id)
+                Filter: ((m.role = ANY ('{owner,admin}'::text[])) OR (pm.role = ANY ('{read,write,admin}'::text[])))
+                Buffers: shared hit=8
+                ->  Hash Left Join  (cost=2217.58..2235.19 rows=550 width=128) (actual time=0.447..0.467 rows=4.00 loops=1)
+                      Hash Cond: (p_1.id = pm.project_id)
+                      Buffers: shared hit=7
+                      ->  Seq Scan on projects p_1  (cost=0.00..15.50 rows=550 width=64) (actual time=0.017..0.018 rows=4.00 loops=1)
+                            Buffers: shared hit=1
+                      ->  Hash  (cost=2217.52..2217.52 rows=5 width=80) (actual time=0.302..0.317 rows=0.00 loops=1)
+                            Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                            Buffers: shared hit=6
+                            ->  Subquery Scan on pm  (cost=2216.52..2217.52 rows=5 width=80) (actual time=0.301..0.316 rows=0.00 loops=1)
+                                  Buffers: shared hit=6
+                                  ->  GroupAggregate  (cost=2216.52..2217.47 rows=5 width=96) (actual time=0.300..0.314 rows=0.00 loops=1)
+                                        Group Key: project_memberships.project_id
+                                        Buffers: shared hit=6
+                                        ->  Sort  (cost=2216.52..2216.64 rows=50 width=96) (actual time=0.299..0.312 rows=0.00 loops=1)
+                                              Sort Key: project_memberships.project_id, permission.permission
+                                              Sort Method: quicksort  Memory: 25kB
+                                              Buffers: shared hit=6
+                                              ->  Nested Loop Left Join  (cost=10.38..2215.10 rows=50 width=96) (actual time=0.194..0.207 rows=0.00 loops=1)
+                                                    Buffers: shared hit=6
+                                                    ->  Nested Loop  (cost=10.37..2214.10 rows=5 width=96) (actual time=0.193..0.205 rows=0.00 loops=1)
+                                                          Buffers: shared hit=6
+                                                          ->  Index Scan using users_pkey on users u_1  (cost=0.15..8.17 rows=1 width=16) (actual time=0.068..0.069 rows=1.00 loops=1)
+                                                                Index Cond: (id = '00000000-0000-0000-0000-000000000001'::uuid)
+                                                                Filter: (status = 'active'::text)
+                                                                Index Searches: 1
+                                                                Buffers: shared hit=2
+                                                          ->  Append  (cost=10.23..2205.88 rows=5 width=96) (actual time=0.120..0.130 rows=0.00 loops=1)
+                                                                Buffers: shared hit=4
+                                                                ->  Bitmap Heap Scan on project_memberships  (cost=10.23..18.69 rows=4 width=96) (actual time=0.113..0.114 rows=0.00 loops=1)
+                                                                      Recheck Cond: (user_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                                                                      Buffers: shared hit=4
+                                                                      ->  Bitmap Index Scan on project_memberships_pkey  (cost=0.00..10.22 rows=4 width=0) (actual time=0.104..0.105 rows=0.00 loops=1)
+                                                                            Index Cond: (user_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                                                                            Index Searches: 1
+                                                                            Buffers: shared hit=4
+                                                                ->  Subquery Scan on "*SELECT* 2"  (cost=1584.52..2187.17 rows=1 width=96) (actual time=0.006..0.013 rows=0.00 loops=1)
+                                                                      ->  Result  (cost=1584.52..2187.16 rows=1 width=144) (actual time=0.005..0.012 rows=0.00 loops=1)
+                                                                            One-Time Filter: (current_setting('aflow.hierarchy'::text, true) = 'on'::text)
+                                                                            ->  Hash Right Join  (cost=1584.52..2187.16 rows=1 width=112) (never executed)
+                                                                                  Hash Cond: ((paths.id = p_2.group_id) AND (paths.ancestor = b.group_id))
+                                                                                  Filter: ((b.group_id IS NULL) OR (paths.id IS NOT NULL))
+                                                                                  ->  CTE Scan on paths  (cost=1518.87..1840.27 rows=16070 width=36) (never executed)
+                                                                                        Storage: Memory  Maximum Storage: 17kB
+                                                                                        CTE paths
+                                                                                          ->  Recursive Union  (cost=0.00..1518.87 rows=16070 width=36) (never executed)
+                                                                                                Storage: Memory  Maximum Storage: 33kB
+                                                                                                ->  Seq Scan on access_groups  (cost=0.00..14.70 rows=470 width=36) (never executed)
+                                                                                                ->  Hash Join  (cost=20.55..134.35 rows=1560 width=36) (never executed)
+                                                                                                      Hash Cond: (p.ancestor = g.id)
+                                                                                                      ->  WorkTable Scan on paths p  (cost=0.00..105.75 rows=1567 width=36) (never executed)
+                                                                                                            Filter: (depth < 8)
+                                                                                                      ->  Hash  (cost=14.70..14.70 rows=468 width=32) (never executed)
+                                                                                                            ->  Seq Scan on access_groups g  (cost=0.00..14.70 rows=468 width=32) (never executed)
+                                                                                                                  Filter: (parent_id IS NOT NULL)
+                                                                                  ->  Hash  (cost=65.64..65.64 rows=1 width=144) (never executed)
+                                                                                        ->  Nested Loop Left Join  (cost=19.30..65.64 rows=1 width=144) (never executed)
+                                                                                              ->  Nested Loop  (cost=19.15..65.36 rows=1 width=128) (never executed)
+                                                                                                    ->  Hash Left Join  (cost=19.00..64.00 rows=4 width=128) (never executed)
+                                                                                                          Hash Cond: (b.subject_group = gm.group_id)
+                                                                                                          Filter: (((b.subject_group IS NULL) OR (gm.user_id IS NOT NULL)) AND (COALESCE(b.user_id, gm.user_id) = '00000000-0000-0000-0000-000000000001'::uuid))
+                                                                                                          ->  Seq Scan on access_bindings b  (cost=0.00..14.00 rows=400 width=128) (never executed)
+                                                                                                          ->  Hash  (cost=14.00..14.00 rows=400 width=32) (never executed)
+                                                                                                                ->  Seq Scan on access_bindings gm  (cost=0.00..14.00 rows=400 width=32) (never executed)
+                                                                                                    ->  Index Scan using project_group on projects p_2  (cost=0.15..0.33 rows=1 width=48) (never executed)
+                                                                                                          Index Cond: (organization_id = b.organization_id)
+                                                                                                          Filter: ((b.project_id IS NULL) OR (b.project_id = id))
+                                                                                                          Index Searches: 0
+                                                                                              ->  Index Scan using access_roles_pkey on access_roles r  (cost=0.15..0.28 rows=1 width=48) (never executed)
+                                                                                                    Index Cond: (id = b.role_id)
+                                                                                                    Index Searches: 0
+                                                    ->  Function Scan on unnest permission  (cost=0.00..0.10 rows=10 width=32) (never executed)
+                ->  Hash  (cost=20.12..20.12 rows=4 width=48) (actual time=0.050..0.051 rows=3.00 loops=1)
+                      Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                      Buffers: shared hit=1
+                      ->  Seq Scan on memberships m  (cost=0.00..20.12 rows=4 width=48) (actual time=0.029..0.030 rows=3.00 loops=1)
+                            Filter: (user_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                            Buffers: shared hit=1
+  CTE eligible
+    ->  Hash Left Join  (cost=1886.41..37071.12 rows=335 width=205) (actual time=24.836..152.018 rows=103.00 loops=1)
+          Hash Cond: ((g_1.environment_id = e.id) AND (r_1.project_id = e.project_id))
+          Filter: CASE WHEN (j.status = 'awaiting_approval'::text) THEN ((((NOT approvals.prevent_self) AND (NOT approvals.separation)) OR (r_1.created_by <> '00000000-0000-0000-0000-000000000001'::uuid)) AND (NOT (ANY (approvals.id = (hashed SubPlan 11).col1))) AND (v.admin OR ('environment.approve'::text = ANY (v.grants)) OR EXISTS(SubPlan 12))) ELSE ((j.id IS NOT NULL) AND (j.status = ANY ('{manual,failed,unknown,approval_expired,approval_rejected}'::text[])) AND (v.admin OR (v.project_role = 'write'::text) OR (CASE WHEN (j.status = 'manual'::text) THEN 'job.manual.run'::text ELSE 'pipeline.retry'::text END = ANY (v.grants))) AND ((j.status = 'manual'::text) OR (r_1.repository = ''::text) OR (ANY ((r_1.project_id = (hashed SubPlan 14).col1) AND (r_1.repository = (hashed SubPlan 14).col2) AND ((r_1.system_context ->> 'git_source'::text) = (hashed SubPlan 14).col3)))) AND (((NOT r_1.protected) AND (NOT j.protected)) OR v.admin OR ('pipeline.run_protected'::text = ANY (v.grants))) AND ((COALESCE(g_1.environment_name, ''::text) = ''::text) OR ((e.id IS NOT NULL) AND (e.archived_at IS NULL) AND (v.admin OR ('environment.deploy'::text = ANY (v.grants)) OR EXISTS(SubPlan 15)) AND (NOT EXISTS(SubPlan 16))))) END
+          Buffers: shared hit=754
+          ->  Nested Loop Left Join  (cost=1871.66..16492.08 rows=670 width=407) (actual time=24.782..151.782 rows=103.00 loops=1)
+                Filter: (CASE WHEN ((j.status = 'unknown'::text) OR ((j.id IS NULL) AND (r_1.status = 'unknown'::text))) THEN 'unknown'::text WHEN ((j.status = 'awaiting_approval'::text) AND (approvals.status = 'pending'::text) AND ((approvals.expires_at IS NULL) OR (approvals.expires_at > now()))) THEN 'approval'::text WHEN (j.status = 'manual'::text) THEN 'manual'::text WHEN (job_attempts.result = 'unknown'::text) THEN 'unknown'::text WHEN ((job_attempts.result = 'failed'::text) OR (r_1.status = 'failed'::text)) THEN 'failed'::text ELSE NULL::text END IS NOT NULL)
+                Buffers: shared hit=754
+                ->  Nested Loop Left Join  (cost=1863.49..10944.88 rows=673 width=333) (actual time=24.761..151.587 rows=103.00 loops=1)
+                      Buffers: shared hit=754
+                      ->  Hash Join  (cost=1853.95..4513.04 rows=673 width=302) (actual time=24.748..151.343 rows=103.00 loops=1)
+                            Hash Cond: (r_1.project_id = v.id)
+                            Buffers: shared hit=754
+                            ->  Hash Left Join  (cost=1843.16..4477.81 rows=405 width=173) (actual time=23.935..150.473 rows=103.00 loops=1)
+                                  Hash Cond: (j.id = g_1.job_id)
+                                  Buffers: shared hit=744
+                                  ->  Nested Loop Left Join  (cost=1828.21..4461.80 rows=405 width=125) (actual time=23.886..150.373 rows=103.00 loops=1)
+                                        Filter: ((j.id IS NOT NULL) OR (r_1.status = ANY ('{unknown,failed}'::text[])))
+                                        Buffers: shared hit=744
+                                        ->  Hash Right Join  (cost=1827.93..4021.75 rows=405 width=101) (actual time=23.841..146.988 rows=103.00 loops=1)
+                                              Hash Cond: (result.id = r_1.id)
+                                              Filter: (((r_1.status = 'failed'::text) AND (result.id IS NOT NULL)) OR (r_1.status = ANY ('{unknown,blocked,running,queued,created,canceled}'::text[])))
+                                              Rows Removed by Filter: 1912
+                                              Buffers: shared hit=435
+                                              ->  Subquery Scan on result  (cost=1388.42..3582.02 rows=83 width=16) (actual time=18.179..132.809 rows=504.00 loops=1)
+                                                    Filter: (result."position" = 1)
+                                                    Buffers: shared hit=221
+                                                    ->  WindowAgg  (cost=1388.42..3374.18 rows=16627 width=163) (actual time=18.176..132.746 rows=504.00 loops=1)
+                                                          Window: w1 AS (PARTITION BY r_2.project_id, r_2.definition_id, (CASE WHEN (r_2.rollback_of IS NOT NULL) THEN r_2.id WHEN (((r_2.repository <> ''::text) OR (r_2.system_context ? 'git_source'::text)) AND ((r_2.definition_id IS NULL) OR (COALESCE((r_2.system_context ->> 'git_source'::text), ''::text) = ''::text))) THEN r_2.id WHEN (r_2.definition_id IS NULL) THEN r_2.snapshot_id ELSE NULL::uuid END), r_2.repository, ((r_2.system_context ->> 'git_source'::text)), r_2.git_ref, r_2.protected, scope.environments ORDER BY r_2.number ROWS UNBOUNDED PRECEDING)
+                                                          Run Condition: (row_number() OVER w1 <= 1)
+                                                          Storage: Memory  Maximum Storage: 17kB
+                                                          Buffers: shared hit=221
+                                                          ->  Incremental Sort  (cost=1388.42..2584.40 rows=16627 width=155) (actual time=18.163..125.518 rows=10016.00 loops=1)
+                                                                Sort Key: r_2.project_id, r_2.definition_id, (CASE WHEN (r_2.rollback_of IS NOT NULL) THEN r_2.id WHEN (((r_2.repository <> ''::text) OR (r_2.system_context ? 'git_source'::text)) AND ((r_2.definition_id IS NULL) OR (COALESCE((r_2.system_context ->> 'git_source'::text), ''::text) = ''::text))) THEN r_2.id WHEN (r_2.definition_id IS NULL) THEN r_2.snapshot_id ELSE NULL::uuid END), r_2.repository, ((r_2.system_context ->> 'git_source'::text)), r_2.git_ref, r_2.protected, scope.environments, r_2.number DESC
+                                                                Presorted Key: r_2.project_id
+                                                                Full-sort Groups: 2  Sort Method: quicksort  Average Memory: 31kB  Peak Memory: 31kB
+                                                                Pre-sorted Groups: 3  Sort Method: quicksort  Average Memory: 475kB  Peak Memory: 1376kB
+                                                                Buffers: shared hit=221
+                                                                ->  Merge Join  (cost=1383.48..1842.38 rows=16627 width=155) (actual time=17.575..21.393 rows=10016.00 loops=1)
+                                                                      Merge Cond: (v_1.id = r_2.project_id)
+                                                                      Buffers: shared hit=216
+                                                                      ->  Sort  (cost=20.54..21.37 rows=332 width=16) (actual time=0.107..0.111 rows=4.00 loops=1)
+                                                                            Sort Key: v_1.id
+                                                                            Sort Method: quicksort  Memory: 25kB
+                                                                            ->  CTE Scan on visible v_1  (cost=0.00..6.64 rows=332 width=16) (actual time=0.003..0.004 rows=4.00 loops=1)
+                                                                                  Storage: Memory  Maximum Storage: 17kB
+                                                                      ->  Sort  (cost=1362.93..1387.97 rows=10016 width=144) (actual time=17.423..17.969 rows=10016.00 loops=1)
+                                                                            Sort Key: r_2.project_id
+                                                                            Sort Method: quicksort  Memory: 1465kB
+                                                                            Buffers: shared hit=216
+                                                                            ->  Hash Left Join  (cost=331.87..697.37 rows=10016 width=144) (actual time=0.608..5.896 rows=10016.00 loops=1)
+                                                                                  Hash Cond: (r_2.id = scope.pipeline_id)
+                                                                                  Buffers: shared hit=216
+                                                                                  ->  Seq Scan on pipeline_runs r_2  (cost=0.00..339.20 rows=10016 width=112) (actual time=0.038..3.702 rows=10016.00 loops=1)
+                                                                                        Filter: (status = ANY ('{failed,succeeded}'::text[]))
+                                                                                        Buffers: shared hit=214
+                                                                                  ->  Hash  (cost=329.13..329.13 rows=219 width=48) (actual time=0.421..0.427 rows=0.00 loops=1)
+                                                                                        Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                                                                        Buffers: shared hit=2
+                                                                                        ->  Subquery Scan on scope  (cost=321.46..329.13 rows=219 width=48) (actual time=0.420..0.426 rows=0.00 loops=1)
+                                                                                              Buffers: shared hit=2
+                                                                                              ->  GroupAggregate  (cost=321.46..326.94 rows=219 width=48) (actual time=0.409..0.413 rows=0.00 loops=1)
+                                                                                                    Group Key: j_1.pipeline_id
+                                                                                                    Buffers: shared hit=2
+                                                                                                    ->  Sort  (cost=321.46..322.01 rows=219 width=64) (actual time=0.405..0.409 rows=0.00 loops=1)
+                                                                                                          Sort Key: j_1.pipeline_id, (COALESCE((g_2.environment_id)::text, g_2.environment_name))
+                                                                                                          Sort Method: quicksort  Memory: 25kB
+                                                                                                          Buffers: shared hit=2
+                                                                                                          ->  Hash Join  (cost=15.49..312.95 rows=219 width=64) (actual time=0.298..0.301 rows=0.00 loops=1)
+                                                                                                                Hash Cond: (j_1.id = g_2.job_id)
+                                                                                                                Buffers: shared hit=2
+                                                                                                                ->  Seq Scan on job_runs j_1  (cost=0.00..271.16 rows=10016 width=32) (actual time=0.029..0.029 rows=1.00 loops=1)
+                                                                                                                      Buffers: shared hit=2
+                                                                                                                ->  Hash  (cost=12.75..12.75 rows=219 width=64) (actual time=0.160..0.161 rows=0.00 loops=1)
+                                                                                                                      Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                                                                                                      ->  Seq Scan on job_gates g_2  (cost=0.00..12.75 rows=219 width=64) (actual time=0.159..0.160 rows=0.00 loops=1)
+                                                                                                                            Filter: (environment_name <> ''::text)
+                                              ->  Hash  (cost=414.32..414.32 rows=2015 width=101) (actual time=5.542..5.543 rows=2015.00 loops=1)
+                                                    Buckets: 2048  Batches: 1  Memory Usage: 287kB
+                                                    Buffers: shared hit=214
+                                                    ->  Seq Scan on pipeline_runs r_1  (cost=0.00..414.32 rows=2015 width=101) (actual time=0.037..3.141 rows=2015.00 loops=1)
+                                                          Filter: ((status = 'failed'::text) OR (status = ANY ('{unknown,blocked,running,queued,created,canceled}'::text[])))
+                                                          Rows Removed by Filter: 8001
+                                                          Buffers: shared hit=214
+                                        ->  Index Scan using job_runs_name_unique on job_runs j  (cost=0.29..1.07 rows=1 width=50) (actual time=0.032..0.032 rows=1.00 loops=103)
+                                              Index Cond: (pipeline_id = r_1.id)
+                                              Filter: ((((status = ANY ('{manual,awaiting_approval}'::text[])) AND (NOT cancel_requested)) OR (status = 'unknown'::text) OR (status = ANY ('{failed,approval_expired,approval_rejected}'::text[])) OR ((operator_action = 'retry'::text) AND (status = ANY ('{queued,running,ready,leased,canceled,waiting_lock}'::text[])))) AND (((status = ANY ('{manual,awaiting_approval}'::text[])) AND (r_1.status = ANY ('{created,queued,running,blocked}'::text[])) AND (r_1.finished_at IS NULL) AND (NOT r_1.cancel_requested) AND (NOT cancel_requested)) OR (status = 'unknown'::text) OR ((status = ANY ('{failed,approval_expired,approval_rejected}'::text[])) AND (r_1.status = 'failed'::text)) OR ((operator_action = 'retry'::text) AND (status = ANY ('{queued,running,ready,leased,canceled,waiting_lock}'::text[])))))
+                                              Index Searches: 103
+                                              Buffers: shared hit=309
+                                  ->  Hash  (cost=12.20..12.20 rows=220 width=64) (actual time=0.042..0.043 rows=0.00 loops=1)
+                                        Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                        ->  Seq Scan on job_gates g_1  (cost=0.00..12.20 rows=220 width=64) (actual time=0.041..0.041 rows=0.00 loops=1)
+                            ->  Hash  (cost=6.64..6.64 rows=332 width=145) (actual time=0.692..0.693 rows=4.00 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                  Buffers: shared hit=10
+                                  ->  CTE Scan on visible v  (cost=0.00..6.64 rows=332 width=145) (actual time=0.664..0.674 rows=4.00 loops=1)
+                                        Storage: Memory  Maximum Storage: 17kB
+                                        Buffers: shared hit=10
+                      ->  Limit  (cost=9.53..9.54 rows=1 width=36) (actual time=0.002..0.002 rows=0.00 loops=103)
+                            ->  Sort  (cost=9.53..9.54 rows=1 width=36) (actual time=0.001..0.001 rows=0.00 loops=103)
+                                  Sort Key: job_attempts.number DESC
+                                  Sort Method: quicksort  Memory: 25kB
+                                  ->  Result  (cost=4.17..9.52 rows=1 width=36) (actual time=0.000..0.000 rows=0.00 loops=103)
+                                        One-Time Filter: ((j.operator_action = 'retry'::text) AND (j.status = ANY ('{queued,running,ready,leased,canceled,waiting_lock}'::text[])))
+                                        ->  Bitmap Heap Scan on job_attempts  (cost=4.17..9.52 rows=1 width=36) (never executed)
+                                              Recheck Cond: (job_id = j.id)
+                                              Filter: (result = ANY ('{succeeded,failed,unknown}'::text[]))
+                                              ->  Bitmap Index Scan on job_attempts_number_unique  (cost=0.00..4.16 rows=2 width=0) (never executed)
+                                                    Index Cond: (job_id = j.id)
+                                                    Index Searches: 0
+                ->  Limit  (cost=8.18..8.20 rows=1 width=262) (actual time=0.001..0.001 rows=0.00 loops=103)
+                      ->  Incremental Sort  (cost=8.18..8.22 rows=2 width=262) (actual time=0.000..0.001 rows=0.00 loops=103)
+                            Sort Key: approvals.created_at DESC, approvals.id DESC
+                            Presorted Key: approvals.created_at
+                            Full-sort Groups: 103  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+                            ->  Result  (cost=0.15..8.17 rows=1 width=262) (actual time=0.000..0.000 rows=0.00 loops=103)
+                                  One-Time Filter: (j.status = 'awaiting_approval'::text)
+                                  ->  Index Scan using approvals_job_idx on approvals  (cost=0.15..8.17 rows=1 width=82) (never executed)
+                                        Index Cond: (job_id = j.id)
+                                        Index Searches: 0
+          ->  Hash  (cost=11.90..11.90 rows=190 width=40) (actual time=0.030..0.031 rows=0.00 loops=1)
+                Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                ->  Seq Scan on environments e  (cost=0.00..11.90 rows=190 width=40) (actual time=0.030..0.030 rows=0.00 loops=1)
+          SubPlan 4
+            ->  Index Only Scan using approval_decisions_actor_unique on approval_decisions d  (cost=0.15..13.66 rows=1 width=16) (never executed)
+                  Index Cond: ((actor_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (decision = 'approve'::text))
+                  Heap Fetches: 0
+                  Index Searches: 0
+          SubPlan 5
+            ->  Index Only Scan using environment_access_pkey on environment_access ea  (cost=0.15..8.21 rows=1 width=0) (never executed)
+                  Index Cond: ((environment_id = COALESCE(approvals.environment_id, e.id)) AND (permission = CASE WHEN (j.status = 'awaiting_approval'::text) THEN 'approve'::text ELSE 'deploy'::text END))
+                  Filter: (((subject_kind = ANY ('{user,service_account}'::text[])) AND (subject_id = '00000000-0000-0000-0000-000000000001'::text)) OR ((subject_kind = 'group'::text) AND (subject_id = ANY (ARRAY[v.org_role, ('project:'::text || v.project_role)]))))
+                  Heap Fetches: 0
+                  Index Searches: 0
+          SubPlan 7
+            ->  Nested Loop  (cost=0.14..20.19 rows=1 width=80) (never executed)
+                  ->  Seq Scan on git_integrations gi  (cost=0.00..12.00 rows=1 width=16) (never executed)
+                        Filter: (status = 'active'::text)
+                  ->  Index Scan using repositories_external_unique on repositories rsrc  (cost=0.14..8.16 rows=1 width=128) (never executed)
+                        Index Cond: (integration_id = gi.id)
+                        Filter: ((removed_at IS NULL) AND (NOT archived))
+                        Index Searches: 0
+          SubPlan 8
+            ->  Index Only Scan using environment_access_pkey on environment_access ea_1  (cost=0.15..8.21 rows=1 width=0) (never executed)
+                  Index Cond: ((environment_id = COALESCE(approvals.environment_id, e.id)) AND (permission = CASE WHEN (j.status = 'awaiting_approval'::text) THEN 'approve'::text ELSE 'deploy'::text END))
+                  Filter: (((subject_kind = ANY ('{user,service_account}'::text[])) AND (subject_id = '00000000-0000-0000-0000-000000000001'::text)) OR ((subject_kind = 'group'::text) AND (subject_id = ANY (ARRAY[v.org_role, ('project:'::text || v.project_role)]))))
+                  Heap Fetches: 0
+                  Index Searches: 0
+          SubPlan 9
+            ->  Nested Loop  (cost=0.43..16.49 rows=1 width=0) (never executed)
+                  ->  Index Scan using deployments_environment_idx on deployments d_1  (cost=0.14..8.16 rows=1 width=16) (never executed)
+                        Index Cond: (environment_id = e.id)
+                        Filter: (result = 'succeeded'::text)
+                        Index Searches: 0
+                  ->  Index Scan using pipeline_runs_pkey on pipeline_runs newer  (cost=0.29..8.31 rows=1 width=16) (never executed)
+                        Index Cond: (id = d_1.pipeline_id)
+                        Filter: ((number > r_1.number) AND (project_id = r_1.project_id))
+                        Index Searches: 0
+          SubPlan 11
+            ->  Index Only Scan using approval_decisions_actor_unique on approval_decisions d_2  (cost=0.15..13.66 rows=1 width=16) (never executed)
+                  Index Cond: ((actor_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (decision = 'approve'::text))
+                  Heap Fetches: 0
+                  Index Searches: 0
+          SubPlan 12
+            ->  Index Only Scan using environment_access_pkey on environment_access ea_2  (cost=0.15..8.21 rows=1 width=0) (never executed)
+                  Index Cond: ((environment_id = COALESCE(approvals.environment_id, e.id)) AND (permission = CASE WHEN (j.status = 'awaiting_approval'::text) THEN 'approve'::text ELSE 'deploy'::text END))
+                  Filter: (((subject_kind = ANY ('{user,service_account}'::text[])) AND (subject_id = '00000000-0000-0000-0000-000000000001'::text)) OR ((subject_kind = 'group'::text) AND (subject_id = ANY (ARRAY[v.org_role, ('project:'::text || v.project_role)]))))
+                  Heap Fetches: 0
+                  Index Searches: 0
+          SubPlan 14
+            ->  Nested Loop  (cost=0.14..20.19 rows=1 width=80) (never executed)
+                  ->  Seq Scan on git_integrations gi_1  (cost=0.00..12.00 rows=1 width=16) (never executed)
+                        Filter: (status = 'active'::text)
+                  ->  Index Scan using repositories_external_unique on repositories rsrc_1  (cost=0.14..8.16 rows=1 width=128) (never executed)
+                        Index Cond: (integration_id = gi_1.id)
+                        Filter: ((removed_at IS NULL) AND (NOT archived))
+                        Index Searches: 0
+          SubPlan 15
+            ->  Index Only Scan using environment_access_pkey on environment_access ea_3  (cost=0.15..8.21 rows=1 width=0) (never executed)
+                  Index Cond: ((environment_id = COALESCE(approvals.environment_id, e.id)) AND (permission = CASE WHEN (j.status = 'awaiting_approval'::text) THEN 'approve'::text ELSE 'deploy'::text END))
+                  Filter: (((subject_kind = ANY ('{user,service_account}'::text[])) AND (subject_id = '00000000-0000-0000-0000-000000000001'::text)) OR ((subject_kind = 'group'::text) AND (subject_id = ANY (ARRAY[v.org_role, ('project:'::text || v.project_role)]))))
+                  Heap Fetches: 0
+                  Index Searches: 0
+          SubPlan 16
+            ->  Nested Loop  (cost=0.43..16.49 rows=1 width=0) (never executed)
+                  ->  Index Scan using deployments_environment_idx on deployments d_3  (cost=0.14..8.16 rows=1 width=16) (never executed)
+                        Index Cond: (environment_id = e.id)
+                        Filter: (result = 'succeeded'::text)
+                        Index Searches: 0
+                  ->  Index Scan using pipeline_runs_pkey on pipeline_runs newer_1  (cost=0.29..8.31 rows=1 width=16) (never executed)
+                        Index Cond: (id = d_3.pipeline_id)
+                        Filter: ((number > r_1.number) AND (project_id = r_1.project_id))
+                        Index Searches: 0
+  InitPlan 18
+    ->  Aggregate  (cost=7.54..7.55 rows=1 width=8) (actual time=0.078..0.079 rows=1.00 loops=1)
+          ->  CTE Scan on eligible eligible_1  (cost=0.00..6.70 rows=335 width=0) (actual time=0.002..0.010 rows=103.00 loops=1)
+                Storage: Memory  Maximum Storage: 30kB
+  ->  Sort  (cost=28.60..28.66 rows=25 width=237) (actual time=152.504..152.509 rows=25.00 loops=1)
+        Sort Key: ((eligible.reason = 'failed'::text)), eligible.created_at DESC, eligible.run_id DESC, eligible.id
+        Sort Method: quicksort  Memory: 39kB
+        Buffers: shared hit=756
+        ->  Nested Loop  (cost=17.15..28.01 rows=25 width=237) (actual time=152.396..152.415 rows=25.00 loops=1)
+              Buffers: shared hit=756
+              ->  Limit  (cost=16.99..17.05 rows=25 width=206) (actual time=152.356..152.361 rows=25.00 loops=1)
+                    Buffers: shared hit=754
+                    ->  Sort  (cost=16.99..17.83 rows=335 width=206) (actual time=152.352..152.355 rows=25.00 loops=1)
+                          Sort Key: ((eligible.reason = 'failed'::text)), eligible.created_at DESC, eligible.run_id DESC, eligible.id
+                          Sort Method: top-N heapsort  Memory: 36kB
+                          Buffers: shared hit=754
+                          ->  CTE Scan on eligible  (cost=0.00..7.54 rows=335 width=206) (actual time=24.863..152.162 rows=103.00 loops=1)
+                                Storage: Memory  Maximum Storage: 30kB
+                                Buffers: shared hit=754
+              ->  Memoize  (cost=0.16..2.10 rows=1 width=48) (actual time=0.001..0.001 rows=1.00 loops=25)
+                    Cache Key: eligible.snapshot_id
+                    Cache Mode: logical
+                    Hits: 24  Misses: 1  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                    Buffers: shared hit=2
+                    ->  Index Scan using pipeline_snapshots_pkey on pipeline_snapshots s  (cost=0.15..2.09 rows=1 width=48) (actual time=0.021..0.021 rows=1.00 loops=1)
+                          Index Cond: (id = eligible.snapshot_id)
+                          Index Searches: 1
+                          Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=1332
+Planning Time: 20.613 ms
+Execution Time: 161.360 ms
+ROLLBACK
