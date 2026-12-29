@@ -46,7 +46,9 @@ test('matches the production layout across themes, locales and widths', async ({
 
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Recent runs' })).toBeVisible()
-  await expect(page.getByRole('row').filter({ hasText: project.name })).toContainText('Queued')
+  const recent = page.locator('.dashboard-runs').getByRole('link').filter({ hasText: project.name })
+  await expect(recent).toContainText('Queued')
+  await expect(recent).toHaveAttribute('href', `/pipelines/${run.id}?project=${project.id}`)
   await page.getByRole('link', { name: 'New project' }).click()
   await expect(page).toHaveURL(/\/projects\/new/)
   await expect(page.getByRole('heading', { name: 'New project' })).toBeVisible()
