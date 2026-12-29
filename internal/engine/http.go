@@ -160,7 +160,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 				h.fail(w, r, ErrRefUnresolved)
 				return
 			}
-			saved, record, err := h.Store.Documents.SaveGitSource(r.Context(), actor, projectID, def.Path, source, meta.SHA, httpx.RequestID(r.Context()))
+			saved, record, err := h.Store.Documents.SaveGitSource(WithGitSource(r.Context(), meta.GitSource), actor, projectID, def.Path, source, meta.SHA, httpx.RequestID(r.Context()))
 			if err != nil {
 				h.fail(w, r, err)
 				return

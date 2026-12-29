@@ -158,7 +158,7 @@ func (s *Store) bindScheduleSource(ctx context.Context, actor, project, definiti
 		if err != nil {
 			return errScheduleFile
 		}
-		saved, record, err := s.Documents.SaveGitSource(ctx, actor, project, path, body, meta.SHA, meta.Trigger)
+		saved, record, err := s.Documents.SaveGitSource(WithGitSource(ctx, meta.GitSource), actor, project, path, body, meta.SHA, meta.Trigger)
 		if err != nil {
 			return err
 		}

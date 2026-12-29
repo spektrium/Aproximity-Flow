@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"aproximity.dev/flow/internal/compiler"
 	"context"
 	"errors"
 
@@ -8,19 +9,14 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// SourceSQL is evaluated with alias r. Including the immutable binding UUID
-// prevents a delete/reimport of the same pair from reviving an old grant.
-const SourceSQL = "(r.id::text || '/' || r.integration_id::text || '/' || r.external_id)"
-
-type sourceKey struct{}
+const SourceSQL = compiler.SourceSQL
 
 func WithGitSource(ctx context.Context, source string) context.Context {
-	return context.WithValue(ctx, sourceKey{}, source)
+	return compiler.WithGitSource(ctx, source)
 }
 
 func GitSource(ctx context.Context) string {
-	source, _ := ctx.Value(sourceKey{}).(string)
-	return source
+	return compiler.GitSource(ctx)
 }
 
 func (s *Store) resolveSource(ctx context.Context, project uuid.UUID, ref string, meta *RunMeta) (string, string, error) {

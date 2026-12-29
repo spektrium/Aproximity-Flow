@@ -57,17 +57,25 @@ func (h *Handler) discover(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	sha, _, err := h.Git.Resolve(r.Context(), projectID, body.Ref)
+	ctx := r.Context()
+	var pin string
+	err := h.Store.Pool.QueryRow(ctx, `SELECT `+SourceSQL+` FROM repositories r WHERE project_id=$1 AND integration_id IS NOT NULL`, projectID).Scan(&pin)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusConflict, "ref_unresolved", "No active source.")
+		return
+	}
+	ctx = WithGitSource(ctx, pin)
+	sha, _, err := h.Git.Resolve(ctx, projectID, body.Ref)
 	if err != nil || sha == "" {
 		httpx.WriteError(w, r, http.StatusConflict, "ref_unresolved", "The Git host did not confirm that ref.")
 		return
 	}
-	files, err := h.Git.Files(r.Context(), projectID, sha)
+	files, err := h.Git.Files(ctx, projectID, sha)
 	if err != nil {
 		httpx.WriteError(w, r, http.StatusConflict, "ref_unresolved", "The pipeline files could not be read from that commit.")
 		return
 	}
-	found, err := h.Store.ApplyGitFiles(r.Context(), actor, projectID, sha, files, httpx.RequestID(r.Context()))
+	found, err := h.Store.ApplyGitFiles(ctx, actor, projectID, sha, files, httpx.RequestID(r.Context()))
 	if err != nil {
 		h.fail(w, r, err)
 		return
