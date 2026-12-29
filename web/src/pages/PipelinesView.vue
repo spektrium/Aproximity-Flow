@@ -71,6 +71,8 @@ watch([ready, () => route.fullPath], () => {
   clearTimeout(timer)
   revision++
   runs.value = []
+  attentionItems.value = []
+  attentionTotal.value = 0
   more.value = false
   error.value = definitionError.value = ''
   if (!ready.value) return
@@ -117,8 +119,8 @@ async function refresh() {
       const listed = await listAttention(page.value, id ?? '', route.query.mine === '1', typeof route.query.reason === 'string' ? route.query.reason : '')
       if (current !== revision) return
       if (listed.status === 200) {
-        attentionItems.value = listed.body.items ?? []
-        attentionTotal.value = listed.body.total ?? attentionItems.value.length
+        attentionItems.value = listed.body.items
+        attentionTotal.value = listed.body.total
         more.value = Boolean(listed.body.has_more)
         runs.value = []
       } else error.value = errorText(apiCode(listed.body) || 'unknown')
@@ -145,6 +147,8 @@ async function refresh() {
       definitions.value = []
       definitionError.value = errorText(documents.status === 'fulfilled' ? apiCode(documents.value?.body) || 'unknown' : 'network')
     }
+  } catch {
+    if (current === revision) error.value = t('dashboard.unavailable')
   } finally {
     if (current === revision) loading.value = false
   }
@@ -229,7 +233,7 @@ async function started(id: string) {
       <header class="page-head">
         <div>
           <h1>{{ t(attention ? 'ux05.attention' : !project && showRuns ? 'engine.title' : showRuns ? 'polish.projectSections.runs' : 'ux05.definitions') }}</h1><p class="summary">
-            {{ !ready ? t('ux05.loadingRuns') : attention ? t('ux05.attentionCount', { count: attentionTotal }) : showConfigurations && !route.query.project ? t('ux05.pickProject') : showConfigurations ? t('engine.launch.definitionsSummary') : project ? t('engine.summary') : t('engine.workspaceSummary') }}
+            {{ !ready || loading ? t('ux05.loadingRuns') : attention ? (error || t('ux05.attentionCount', { count: attentionTotal })) : showConfigurations && !route.query.project ? t('ux05.pickProject') : showConfigurations ? t('engine.launch.definitionsSummary') : project ? t('engine.summary') : t('engine.workspaceSummary') }}
           </p>
         </div>
         <div
@@ -455,7 +459,7 @@ async function started(id: string) {
         </p>
         <SkeletonBlock v-if="loading" />
         <div
-          v-else-if="showRuns && attention"
+          v-else-if="showRuns && attention && !error"
           class="pipeline-panel attention-page"
         >
           <div
@@ -477,6 +481,7 @@ async function started(id: string) {
             >
               {{ t('ux05.attentionMine') }}
             </AppButton>
+            <RouterLink :to="{ path: '/pipelines', query: { project: project?.id, status: 'failed' } }">{{ t('dashboard.archive') }}</RouterLink>
           </div>
           <p
             v-if="!attentionItems.length && attentionTotal > 0 && page > 1"
@@ -505,7 +510,7 @@ async function started(id: string) {
               v-for="item in attentionItems"
               :key="item.id"
             >
-              <RouterLink :to="{ name: 'pipeline', params: { id: item.run_id }, query: { project: item.project_id, job: item.job_id } }">
+              <RouterLink :to="{ name: 'pipeline', params: { id: item.run_id }, query: { project: item.project_id, job: item.job_name ? item.job_id : undefined } }">
                 #{{ item.run_number }} {{ item.run_name }}<template v-if="item.job_name"> · {{ item.job_name }}</template>
               </RouterLink>
               <span>{{ item.project_name }}</span>

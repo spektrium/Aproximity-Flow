@@ -1693,3 +1693,36 @@ select:not(:disabled):hover { border-color: var(--af-muted); }
 .run-workspace .inspector-content .approval-panel > :is(header,.plan-review,.alert,.approval-technical) { flex-basis: 100%; }
 .run-workspace .inspector-content .approval-panel > p { margin: 0; }
 .run-workspace .inspector-content .approval-comment { display: flex; align-items: center; flex: 1 1 220px; min-width: 0; }
+
+/* Overview only. Keep the full attention queue and runner cards independent. */
+.dashboard { max-width: 1740px; margin-inline: auto; }
+.dashboard .dashboard-grid { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+.dashboard-column { display: grid; gap: 12px; min-width: 0; }
+.dashboard .dashboard-metric { min-height: 88px; overflow-wrap: anywhere; }
+.dashboard .dashboard-metric .dashboard-empty { display: flex; flex-wrap: wrap; align-items: center; padding: 0; }
+.dashboard .dashboard-metric .caption { line-height: 1.35; }
+.dashboard-recent header .caption { margin-right: auto; }
+.dashboard :is(.dashboard-runs, .dashboard-attention ul) { margin: 0; padding: 0; list-style: none; }
+.dashboard :is(.dashboard-runs, .dashboard-attention) li > a {
+  display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px; padding: 8px 13px; border-top: 1px solid var(--af-border); overflow-wrap: anywhere;
+}
+.dashboard .dashboard-runs li > a { grid-template-columns: minmax(0, 1fr) minmax(0, .65fr) auto auto; }
+.dashboard .dashboard-runs .badge { grid-column: 3; }
+.dashboard :is(.dashboard-runs, .dashboard-attention) li > a:hover { background: var(--af-subtle); text-decoration: none; }
+.dashboard :is(.dashboard-runs, .dashboard-attention) strong { color: var(--af-primary); }
+.dashboard .dashboard-panel small { display: block; color: var(--af-muted); font-size: 12px; margin-top: 2px; }
+.dashboard-times, .attention-action { text-align: right; font-variant-numeric: tabular-nums; }
+.dashboard .attention-action { max-width: 155px; }
+.dashboard .dashboard-panel a:focus-visible { outline-offset: -3px; }
+.dashboard .dashboard-projects { list-style: none; overflow-wrap: anywhere; }
+.dashboard .dashboard-chart .activity-bars li { min-width: 22px; }
+@media (max-width: 1199px) {
+  .dashboard .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .dashboard .dashboard-runs li > a { grid-template-columns: minmax(0, 1fr) auto; }
+  .dashboard .dashboard-runs .badge { grid-area: 1 / 2; justify-self: end; }
+  .dashboard .dashboard-runs .caption, .dashboard-times { grid-column: 1 / -1; text-align: left; }
+  .dashboard .dashboard-metric { min-height: 70px; }
+}

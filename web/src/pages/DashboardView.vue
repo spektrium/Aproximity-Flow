@@ -1,43 +1,39 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../components/AppIcon.vue'
 import AppSelect from '../components/AppSelect.vue'
-import SkeletonBlock from '../components/SkeletonBlock.vue'
+import DashboardState from '../components/DashboardState.vue'
+import { useDashboard } from '../composables/dashboard'
 import StatusBadge from '../components/StatusBadge.vue'
 import PageHeader from '../components/PageHeader.vue'
-import { listAccessibleHistory, listAttention, duplicateProjectNames, type AttentionItem, type DailyRuns, type HistoryRun } from '../api/history'
-import { listProjects, type Project } from '../api/identity'
+import { duplicateProjectNames, type AttentionItem, type DailyRuns, type HistoryRun } from '../api/history'
+import { type Project } from '../api/identity'
 import { elapsedSeconds, formatDuration, formatStamp } from '../composables/runTime'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const { t, locale } = useI18n()
 const workspace = useWorkspaceStore()
 const days = ref(7)
-const loading = ref(false)
-const retry = ref(0)
-const projectsFailed = ref(false)
-const failed = ref(false)
-const projects = ref<Project[]>([])
-const totals = ref<DailyRuns[]>([])
-const runs = ref<HistoryRun[]>([])
-const attentionItems = ref<AttentionItem[]>([])
-const attentionTotal = ref(0)
-const activeTotal = ref(0)
 const day = 86_400_000
-const periodEnd = ref(new Date())
+const { projects, recent, totals, periodEnd, attention, attentionTotal, activeTotal, state, refresh, load } = useDashboard(days)
+const latest = computed(() => {
+  const map = new Map<string, HistoryRun>()
+  for (const run of recent.value) if (!map.has(run.project_id)) map.set(run.project_id, run)
+  return map
+})
 const projectByID = computed(() => new Map(projects.value.map(project => [project.id, project])))
 const duplicates = computed(() => duplicateProjectNames(projects.value))
-const recent = computed(() => [...runs.value].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 8))
-const attention = computed(() => attentionItems.value.slice(0, 8))
 const metrics = computed(() => {
   const sum = (key: Exclude<keyof DailyRuns, 'date'>) => totals.value.reduce((count, item) => count + item[key], 0)
   const done = sum('succeeded') + sum('failed')
   return [
-    { label: t('ux05.attention'), icon: 'clock', tone: 'warning', value: failed.value ? '—' : String(attentionTotal.value) },
-    { label: t('ux05.active'), icon: 'pipeline', tone: 'accent', value: failed.value ? '—' : String(activeTotal.value) },
-    { label: t('dashboard.success'), icon: 'check', tone: 'success', value: done ? new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }).format(sum('succeeded') / done) : '—' },
-  ]
+    { key: 'attention', label: t('ux05.attention'), icon: 'clock', tone: 'warning', value: attentionTotal.value, note: t('dashboard.items') },
+    { key: 'active', label: t('ux05.active'), icon: 'pipeline', tone: 'accent', value: activeTotal.value, note: t('dashboard.unfinished') },
+    { key: 'activity', label: t('dashboard.success') + ' · ' + t('dashboard.period', { days: days.value }), icon: 'check', tone: 'success',
+      value: done ? new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }).format(sum('succeeded') / done) : '—',
+      note: done ? sum('succeeded') + ' / ' + done + ' · ' + t('ux.rate') : t('dashboard.noDone') },
+  ] as const
 })
 const activity = computed(() => {
   const first = periodEnd.value.getTime() - (days.value - 1) * day
@@ -53,52 +49,6 @@ const activity = computed(() => {
 })
 const activityMax = computed(() => Math.max(1, ...activity.value.map(item => item.succeeded + item.failed + item.other)))
 const hasActivity = computed(() => totals.value.some(item => item.succeeded + item.failed + item.other > 0))
-let generation = 0
-watch([() => workspace.ready, () => workspace.organizations.map(item => item.id).join(), days, retry], async ([ready]) => {
-  const current = ++generation
-  projects.value = []
-  runs.value = []
-  attentionItems.value = []
-  attentionTotal.value = 0
-  activeTotal.value = 0
-  totals.value = []
-  failed.value = false
-  projectsFailed.value = false
-  if (!ready) return
-  loading.value = true
-  const now = new Date()
-  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-  periodEnd.value = date
-  try {
-    const listed = await listProjects()
-    if (current !== generation) return
-    if (listed.status === 200 && Array.isArray(listed.body.items)) projects.value = listed.body.items
-    else projectsFailed.value = true
-    const orgIDs = [...new Set(projects.value.map(project => project.organization_id))]
-    if (!orgIDs.length) {
-      loading.value = false
-      return
-    }
-    const params = new URLSearchParams({ days: String(days.value) })
-    const history = await listAccessibleHistory(orgIDs, params)
-    if (current !== generation) return
-    if (history.status !== 200) throw new Error('runs')
-    runs.value = history.items
-    totals.value = history.activity
-    activeTotal.value = history.active ?? 0
-    const attention = await listAttention(1)
-    if (current !== generation) return
-    if (attention.status === 200) {
-      attentionItems.value = attention.body.items ?? []
-      attentionTotal.value = attention.body.total ?? attentionItems.value.length
-    }
-  } catch {
-    if (current === generation) failed.value = true
-  } finally {
-    if (current === generation) loading.value = false
-  }
-}, { immediate: true })
-
 function attentionAction(item: AttentionItem) {
   if (item.reason === 'approval') return item.can_act ? t('ux05.canApprove') : t('ux05.cannotApprove')
   return item.can_act ? t('ux05.canAct') : t('ux05.viewOnly')
@@ -119,12 +69,21 @@ function barLabel(item: typeof activity.value[number]) {
 <template>
   <section
     class="dashboard"
-    :aria-busy="loading || !workspace.ready"
+    :aria-busy="Object.values(state).includes('loading') && !workspace.failed"
   >
     <PageHeader
       :title="t('dashboard.title')"
       :summary="t('dashboard.summary')"
     >
+      <button
+        type="button"
+        class="btn"
+        :aria-label="t('status.refresh')"
+        :disabled="!workspace.ready || workspace.failed"
+        @click="refresh"
+      >
+        <AppIcon name="refresh" />
+      </button>
       <label class="period-control">
         <AppIcon name="calendar" />
         <AppSelect
@@ -158,32 +117,11 @@ function barLabel(item: typeof activity.value[number]) {
         {{ t('status.refresh') }}
       </button>
     </div>
-    <SkeletonBlock v-else-if="loading || !workspace.ready" />
-    <div
-      v-else-if="!projects.length && !projectsFailed"
-      class="card dashboard-empty"
-    >
-      <p>{{ t('ux05.noProjects') }}</p>
-    </div>
     <template v-else>
-      <div
-        v-if="failed || projectsFailed"
-        class="alert"
-        role="alert"
-      >
-        {{ t('dashboard.workspaceError') }}
-        <button
-          type="button"
-          class="btn"
-          @click="retry++"
-        >
-          {{ t('status.refresh') }}
-        </button>
-      </div>
       <div class="dashboard-kpis dashboard-kpis-compact">
         <article
           v-for="metric in metrics"
-          :key="metric.label"
+          :key="metric.key"
           class="card dashboard-metric"
         >
           <span
@@ -195,168 +133,196 @@ function barLabel(item: typeof activity.value[number]) {
           /></span>
           <div>
             <h2>{{ metric.label }}</h2>
-            <strong>{{ metric.value }}</strong>
-            <small
-              v-if="metric.icon === 'check'"
-              class="caption"
-            >{{ t('ux.rate') }}</small>
+            <DashboardState
+              :state="state[metric.key]"
+              @retry="load(metric.key)"
+            >
+              <strong>{{ metric.value }}</strong>
+              <small class="caption">{{ metric.note }}</small>
+            </DashboardState>
           </div>
         </article>
       </div>
-      <section class="dashboard-panel">
-        <header>
-          <h2>{{ t('ux05.attention') }}</h2>
-          <RouterLink to="/pipelines?attention=1">{{ t('dashboard.viewAll') }}</RouterLink>
-        </header>
-        <p
-          v-if="!attention.length"
-          class="dashboard-empty"
-        >
-          {{ t('ux05.attentionEmpty') }}
-        </p>
-        <ul
-          v-else
-          class="attention-list"
-        >
-          <li
-            v-for="item in attention"
-            :key="item.id"
-          >
-            <RouterLink :to="{ name: 'pipeline', params: { id: item.run_id }, query: { project: item.project_id, job: item.job_name ? item.job_id : undefined } }">
-              #{{ item.run_number }} {{ item.run_name }}<template v-if="item.job_name"> · {{ item.job_name }}</template>
-            </RouterLink>
-            <span>{{ projectLabel(projectByID.get(item.project_id), item.project_name) }}</span>
-            <StatusBadge :status="item.status" />
-            <small>{{ attentionAction(item) }}</small>
-          </li>
-        </ul>
-      </section>
       <div class="dashboard-grid">
-        <section class="dashboard-panel">
-          <header>
-            <h2>{{ t('dashboard.recent') }}</h2>
-            <RouterLink to="/pipelines">{{ t('dashboard.viewAll') }} <AppIcon
-              name="arrow"
-              :size="13"
-            /></RouterLink>
-          </header>
-          <p
-            v-if="failed"
-            class="dashboard-empty"
-          >
-            {{ t('dashboard.unavailable') }}
-          </p>
-          <p
-            v-else-if="!recent.length"
-            class="dashboard-empty"
-          >
-            {{ t('engine.empty') }}
-          </p>
-          <div
-            v-else
-            class="table-wrap"
-          >
-            <table class="recent-table">
-              <thead>
-                <tr>
-                  <th scope="col">
-                    #
-                  </th>
-                  <th scope="col">
-                    {{ t('engine.project') }}
-                  </th>
-                  <th scope="col">
-                    {{ t('engine.status') }}
-                  </th>
-                  <th scope="col">
-                    {{ t('engine.duration') }}
-                  </th>
-                  <th scope="col">
-                    {{ t('engine.finished') }}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
+        <div class="dashboard-column">
+          <section class="dashboard-panel dashboard-recent">
+            <header>
+              <h2>{{ t('dashboard.recent') }}</h2>
+              <span class="caption">{{ t('dashboard.allTime') }}</span>
+              <RouterLink to="/pipelines">{{ t('dashboard.viewAll') }}</RouterLink>
+            </header>
+            <DashboardState
+              :state="state.recent"
+              @retry="load('recent')"
+            >
+              <p
+                v-if="!recent.length"
+                class="dashboard-empty"
+              >
+                {{ !state.projects && !projects.some(project => project.permissions?.includes('pipeline.read')) ? t('dashboard.denied') : t('engine.empty') }}
+              </p>
+              <ul
+                v-else
+                class="dashboard-runs"
+              >
+                <li
                   v-for="run in recent"
                   :key="run.id"
                 >
-                  <td>
-                    <RouterLink :to="{ name: 'pipeline', params: { id: run.id }, query: { project: run.project_id } }">#{{ run.number }} {{ run.name }}</RouterLink>
-                    <small v-if="run.ref || run.sha">{{ run.ref }} {{ run.sha?.slice(0, 8) }}</small>
-                  </td>
-                  <td>{{ projectLabel(projectByID.get(run.project_id), run.project_name) }}</td>
-                  <td><StatusBadge :status="run.status" /></td>
-                  <td>{{ formatDuration(elapsedSeconds(run.created_at, run.finished_at), locale) }}</td>
-                  <td>{{ formatStamp(run.finished_at, locale) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-        <section class="dashboard-panel">
-          <header>
-            <h2>{{ t('nav.projects') }} ({{ projectsFailed ? '—' : projects.length }})</h2>
-            <RouterLink to="/projects">{{ t('dashboard.viewAll') }}</RouterLink>
-          </header>
-          <ul
-            v-if="projects.length"
-            class="dashboard-projects"
+                  <RouterLink :to="{ name: 'pipeline', params: { id: run.id }, query: { project: run.project_id } }">
+                    <span>
+                      <strong>#{{ run.number }} {{ run.name }}</strong>
+                      <small>{{ projectLabel(projectByID.get(run.project_id), run.project_name) }}</small>
+                    </span>
+                    <span
+                      v-if="run.ref || run.sha"
+                      class="caption"
+                    >{{ run.ref }} {{ run.sha?.slice(0, 8) }}</span>
+                    <StatusBadge :status="run.status" />
+                    <span class="dashboard-times">
+                      <time :datetime="run.created_at">{{ formatStamp(run.created_at, locale) }}</time>
+                      <small v-if="run.finished_at">{{ t('engine.finished') }} {{ formatStamp(run.finished_at, locale) }} · {{ formatDuration(elapsedSeconds(run.created_at, run.finished_at), locale) }}</small>
+                    </span>
+                  </RouterLink>
+                </li>
+              </ul>
+            </DashboardState>
+          </section>
+          <section
+            class="dashboard-panel dashboard-chart dashboard-chart-compact"
           >
-            <li
-              v-for="project in projects.slice(0, 6)"
-              :key="project.id"
+            <header>
+              <h2>{{ t('dashboard.activity') }}</h2>
+              <span
+                v-if="!state.activity"
+                class="caption"
+              >{{ t('dashboard.createdUTC') }} · {{ dayLabel(activity[0]!.date) }} – {{ dayLabel(periodEnd) }}</span>
+            </header>
+            <DashboardState
+              :state="state.activity"
+              @retry="load('activity')"
             >
-              <RouterLink :to="{ name: 'project', params: { id: project.id } }">
-                <span class="metric-icon"><AppIcon name="folder" /></span>
-                <span><strong>{{ project.name }}</strong><small v-if="duplicates.has(project.name) || workspace.multiple">{{ project.organization_name }}</small></span>
-                <AppIcon
-                  name="chevron"
-                  :size="14"
-                />
-              </RouterLink>
-            </li>
-          </ul>
-        </section>
-        <section
-          v-if="hasActivity"
-          class="dashboard-panel dashboard-chart dashboard-chart-compact"
-        >
-          <header>
-            <h2>{{ t('dashboard.activity') }}</h2>
-            <span class="caption">{{ t('ux.period') }} · {{ dayLabel(activity[0]!.date) }} – {{ dayLabel(periodEnd) }}</span>
-          </header>
-          <div class="chart-legend">
-            <span
-              v-for="state in ['succeeded', 'failed', 'other']"
-              :key="state"
-              :data-state="state"
-            >{{ t(state === 'other' ? 'dashboard.other' : `engine.state.${state}`) }}</span>
-          </div>
-          <ul class="activity-bars">
-            <li
-              v-for="item in activity"
-              :key="item.date.toISOString()"
-            >
-              <strong>{{ item.succeeded + item.failed + item.other }}</strong>
+              <p
+                v-if="!hasActivity"
+                class="chart-legend"
+              >
+                {{ t('dashboard.noActivity') }}
+              </p>
               <div
-                class="bar-stack"
-                tabindex="0"
-                role="img"
-                :aria-label="barLabel(item)"
-                :title="barLabel(item)"
+                v-else
+                class="chart-legend"
               >
                 <span
-                  v-for="state in (['succeeded', 'failed', 'other'] as const)"
-                  :key="state"
-                  :data-state="state"
-                  :style="{ height: `${item[state] / activityMax * 100}%` }"
-                />
+                  v-for="series in ['succeeded', 'failed', 'other']"
+                  :key="series"
+                  :data-state="series"
+                >{{ t(series === 'other' ? 'dashboard.other' : `engine.state.${series}`) }}</span>
               </div>
-              <span>{{ days === 7 ? dayLabel(item.date, true) : item.date.getUTCDate() }}</span>
-            </li>
-          </ul>
-        </section>
+              <ul class="activity-bars">
+                <li
+                  v-for="item in activity"
+                  :key="item.date.toISOString()"
+                >
+                  <strong>{{ item.succeeded + item.failed + item.other }}</strong>
+                  <div
+                    class="bar-stack"
+                    tabindex="0"
+                    role="img"
+                    :aria-label="barLabel(item)"
+                    :title="barLabel(item)"
+                  >
+                    <span
+                      v-for="series in (['succeeded', 'failed', 'other'] as const)"
+                      :key="series"
+                      :data-state="series"
+                      :style="{ height: `${item[series] / activityMax * 100}%` }"
+                    />
+                  </div>
+                  <span>{{ days === 7 ? dayLabel(item.date, true) : item.date.getUTCDate() }}</span>
+                </li>
+              </ul>
+            </DashboardState>
+          </section>
+        </div>
+        <div class="dashboard-column">
+          <section class="dashboard-panel dashboard-attention">
+            <header>
+              <h2>{{ t('ux05.attention') }} <span v-if="!state.attention">({{ attentionTotal }})</span></h2>
+              <RouterLink to="/pipelines?attention=1">{{ t('dashboard.viewAll') }}</RouterLink>
+            </header>
+            <DashboardState
+              :state="state.attention"
+              @retry="load('attention')"
+            >
+              <p
+                v-if="!attention.length"
+                class="dashboard-empty"
+              >
+                {{ t('ux05.attentionEmpty') }}
+              </p>
+              <ul v-else>
+                <li
+                  v-for="item in attention"
+                  :key="item.id"
+                >
+                  <RouterLink :to="{ name: 'pipeline', params: { id: item.run_id }, query: { project: item.project_id, job: item.job_name ? item.job_id : undefined } }">
+                    <span>
+                      <strong>#{{ item.run_number }} {{ item.run_name }}<template v-if="item.job_name"> · {{ item.job_name }}</template></strong>
+                      <small>{{ projectLabel(projectByID.get(item.project_id), item.project_name) }}</small>
+                    </span>
+                    <span class="attention-action">
+                      <StatusBadge :status="item.status" />
+                      <small>{{ attentionAction(item) }}</small>
+                    </span>
+                  </RouterLink>
+                </li>
+              </ul>
+            </DashboardState>
+          </section>
+          <section class="dashboard-panel">
+            <header>
+              <h2>{{ t('nav.projects') }} ({{ state.projects ? '—' : projects.length }})</h2>
+              <RouterLink to="/projects">{{ t('dashboard.viewAll') }}</RouterLink>
+            </header>
+            <DashboardState
+              :state="state.projects"
+              @retry="load('projects')"
+            >
+              <p
+                v-if="!projects.length"
+                class="dashboard-empty"
+              >
+                {{ t('dashboard.noWorkspace') }}
+              </p>
+              <ul
+                v-else
+                class="dashboard-projects"
+              >
+                <li
+                  v-for="project in projects.slice(0, 6)"
+                  :key="project.id"
+                >
+                  <RouterLink :to="{ name: 'project', params: { id: project.id } }">
+                    <span class="metric-icon"><AppIcon name="folder" /></span>
+                    <span><strong>{{ project.name }}</strong><small v-if="duplicates.has(project.name) || workspace.multiple">{{ project.organization_name }}</small></span>
+                    <span
+                      v-if="latest.get(project.id)"
+                      class="attention-action"
+                    >
+                      <StatusBadge :status="latest.get(project.id)!.status" />
+                      <small>{{ dayLabel(new Date(latest.get(project.id)!.created_at)) }}</small>
+                    </span>
+                    <AppIcon
+                      v-else
+                      name="chevron"
+                      :size="14"
+                    />
+                  </RouterLink>
+                </li>
+              </ul>
+            </DashboardState>
+          </section>
+        </div>
       </div>
     </template>
   </section>
