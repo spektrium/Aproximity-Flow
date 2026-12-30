@@ -12,7 +12,7 @@ ARG SOURCE=https://github.com/spektrium/Aproximity-Flow
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Source=${SOURCE}" -o /out/aproximity-server ./cmd/server \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X aproximity.dev/flow/internal/platform/buildinfo.Version=${VERSION} -X aproximity.dev/flow/internal/platform/buildinfo.Source=${SOURCE}" -o /out/aproximity-runner ./cmd/runner
 
-FROM node:24-bookworm AS web
+FROM node:26-bookworm AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
