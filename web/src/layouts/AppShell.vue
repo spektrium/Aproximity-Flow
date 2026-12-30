@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import brandMark from '/favicon.svg?inline'
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -171,7 +172,7 @@ async function logout() {
           :aria-label="t('shell.name')"
         >
           <img
-            src="/favicon.svg"
+            :src="brandMark"
             width="27"
             height="27"
             alt=""

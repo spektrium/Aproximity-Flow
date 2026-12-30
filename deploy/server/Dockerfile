@@ -57,6 +57,9 @@ RUN printf 'source: %s\nrevision: %s\nlicense: %s\n' "$SOURCE" "$REVISION" "$LIC
  && find /usr/share/doc/aproximity-flow -type f -exec chmod 0644 {} +
 COPY --from=build /out/aproximity-server /usr/local/bin/aproximity-server
 COPY --from=web /src/web/dist /app/web
+# Vite preserves checkout modes when copying public files. Keep the runtime read-only.
+RUN find /app/web -type d -exec chmod 0755 {} + \
+ && find /app/web -type f -exec chmod 0644 {} +
 USER flow:flow
 WORKDIR /app
 EXPOSE 8080

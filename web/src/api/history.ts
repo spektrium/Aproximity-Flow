@@ -22,26 +22,48 @@ export async function listOrganizationHistory(organizationID: string, params: UR
   return getJSON<{ items: HistoryRun[]; has_more: boolean; activity?: DailyRuns[] }>(`/api/v1/organizations/${organizationID}/pipelines?${params}`)
 }
 
-export async function listAccessibleHistory(_organizationIDs: string[], params: URLSearchParams, signal?: AbortSignal) {
-  const response = await getJSON<{ items: HistoryRun[]; has_more: boolean; activity?: DailyRuns[]; active?: number }>(`/api/v1/pipelines?${params}`, signal)
-  if (response.status !== 200) {
-    return { status: response.status, items: [] as HistoryRun[], more: false, activity: [] as DailyRuns[], active: undefined as number | undefined, body: response.body }
-  }
-  return {
-    status: 200,
-    items: response.body.items ?? [],
-    more: Boolean(response.body.has_more),
-    activity: response.body.activity ?? [],
-    active: response.body.active,
-  }
+const count = (value: number) => Number.isSafeInteger(value) && value >= 0
+const text = (value: unknown) => typeof value === 'string' && value.length > 0
+const timestamp = (value: string) => text(value) && Number.isFinite(Date.parse(value))
+
+export function validActivity(rows: DailyRuns[], first: number, days: number) {
+  const dates = new Set<string>()
+  return Array.isArray(rows) && rows.every(row => {
+    if (!row || !timestamp(row.date) || new Date(row.date).toISOString().slice(0, 10) !== row.date) return false
+    const time = Date.parse(row.date)
+    if (time < first || time >= first + days * 86400000 || dates.has(row.date)) return false
+    dates.add(row.date)
+    return [row.succeeded, row.failed, row.other, row.finished].every(count) && Number.isFinite(row.seconds)
+  })
 }
 
-export async function listAttention(page = 1, project = '', mine = false, reason = '') {
+export async function listAccessibleHistory(_organizationIDs: string[], params: URLSearchParams, signal?: AbortSignal) {
+  const query = params.size ? '?' + params : ''
+  const response = await getJSON<{ items: HistoryRun[]; has_more: boolean; activity?: DailyRuns[]; active?: number; range_start?: string }>('/api/v1/pipelines' + query, signal)
+  const { body } = response
+  if (response.status !== 200) return { status: response.status, items: [], more: false, body }
+  if (!Array.isArray(body?.items) || typeof body.has_more !== 'boolean' || !body.items.every(run =>
+    run && text(run.id) && text(run.project_id) && text(run.project_name) && count(run.number) &&
+    text(run.status) && timestamp(run.created_at) && (run.finished_at === undefined || timestamp(run.finished_at)) &&
+    [run.name, run.sha, run.ref].every(value => value === undefined || typeof value === 'string')
+  )) throw new Error('invalid_response')
+  return { status: 200, items: body.items, more: body.has_more, body }
+}
+
+export async function listAttention(page = 1, project = '', mine = false, reason = '', signal?: AbortSignal) {
   const params = new URLSearchParams({ page: String(page) })
   if (project) params.set('project', project)
   if (mine) params.set('mine', '1')
   if (reason) params.set('reason', reason)
-  return getJSON<{ items: AttentionItem[]; has_more: boolean; total: number }>(`/api/v1/attention?${params}`)
+  const response = await getJSON<{ items: AttentionItem[]; has_more: boolean; total: number }>(`/api/v1/attention?${params}`, signal)
+  const { body } = response
+  if (response.status === 200 && (!Array.isArray(body?.items) || !count(body.total) ||
+    typeof body.has_more !== 'boolean' || body.total < body.items.length || !body.items.every(item =>
+      item && [item.id, item.run_id, item.job_id, item.project_id, item.project_name, item.status].every(text) &&
+      typeof item.job_name === 'string' && typeof item.run_name === 'string' && count(item.run_number) &&
+      ['manual', 'approval', 'unknown', 'failed'].includes(item.reason) && typeof item.can_act === 'boolean' && timestamp(item.created_at)
+    ))) throw new Error('invalid_response')
+  return response
 }
 
 export async function searchWorkspace(q: string, signal?: AbortSignal) {

@@ -23,10 +23,17 @@ for part in server runner docs; do
     archive="oci-archive:ci/$part.oci.tar"
     index=$(skopeo inspect --raw "$archive" | sha256sum | cut -d' ' -f1)
     jq -e --arg ref "$ref" --arg digest "sha256:$index" '.images[$ref]==$digest' public/release-manifest.json >/dev/null
+    if [[ $part == server ]]; then
+        server_index=$index
+        platform=$(skopeo inspect --raw "$archive" | jq -er --arg arch "$arch" '.manifests[] | select(.platform.os=="linux" and .platform.architecture==$arch) | .digest')
+    fi
     skopeo --override-arch "$arch" copy "$archive" "docker-archive:$work/$part.tar:$prefix/$part:$version"
     docker load -i "$work/$part.tar"
     test "$(docker inspect --format '{{.Architecture}}' "$prefix/$part:$version")" = "$arch"
 done
+test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$prefix/server:$version")" = "$GITHUB_SHA"
+(cd "$scripts/../.." && sh scripts/ci/smoke-test.sh ui "$prefix")
+printf 'UI PASS revision=%s arch=%s index=sha256:%s platform=%s\n' "$GITHUB_SHA" "$arch" "$server_index" "$platform"
 cp public/compose{,.runner}.yml public/"aproximity-runner_${version}_${arch}.deb" "$work/"
 cp "$scripts"/{systemd-acceptance.sh,../ci/smoke-test.sh} "$work/"
 tar -xzf "public/flow_${version}_linux_${arch}.tar.gz" -C "$work" ./flow

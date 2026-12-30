@@ -1,0 +1,48 @@
+{
+  "items": [
+    {
+      "id": "6685cfb2-37e9-4b88-ad06-b5ca27f3266f",
+      "project_id": "ba2742c6-db45-4537-9946-028a6dd26053",
+      "project_name": "atlas",
+      "run_id": "ae3a3e49-2257-4ce6-a7e5-2cff756b09e9",
+      "run_number": 4,
+      "run_name": "",
+      "job_id": "6685cfb2-37e9-4b88-ad06-b5ca27f3266f",
+      "job_name": "compile",
+      "status": "failed",
+      "reason": "failed",
+      "can_act": true,
+      "created_at": "2026-10-10T11:00:00Z"
+    },
+    {
+      "id": "93ed8710-0877-4bc2-84fc-7370db16a11a",
+      "project_id": "281d8dfb-01f5-4780-a2b1-e4192eeb1423",
+      "project_name": "shipping-North",
+      "run_id": "57ae111b-0e6e-41a5-b908-4d220851ec1e",
+      "run_number": 4,
+      "run_name": "",
+      "job_id": "93ed8710-0877-4bc2-84fc-7370db16a11a",
+      "job_name": "compile",
+      "status": "failed",
+      "reason": "failed",
+      "can_act": true,
+      "created_at": "2026-10-10T10:40:00Z"
+    },
+    {
+      "id": "10b61107-6fbb-4785-899f-6d1bc03ac410",
+      "project_id": "7c08d4f4-232f-491b-8f1a-b36c571c8f5c",
+      "project_name": "atlas",
+      "run_id": "3052b186-3e8d-4e20-8a29-4eb360cc2e99",
+      "run_number": 4,
+      "run_name": "",
+      "job_id": "10b61107-6fbb-4785-899f-6d1bc03ac410",
+      "job_name": "compile",
+      "status": "failed",
+      "reason": "failed",
+      "can_act": true,
+      "created_at": "2026-10-10T10:20:00Z"
+    }
+  ],
+  "has_more": false,
+  "total": 3
+}

@@ -5329,8 +5329,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         has_more: boolean;
-                        /** @description Visible runs that are still created, queued, running, blocked, pending, or leased. Present only in dashboard days mode. */
+                        /** @description Required with days. Unfinished created, queued, running or blocked runs across all time. */
                         active?: number;
+                        /**
+                         * Format: date-time
+                         * @description Inclusive UTC midnight for days, based on run creation. Empty periods omit activity.
+                         */
+                        range_start?: string;
                         activity?: {
                             /** Format: date */
                             date: string;
@@ -5361,6 +5366,8 @@ export interface operations {
             query?: {
                 page?: number;
                 project?: string;
+                reason?: "manual" | "approval" | "failed" | "unknown";
+                mine?: boolean;
             };
             header?: never;
             path?: never;
@@ -5368,7 +5375,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Failed, unknown, manual, and approval items. Dependency waits are omitted. */
+            /** @description Pending actions and unknowns before current workflow failures. Total counts visible items after filters, before paging. Each job has an item, with a run fallback if no job matches. */
             200: {
                 headers: {
                     [name: string]: unknown;

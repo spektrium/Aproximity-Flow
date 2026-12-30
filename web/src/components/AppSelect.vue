@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import {
   SelectContent, SelectItem, SelectItemIndicator, SelectItemText, SelectPortal,
-  SelectRoot, SelectTrigger, SelectValue, SelectViewport,
+  SelectRoot, SelectTrigger, SelectValue,
 } from 'reka-ui'
 import AppIcon from './AppIcon.vue'
 
@@ -52,7 +52,12 @@ const items = computed(() => props.options.map(item => ({ ...item, value: item.v
         position="popper"
         :side-offset="4"
       >
-        <SelectViewport>
+        <!-- Reka's SelectViewport injects an inline stylesheet blocked by the
+             production CSP. Popper positioning uses the panel as its anchor. -->
+        <div
+          class="app-select-viewport"
+          role="presentation"
+        >
           <SelectItem
             v-for="item in items"
             :key="item.value"
@@ -67,7 +72,7 @@ const items = computed(() => props.options.map(item => ({ ...item, value: item.v
               />
             </SelectItemIndicator>
           </SelectItem>
-        </SelectViewport>
+        </div>
       </SelectContent>
     </SelectPortal>
   </SelectRoot>

@@ -1,0 +1,48 @@
+200 image/svg+xml
+200 image/svg+xml
+Failed to load resource: the server responded with a status of 401 (Unauthorized) https://127.0.0.1:17848/api/v1/auth/me
+[
+  'https://127.0.0.1:17848/favicon.svg',
+  'https://127.0.0.1:17848/favicon.svg',
+  true,
+  150,
+  150,
+  true
+]
+200 image/svg+xml
+200 image/svg+xml
+[
+  'https://127.0.0.1:17848/favicon.svg',
+  'https://127.0.0.1:17848/favicon.svg',
+  true,
+  150,
+  150,
+  true
+]
+1366 [ '15', '0', '—' ] 0 1366
+1440 [ '15', '0', '—' ] 0 1440
+2560 [ '15', '0', '—' ] 0 2560
+390 [ '15', '0', '—' ] 0 390
+768 [ '15', '0', '—' ] 0 768
+200 image/svg+xml
+200 image/svg+xml
+200 image/svg+xml
+[
+  'https://127.0.0.1:17848/favicon.svg',
+  'https://127.0.0.1:17848/favicon.svg',
+  true,
+  150,
+  150,
+  true
+]
+200 image/svg+xml
+200 image/svg+xml
+200 image/svg+xml
+[
+  'https://127.0.0.1:17848/favicon.svg',
+  'https://127.0.0.1:17848/favicon.svg',
+  true,
+  150,
+  150,
+  true
+]

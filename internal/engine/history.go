@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"aproximity.dev/flow/internal/identity"
 	"aproximity.dev/flow/internal/platform/httpx"
 )
 
@@ -106,11 +104,12 @@ func (h *Handler) accessibleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, struct {
-		Items    []HistoryRow `json:"items"`
-		More     bool         `json:"has_more"`
-		Activity []DailyRuns  `json:"activity,omitempty"`
-		Active   *int         `json:"active,omitempty"`
-	}{items, more, activity, active})
+		Items      []HistoryRow `json:"items"`
+		More       bool         `json:"has_more"`
+		Activity   []DailyRuns  `json:"activity,omitempty"`
+		Active     *int         `json:"active,omitempty"`
+		RangeStart *time.Time   `json:"range_start,omitempty"`
+	}{items, more, activity, active, since})
 }
 
 func (h *Handler) attention(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +174,7 @@ func (s *Store) Search(ctx context.Context, actor uuid.UUID, q string) ([]Search
  JOIN projects p ON p.id=r.project_id
  LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=$1
  LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
- WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
+ WHERE (m.role IN ('owner','admin') OR pm.role IN ('read','write','admin')) AND EXISTS (SELECT FROM users WHERE id=$1 AND status='active')
    AND strpos(lower(concat_ws(' ', p.name, r.number, r.sha, s.compiled->>'name', r.git_ref)), lower($2))>0
  ORDER BY r.created_at DESC, r.id DESC
  LIMIT 8`, actor, q)
@@ -202,7 +201,7 @@ func (s *Store) Search(ctx context.Context, actor uuid.UUID, q string) ([]Search
  JOIN projects p ON p.id=d.project_id
  LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=$1
  LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
- WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
+ WHERE (m.role IN ('owner','admin') OR pm.role IN ('read','write','admin')) AND EXISTS (SELECT FROM users WHERE id=$1 AND status='active')
    AND (m.role IN ('owner','admin') OR coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['pipeline.read'] OR pm.role IN ('read','write','admin'))
    AND strpos(lower(concat_ws(' ', d.name, d.path, p.name)), lower($2))>0
  ORDER BY d.updated_at DESC, d.id DESC
@@ -288,13 +287,13 @@ func (s *Store) History(ctx context.Context, actor, org uuid.UUID, f HistoryFilt
 const workspaceScope = ` JOIN projects p ON p.id=r.project_id
  LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=$1
  LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
- WHERE p.organization_id=$2 AND (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
+ WHERE p.organization_id=$2 AND (m.role IN ('owner','admin') OR pm.role IN ('read','write','admin')) AND EXISTS (SELECT FROM users WHERE id=$1 AND status='active')
 `
 
 const accessibleScope = ` JOIN projects p ON p.id=r.project_id
  LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=$1
  LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
- WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
+ WHERE (m.role IN ('owner','admin') OR pm.role IN ('read','write','admin')) AND EXISTS (SELECT FROM users WHERE id=$1 AND status='active')
 `
 
 // HistoryAccessible lists visible runs across every organization the caller can read.
@@ -336,7 +335,7 @@ func (s *Store) ActiveAccessible(ctx context.Context, actor uuid.UUID) (int, err
 	var count int
 	err := s.Pool.QueryRow(ctx, `
  SELECT count(*) FROM pipeline_runs r `+accessibleScope+`
- AND r.status IN ('created','queued','running','blocked','pending','leased')`, actor).Scan(&count)
+ AND r.finished_at IS NULL AND r.status IN ('created','queued','running','blocked')`, actor).Scan(&count)
 	return count, err
 }
 
@@ -377,8 +376,6 @@ type AttentionItem struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-// Attention lists jobs and runs that need a person: failed or unknown runs,
-// manual jobs, and approvals. Dependency waits are excluded.
 func validProjectFilter(value string) bool {
 	_, err := uuid.Parse(value)
 	return err == nil
@@ -391,234 +388,116 @@ type AttentionFilter struct {
 	Mine    bool
 }
 
+// Attention uses one statement snapshot, including the count on an empty last page.
+// Only the requested page is encoded. In particular mine never loads every run.
 func (s *Store) Attention(ctx context.Context, actor uuid.UUID, filter AttentionFilter) ([]AttentionItem, bool, int, error) {
 	const size = 25
-	page := filter.Page
-	if page < 1 {
-		page = 1
-	}
-	if filter.Mine {
-		return s.attentionMine(ctx, actor, filter, page, size)
-	}
-	rows, err := s.Pool.Query(ctx, attentionSelect+`
- ORDER BY r.created_at DESC, r.id DESC, j.name
- LIMIT $4 OFFSET $5`, actor, filter.Project, filter.Reason, size+1, (page-1)*size)
-	if err != nil {
-		return nil, false, 0, err
-	}
-	items, err := scanAttention(rows)
-	rows.Close()
-	if err != nil {
-		return nil, false, 0, err
-	}
-	more := len(items) > size
-	if more {
-		items = items[:size]
-	}
-	if err := s.refineAttentionActions(ctx, actor, items); err != nil {
-		return nil, false, 0, err
-	}
+	offset := (max(1, filter.Page) - 1) * size
 	var total int
-	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM (`+attentionSelect+`) counted`, actor, filter.Project, filter.Reason).Scan(&total); err != nil {
-		return nil, false, 0, err
-	}
-	if (page-1)*size >= total && page > 1 {
-		return []AttentionItem{}, false, total, nil
-	}
-	return items, more, total, nil
+	var items []AttentionItem
+	err := s.Pool.QueryRow(ctx, attentionSelect, actor, filter.Project, filter.Reason, filter.Mine, size, offset).Scan(&total, &items)
+	return items, offset+len(items) < total, total, err
 }
 
-func (s *Store) attentionMine(ctx context.Context, actor uuid.UUID, filter AttentionFilter, page, size int) ([]AttentionItem, bool, int, error) {
-	const batch = 100
-	kept := []AttentionItem{}
-	for offset := 0; ; offset += batch {
-		rows, err := s.Pool.Query(ctx, attentionSelect+`
- ORDER BY r.created_at DESC, r.id DESC, j.name
- LIMIT $4 OFFSET $5`, actor, filter.Project, filter.Reason, batch, offset)
-		if err != nil {
-			return nil, false, 0, err
-		}
-		items, err := scanAttention(rows)
-		rows.Close()
-		if err != nil {
-			return nil, false, 0, err
-		}
-		if err := s.refineAttentionActions(ctx, actor, items); err != nil {
-			return nil, false, 0, err
-		}
-		for _, item := range items {
-			if item.CanAct {
-				kept = append(kept, item)
-			}
-		}
-		if len(items) < batch {
-			break
-		}
-	}
-	total := len(kept)
-	start := (page - 1) * size
-	if start >= total {
-		return []AttentionItem{}, false, total, nil
-	}
-	end := start + size
-	if end > total {
-		end = total
-	}
-	return kept[start:end], end < total, total, nil
-}
-
-func scanAttention(rows interface {
-	Next() bool
-	Scan(dest ...any) error
-	Err() error
-}) ([]AttentionItem, error) {
-	items := []AttentionItem{}
-	for rows.Next() {
-		var item AttentionItem
-		if err := rows.Scan(&item.RunID, &item.ProjectID, &item.ProjectName, &item.RunNumber, &item.RunName, &item.JobID, &item.JobName, &item.Status, &item.CreatedAt, &item.Reason, &item.CanAct); err != nil {
-			return nil, err
-		}
-		item.ID = item.JobID
-		items = append(items, item)
-	}
-	return items, rows.Err()
-}
-
+// Keep the role and environment predicates in sync with Project.Allows,
+// deploy.can, ManualBlocks and CanApproveJob. These are presentation hints.
+// Mutations still recheck policy, plan, quorum and fencing in their transaction.
 const attentionSelect = `
- SELECT r.id, r.project_id, p.name, r.number, coalesce(s.compiled->>'name',''),
-        coalesce(j.id, r.id), coalesce(j.name, ''), coalesce(j.status, r.status), r.created_at,
-        CASE
-          WHEN j.status='awaiting_approval' THEN 'approval'
-          WHEN j.status='manual' THEN 'manual'
-          WHEN r.status='unknown' OR j.status='unknown' THEN 'unknown'
-          ELSE 'failed'
-        END,
-        CASE
-          WHEN j.status='awaiting_approval' THEN EXISTS (
-            SELECT 1 FROM approvals a
-            WHERE a.job_id=j.id AND a.status='pending'
-              AND (a.expires_at IS NULL OR a.expires_at > now())
-              AND NOT ((a.prevent_self OR a.separation) AND r.created_by=$1)
-              AND NOT EXISTS (SELECT 1 FROM approval_decisions d WHERE d.approval_id=a.id AND d.actor_id=$1 AND d.decision='approve')
-              AND (
-                m.role IN ('owner','admin') OR pm.role='admin'
-                OR coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['environment.approve']
-                OR EXISTS (
-                  SELECT 1 FROM environment_access ea
-                  WHERE ea.environment_id=a.environment_id AND ea.permission='approve'
-                    AND ea.subject_kind IN ('user','service_account') AND ea.subject_id=$1::text
-                )
-              )
-          )
-          WHEN j.status='manual' THEN (coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['job.manual.run'] OR m.role IN ('owner','admin') OR pm.role IN ('write','admin'))
-          WHEN r.status IN ('failed','unknown') OR j.status IN ('failed','unknown') THEN (coalesce(pm.permissions, ARRAY[]::text[]) && ARRAY['pipeline.retry'] OR m.role IN ('owner','admin') OR pm.role IN ('write','admin'))
-          ELSE false
-        END
- FROM pipeline_runs r
- JOIN pipeline_snapshots s ON s.id=r.snapshot_id
- JOIN projects p ON p.id=r.project_id
+WITH visible AS (
+ SELECT p.id,p.name,m.role AS org_role,pm.role AS project_role,
+   coalesce(pm.permissions,'{}') AS grants,
+   coalesce(m.role IN ('owner','admin'),false) OR coalesce(pm.role='admin',false) AS admin
+ FROM projects p JOIN users u ON u.id=$1 AND u.status='active'
  LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=$1
  LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=$1
- LEFT JOIN job_runs j ON j.pipeline_id=r.id AND j.status IN ('manual','awaiting_approval','failed','unknown')
- WHERE (m.role IN ('owner','admin') OR pm.user_id IS NOT NULL)
-   AND ($2='' OR p.id::text=$2)
-   AND ($3='' OR (
-     ($3='approval' AND j.status='awaiting_approval')
-     OR ($3='manual' AND j.status='manual')
-     OR ($3='unknown' AND (r.status='unknown' OR j.status='unknown'))
-     OR ($3='failed' AND (r.status='failed' OR j.status='failed') AND coalesce(j.status,'') <> 'unknown' AND r.status <> 'unknown')
-   ))
-   AND (
-     j.id IS NOT NULL
-     OR (r.status IN ('failed','unknown') AND NOT EXISTS (
-       SELECT 1 FROM job_runs x WHERE x.pipeline_id=r.id AND x.status IN ('manual','awaiting_approval','failed','unknown')
-     ))
-   )
-`
-
-func (s *Store) refineAttentionActions(ctx context.Context, actor uuid.UUID, items []AttentionItem) error {
-	if err := s.refineApprovalActions(ctx, actor, items); err != nil {
-		return err
-	}
-	projects := map[uuid.UUID]identity.Project{}
-	runs := map[uuid.UUID]Run{}
-	loadRun := func(id uuid.UUID) (Run, error) {
-		if run, ok := runs[id]; ok {
-			return run, nil
-		}
-		run, err := s.GetRun(ctx, actor, id)
-		if err != nil {
-			return Run{}, err
-		}
-		runs[id] = run
-		return run, nil
-	}
-	for i := range items {
-		project, ok := projects[items[i].ProjectID]
-		if !ok {
-			loaded, err := s.Accounts.GetProject(ctx, actor, items[i].ProjectID)
-			if err != nil {
-				items[i].CanAct = false
-				continue
-			}
-			project = loaded
-			projects[items[i].ProjectID] = project
-		}
-		switch items[i].Reason {
-		case "manual":
-			if !project.Allows(identity.PermPlay) {
-				items[i].CanAct = false
-				continue
-			}
-			run, err := loadRun(items[i].RunID)
-			if err != nil {
-				items[i].CanAct = false
-				continue
-			}
-			items[i].CanAct = false
-			for _, job := range run.Jobs {
-				if job.ID == items[i].JobID {
-					items[i].CanAct = job.PlayBlocked == ""
-					break
-				}
-			}
-		case "failed", "unknown":
-			items[i].CanAct = project.Allows(identity.PermPipelineRetry)
-			if items[i].CanAct {
-				run, err := loadRun(items[i].RunID)
-				if err != nil {
-					items[i].CanAct = false
-					continue
-				}
-				if run.Protected && !project.Allows(identity.PermPipelineRunProtected) {
-					items[i].CanAct = false
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func (s *Store) refineApprovalActions(ctx context.Context, actor uuid.UUID, items []AttentionItem) error {
-	if s.Deploy == nil {
-		return nil
-	}
-	for i := range items {
-		if items[i].Reason != "approval" {
-			continue
-		}
-		can, err := s.Deploy.CanApproveJob(ctx, actor, items[i].JobID)
-		if err != nil {
-			if errors.Is(err, identity.ErrNotFound) || errors.Is(err, identity.ErrForbidden) {
-				items[i].CanAct = false
-				continue
-			}
-			return err
-		}
-		items[i].CanAct = can
-	}
-	return nil
-}
+ WHERE (m.role IN ('owner','admin') OR pm.role IN ('read','write','admin'))
+ AND ($2='' OR p.id::text=$2)
+), scopes AS (
+ SELECT j.pipeline_id, array_agg(DISTINCT coalesce(g.environment_id::text,g.environment_name)) AS environments
+ FROM job_gates g JOIN job_runs j ON j.id=g.job_id
+ WHERE g.environment_name<>'' GROUP BY j.pipeline_id
+), results AS (
+ SELECT r.id,row_number() OVER (PARTITION BY r.project_id,r.definition_id,
+    CASE WHEN r.rollback_of IS NOT NULL THEN r.id
+         WHEN (r.repository<>'' OR r.system_context ? 'git_source') AND
+              (r.definition_id IS NULL OR coalesce(r.system_context->>'git_source','')='') THEN r.id
+         WHEN r.definition_id IS NULL THEN r.snapshot_id END,
+    r.repository,r.system_context->>'git_source',r.git_ref,r.protected,
+    scope.environments
+    ORDER BY r.number DESC) AS position
+ FROM pipeline_runs r JOIN visible v ON v.id=r.project_id
+ LEFT JOIN scopes scope ON scope.pipeline_id=r.id
+ WHERE r.status IN ('failed','succeeded')
+), relevant AS (
+ SELECT r.* FROM pipeline_runs r LEFT JOIN results result ON result.id=r.id AND result.position=1
+ WHERE (r.status='failed' AND result.id IS NOT NULL)
+ OR r.status IN ('unknown','blocked','running','queued','created','canceled')
+), candidates AS (
+ SELECT r.id AS run_id,r.project_id,v.name AS project_name,r.number AS run_number,
+        r.snapshot_id,coalesce(j.id,r.id) AS id,coalesce(j.name,'') AS job_name,
+        coalesce(j.status,r.status) AS status,r.created_at,
+        CASE
+          WHEN j.status='unknown' OR (j.id IS NULL AND r.status='unknown') THEN 'unknown'
+          WHEN j.status='awaiting_approval' AND a.status='pending' AND (a.expires_at IS NULL OR a.expires_at>now()) THEN 'approval'
+          WHEN j.status='manual' THEN 'manual'
+          WHEN previous.result='unknown' THEN 'unknown'
+          WHEN previous.result='failed' OR r.status='failed' THEN 'failed'
+        END AS reason,
+        CASE WHEN j.status='awaiting_approval' THEN
+          NOT ((a.prevent_self OR a.separation) AND r.created_by=$1)
+          AND NOT EXISTS (SELECT FROM approval_decisions d WHERE d.approval_id=a.id AND d.actor_id=$1 AND d.decision='approve')
+          AND (v.admin OR 'environment.approve'=ANY(v.grants) OR access.allowed)
+        ELSE j.id IS NOT NULL AND j.status IN ('manual','failed','unknown','approval_expired','approval_rejected')
+          AND (v.admin OR v.project_role='write' OR
+              (CASE WHEN j.status='manual' THEN 'job.manual.run' ELSE 'pipeline.retry' END)=ANY(v.grants))
+          AND (j.status='manual' OR r.repository='' OR EXISTS (
+             SELECT FROM repositories rsrc JOIN git_integrations gi ON gi.id=rsrc.integration_id
+             WHERE rsrc.project_id=r.project_id AND rsrc.clone_url=r.repository
+               AND rsrc.removed_at IS NULL AND NOT rsrc.archived AND gi.status='active'
+               AND (coalesce(rsrc.source_epoch,rsrc.id)::text || '/' || rsrc.integration_id::text || '/' || rsrc.external_id)=r.system_context->>'git_source'))
+          AND (NOT (r.protected OR j.protected) OR v.admin OR 'pipeline.run_protected'=ANY(v.grants))
+          AND (coalesce(g.environment_name,'')='' OR
+            (e.id IS NOT NULL AND e.archived_at IS NULL
+             AND (v.admin OR 'environment.deploy'=ANY(v.grants) OR access.allowed)
+             AND NOT EXISTS (SELECT FROM deployments d JOIN pipeline_runs newer ON newer.id=d.pipeline_id
+                 WHERE d.environment_id=e.id AND d.result='succeeded' AND newer.project_id=r.project_id AND newer.number>r.number)))
+        END AS can_act
+ FROM visible v JOIN relevant r ON r.project_id=v.id
+ LEFT JOIN job_runs j ON j.pipeline_id=r.id AND (
+    (j.status IN ('manual','awaiting_approval') AND r.status IN ('created','queued','running','blocked') AND r.finished_at IS NULL AND NOT r.cancel_requested AND NOT j.cancel_requested)
+    OR j.status='unknown'
+    OR (j.status IN ('failed','approval_expired','approval_rejected') AND r.status='failed')
+    OR (j.operator_action='retry' AND j.status IN ('queued','running','ready','leased','canceled','waiting_lock')))
+ LEFT JOIN LATERAL (
+    SELECT result FROM job_attempts WHERE job_id=j.id AND j.operator_action='retry'
+    AND j.status IN ('queued','running','ready','leased','canceled','waiting_lock')
+    AND result IN ('succeeded','failed','unknown') ORDER BY number DESC LIMIT 1
+ ) previous ON true
+ LEFT JOIN LATERAL (
+    SELECT * FROM approvals WHERE job_id=j.id AND j.status='awaiting_approval'
+    ORDER BY created_at DESC,id DESC LIMIT 1
+ ) a ON true
+ LEFT JOIN job_gates g ON g.job_id=j.id
+ LEFT JOIN environments e ON e.id=g.environment_id AND e.project_id=r.project_id
+ CROSS JOIN LATERAL (
+   SELECT EXISTS(SELECT FROM environment_access ea
+      WHERE ea.environment_id=coalesce(a.environment_id,e.id)
+      AND ea.permission=CASE WHEN j.status='awaiting_approval' THEN 'approve' ELSE 'deploy' END
+      AND ((ea.subject_kind IN ('user','service_account') AND ea.subject_id=$1::text)
+        OR (ea.subject_kind='group' AND ea.subject_id IN (v.org_role,'project:'||v.project_role)))) AS allowed
+ ) access
+ WHERE j.id IS NOT NULL OR r.status IN ('unknown','failed')
+), eligible AS MATERIALIZED (
+ SELECT * FROM candidates WHERE reason IS NOT NULL AND ($3='' OR reason=$3) AND (NOT $4 OR can_act)
+), page AS (
+ SELECT * FROM eligible ORDER BY (reason='failed'),created_at DESC,run_id DESC,id LIMIT $5 OFFSET $6
+)
+SELECT (SELECT count(*) FROM eligible),
+ coalesce(jsonb_agg(to_jsonb(item) ORDER BY (reason='failed'),created_at DESC,run_id DESC,id),'[]')
+FROM (
+ SELECT p.*,p.id AS job_id,coalesce(s.compiled->>'name','') AS run_name
+ FROM page p JOIN pipeline_snapshots s ON s.id=p.snapshot_id
+) item`
 
 type DailyRuns struct {
 	Date      string  `json:"date"`

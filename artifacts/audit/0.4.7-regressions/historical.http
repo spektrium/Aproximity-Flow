@@ -1,0 +1,42 @@
+ghcr.io/spektrium/aproximity-flow/server@sha256:2c7a0aa2746c63e0deef74f9a20542e81b9d1df2ea777860ba6418f432f19a9b
+readyz
+  HTTP/1.1 200 OK
+  Content-Type: application/json; charset=utf-8
+  Content-Length: 358
+login
+  HTTP/1.1 200 OK
+  Content-Length: 561
+  Content-Type: text/html; charset=utf-8
+126877ce3c5739bb7d9e4341f6ee3cea350702b9eaa05a1696a2cbd9f1811b16  /tmp/login
+favicon.svg
+  HTTP/1.1 200 OK
+  Content-Length: 312
+  Content-Type: image/svg+xml
+959f470775dcc9ef27206897228975598b8896d3f75a2432d15e59cd5c62f0cd  /tmp/favicon.svg
+theme-init.js
+  HTTP/1.1 200 OK
+  Content-Length: 341
+  Content-Type: text/javascript; charset=utf-8
+93af2d912bc45e82b8b037a5744ae1c1cc7bfd72283aaa1a186f547aa70c6fde  /tmp/theme-init.js
+0
+ghcr.io/spektrium/aproximity-flow/server@sha256:22eaae1c98551108ec72b317fab2392b7a2a2a2ca1cac56e6f5648fea2491c3a
+readyz
+  HTTP/1.1 200 OK
+  Content-Type: application/json; charset=utf-8
+  Content-Length: 358
+login
+  HTTP/1.1 200 OK
+  Content-Length: 561
+  Content-Type: text/html; charset=utf-8
+80805ad00af00ad2b4b3134ae668645055c4656947884cac584247a536ad6cf8  /tmp/login
+favicon.svg
+  HTTP/1.1 200 OK
+  Content-Length: 312
+  Content-Type: image/svg+xml
+959f470775dcc9ef27206897228975598b8896d3f75a2432d15e59cd5c62f0cd  /tmp/favicon.svg
+theme-init.js
+  HTTP/1.1 200 OK
+  Content-Length: 341
+  Content-Type: text/javascript; charset=utf-8
+93af2d912bc45e82b8b037a5744ae1c1cc7bfd72283aaa1a186f547aa70c6fde  /tmp/theme-init.js
+0

@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-mode=${1:?Use release, images, compose or installed}
-case "$mode" in release|images|compose|installed) ;; *) exit 2 ;; esac
+mode=${1:?Use release, images, compose, installed or ui}
+case "$mode" in release|images|compose|installed|ui) ;; *) exit 2 ;; esac
 images=${2:?Local image prefix is required}
 version=${VERSION:?VERSION is required}
 project=aflow-ci-smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
@@ -41,7 +41,7 @@ trap 'exit 143' TERM
 umask 077
 
 [ "$(docker run --rm "$images/server:$version" --version)" = "$version" ]
-[ "$(docker run --rm "$images/runner:$version" version)" = "$version" ]
+if [ "$mode" != ui ]; then [ "$(docker run --rm "$images/runner:$version" version)" = "$version" ]; fi
 
 if [ "$mode" = release ]; then
     . ./scripts/deb-version.sh
@@ -134,15 +134,52 @@ volumes:
     name: $project-tls
 YAML
 
+if [ "$mode" = ui ]; then
+    export AFLOW_SERVER_REFERENCE=ghcr.io/spektrium/aproximity-flow/server@sha256:7f77c19238bfabaab6bf99afb0b96b4d712f15f57121a1370c38e2c5c55890db
+    docker image inspect "$AFLOW_SERVER_REFERENCE" >/dev/null 2>&1 || docker pull "$AFLOW_SERVER_REFERENCE"
+    test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$AFLOW_SERVER_REFERENCE")" = 509d92c5ac40309e9b902e2cd9f5307204471d31
+fi
 compose_started=true
 compose up --no-build --pull never --wait --wait-timeout 120
 base="http://$(compose port server 8080)"
 request() { curl --noproxy '*' --silent --show-error --fail --max-time 20 "$@"; }
 request "$base/readyz" >/dev/null
-request "$base/" -o "$work/index.html"
-asset=$(sed -n 's/.*src="\(\/assets\/[^"]*\.js\)".*/\1/p' "$work/index.html" | head -n 1)
-test -n "$asset"
-request "$base$asset" >/dev/null
+# Compare every file served by the runtime user with its bytes inside this image.
+# This includes chunks that aren't requested until a lazy route is opened.
+check_web() {
+    request "$base/" -o "$work/index.html"
+    grep -q 'href="/favicon.svg"' "$work/index.html"
+    grep -q 'src="/theme-init.js"' "$work/index.html"
+    for route in login pipelines projects/00000000-0000-0000-0000-000000000001; do
+        request "$base/$route" -o "$work/deep"
+        cmp "$work/index.html" "$work/deep"
+    done
+    compose exec -T server sh -ec 'test "$(id -u)" = 65532; cd /app/web; sha256sum *.* assets/*' > "$work/files"
+    grep -q '  favicon.svg$' "$work/files"
+    grep -q '  theme-init.js$' "$work/files"
+    grep -q '  assets/.*\.css$' "$work/files"
+    grep -q '  assets/.*\.js$' "$work/files"
+    while read -r hash path; do
+        request "$base/$path" -o "$work/body" -D "$work/head"
+        test "$(sha256sum "$work/body" | cut -d' ' -f1)" = "$hash"
+        case "$path" in
+            *.svg) grep -qi '^content-type: image/svg+xml' "$work/head"; grep -q '^<svg' "$work/body" ;;
+            *.js) grep -Eqi '^content-type: (text|application)/javascript' "$work/head" ;;
+            *.css) grep -qi '^content-type: text/css' "$work/head" ;;
+            index.html) grep -qi '^cache-control: no-cache' "$work/head" ;;
+        esac
+    done < "$work/files"
+    request -I "$base/favicon.svg" > "$work/head"
+    grep -qi '^content-type: image/svg+xml' "$work/head"
+    grep -qi '^x-content-type-options: nosniff' "$work/head"
+    for ext in js css svg; do
+        test "$(curl -sS --max-time 10 -o "$work/missing" -w '%{http_code}' "$base/assets/missing.$ext")" = 404
+        jq -e '.code=="not_found"' "$work/missing" >/dev/null
+    done
+    grep -Eo '/assets/[^"]+\.(js|css)' "$work/index.html" > "$work/refs"
+    while read -r path; do request "$base$path" >/dev/null; done < "$work/refs"
+}
+check_web
 if [ "$mode" = compose ]; then
     printf '%s\n' 'Production Compose, PostgreSQL TLS, readiness and frontend: PASS'
     exit 0
@@ -163,6 +200,40 @@ if [ "$mode" = installed ]; then
     jq '{username,password}' "$work/bootstrap" > "$work/login"
     api auth/login --data-binary "@$work/login" >/dev/null
     api auth/me | jq -e '.user.username=="smoke"' >/dev/null
+fi
+if [ "$mode" = ui ]; then
+    # Only this randomly named disposable stack is allowed to receive SQL fixtures.
+    for region in North South; do
+        org=$(api organizations -d "{\"name\":\"$region\"}" | jq -er .id)
+        for name in atlas shipping-"$region"; do
+            id=$(api "organizations/$org/projects" -d "{\"name\":\"$name\"}" | jq -er .id)
+            jq -n --arg source 'version: 1
+stages: [build]
+jobs:
+  compile:
+    stage: build
+    image: alpine:3.22
+    steps: [{run: echo build}]' '{source:$source}' > "$work/source"
+            api "projects/$id/pipeline" --data-binary "@$work/source" >/dev/null
+            for n in 1 2 3 4; do api "projects/$id/pipelines" -d '{}' >/dev/null; done
+        done
+    done
+    compose exec -T postgres psql -X -U flow -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+with seq as (select id,row_number() over(order by created_at,id) n from pipeline_runs)
+update pipeline_runs r set status=case when n=16 then 'succeeded' else 'failed' end,
+ created_at='2020-10-10T10:00:00Z'::timestamptz+n*interval '5 minutes',
+ finished_at='2020-10-10T10:01:02Z'::timestamptz+n*interval '5 minutes' from seq where seq.id=r.id;
+update job_runs j set status=r.status,finished_at=r.finished_at,queued_at=r.created_at from pipeline_runs r where j.pipeline_id=r.id;
+commit;
+SQL
+    export AFLOW_UI_PROJECT="$project" AFLOW_UI_FILES="$PWD/$server_file:$work/server.yaml"
+    export AFLOW_UI_CANDIDATE="$images/server:$version" AFLOW_UI_WORK="$work"
+    export AFLOW_PUBLISH_ADDR="${base#http://}" AFLOW_E2E_BASE_URL="$base"
+    (cd web && npx --no-install playwright test --project=dashboard-oci --workers=1)
+    export AFLOW_SERVER_REFERENCE="$AFLOW_UI_CANDIDATE"
+    check_web
+    exit 0
 fi
 organization=$(api organizations --data '{"name":"Release Smoke"}' | jq -er .id)
 pipeline_project=$(api "organizations/$organization/projects" --data '{"name":"Release Smoke"}' | jq -er .id)

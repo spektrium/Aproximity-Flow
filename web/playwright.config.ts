@@ -10,14 +10,19 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: 'list',
-  globalTeardown: './e2e/auth-state.ts',
-  webServer: {
+  globalTeardown: process.env.AFLOW_UI_PROJECT ? undefined : './e2e/auth-state.ts',
+  outputDir: process.env.AFLOW_UI_WORK ? process.env.AFLOW_UI_WORK + '/results' : 'test-results',
+  webServer: process.env.AFLOW_UI_PROJECT ? undefined : {
     command: 'npm run build:preview && npm run preview:serve',
     url: 'http://127.0.0.1:4174/preview.html',
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
   },
-  projects: [
+  projects: process.env.AFLOW_UI_PROJECT ? [{
+    name: 'dashboard-oci',
+    testMatch: /dashboard-regression\.spec\.ts/,
+    use: { ...chromium, baseURL: statusURL, ignoreHTTPSErrors: true },
+  }] : [
     {
       name: 'preview',
       testMatch: /preview\.spec\.ts/,
@@ -79,7 +84,7 @@ export default defineConfig({
     {
       name: 'redesign',
       dependencies: ['identity'],
-      testMatch: /(?:redesign|ux)\.spec\.ts/,
+      testMatch: /(?:redesign|ux|dashboard-regression)\.spec\.ts/,
       use: { ...chromium, baseURL: statusURL, storageState: authState, viewport: { width: 1440, height: 900 } },
     },
     {

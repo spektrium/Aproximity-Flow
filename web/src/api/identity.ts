@@ -150,8 +150,8 @@ export async function removeMember(csrf: string, id: string, userID: string) {
   return sendJSON<null>(`/api/v1/organizations/${id}/members/${userID}`, 'DELETE', {}, csrf)
 }
 
-export async function listProjects() {
-  return getJSON<{ items: Project[] }>('/api/v1/projects')
+export async function listProjects(signal?: AbortSignal) {
+  return getJSON<{ items: Project[] }>('/api/v1/projects', signal)
 }
 
 export async function createProject(csrf: string, organizationID: string, name: string) {
