@@ -594,10 +594,10 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 	}
 	if len(starts) == 0 {
 		detail := "manual_only"
-		if filtered != "" {
-			detail = filtered
-		} else if len(found.Failures) > 0 {
+		if len(found.Failures) > 0 {
 			detail = "invalid_document"
+		} else if filtered != "" {
+			detail = filtered
 		}
 		inserted, err := s.record(ctx, conn.ID, deliveryID, "push", detail, nil)
 		if err == nil && !inserted {

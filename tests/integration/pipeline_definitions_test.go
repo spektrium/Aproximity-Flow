@@ -372,6 +372,64 @@ jobs:
 		}
 	}
 
+	t.Run("invalid revision cannot reuse the previous plan", func(t *testing.T) {
+		const good = "5555555555555555555555555555555555555555"
+		const bad = "6666666666666666666666666666666666666666"
+		const mixed = "7777777777777777777777777777777777777777"
+		const fixed = "8888888888888888888888888888888888888888"
+		scheduled := strings.Replace(commitYAML, "  push:", "  schedule:\n    - cron: \"30 2 * * *\"\n  push:", 1)
+		files[good+":.flow.yaml"] = scheduled
+		files[bad+":.flow.yaml"] = "version: ["
+		files[bad+":.flow/pipelines/release.yaml"] = releaseYAML
+		files[mixed+":.flow.yaml"] = "version: ["
+		files[mixed+":.flow/pipelines/release.yaml"] = strings.Replace(releaseYAML, "manual: true", "push: {branches: [main]}", 1)
+		files[fixed+":.flow.yaml"] = scheduled
+
+		deliver := func(sha, id, wantDetail string, wantRuns int, wantActive bool) {
+			t.Helper()
+			body := []byte(`{"after":"` + sha + `","ref":"refs/heads/main","repository":{"id":1}}`)
+			if w := postHook(t, handler, conn.ID, conn.WebhookSecret, id, body); w.Code != http.StatusAccepted {
+				t.Fatalf("%s hook %d %s", id, w.Code, w.Body.String())
+			}
+			var detail string
+			var count int
+			if err := pool.QueryRow(ctx, `
+				SELECT detail, (SELECT count(*) FROM pipeline_runs WHERE project_id = $1 AND sha = $2)
+				FROM webhook_deliveries WHERE integration_id = $3 AND delivery_id = $4`,
+				project, sha, conn.ID, id).Scan(&detail, &count); err != nil {
+				t.Fatal(err)
+			}
+			if detail != wantDetail || count != wantRuns {
+				t.Errorf("%s detail=%s runs=%d, want %s and %d", id, detail, count, wantDetail, wantRuns)
+			}
+			var linked, active bool
+			if err := pool.QueryRow(ctx, `
+				SELECT snapshot_id IS NOT NULL,
+				       EXISTS (SELECT FROM pipeline_schedules WHERE definition_id = d.id AND active)
+				FROM pipeline_definitions d
+				WHERE id = $1 AND commit_sha = $2 AND NOT missing AND name = 'from-commit'`,
+				gitID, sha).Scan(&linked, &active); err != nil {
+				t.Fatal(err)
+			}
+			if linked != wantActive || active != wantActive {
+				t.Errorf("%s snapshot linked=%t schedule active=%t, want both %t", id, linked, active, wantActive)
+			}
+		}
+		deliver(good, "scheduled", "started", 1, true)
+		deliver(bad, "invalid", "invalid_document", 0, false)
+		deliver(mixed, "mixed", "started", 1, false)
+		var launchedID string
+		if err := pool.QueryRow(ctx, `SELECT definition_id FROM pipeline_runs WHERE project_id = $1 AND sha = $2`, project, mixed).Scan(&launchedID); err != nil || launchedID != releaseID {
+			t.Fatalf("expected only the valid sibling, got %s: %v", launchedID, err)
+		}
+		deliver(fixed, "repaired", "started", 1, true)
+		var historical string
+		if err := pool.QueryRow(ctx, `
+			SELECT s.source_yaml FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
+			WHERE r.project_id = $1 AND r.sha = $2`, project, good).Scan(&historical); err != nil || historical != scheduled {
+			t.Fatalf("previous run lost its original source: %v", err)
+		}
+	})
 }
 
 type definitionFiles struct{ *git.Store }

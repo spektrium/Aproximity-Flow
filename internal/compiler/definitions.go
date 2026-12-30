@@ -151,9 +151,9 @@ func (s *Store) ensureDefinition(ctx context.Context, actor, projectID uuid.UUID
 			id, project_id, path, name, description, source_kind, enabled, missing, snapshot_id, commit_sha, created_at, updated_at
 		) VALUES ($1, $2, $3, $4, '', $5, true, $6, $7, $8, $9, $9)
 		ON CONFLICT (project_id, source_kind, path) DO UPDATE SET
-			name = EXCLUDED.name,
+			name = CASE WHEN EXCLUDED.snapshot_id IS NULL THEN pipeline_definitions.name ELSE EXCLUDED.name END,
 			missing = EXCLUDED.missing,
-			snapshot_id = COALESCE(EXCLUDED.snapshot_id, pipeline_definitions.snapshot_id),
+			snapshot_id = EXCLUDED.snapshot_id,
 			commit_sha = CASE WHEN EXCLUDED.commit_sha = '' THEN pipeline_definitions.commit_sha ELSE EXCLUDED.commit_sha END,
 			updated_at = EXCLUDED.updated_at
 		RETURNING id`,

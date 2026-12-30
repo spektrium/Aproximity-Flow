@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -110,13 +109,13 @@ func (s *Store) applyGitFiles(ctx context.Context, actor, projectID uuid.UUID, s
 					failure.File = file.Path
 					found.Failures = append(found.Failures, failure)
 				}
-				// The file is still in the commit. Keep the previous snapshot and do not mark it missing.
+				// Preserve the path and its history, but don't admit the previous plan for this SHA.
 				present = append(present, file.Path)
-				if kept, keepErr := s.keepInvalidGitFile(ctx, actor, projectID, file.Path, sha); keepErr != nil {
-					return Discovery{}, keepErr
-				} else if kept.ID != uuid.Nil {
-					found.Definitions = append(found.Definitions, kept)
+				item, err := s.invalidateGitFile(ctx, actor, projectID, file.Path, sha)
+				if err != nil {
+					return Discovery{}, err
 				}
+				found.Definitions = append(found.Definitions, item)
 				continue
 			}
 			return Discovery{}, err
@@ -132,20 +131,12 @@ func (s *Store) applyGitFiles(ctx context.Context, actor, projectID uuid.UUID, s
 	return found, nil
 }
 
-func (s *Store) keepInvalidGitFile(ctx context.Context, actor, projectID uuid.UUID, filePath, sha string) (Definition, error) {
-	tag, err := s.writer().Exec(ctx, `
-		UPDATE pipeline_definitions SET missing = false, commit_sha = $3, updated_at = $4
-		WHERE project_id = $1 AND source_kind = 'git' AND path = $2`, projectID, filePath, sha, s.now())
+func (s *Store) invalidateGitFile(ctx context.Context, actor, projectID uuid.UUID, filePath, sha string) (Definition, error) {
+	id, err := s.ensureDefinition(ctx, actor, projectID, filePath, "git", "", uuid.Nil, sha, false)
 	if err != nil {
 		return Definition{}, err
 	}
-	if tag.RowsAffected() == 0 {
-		if _, err := s.ensureDefinition(ctx, actor, projectID, filePath, "git", path.Base(filePath), uuid.Nil, sha, false); err != nil {
-			return Definition{}, err
-		}
-	}
-	var id uuid.UUID
-	if err := s.writer().QueryRow(ctx, `SELECT id FROM pipeline_definitions WHERE project_id = $1 AND source_kind = 'git' AND path = $2`, projectID, filePath).Scan(&id); err != nil {
+	if _, err := s.writer().Exec(ctx, `UPDATE pipeline_schedules SET active = false WHERE definition_id = $1 AND active`, id); err != nil {
 		return Definition{}, err
 	}
 	return s.readDefinition(ctx, projectID, id)
