@@ -150,8 +150,8 @@
 | `POST /api/v1/users/{id}/enable` | `enableUser` | — | 204 |
 | `POST /api/v1/users/{id}/sessions/revoke` | `revokeUserSessions` | — | 204 |
 | `GET /healthz` | `getLiveness` | Process liveness | 200, 503 |
-| `POST /hooks/{id}` | `receiveGitWebhook` | — | 200, 202, default |
-| `POST /hooks/{id}/{epoch}` | `receiveActivatedGitWebhook` | Accept a signed delivery for one repository activation | 200, 202, default |
+| `POST /hooks/{id}` | `receiveGitWebhook` | — | 200, 202, 409, default |
+| `POST /hooks/{id}/{epoch}` | `receiveActivatedGitWebhook` | Accept a signed delivery for one repository activation | 200, 202, 409, default |
 | `GET /readyz` | `getReadiness` | Traffic readiness | 200, 503 |
 | `POST /runner/v1/acquire` | `acquireRunnerAssignment` | Claim a job or replay an existing assignment | 200, 204, 409, 503 |
 | `POST /runner/v1/diagnose` | `diagnoseRunnerCredential` | Verify authentication and read protocol range without claiming a session | 200, 401 |
