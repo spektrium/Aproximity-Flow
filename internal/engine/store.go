@@ -347,7 +347,7 @@ func (s *Store) RerunConfirmed(ctx context.Context, actor, originalID uuid.UUID,
 	verified := false
 	switch {
 	case trigger == "pull_request" || strings.HasPrefix(ref, "refs/pull/"):
-		verified = false
+		return Run{}, false, ErrForbidden
 	case s.Contains != nil && ref != "" && exactSHA(sha):
 		ok, err := s.Contains(WithGitSource(ctx, pinned.GitSource), projectID, ref, sha)
 		verified = err == nil && ok
@@ -1140,6 +1140,7 @@ func (s *Store) AcquireForRequest(ctx context.Context, token string, requestID u
 			FROM pipeline_runs pr
 			JOIN projects p ON p.id = pr.project_id
 			WHERE p.organization_id = $1
+ AND pr.trigger_source<>'pull_request' AND pr.git_ref NOT LIKE 'refs/pull/%'
 			AND NOT pr.cancel_requested
 			AND EXISTS (
 				SELECT 1 FROM job_runs j
@@ -1775,7 +1776,8 @@ func (s *Store) confirmGrant(ctx context.Context, grant *Grant) error {
 		JOIN job_runs j ON j.id = a.job_id
 		JOIN pipeline_runs pr ON pr.id = j.pipeline_id
 		WHERE a.id = $1 AND l.id = $2 AND a.fencing_epoch = $3 AND l.runner_id = $4
-		AND a.status IN ('leased', 'running') AND l.expires_at > $5 AND r.status <> 'revoked'
+		AND pr.trigger_source<>'pull_request' AND pr.git_ref NOT LIKE 'refs/pull/%'
+ AND a.status IN ('leased', 'running') AND l.expires_at > $5 AND r.status <> 'revoked'
 		AND (a.status <> 'leased' OR (NOT j.cancel_requested AND NOT pr.cancel_requested))
  AND (NOT $6 OR EXISTS(SELECT FROM repositories r JOIN git_integrations i ON i.id=r.integration_id
  WHERE r.project_id=pr.project_id AND r.clone_url=pr.repository AND `+SourceSQL+`=pr.system_context->>'git_source'
@@ -2868,7 +2870,11 @@ func executionAllowed(ctx context.Context, tx pgx.Tx, jobID uuid.UUID) (bool, er
  JOIN users u ON u.id=pr.created_by AND u.status='active'
  LEFT JOIN memberships m ON m.organization_id=p.organization_id AND m.user_id=u.id
  LEFT JOIN effective_project_memberships pm ON pm.project_id=p.id AND pm.user_id=u.id
- WHERE j.id=$1`, jobID).Scan(&protected, &trigger, &operatorID, &action, &initiator.Role, &initiator.Permissions)
+ WHERE j.id=$1 AND pr.trigger_source<>'pull_request' AND pr.git_ref NOT LIKE 'refs/pull/%'
+ AND (coalesce(pr.system_context->>'git_source','')='' OR EXISTS (
+ SELECT FROM repositories r JOIN git_integrations i ON i.id=r.integration_id WHERE r.project_id=pr.project_id
+ AND r.clone_url=pr.repository AND `+SourceSQL+`=pr.system_context->>'git_source' AND r.removed_at IS NULL
+ AND NOT r.archived AND i.status='active' FOR SHARE OF r,i))`, jobID).Scan(&protected, &trigger, &operatorID, &action, &initiator.Role, &initiator.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

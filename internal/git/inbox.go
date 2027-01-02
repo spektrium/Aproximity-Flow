@@ -101,6 +101,9 @@ func (s *Store) receive(ctx context.Context, id uuid.UUID, epoch *uuid.UUID, pro
 		var project *uuid.UUID
 		source, detail := "ignored/"+fmt.Sprint(epoch), "ignored"
 		var work any
+		if event == "pull_request" {
+			detail = "pull_request_disabled"
+		}
 		if event == "push" {
 			var archived, removed bool
 			err := tx.QueryRow(ctx, `SELECT project_id,`+engine.SourceSQL+`,archived,removed_at IS NOT NULL
@@ -239,10 +242,32 @@ func (s *Store) dispatchPush(ctx context.Context, job receipt) error {
 			return ErrUnavailable
 		}
 		// Never silently replace the signed revision with a newer tag tip.
-		if !exactSHA(resolved) || (resolved != job.sha && resolved != job.facts.Head) || (job.facts.Head != "" && resolved != job.facts.Head) {
+		pin := pinTagCommit(job.sha, job.facts.Head, resolved, job.facts.Head != "")
+		if pin.Unresolved || pin.Raced || !exactSHA(resolved) {
 			return s.failReceipt(ctx, job, "tag_unresolved", false)
 		}
-		meta.SHA = resolved
+		if resolved != job.sha && job.facts.Head == "" {
+			// A moving ref cannot prove the target of an annotated tag. Verify
+			// the signed tag object itself, even when the live name resolves.
+			remote, owner, name, _, token, e := s.projectRemote(ctx, job.project)
+			if e != nil {
+				return e
+			}
+			var tag struct {
+				SHA    string `json:"sha"`
+				Object struct {
+					Type string `json:"type"`
+					SHA  string `json:"sha"`
+				} `json:"object"`
+			}
+			if e = readGitObject(ctx, remote, token, owner, name, "git/tags/"+job.sha, &tag, 1<<20); e != nil {
+				return e
+			}
+			if tag.SHA != job.sha || tag.Object.Type != "commit" || tag.Object.SHA != resolved {
+				return s.failReceipt(ctx, job, "tag_unresolved", false)
+			}
+		}
+		meta.SHA = pin.SHA
 		meta.TagMoved = meta.BeforeSHA != ""
 	} else {
 		meta.Diff = encodeDiff(s.compareDiff(ctx, conn, owner, name, meta.BeforeSHA, job.sha))
