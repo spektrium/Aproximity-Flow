@@ -22,7 +22,11 @@ test('system status light and dark', async ({ page }) => {
   await page.goto('/system')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('System status')
   await expect(page.getByTestId('check-database')).toContainText('Up')
-  await expect(page.getByTestId('check-schema')).toContainText('37')
+  const schema = page.getByTestId('check-schema')
+  for (const label of ['Schema version', 'Required schema']) {
+    const metric = schema.locator('.metric').filter({ has: page.getByText(label, { exact: true }) })
+    await expect(metric.locator('dd')).toHaveText('38')
+  }
 
   await preference(page, 'Dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
