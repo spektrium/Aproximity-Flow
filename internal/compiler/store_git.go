@@ -34,21 +34,23 @@ func (s *Store) maintainDefinitions(ctx context.Context, actor, projectID uuid.U
 	return project, nil
 }
 
-// SaveGitSource stores the YAML from one commit as that path's git definition.
-// The snapshot is the file at sha, not whichever configuration was saved last.
-func (s *Store) SaveGitSource(ctx context.Context, actor, projectID uuid.UUID, filePath, source, sha, requestID string) (Definition, Record, error) {
-	project, err := s.maintainDefinitions(ctx, actor, projectID)
-	if err != nil {
-		return Definition{}, Record{}, err
+// ExecutionDocument is compiled from the exact file that was fetched for a run.
+// It has no catalog effects. The engine persists it in the run transaction.
+type ExecutionDocument struct {
+	Path     string
+	Source   string
+	Snapshot Snapshot
+}
+
+func (s *Store) CompileExecution(ctx context.Context, actor, project uuid.UUID, path, source string) (*ExecutionDocument, error) {
+	if !ValidPipelinePath(path) {
+		return nil, ErrInvalidPath
 	}
-	var item Definition
-	var record Record
-	err = s.withSource(ctx, projectID, func(st *Store) error {
-		var e error
-		item, record, e = st.saveGitSource(ctx, actor, projectID, filePath, source, sha, requestID, project)
-		return e
-	})
-	return item, record, err
+	snapshot, err := s.Lint(ctx, actor, project, source)
+	if err != nil {
+		return nil, WithFile(err, path)
+	}
+	return &ExecutionDocument{Path: path, Source: source, Snapshot: snapshot}, nil
 }
 
 func (s *Store) saveGitSource(ctx context.Context, actor, projectID uuid.UUID, filePath, source, sha, requestID string, project identity.Project) (Definition, Record, error) {
@@ -70,10 +72,13 @@ func (s *Store) saveGitSource(ctx context.Context, actor, projectID uuid.UUID, f
 	if err := s.syncSchedules(ctx, actor, projectID, record.ID, snapshot, canProtect(project), id, false); err != nil {
 		return Definition{}, Record{}, err
 	}
-	_, _ = s.writer().Exec(ctx, `
+	_, err = s.writer().Exec(ctx, `
 		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
 		VALUES ($1, $2, 'compiler.definition', $3, 'ok', $4, $5)`,
 		uuid.New(), actor, id.String(), requestID, s.now())
+	if err != nil {
+		return Definition{}, Record{}, err
+	}
 	item, err := s.readDefinition(ctx, projectID, id)
 	return item, record, err
 }
@@ -86,7 +91,7 @@ func (s *Store) ApplyGitFiles(ctx context.Context, actor, projectID uuid.UUID, s
 		return Discovery{}, err
 	}
 	var result Discovery
-	err = s.withSource(ctx, projectID, func(st *Store) error {
+	err = s.withSource(ctx, projectID, sha, func(st *Store) error {
 		var e error
 		result, e = st.applyGitFiles(ctx, actor, projectID, sha, files, requestID, project)
 		return e
@@ -99,7 +104,7 @@ func (s *Store) applyGitFiles(ctx context.Context, actor, projectID uuid.UUID, s
 	present := make([]string, 0, len(files))
 	for _, file := range files {
 		if !ValidPipelinePath(file.Path) {
-			continue
+			return Discovery{}, ErrInvalidPath
 		}
 		item, record, err := s.saveGitSource(ctx, actor, projectID, file.Path, file.Source, sha, requestID, project)
 		if err != nil {
@@ -165,11 +170,11 @@ func (s *Store) insertSnapshot(ctx context.Context, actor, projectID uuid.UUID, 
 			return Record{}, err
 		}
 		if role == "execution" {
-			now := s.now()
-			if _, err := s.writer().Exec(ctx, `UPDATE pipeline_snapshots SET role = 'configuration', created_at = $2 WHERE id = $1 AND role = 'execution'`, existing.ID, now); err != nil {
+			// Catalog eligibility can change, but never rewrite the original timestamp or plan.
+			if _, err := s.writer().Exec(ctx, `UPDATE pipeline_snapshots SET role = 'configuration' WHERE id = $1 AND role = 'execution'`, existing.ID); err != nil {
 				return Record{}, err
 			}
-			existing.CreatedAt = now
+
 		}
 		return existing, nil
 	}

@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"time"
@@ -18,7 +20,7 @@ func copiedSystem(raw json.RawMessage) bool {
 	return text != "" && text != "{}" && text != "null"
 }
 
-func (s *Store) systemRecord(ctx context.Context, tx pgx.Tx, projectID, actor uuid.UUID, pipelineName string, meta RunMeta) (sysenv.Record, []byte, error) {
+func (s *Store) systemRecord(ctx context.Context, tx pgx.Tx, projectID, actor uuid.UUID, pipelineName, planDigest string, meta RunMeta) (sysenv.Record, []byte, error) {
 	if copiedSystem(meta.System) {
 		var rec sysenv.Record
 		if err := json.Unmarshal(meta.System, &rec); err != nil {
@@ -62,6 +64,13 @@ func (s *Store) systemRecord(ctx context.Context, tx pgx.Tx, projectID, actor uu
 		BeforeSHA: meta.BeforeSHA, DefaultBranch: sysenv.CleanBranch(meta.DefaultBranch), Provider: provider,
 		Repository: name, RepositoryURL: sysenv.SanitizeURL(repositoryURL), ProjectName: projectName,
 		PipelineName: pipelineName, ActorID: actorID, TagMoved: meta.TagMoved,
+	}
+	if doc := meta.Document; doc != nil {
+		sum := sha256.Sum256([]byte(doc.Source))
+		rec.DocumentPath = doc.Path
+		rec.SourceDigest = hex.EncodeToString(sum[:])
+		rec.PlanDigest = planDigest
+		rec.CompilerVersion = doc.Snapshot.CompilerVersion
 	}
 	raw, err := json.Marshal(rec)
 	return rec, raw, err

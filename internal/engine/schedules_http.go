@@ -133,15 +133,15 @@ func (s *Store) SetSchedulePaused(ctx context.Context, actor, scheduleID uuid.UU
 
 func (s *Store) RunSchedule(ctx context.Context, actor, scheduleID uuid.UUID, requestID string) (Run, error) {
 	var projectID, snapshotID, definitionID uuid.UUID
-	var ref, source, path string
+	var ref, source, path, revision string
 	var authorized, enabled, missing bool
 	err := s.Pool.QueryRow(ctx, `
-		SELECT sch.project_id, sch.snapshot_id, sch.git_ref, sch.trust_authorized,
+		SELECT sch.xmin::text,sch.project_id, sch.snapshot_id, sch.git_ref, sch.trust_authorized,
 		       coalesce(sch.definition_id, '00000000-0000-0000-0000-000000000000'::uuid),
 		       coalesce(d.source_kind, ''), coalesce(d.path, ''), coalesce(d.enabled, true), coalesce(d.missing, false)
 		FROM pipeline_schedules sch
 		LEFT JOIN pipeline_definitions d ON d.id = sch.definition_id
-		WHERE sch.id=$1 AND sch.active`, scheduleID).Scan(&projectID, &snapshotID, &ref, &authorized, &definitionID, &source, &path, &enabled, &missing)
+		WHERE sch.id=$1 AND sch.active`, scheduleID).Scan(&revision, &projectID, &snapshotID, &ref, &authorized, &definitionID, &source, &path, &enabled, &missing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, ErrNotFound
 	}
@@ -158,7 +158,7 @@ func (s *Store) RunSchedule(ctx context.Context, actor, scheduleID uuid.UUID, re
 	if missing || !enabled {
 		return Run{}, ErrConflict
 	}
-	meta := RunMeta{Trigger: "manual", SnapshotID: snapshotID, Ref: ref, ScheduleAuthorized: authorized, DefinitionID: definitionID}
+	meta := RunMeta{Trigger: "manual", serverTrust: true, scheduleID: scheduleID, scheduleRevision: revision, SnapshotID: snapshotID, Ref: ref, ScheduleAuthorized: authorized, DefinitionID: definitionID}
 	if ref != "" {
 		if s.Resolve == nil {
 			return Run{}, ErrRefUnresolved

@@ -16,7 +16,7 @@ import (
 // key includes the schedule id, so two schedules in the same minute do not share a run.
 func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT sch.id, sch.project_id, sch.snapshot_id, sch.cron, sch.timezone, sch.actor_id, sch.git_ref, sch.trust_authorized,
+		SELECT sch.id, sch.xmin::text, sch.project_id, sch.snapshot_id, sch.cron, sch.timezone, sch.actor_id, sch.git_ref, sch.trust_authorized,
 		       coalesce(sch.definition_id, '00000000-0000-0000-0000-000000000000'::uuid),
 		       coalesce(d.source_kind, ''), coalesce(d.path, ''), coalesce(d.enabled, true), coalesce(d.missing, false)
 		FROM pipeline_schedules sch
@@ -31,6 +31,7 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 	defer rows.Close()
 	type saved struct {
 		id         uuid.UUID
+		revision   string
 		project    uuid.UUID
 		snapshot   uuid.UUID
 		cron       string
@@ -47,7 +48,7 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 	var items []saved
 	for rows.Next() {
 		var item saved
-		if err := rows.Scan(&item.id, &item.project, &item.snapshot, &item.cron, &item.timezone, &item.actor, &item.ref, &item.authorized, &item.definition, &item.source, &item.path, &item.enabled, &item.missing); err != nil {
+		if err := rows.Scan(&item.id, &item.revision, &item.project, &item.snapshot, &item.cron, &item.timezone, &item.actor, &item.ref, &item.authorized, &item.definition, &item.source, &item.path, &item.enabled, &item.missing); err != nil {
 			if log != nil {
 				log.Error("schedule", "error", err.Error())
 			}
@@ -80,7 +81,8 @@ func (s *Store) TickSchedules(ctx context.Context, log *slog.Logger) {
 		// is only used to decide whether the cron matches and to display it.
 		// Reserving the minute and inserting the run share one transaction.
 		meta := RunMeta{
-			Trigger:            "schedule",
+			Trigger:    "schedule",
+			scheduleID: item.id, scheduleRevision: item.revision,
 			SnapshotID:         item.snapshot,
 			Ref:                item.ref,
 			ScheduleAuthorized: item.authorized,
@@ -151,6 +153,18 @@ var errScheduleFile = errors.New("pipeline file unavailable")
 // commit and stores that source through the existing launch contract.
 func (s *Store) bindScheduleSource(ctx context.Context, actor, project, definition uuid.UUID, source, path string, meta *RunMeta) error {
 	if source == "git" && path != "" {
+		if meta.Ref == "" && s.Resolve != nil {
+			// Resolve the catalog branch without granting a protected ref to a ref-less cron.
+			var branch string
+			if err := s.Pool.QueryRow(ctx, "SELECT default_branch FROM repositories WHERE project_id=$1", project).Scan(&branch); err != nil || branch == "" {
+				return errScheduleFile
+			}
+			sha, repo, err := s.resolveSource(ctx, project, "refs/heads/"+branch, meta)
+			if err != nil || !exactSHA(sha) || repo == "" {
+				return errScheduleFile
+			}
+			meta.SHA, meta.Repository, meta.Verified = sha, repo, true
+		}
 		if !meta.Verified || s.ReadFile == nil || s.Documents == nil {
 			return errScheduleFile
 		}
@@ -158,12 +172,12 @@ func (s *Store) bindScheduleSource(ctx context.Context, actor, project, definiti
 		if err != nil {
 			return errScheduleFile
 		}
-		saved, record, err := s.Documents.SaveGitSource(WithGitSource(ctx, meta.GitSource), actor, project, path, body, meta.SHA, meta.Trigger)
+		doc, err := s.Documents.CompileExecution(ctx, actor, project, path, body)
 		if err != nil {
 			return err
 		}
-		meta.SnapshotID = record.ID
-		meta.DefinitionID = saved.ID
+		meta.Document = doc
+		meta.DefinitionID = definition
 		return nil
 	}
 	if definition != uuid.Nil {

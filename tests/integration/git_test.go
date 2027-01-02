@@ -101,7 +101,7 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 	for i := range key {
 		key[i] = byte(i + 1)
 	}
-	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: key, Allow: []string{"127.0.0.1"}, PublicURL: "http://127.0.0.1:8080"}
+	connections := &git.Store{ManagedOnly: true, Pool: pool, Accounts: accounts, Engine: queue, Key: key, Allow: []string{"127.0.0.1"}, PublicURL: "http://127.0.0.1:8080"}
 	queue.Changed = connections.Publish
 	handler := server.NewHandler(server.Options{
 		Config:   config.Config{Environment: config.EnvDevelopment, ReadyTimeout: time.Second},

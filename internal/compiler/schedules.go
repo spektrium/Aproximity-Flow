@@ -10,6 +10,14 @@ import (
 // A later snapshot that omits a cron deactivates that schedule. Missed minutes are not stored
 // as work: misfire stays skip.
 func (s *Store) syncSchedules(ctx context.Context, actor, projectID, snapshotID uuid.UUID, snapshot Snapshot, authorized bool, definitionID uuid.UUID, claimLegacy bool) error {
+	var enabled bool
+	if err := s.writer().QueryRow(ctx, `SELECT enabled AND NOT missing FROM pipeline_definitions WHERE id=$1 AND project_id=$2 AND snapshot_id=$3 FOR UPDATE`, definitionID, projectID, snapshotID).Scan(&enabled); err != nil {
+		return err
+	}
+	if !enabled {
+		_, err := s.writer().Exec(ctx, "UPDATE pipeline_schedules SET active=false WHERE definition_id=$1", definitionID)
+		return err
+	}
 	keys := make([]string, 0)
 	if snapshot.Triggers != nil {
 		for _, schedule := range snapshot.Triggers.Schedule {

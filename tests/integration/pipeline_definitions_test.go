@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -93,6 +94,10 @@ jobs:
 		shaB + ":.flow/pipelines/release.yaml": releaseYAML,
 		shaB + ":.flow.yaml":                   newerYAML,
 	}
+	var tip atomic.Value
+	var onSecondTip atomic.Pointer[func()]
+	var tipReads atomic.Int32
+	tip.Store(shaA)
 	var gitServer *httptest.Server
 	gitServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "token gitea-token" {
@@ -110,7 +115,11 @@ jobs:
 		case "/api/v1/user/repos":
 			_, _ = w.Write([]byte(`[{"id":1,"name":"flow","owner":{"login":"ada"},"clone_url":"` + gitServer.URL + `/ada/flow.git","default_branch":"main"}]`))
 		case "/api/v1/repos/ada/flow/branches/main":
-			_, _ = w.Write([]byte(`{"commit":{"id":"` + shaA + `"}}`))
+			if onSecondTip.Load() != nil && tipReads.Add(1)%2 == 0 {
+				fn := onSecondTip.Swap(nil)
+				(*fn)()
+			}
+			_, _ = w.Write([]byte(`{"commit":{"id":"` + tip.Load().(string) + `"}}`))
 		case "/api/v1/repos/ada/flow/branches/other":
 			_, _ = w.Write([]byte(`{"commit":{"id":"` + shaB + `"}}`))
 		case "/api/v1/repos/ada/flow/git/trees/" + shaA:
@@ -338,7 +347,14 @@ jobs:
 	}
 
 	delete(files, shaB+":.flow.yaml")
-	removed := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/definitions/discover", map[string]string{"ref": "refs/heads/other"}, cookies, csrf)
+	if other := call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/definitions/discover", map[string]string{"ref": "refs/heads/other"}, cookies, csrf); other.Code != http.StatusConflict {
+		t.Fatalf("noncanonical discovery: %d", other.Code)
+	}
+	tip.Store(shaB)
+	discover := func() *httptest.ResponseRecorder {
+		return call(t, handler, http.MethodPost, "/api/v1/projects/"+project+"/definitions/discover", map[string]string{"ref": "refs/heads/main"}, cookies, csrf)
+	}
+	removed := discover()
 	if removed.Code != http.StatusOK {
 		t.Fatalf("rediscover %d %s", removed.Code, removed.Body.String())
 	}
@@ -402,6 +418,11 @@ jobs:
 			if detail != wantDetail || count != wantRuns {
 				t.Errorf("%s detail=%s runs=%d, want %s and %d", id, detail, count, wantDetail, wantRuns)
 			}
+			// Webhook admission above must work even before catalog reconciliation.
+			tip.Store(sha)
+			if w := discover(); w.Code != http.StatusOK {
+				t.Fatalf("canonical discovery: %d %s", w.Code, w.Body.String())
+			}
 			var linked, active bool
 			if err := pool.QueryRow(ctx, `
 				SELECT snapshot_id IS NOT NULL,
@@ -428,6 +449,84 @@ jobs:
 			SELECT s.source_yaml FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
 			WHERE r.project_id = $1 AND r.sha = $2`, project, good).Scan(&historical); err != nil || historical != scheduled {
 			t.Fatalf("previous run lost its original source: %v", err)
+		}
+	})
+	t.Run("events cannot replace the canonical document or cron", func(t *testing.T) {
+		const feature = "9999999999999999999999999999999999999999"
+		const invalid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		const absent = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		const older = "cccccccccccccccccccccccccccccccccccccccc"
+		branch := strings.ReplaceAll(strings.Replace(commitYAML, "  push:", "  schedule:\n    - cron: \"15 4 * * *\"\n  push:", 1), "[main]", "[topic]")
+		files[feature+":.flow.yaml"] = strings.ReplaceAll(branch, "from-commit", "feature")
+		files[invalid+":.flow.yaml"] = "version: ["
+		files[older+":.flow.yaml"] = commitYAML
+		state := func() string {
+			t.Helper()
+			var result string
+			err := pool.QueryRow(ctx, `SELECT jsonb_build_array(
+				(SELECT jsonb_agg(to_jsonb(d) ORDER BY id) FROM pipeline_definitions d WHERE project_id=$1),
+				(SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM pipeline_schedules s WHERE project_id=$1),
+				(SELECT jsonb_agg(id ORDER BY id) FROM pipeline_snapshots WHERE project_id=$1 AND role='configuration'))::text`, project).Scan(&result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		before := state()
+		for _, tc := range []struct {
+			id, ref, sha string
+			runs         int
+		}{
+			{"topic-invalid", "topic", invalid, 0}, {"topic-valid", "topic", feature, 1},
+			{"topic-empty", "topic", absent, 0}, {"late-main", "main", older, 1},
+		} {
+			body := []byte(`{"after":"` + tc.sha + `","ref":"refs/heads/` + tc.ref + `","repository":{"id":1,"default_branch":"topic"}}`)
+			for _, want := range []int{http.StatusAccepted, http.StatusOK} {
+				if w := postHook(t, handler, conn.ID, conn.WebhookSecret, tc.id, body); w.Code != want {
+					t.Fatalf("%s: %d %s", tc.id, w.Code, w.Body.String())
+				}
+				if state() != before {
+					t.Errorf("%s changed definitions, schedules or configuration snapshots", tc.id)
+				}
+			}
+			var got int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_runs WHERE project_id=$1 AND sha=$2`, project, tc.sha).Scan(&got); err != nil || got != tc.runs {
+				t.Errorf("%s: %d runs, want %d: %v", tc.id, got, tc.runs, err)
+			}
+		}
+		var sha, digest, source string
+		if err := pool.QueryRow(ctx, `SELECT r.sha,s.digest,s.source_yaml FROM pipeline_runs r JOIN pipeline_snapshots s ON r.snapshot_id=s.id WHERE r.project_id=$1 AND r.git_ref='refs/heads/topic'`, project).Scan(&sha, &digest, &source); err != nil {
+			t.Fatal(err)
+		}
+		want, err := compiler.Compile([]byte(files[feature+":.flow.yaml"]))
+		if err != nil || sha != feature || digest != want.Digest || source != files[feature+":.flow.yaml"] {
+			t.Fatalf("wrong event snapshot: %s %s %v", sha, digest, err)
+		}
+	})
+	t.Run("disabled survives rediscovery and activation changes fence writes", func(t *testing.T) {
+		pid, id := uuid.MustParse(project), uuid.MustParse(gitID)
+		if _, err := documents.SetDefinitionEnabled(ctx, admin, pid, id, false, "disable"); err != nil {
+			t.Fatal(err)
+		}
+		if w := discover(); w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+		var disabled bool
+		if err := pool.QueryRow(ctx, `SELECT NOT enabled AND NOT EXISTS (SELECT FROM pipeline_schedules WHERE definition_id=$1 AND active) FROM pipeline_definitions WHERE id=$1`, id).Scan(&disabled); err != nil || !disabled {
+			t.Fatalf("schedule rearmed: %v", err)
+		}
+		// Force a change after the final tip read but before the write.
+		mutate := func(query string) {
+			if _, err := pool.Exec(ctx, query, pid); err != nil {
+				t.Error(err)
+			}
+		}
+		for _, change := range []string{"UPDATE repositories SET updated_at=now() WHERE project_id=$1", "UPDATE repositories SET source_epoch=gen_random_uuid() WHERE project_id=$1"} {
+			fn := func() { mutate(change) }
+			onSecondTip.Store(&fn)
+			if w := discover(); w.Code != 409 || !strings.Contains(w.Body.String(), "source_changed") {
+				t.Fatalf("stale discovery: %d %s", w.Code, w.Body.String())
+			}
 		}
 	})
 }

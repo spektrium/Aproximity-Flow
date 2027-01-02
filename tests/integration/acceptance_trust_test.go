@@ -75,7 +75,7 @@ func TestClientCannotGrantProtectedStatus(t *testing.T) {
 	key := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}
 	projectVariables := &variables.Store{Pool: pool, Accounts: accounts, Key: key}
 	queue := &engine.Store{Pool: pool, Accounts: accounts, AttemptEnvironment: projectVariables.ForAttempt}
-	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: key, Allow: []string{"127.0.0.1"}}
+	connections := &git.Store{ManagedOnly: true, Pool: pool, Accounts: accounts, Engine: queue, Key: key, Allow: []string{"127.0.0.1"}}
 	queue.Resolve = connections.ResolveRef
 	queue.Contains = connections.ContainsCommit
 	handler := server.NewHandler(server.Options{

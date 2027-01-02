@@ -247,6 +247,9 @@ type RunMeta struct {
 	ActorPermissions   []string
 	OriginalTrigger    string
 	DefinitionID       uuid.UUID
+	Document           *compiler.ExecutionDocument
+	scheduleID         uuid.UUID
+	scheduleRevision   string
 	occurrence         *scheduleOccurrence
 	// Diff is the resolved path-filter evidence. The pipeline file does not supply it.
 	Diff json.RawMessage
@@ -393,11 +396,14 @@ func (s *Store) CreateWebhookRun(ctx context.Context, actor, projectID, integrat
 // CreateWebhookDocumentRun queues an additional document from the same
 // verified delivery, with an idempotency key scoped to its definition.
 func (s *Store) CreateWebhookDocumentRun(ctx context.Context, actor, projectID, integrationID uuid.UUID, deliveryID string, meta RunMeta) (bool, error) {
-	if meta.DefinitionID == uuid.Nil {
+	keyPart := meta.DefinitionID.String()
+	if meta.Document != nil {
+		keyPart = meta.Document.Path
+	} else if meta.DefinitionID == uuid.Nil {
 		return false, ErrInvalid
 	}
 	meta.webhookIntegration = integrationID
-	key := "webhook:" + integrationID.String() + ":" + deliveryID + ":" + meta.DefinitionID.String()
+	key := "webhook:" + integrationID.String() + ":" + deliveryID + ":" + keyPart
 	_, created, err := s.CreateRun(ctx, actor, projectID, key, "webhook", meta)
 	if errors.Is(err, ErrTriggerIgnored) {
 		return false, nil
@@ -451,6 +457,16 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 				return err
 			}
 		}
+		if meta.Document != nil {
+			if err := persistExecution(ctx, tx, projectID, actor, &meta, s.now()); err != nil {
+				return err
+			}
+		}
+		if meta.scheduleID != uuid.Nil {
+			if err := checkSchedule(ctx, tx, projectID, meta); err != nil {
+				return err
+			}
+		}
 		if meta.occurrence != nil {
 			tag, err := tx.Exec(ctx, `
 				UPDATE pipeline_schedules
@@ -493,7 +509,11 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 				FROM pipeline_definitions d JOIN pipeline_snapshots s ON s.id = d.snapshot_id
 				WHERE d.id = $1 AND d.project_id = $2 AND d.enabled AND NOT d.missing`, meta.DefinitionID, projectID).Scan(&snapshotID, &compiled)
 		} else if originalID == uuid.Nil {
-			err = tx.QueryRow(ctx, `SELECT id, compiled FROM pipeline_snapshots WHERE project_id = $1 AND role = 'configuration' ORDER BY created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
+			err = tx.QueryRow(ctx, `SELECT s.id, s.compiled FROM pipeline_snapshots s
+ LEFT JOIN pipeline_definitions d ON d.project_id=s.project_id AND d.source_kind='managed' AND d.path='.flow.yaml'
+ WHERE s.project_id=$1 AND s.role='configuration' AND
+ ((d.enabled AND NOT d.missing AND d.snapshot_id=s.id) OR NOT EXISTS (SELECT FROM pipeline_definitions WHERE project_id=$1))
+ ORDER BY s.created_at DESC LIMIT 1`, projectID).Scan(&snapshotID, &compiled)
 		} else {
 			var finished *time.Time
 			var status, originalTrigger string
@@ -501,10 +521,10 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			err = tx.QueryRow(ctx, `
 				SELECT r.snapshot_id, s.compiled, r.sha, r.repository, r.git_ref, r.finished_at, r.status,
 				       EXISTS (SELECT 1 FROM job_runs j WHERE j.pipeline_id = r.id AND j.protected),
-				       r.trigger_source, r.diff_resolution
+				       r.trigger_source, r.diff_resolution, coalesce(r.definition_id,'00000000-0000-0000-0000-000000000000'::uuid)
 				FROM pipeline_runs r JOIN pipeline_snapshots s ON s.id = r.snapshot_id
 				WHERE r.id = $1 AND r.project_id = $2 FOR SHARE OF r`, originalID, projectID).
-				Scan(&snapshotID, &compiled, &meta.SHA, &meta.Repository, &meta.Ref, &finished, &status, &meta.Protected, &originalTrigger, &meta.Diff)
+				Scan(&snapshotID, &compiled, &meta.SHA, &meta.Repository, &meta.Ref, &finished, &status, &meta.Protected, &originalTrigger, &meta.Diff, &meta.DefinitionID)
 			if err == nil && (meta.SHA != expectedSHA || meta.Ref != expectedRef || meta.Repository != expectedRepo || originalTrigger != expectedTrigger) {
 				meta.Verified = false
 			}
@@ -615,7 +635,7 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		if err != nil {
 			return err
 		}
-		record, systemJSON, err := s.systemRecord(ctx, tx, projectID, actor, snapshot.Name, meta)
+		record, systemJSON, err := s.systemRecord(ctx, tx, projectID, actor, snapshot.Name, snapshot.Digest, meta)
 		if err != nil {
 			return err
 		}

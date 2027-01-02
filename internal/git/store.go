@@ -33,6 +33,8 @@ type Store struct {
 	Accounts    *identity.Service
 	Engine      *engine.Store
 	Documents   *compiler.Store
+	// ManagedOnly explicitly disables Git document discovery for legacy installations.
+	ManagedOnly bool
 	Key         []byte
 	Allow       []string
 	PublicURL   string
@@ -525,26 +527,17 @@ func (s *Store) receive(ctx context.Context, id uuid.UUID, epoch *uuid.UUID, eve
 }
 
 func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uuid.UUID, deliveryID string, meta engine.RunMeta) error {
-	if s.Documents == nil || !exactSHA(meta.SHA) {
-		_, err := s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, meta)
-		return err
+	if !exactSHA(meta.SHA) || (s.Documents == nil && !s.ManagedOnly) {
+		return ErrInvalid
 	}
 	ctx = engine.WithGitSource(ctx, meta.GitSource)
-	files, err := s.ListPipelineFiles(ctx, projectID, meta.SHA)
-	if err != nil {
-		_, recErr := s.record(ctx, conn.ID, deliveryID, "push", "files_unavailable", nil)
-		if recErr != nil {
-			return recErr
+	var files []PipelineFile
+	var err error
+	if !s.ManagedOnly {
+		files, err = s.ListPipelineFiles(ctx, projectID, meta.SHA)
+		if err != nil {
+			return err
 		}
-		return err
-	}
-	converted := make([]compiler.PipelineFile, len(files))
-	for i, file := range files {
-		converted[i] = compiler.PipelineFile{Path: file.Path, Source: file.Source}
-	}
-	found, err := s.Documents.ApplyGitFiles(ctx, conn.CreatedBy, projectID, meta.SHA, converted, deliveryID)
-	if err != nil {
-		return err
 	}
 	var diff compiler.Diff
 	if len(meta.Diff) > 0 {
@@ -553,17 +546,17 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 		}
 	}
 	if len(files) == 0 {
-		definitions, err := s.Documents.ListDefinitions(ctx, conn.CreatedBy, projectID)
-		if err != nil {
+		// Only the explicitly saved managed root may run in a managed-only
+		// project. Missing Git paths are never permission to switch plans.
+		err = s.Pool.QueryRow(ctx, `SELECT d.id,d.snapshot_id FROM pipeline_definitions d WHERE d.project_id=$1
+ AND d.source_kind='managed' AND d.path='.flow.yaml' AND d.enabled AND NOT d.missing AND d.snapshot_id IS NOT NULL
+ AND NOT EXISTS (SELECT FROM pipeline_definitions WHERE project_id=$1 AND source_kind='git')`, projectID).Scan(&meta.DefinitionID, &meta.SnapshotID)
+		if err == nil {
+			_, err = s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, meta)
 			return err
 		}
-		for _, definition := range definitions {
-			if definition.Source == "managed" && definition.Path == ".flow.yaml" && definition.Enabled && definition.SnapshotID != nil {
-				meta.SnapshotID = *definition.SnapshotID
-				meta.DefinitionID = definition.ID
-				_, err := s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, meta)
-				return err
-			}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
 		}
 		inserted, err := s.record(ctx, conn.ID, deliveryID, "push", "no_document", nil)
 		if err == nil && !inserted {
@@ -573,14 +566,28 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 	}
 	var starts []engine.RunMeta
 	filtered := ""
-	for _, item := range found.Definitions {
-		if !item.Enabled || item.Missing || item.SnapshotID == nil {
-			continue
-		}
-		snapshot, err := s.Documents.StoredSnapshot(ctx, *item.SnapshotID)
-		if err != nil {
+	invalidDocument := false
+	for _, file := range files {
+		var id uuid.UUID
+		var enabled bool
+		err := s.Pool.QueryRow(ctx, "SELECT id,enabled FROM pipeline_definitions WHERE project_id=$1 AND source_kind='git' AND path=$2", projectID, file.Path).Scan(&id, &enabled)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		if err == nil && !enabled {
+			filtered = "disabled"
+			continue
+		}
+		doc, err := s.Documents.CompileExecution(ctx, conn.CreatedBy, projectID, file.Path, file.Source)
+		if err != nil {
+			var invalid *compiler.Invalid
+			if !errors.As(err, &invalid) {
+				return err
+			}
+			invalidDocument = true
+			continue
+		}
+		snapshot := doc.Snapshot
 		if reason := compiler.AdmitDelivery(snapshot, meta.Ref, diff).Reason; reason != "" {
 			if filtered == "" || reason == "path_filter_unavailable" || (reason == "path_filtered" && filtered != "path_filter_unavailable") {
 				filtered = reason
@@ -588,13 +595,13 @@ func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uui
 			continue
 		}
 		next := meta
-		next.SnapshotID = *item.SnapshotID
-		next.DefinitionID = item.ID
+		next.Document = doc
+		next.DefinitionID = id
 		starts = append(starts, next)
 	}
 	if len(starts) == 0 {
 		detail := "manual_only"
-		if len(found.Failures) > 0 {
+		if invalidDocument {
 			detail = "invalid_document"
 		} else if filtered != "" {
 			detail = filtered
@@ -686,8 +693,7 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte, epoch *u
 			Login string `json:"login"`
 		} `json:"sender"`
 		Repository struct {
-			ID            int64  `json:"id"`
-			DefaultBranch string `json:"default_branch"`
+			ID int64 `json:"id"`
 		} `json:"repository"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil || payload.Repository.ID == 0 {
@@ -701,13 +707,13 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte, epoch *u
 		return "", nil, engine.RunMeta{}, ErrInvalid
 	}
 	var projectID uuid.UUID
-	var cloneURL, owner, name, source string
+	var cloneURL, owner, name, source, branch string
 	var archived bool
 	var removed *time.Time
 	err := s.Pool.QueryRow(ctx, `
-		SELECT project_id, clone_url, owner, name, archived, removed_at, `+engine.SourceSQL+` FROM repositories r
+		SELECT project_id, clone_url, owner, name, archived, removed_at, default_branch, `+engine.SourceSQL+` FROM repositories r
 		WHERE integration_id = $1 AND external_id = $2 AND project_id IS NOT NULL AND source_epoch IS NOT DISTINCT FROM $3::uuid`,
-		conn.ID, strconv.FormatInt(payload.Repository.ID, 10), epoch).Scan(&projectID, &cloneURL, &owner, &name, &archived, &removed, &source)
+		conn.ID, strconv.FormatInt(payload.Repository.ID, 10), epoch).Scan(&projectID, &cloneURL, &owner, &name, &archived, &removed, &branch, &source)
 	if err == nil && (archived || removed != nil) {
 		detail := "archived"
 		if removed != nil {
@@ -723,14 +729,15 @@ func (s *Store) plan(ctx context.Context, conn connection, body []byte, epoch *u
 	}
 	meta := engine.RunMeta{
 		GitSource: source, SHA: payload.After, Repository: cloneURL, Trigger: "webhook", Verified: true,
-		Provider: conn.Provider, RepositoryName: owner + "/" + name, DefaultBranch: payload.Repository.DefaultBranch,
+		Provider: conn.Provider, RepositoryName: owner + "/" + name, DefaultBranch: branch,
 	}
 	if exactSHA(payload.Before) {
 		meta.BeforeSHA = strings.ToLower(payload.Before)
 	}
-	if (strings.HasPrefix(payload.Ref, "refs/heads/") || strings.HasPrefix(payload.Ref, "refs/tags/")) && len(payload.Ref) <= 1024 {
-		meta.Ref = payload.Ref
+	if _, _, ok := splitGitRef(payload.Ref); !ok || len(payload.Ref) > 1024 {
+		return "", nil, engine.RunMeta{}, ErrInvalid
 	}
+	meta.Ref = payload.Ref
 	if strings.HasPrefix(meta.Ref, "refs/tags/") {
 		// A non-zero before means the tag already pointed somewhere else. Production stays closed.
 		if meta.BeforeSHA != "" {

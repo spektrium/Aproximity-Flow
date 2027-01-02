@@ -64,16 +64,20 @@ type Context struct {
 // Record is the immutable slice stored on the run.
 // SHA, ref, trigger, and the protection bit stay in their existing columns.
 type Record struct {
-	GitSource     string `json:"git_source,omitempty"`
-	BeforeSHA     string `json:"before_sha,omitempty"`
-	DefaultBranch string `json:"default_branch,omitempty"`
-	Provider      string `json:"provider,omitempty"`
-	Repository    string `json:"repository,omitempty"`
-	RepositoryURL string `json:"repository_url,omitempty"`
-	ProjectName   string `json:"project_name,omitempty"`
-	PipelineName  string `json:"pipeline_name,omitempty"`
-	ActorID       string `json:"actor_id,omitempty"`
-	TagMoved      bool   `json:"tag_moved,omitempty"`
+	DocumentPath    string `json:"document_path,omitempty"`
+	SourceDigest    string `json:"source_digest,omitempty"`
+	PlanDigest      string `json:"plan_digest,omitempty"`
+	CompilerVersion string `json:"compiler_version,omitempty"`
+	GitSource       string `json:"git_source,omitempty"`
+	BeforeSHA       string `json:"before_sha,omitempty"`
+	DefaultBranch   string `json:"default_branch,omitempty"`
+	Provider        string `json:"provider,omitempty"`
+	Repository      string `json:"repository,omitempty"`
+	RepositoryURL   string `json:"repository_url,omitempty"`
+	ProjectName     string `json:"project_name,omitempty"`
+	PipelineName    string `json:"pipeline_name,omitempty"`
+	ActorID         string `json:"actor_id,omitempty"`
+	TagMoved        bool   `json:"tag_moved,omitempty"`
 }
 
 // Variable is one shell binding shown in the run catalog. Values are not secrets.

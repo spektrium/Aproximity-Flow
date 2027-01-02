@@ -58,52 +58,20 @@ func (s *Store) Save(ctx context.Context, actor, projectID uuid.UUID, source, re
 	if err != nil {
 		return Record{}, err
 	}
-	encoded, err := json.Marshal(snapshot)
-	if err != nil {
-		return Record{}, err
-	}
-	record := Record{ID: uuid.New(), ProjectID: projectID, Source: source, Snapshot: snapshot, CreatedAt: s.now()}
-	err = s.Pool.QueryRow(ctx, `
-		INSERT INTO pipeline_snapshots (id, project_id, source_yaml, compiled, compiler_version, digest, created_by, created_at)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
-		ON CONFLICT (project_id, digest) DO NOTHING
-		RETURNING id, created_at`,
-		record.ID, projectID, source, string(encoded), snapshot.CompilerVersion, snapshot.Digest, actor, record.CreatedAt,
-	).Scan(&record.ID, &record.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		existing, err := s.byDigest(ctx, projectID, snapshot.Digest)
-		if err != nil {
-			return Record{}, err
+	var record Record
+	err = s.withProject(ctx, projectID, func(st *Store) error {
+		var e error
+		record, e = st.insertSnapshot(ctx, actor, projectID, source, snapshot)
+		if e != nil {
+			return e
 		}
-		var role string
-		if err := s.Pool.QueryRow(ctx, `SELECT role FROM pipeline_snapshots WHERE id = $1`, existing.ID).Scan(&role); err != nil {
-			return Record{}, err
+		if _, e = st.writer().Exec(ctx, `INSERT INTO audit_events (id,actor_id,action,target,result,request_id,created_at)
+ VALUES ($1,$2,'compiler.snapshot',$3,'ok',$4,$5)`, uuid.New(), actor, record.ID.String(), requestID, s.now()); e != nil {
+			return e
 		}
-		if role == "execution" {
-			now := s.now()
-			if _, err := s.Pool.Exec(ctx, `UPDATE pipeline_snapshots SET role = 'configuration', created_at = $2 WHERE id = $1 AND role = 'execution'`, existing.ID, now); err != nil {
-				return Record{}, err
-			}
-			existing.CreatedAt = now
-		}
-		if err := s.bindManaged(ctx, actor, projectID, existing.ID, existing.Snapshot, canProtect(project)); err != nil {
-			return Record{}, err
-		}
-		return existing, nil
-	}
-	if err != nil {
-		return Record{}, err
-	}
-	if _, err := s.Pool.Exec(ctx, `
-		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
-		VALUES ($1, $2, 'compiler.snapshot', $3, 'ok', $4, $5)`,
-		uuid.New(), actor, record.ID.String(), requestID, record.CreatedAt); err != nil {
-		return Record{}, err
-	}
-	if err := s.bindManaged(ctx, actor, projectID, record.ID, snapshot, canProtect(project)); err != nil {
-		return Record{}, err
-	}
-	return record, nil
+		return st.bindManaged(ctx, actor, projectID, record.ID, snapshot, canProtect(project))
+	})
+	return record, err
 }
 
 func (s *Store) bindManaged(ctx context.Context, actor, projectID, snapshotID uuid.UUID, snapshot Snapshot, authorized bool) error {
@@ -117,7 +85,7 @@ func (s *Store) bindManaged(ctx context.Context, actor, projectID, snapshotID uu
 // StoredSnapshot loads a compiled plan by id. It does not check the caller.
 func (s *Store) StoredSnapshot(ctx context.Context, id uuid.UUID) (Snapshot, error) {
 	var raw []byte
-	err := s.Pool.QueryRow(ctx, `SELECT compiled FROM pipeline_snapshots WHERE id = $1`, id).Scan(&raw)
+	err := s.writer().QueryRow(ctx, `SELECT compiled FROM pipeline_snapshots WHERE id = $1`, id).Scan(&raw)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -146,8 +114,10 @@ func (s *Store) Latest(ctx context.Context, actor, projectID uuid.UUID) (Record,
 	}
 	record, err := s.scan(s.Pool.QueryRow(ctx, `
 		SELECT id, project_id, source_yaml, compiled, created_at
-		FROM pipeline_snapshots WHERE project_id = $1 AND role = 'configuration'
-		ORDER BY created_at DESC LIMIT 1`, projectID))
+		FROM pipeline_snapshots s WHERE project_id = $1 AND role = 'configuration'
+ AND (id=(SELECT snapshot_id FROM pipeline_definitions WHERE project_id=$1 AND source_kind='managed' AND path='.flow.yaml')
+ OR NOT EXISTS (SELECT FROM pipeline_definitions WHERE project_id=$1))
+ ORDER BY created_at DESC LIMIT 1`, projectID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Record{}, identity.ErrNotFound
 	}
@@ -161,7 +131,8 @@ func (s *Store) compileSource(ctx context.Context, projectID uuid.UUID, source s
 	}
 	templates := map[string][]byte{}
 	for _, digest := range digests {
-		record, err := s.byDigest(ctx, projectID, digest)
+		record, err := s.scan(s.writer().QueryRow(ctx, `SELECT id,project_id,source_yaml,compiled,created_at
+ FROM pipeline_snapshots WHERE project_id=$1 AND digest=$2 AND role='configuration'`, projectID, digest))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Snapshot{}, &Invalid{Failures: []Failure{{Field: "include", Code: "unknown", Message: "That snapshot is not in this project."}}}
 		}

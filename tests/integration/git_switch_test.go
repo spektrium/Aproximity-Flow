@@ -38,7 +38,7 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 	pool := accounts.Pool
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	queue := &engine.Store{Pool: pool, Accounts: accounts}
-	store := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: bytesRepeat(), Allow: []string{"127.0.0.1"}, PublicURL: "https://ci.example.org"}
+	store := &git.Store{ManagedOnly: true, Pool: pool, Accounts: accounts, Engine: queue, Key: bytesRepeat(), Allow: []string{"127.0.0.1"}, PublicURL: "https://ci.example.org"}
 	queue.Checkout = store.CheckoutMaterial
 	handler := server.NewHandler(server.Options{Config: config.Config{Environment: config.EnvDevelopment}, Logger: log, Identity: &identity.Handler{Service: accounts, Log: log}, Git: &git.Handler{Store: store, Log: log}, Engine: &engine.Handler{Store: queue, Log: log}, Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log}})
 	post := func(path string, body any, want int) []byte {
