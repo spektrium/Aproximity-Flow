@@ -42,7 +42,7 @@ func ValidPipelinePath(value string) bool {
 		return false
 	}
 	name := strings.TrimPrefix(value, ".flow/pipelines/")
-	return name != "" && name == path.Base(name) && !strings.Contains(name, "..") && strings.HasSuffix(name, ".yaml") && len(name) > len(".yaml")
+	return len(name) <= 255 && !strings.ContainsAny(name, "\\\x00\r\n\t") && name == path.Base(name) && !strings.Contains(name, "..") && strings.HasSuffix(name, ".yaml") && len(name) > len(".yaml")
 }
 
 // ListDefinitions returns the project's pipeline documents. Run history is not included.
@@ -96,8 +96,17 @@ func (s *Store) SetDefinitionEnabled(ctx context.Context, actor, projectID, id u
 	if !canMaintainProject(project) {
 		return Definition{}, identity.ErrForbidden
 	}
+	var item Definition
+	err = s.withProject(ctx, projectID, func(st *Store) error {
+		var e error
+		item, e = st.setEnabled(ctx, actor, projectID, id, enabled, requestID, project)
+		return e
+	})
+	return item, err
+}
+func (s *Store) setEnabled(ctx context.Context, actor, projectID, id uuid.UUID, enabled bool, requestID string, project identity.Project) (Definition, error) {
 	now := s.now()
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.writer().Exec(ctx, `
 		UPDATE pipeline_definitions SET enabled = $3, updated_at = $4
 		WHERE id = $1 AND project_id = $2`, id, projectID, enabled, now)
 	if err != nil {
@@ -107,12 +116,12 @@ func (s *Store) SetDefinitionEnabled(ctx context.Context, actor, projectID, id u
 		return Definition{}, identity.ErrNotFound
 	}
 	if !enabled {
-		_, err = s.Pool.Exec(ctx, `UPDATE pipeline_schedules SET active = false WHERE definition_id = $1`, id)
+		_, err = s.writer().Exec(ctx, `UPDATE pipeline_schedules SET active = false WHERE definition_id = $1`, id)
 		if err != nil {
 			return Definition{}, err
 		}
 	} else {
-		item, err := s.GetDefinition(ctx, actor, projectID, id)
+		item, err := s.readDefinition(ctx, projectID, id)
 		if err != nil {
 			return Definition{}, err
 		}
@@ -127,15 +136,18 @@ func (s *Store) SetDefinitionEnabled(ctx context.Context, actor, projectID, id u
 			}
 		}
 	}
-	_, _ = s.Pool.Exec(ctx, `
+	_, err = s.writer().Exec(ctx, `
 		INSERT INTO audit_events (id, actor_id, action, target, result, request_id, created_at)
 		VALUES ($1, $2, 'compiler.definition', $3, 'ok', $4, $5)`,
 		uuid.New(), actor, id.String(), requestID, now)
-	return s.GetDefinition(ctx, actor, projectID, id)
+	if err != nil {
+		return Definition{}, err
+	}
+	return s.readDefinition(ctx, projectID, id)
 }
 
 func (s *Store) ensureDefinition(ctx context.Context, actor, projectID uuid.UUID, filePath, source, name string, snapshotID uuid.UUID, sha string, missing bool) (uuid.UUID, error) {
-	if !ValidPipelinePath(filePath) || (source != "git" && source != "managed") {
+	if (source == "managed" && snapshotID == uuid.Nil) || !ValidPipelinePath(filePath) || (source != "git" && source != "managed") {
 		return uuid.Nil, ErrInvalidPath
 	}
 	if name == "" {
@@ -151,9 +163,9 @@ func (s *Store) ensureDefinition(ctx context.Context, actor, projectID uuid.UUID
 			id, project_id, path, name, description, source_kind, enabled, missing, snapshot_id, commit_sha, created_at, updated_at
 		) VALUES ($1, $2, $3, $4, '', $5, true, $6, $7, $8, $9, $9)
 		ON CONFLICT (project_id, source_kind, path) DO UPDATE SET
-			name = EXCLUDED.name,
+			name = CASE WHEN EXCLUDED.snapshot_id IS NULL THEN pipeline_definitions.name ELSE EXCLUDED.name END,
 			missing = EXCLUDED.missing,
-			snapshot_id = COALESCE(EXCLUDED.snapshot_id, pipeline_definitions.snapshot_id),
+			snapshot_id = EXCLUDED.snapshot_id,
 			commit_sha = CASE WHEN EXCLUDED.commit_sha = '' THEN pipeline_definitions.commit_sha ELSE EXCLUDED.commit_sha END,
 			updated_at = EXCLUDED.updated_at
 		RETURNING id`,

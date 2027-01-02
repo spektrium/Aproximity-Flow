@@ -448,26 +448,18 @@ func (h *Handler) hook(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, ErrInvalid)
 		return
 	}
-	signature := r.Header.Get("X-Forgejo-Signature")
-	if signature == "" {
-		signature = r.Header.Get("X-Gitea-Signature")
-	}
-	if signature == "" {
-		signature = trimSignaturePrefix(r.Header.Get("X-Hub-Signature-256"))
-	}
-	event := r.Header.Get("X-Forgejo-Event")
-	if event == "" {
-		event = r.Header.Get("X-Gitea-Event")
-	}
-	if event == "" {
-		event = r.Header.Get("X-GitHub-Event")
-	}
-	delivery := r.Header.Get("X-Forgejo-Delivery")
-	if delivery == "" {
-		delivery = r.Header.Get("X-Gitea-Delivery")
-	}
-	if delivery == "" {
-		delivery = r.Header.Get("X-GitHub-Delivery")
+	var signature, event, delivery, provider string
+	for _, name := range []string{"Forgejo", "Gitea", "GitHub"} {
+		prefix := "X-" + name + "-"
+		sig := r.Header.Get(prefix + "Signature")
+		if name == "GitHub" {
+			sig = trimSignaturePrefix(r.Header.Get("X-Hub-Signature-256"))
+		}
+		if sig != "" {
+			provider = strings.ToLower(name)
+			signature, event, delivery = sig, r.Header.Get(prefix+"Event"), r.Header.Get(prefix+"Delivery")
+			break
+		}
 	}
 	var epoch *uuid.UUID
 	if chi.URLParam(r, "epoch") != "" {
@@ -477,7 +469,7 @@ func (h *Handler) hook(w http.ResponseWriter, r *http.Request) {
 		}
 		epoch = &value
 	}
-	err = h.Store.receive(r.Context(), id, epoch, event, delivery, signature, body)
+	err = h.Store.receive(r.Context(), id, epoch, provider, event, delivery, signature, body)
 	if errors.Is(err, ErrDuplicate) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"detail": "duplicate"})
 		return

@@ -83,3 +83,18 @@ jobs:
 		t.Fatalf("pull status %s", statusOf(runJobs(t, queue, actor, pull.ID), "image"))
 	}
 }
+
+func TestPullRequestCannotLeaseOrdinaryJob(t *testing.T) {
+	ctx := t.Context()
+	queue, actor, project, runners := engineFixture(t, "version: 2\njobs:\n  verify:\n    image: alpine:3.22\n    run: echo verify\n")
+	for _, ref := range []string{"refs/heads/topic", "refs/pull/9/head"} {
+		if _, _, err := queue.CreateRun(ctx, actor, project, ref, "test", engine.RunMeta{Trigger: "pull_request", Ref: ref}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, token := range runners {
+		if grant, err := queue.Acquire(ctx, token); err != nil || grant != nil {
+			t.Fatalf("unverified PR capability: granted=%v error=%v", grant != nil, err)
+		}
+	}
+}

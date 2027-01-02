@@ -49,34 +49,16 @@ func postGitHubStatus(ctx context.Context, client *http.Client, base *url.URL, t
 	return callBearer(ctx, client, http.MethodPost, base, token, path, body, nil)
 }
 
-func githubContents(ctx context.Context, client *http.Client, base *url.URL, token string, repo Repo, path string) error {
-	ref := repo.DefaultBranch
-	if ref == "" {
-		ref = "HEAD"
-	}
-	endpoint := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/contents/" + path + "?ref=" + url.QueryEscape(ref)
-	return callBearer(ctx, client, http.MethodGet, base, token, endpoint, nil, nil)
-}
-
 func findPipelineFile(ctx context.Context, client *http.Client, provider string, base *url.URL, token string, repo Repo) string {
-	candidates := []string{"pipeline.yaml", ".aproximity-flow.yaml", ".flow/pipeline.yaml"}
-	for _, path := range candidates {
-		var err error
-		if provider == "github" {
-			err = githubContents(ctx, client, base, token, repo, path)
-		} else {
-			ref := repo.DefaultBranch
-			if ref == "" {
-				ref = "HEAD"
-			}
-			endpoint := "/api/v1/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/contents/" + path + "?ref=" + url.QueryEscape(ref)
-			err = call(ctx, client, http.MethodGet, base, token, endpoint, nil, nil)
-		}
-		if err == nil {
-			return path
-		}
+	sha, err := resolveTip(ctx, client, provider, base, token, repo.Owner, repo.Name, "refs/heads/"+repo.DefaultBranch)
+	if err != nil || !exactSHA(sha) {
+		return ""
 	}
-	return ""
+	files, err := discoverFiles(ctx, projectRemote{provider: provider, base: base, client: client}, token, repo.Owner, repo.Name, sha, "")
+	if err != nil || len(files) == 0 {
+		return ""
+	}
+	return files[0].Path
 }
 
 func trimSignaturePrefix(value string) string {

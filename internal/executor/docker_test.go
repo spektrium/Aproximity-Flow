@@ -62,6 +62,11 @@ func TestCheckoutRequiresAnExactRevision(t *testing.T) {
 	if !strings.Contains(joined, "checkout --detach") || !strings.Contains(joined, `chown -h "$AFLOW_UID:$AFLOW_GID"`) || strings.Contains(joined, "a+rwX") {
 		t.Fatal(args)
 	}
+	for _, flag := range []string{"http.followRedirects=false clone --no-checkout", "unset secret auth", `test "$(git -C /workspace rev-parse --verify HEAD)" = "$AFLOW_SHA"`} {
+		if !strings.Contains(joined, flag) {
+			t.Fatalf("missing checkout guard %s", flag)
+		}
+	}
 	secret := "token-value"
 	if strings.Contains(strings.Join(args, " "), secret) || !strings.Contains(strings.Join(args, " "), "read -r secret") {
 		t.Fatal("checkout credential must use stdin")

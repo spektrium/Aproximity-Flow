@@ -38,7 +38,7 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 	pool := accounts.Pool
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	queue := &engine.Store{Pool: pool, Accounts: accounts}
-	store := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: bytesRepeat(), Allow: []string{"127.0.0.1"}, PublicURL: "https://ci.example.org"}
+	store := &git.Store{ManagedOnly: true, Pool: pool, Accounts: accounts, Engine: queue, Key: bytesRepeat(), Allow: []string{"127.0.0.1"}, PublicURL: "https://ci.example.org"}
 	queue.Checkout = store.CheckoutMaterial
 	handler := server.NewHandler(server.Options{Config: config.Config{Environment: config.EnvDevelopment}, Logger: log, Identity: &identity.Handler{Service: accounts, Log: log}, Git: &git.Handler{Store: store, Log: log}, Engine: &engine.Handler{Store: queue, Log: log}, Compiler: &compiler.Handler{Store: &compiler.Store{Pool: pool, Accounts: accounts}, Log: log}})
 	post := func(path string, body any, want int) []byte {
@@ -54,7 +54,7 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 	var compensated atomic.Int32
 	var statuses atomic.Int32
 	var mu sync.Mutex
-	type hook struct{ URL, Secret string }
+	type hook struct{ URL, Secret, Provider string }
 	hooks := map[string]hook{}
 	provider := func(kind string) git.Integration {
 		token := uuid.NewString()
@@ -110,6 +110,11 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 					return
 				}
 				mu.Lock()
+				if kind == "github" {
+					payload.Config.Provider = "GitHub"
+				} else {
+					payload.Config.Provider = "Forgejo"
+				}
 				hooks[kind+path] = payload.Config
 				mu.Unlock()
 				body = map[string]int{"id": 9}
@@ -160,7 +165,7 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 	push := func(h hook, id int, delivery string, want int) {
 		t.Helper()
 		b := []byte(fmt.Sprintf(`{"after":"%s","ref":"refs/heads/main","repository":{"id":%d}}`, sha, id))
-		got := postHook(t, handler, strings.TrimPrefix(h.URL, store.PublicURL+"/hooks/"), h.Secret, delivery, b)
+		got := providerHook(t, handler, strings.TrimPrefix(h.URL, store.PublicURL+"/hooks/"), h.Secret, delivery, b, h.Provider)
 		if got.Code != want {
 			t.Fatalf("push %s: %d, want %d", delivery, got.Code, want)
 		}
@@ -259,11 +264,11 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	dsn := pool.Config().ConnString()
-	if err = db.Down(ctx, dsn, files); err != nil {
-		t.Fatal(err)
+	if err = db.Down(ctx, dsn, files); err == nil || !strings.Contains(err.Error(), "Cannot discard delivery history") {
+		t.Fatalf("downgrade discarded receipts: %v", err)
 	}
 	if err = db.Up(ctx, dsn, files); err != nil || inventory() != before {
-		t.Fatalf("36 to 37: %v", err)
+		t.Fatalf("reopening after refused downgrade: %v", err)
 	}
 	request["confirmation"] = preview()
 	request["confirmation"] = "invalid"
@@ -288,7 +293,7 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 	if inventory() != before {
 		t.Fatal("project inventory changed")
 	}
-	if err = db.Down(ctx, dsn, files); err == nil || !strings.Contains(err.Error(), "Cannot discard source history") {
+	if err = db.Down(ctx, dsn, files); err == nil || !strings.Contains(err.Error(), "Cannot discard delivery history") {
 		t.Fatalf("unsafe downgrade: %v", err)
 	}
 	restore := disposableDatabase(t)
@@ -464,6 +469,9 @@ func checkLocalReturn(t *testing.T, provider, base, token, sha string, external 
 		return project.ID
 	}
 	project, peer := bind("primary", external), bind("neighbor", other.ID)
+	if files, err := store.ListPipelineFiles(ctx, project, sha); err != nil || len(files) != 0 {
+		t.Fatalf("%s exact empty discovery: %v (%d)", provider, err, len(files))
+	}
 	get := func(integration, id uuid.UUID) git.Binding {
 		items, e := store.Bindings(ctx, actor.ID, integration)
 		if e != nil {
@@ -527,4 +535,18 @@ func checkLocalReturn(t *testing.T, provider, base, token, sha string, external 
 	if after.ID != before.ID || after.WebhookURL == "" || len(hooks("flow")) != 1 || !slices.Equal(old, hooks("neighbor")) {
 		t.Fatal("wrong hooks after return")
 	}
+	var created struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
+	callProvider(t, "POST", base+"/api/v1/repos/flow/flow/contents/.flow.yaml", token, `{"content":"dmVyc2lvbjogWw==","message":"invalid pipeline"}`, &created)
+	files, e := store.ListPipelineFiles(ctx, project, created.Commit.SHA)
+	if e != nil || len(files) != 1 || files[0].Path != ".flow.yaml" || files[0].Source != "version: [" {
+		t.Fatalf("%s read pipeline by blob: %v (%d)", provider, e, len(files))
+	}
+	if old, e := store.ListPipelineFiles(ctx, project, sha); e != nil || len(old) != 0 {
+		t.Fatalf("%s old tree changed: %v", provider, e)
+	}
+
 }

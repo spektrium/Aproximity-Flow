@@ -63,14 +63,7 @@ export interface RepoPage {
   total: number
 }
 
-export interface GitDelivery {
-  id: string
-  delivery_id: string
-  event: string
-  detail: string
-  pipeline_id?: string
-  created_at: string
-}
+export type GitDelivery = components['schemas']['GitDelivery']
 
 export function listIntegrations(organizationID: string) {
   return getJSON<{ items: GitIntegration[] }>(`/api/v1/organizations/${organizationID}/integrations`)

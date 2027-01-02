@@ -84,6 +84,10 @@ func TestValidatePrivateKeyFileFailsFast(t *testing.T) {
 	if err := os.WriteFile(openPath, good, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A restrictive umask can turn the requested 0644 into 0600.
+	if err := os.Chmod(openPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	err = validatePrivateKeyFile(context.Background(), call, "open")
 	if err == nil || !strings.Contains(err.Error(), "permissions") {
 		t.Fatalf("open permissions: %v", err)

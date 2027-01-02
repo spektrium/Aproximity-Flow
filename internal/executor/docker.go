@@ -379,13 +379,16 @@ func checkoutArgs(volume, repository, sha, uid, gid string) []string {
 IFS= read -r user
 IFS= read -r secret
 if ! command -v git >/dev/null 2>&1; then apk add --no-cache git >/dev/null; fi
+export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
 if [ -n "$secret" ]; then
   auth=$(printf '%s:%s' "$user" "$secret" | base64 | tr -d '\n')
-  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" git clone "$AFLOW_REPO" /workspace
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" git -c http.followRedirects=false clone --no-checkout -- "$AFLOW_REPO" /workspace
 else
-  git clone "$AFLOW_REPO" /workspace
+  git -c http.followRedirects=false clone --no-checkout -- "$AFLOW_REPO" /workspace
 fi
-git -C /workspace checkout --detach "$AFLOW_SHA"
+unset secret auth
+git -C /workspace -c core.hooksPath=/dev/null checkout --detach "$AFLOW_SHA"
+test "$(git -C /workspace rev-parse --verify HEAD)" = "$AFLOW_SHA"
 find /workspace -exec chown -h "$AFLOW_UID:$AFLOW_GID" {} +
 find /workspace ! -type l -exec chmod u+rwX,go+rX,go-w {} +`
 	return []string{"run", "--rm", "-i", "--network", "bridge", "--memory", "512m",
