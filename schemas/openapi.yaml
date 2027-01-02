@@ -701,8 +701,9 @@ paths:
           application/json:
             schema: {type: object}
       responses:
-        '202': {description: Accepted or ignored}
+        '202': {description: Persisted for processing or recorded as ignored}
         '200': {description: Duplicate}
+        '409': {description: Conflicting delivery or inactive connection}
         default: {description: Rejected delivery}
   /hooks/{id}:
     parameters:
@@ -721,9 +722,11 @@ paths:
               type: object
       responses:
         '202':
-          description: Accepted or ignored
+          description: Persisted for processing or recorded as ignored
         '200':
           description: Duplicate
+        '409':
+          description: Conflicting delivery or inactive connection
         default:
           description: Rejected delivery
   /api/v1/organizations/{id}/access:
@@ -1555,7 +1558,7 @@ paths:
       summary: Read pipeline documents from one resolved commit
       description: |
         Does not create a run. Paths are .flow.yaml, .flow/pipeline.yaml, and .flow/pipelines/*.yaml.
-        A path that is no longer in the commit is marked missing. Its runs stay.
+        Only refs/heads/<saved default branch> is eligible. A second tip check and a catalog generation fence protect the write. Only complete discovery marks a path missing. Its runs stay.
       parameters:
         - $ref: "#/components/parameters/UUID"
       requestBody:
@@ -3384,7 +3387,27 @@ components:
       - status
     GitDelivery:
       type: object
+      description: A receipt with push admission results. A started run does not imply a successful provider status. Legacy receipts have no verified source or revision.
       properties:
+        project_id: {type: string, format: uuid}
+        provider: {type: string}
+        source: {type: string, description: Repository activation, integration and external repository ID}
+        ref: {type: string}
+        sha: {type: string}
+        attempts: {type: integer}
+        updated_at: {type: string, format: date-time}
+        retry_at: {type: string, format: date-time}
+        diagnostic: {type: string}
+        documents:
+          type: array
+          items:
+            type: object
+            required: [path, outcome]
+            properties:
+              path: {type: string}
+              outcome: {type: string}
+              digest: {type: string}
+              pipeline_id: {type: string, format: uuid}
         id:
           type: string
           format: uuid

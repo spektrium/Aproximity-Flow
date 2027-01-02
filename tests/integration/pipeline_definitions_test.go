@@ -494,6 +494,12 @@ jobs:
 			return result
 		}
 		before := state()
+		failRead.Store(http.StatusNotFound)
+		incomplete := discover()
+		failRead.Store(0)
+		if incomplete.Code != http.StatusConflict || !strings.Contains(incomplete.Body.String(), "files_unavailable") || state() != before {
+			t.Fatal("missing listed blob must abort discovery without changing catalog or schedules")
+		}
 		for _, tc := range []struct {
 			id, ref, sha string
 			runs         int
@@ -619,6 +625,37 @@ jobs:
 		}
 		if query(`SELECT count(*) FROM webhook_deliveries w JOIN git_delivery_documents d ON d.receipt_id=w.id WHERE delivery_id='batch' AND detail='started' AND facts IS NULL AND next_try IS NULL AND ((outcome='started' AND d.pipeline_id IS NOT NULL) OR (outcome='invalid_document' AND d.pipeline_id IS NULL))`) != 3 {
 			t.Fatal("incomplete outcome history")
+		}
+		history := call(t, handler, http.MethodGet, "/api/v1/integrations/"+conn.ID+"/deliveries", nil, cookies)
+		var page struct {
+			Items []struct {
+				ID        string `json:"delivery_id"`
+				SHA       string `json:"sha"`
+				Attempts  int    `json:"attempts"`
+				Documents []struct {
+					Outcome string     `json:"outcome"`
+					Run     *uuid.UUID `json:"pipeline_id"`
+				} `json:"documents"`
+			} `json:"items"`
+		}
+		if history.Code != 200 || json.Unmarshal(history.Body.Bytes(), &page) != nil || strings.Contains(history.Body.String(), "must-not-persist") {
+			t.Fatalf("unsafe or unreadable delivery history, status %d", history.Code)
+		}
+		var started, invalid int
+		for _, item := range page.Items {
+			if item.ID == "batch" && item.SHA == sha && item.Attempts == 5 {
+				for _, doc := range item.Documents {
+					if doc.Outcome == "started" && doc.Run != nil {
+						started++
+					}
+					if doc.Outcome == "invalid_document" && doc.Run == nil {
+						invalid++
+					}
+				}
+			}
+		}
+		if started != 2 || invalid != 1 {
+			t.Fatalf("missing per-document decisions in API: %d started, %d invalid", started, invalid)
 		}
 		if query(`SELECT count(*) FROM pipeline_definitions WHERE project_id=$1 AND path='.flow/pipelines/second.yaml'`, project) != 0 {
 			t.Fatal("branch-only document leaked into catalog")

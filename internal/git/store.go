@@ -74,12 +74,22 @@ type Connect struct {
 
 // Delivery is one accepted webhook. The body is not stored.
 type Delivery struct {
-	ID         uuid.UUID  `json:"id"`
-	DeliveryID string     `json:"delivery_id"`
-	Event      string     `json:"event"`
-	Detail     string     `json:"detail"`
-	PipelineID *uuid.UUID `json:"pipeline_id,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
+	ProjectID  *uuid.UUID      `json:"project_id,omitempty"`
+	Provider   string          `json:"provider,omitempty"`
+	Source     string          `json:"source,omitempty"`
+	Ref        string          `json:"ref,omitempty"`
+	SHA        string          `json:"sha,omitempty"`
+	Attempts   int             `json:"attempts"`
+	UpdatedAt  *time.Time      `json:"updated_at,omitempty"`
+	RetryAt    *time.Time      `json:"retry_at,omitempty"`
+	Diagnostic string          `json:"diagnostic,omitempty"`
+	Documents  json.RawMessage `json:"documents"`
+	ID         uuid.UUID       `json:"id"`
+	DeliveryID string          `json:"delivery_id"`
+	Event      string          `json:"event"`
+	Detail     string          `json:"detail"`
+	PipelineID *uuid.UUID      `json:"pipeline_id,omitempty"`
+	CreatedAt  time.Time       `json:"created_at"`
 }
 
 type connection struct {
@@ -462,8 +472,12 @@ func (s *Store) Deliveries(ctx context.Context, actor, id uuid.UUID) ([]Delivery
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, delivery_id, event, detail, pipeline_id, created_at
-		FROM webhook_deliveries WHERE integration_id = $1 ORDER BY created_at DESC LIMIT 100`, id)
+		SELECT id,delivery_id,event,detail,pipeline_id,created_at,project_id,provider,
+ CASE WHEN project_id IS NULL THEN '' ELSE source_key END,git_ref,commit_sha,attempts,updated_at,
+ CASE WHEN detail='retrying' THEN next_try END, diagnostic,
+ coalesce((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('path',d.path,'outcome',d.outcome,
+ 'pipeline_id',d.pipeline_id,'digest',nullif(d.digest,''))) ORDER BY d.path) FROM git_delivery_documents d WHERE d.receipt_id=w.id),'[]'::jsonb)
+ FROM webhook_deliveries w WHERE integration_id=$1 ORDER BY created_at DESC,id LIMIT 100`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -471,15 +485,36 @@ func (s *Store) Deliveries(ctx context.Context, actor, id uuid.UUID) ([]Delivery
 	items := []Delivery{}
 	for rows.Next() {
 		var item Delivery
-		if err := rows.Scan(&item.ID, &item.DeliveryID, &item.Event, &item.Detail, &item.PipelineID, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.DeliveryID, &item.Event, &item.Detail, &item.PipelineID, &item.CreatedAt, &item.ProjectID, &item.Provider, &item.Source, &item.Ref, &item.SHA, &item.Attempts, &item.UpdatedAt, &item.RetryAt, &item.Diagnostic, &item.Documents); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	visible := items[:0]
+	allowed := map[uuid.UUID]bool{}
+	for _, item := range items {
+		if item.ProjectID != nil {
+			project := *item.ProjectID
+			if _, ok := allowed[project]; !ok {
+				_, err := s.Accounts.GetProject(ctx, actor, project)
+				if err != nil && !errors.Is(err, identity.ErrForbidden) && !errors.Is(err, identity.ErrNotFound) {
+					return nil, err
+				}
+				allowed[project] = err == nil
+			}
+			if !allowed[project] {
+				continue
+			}
+		}
+		visible = append(visible, item)
+	}
+	return visible, nil
 }
 
-// Receive verifies a provider signature and starts at most one pipeline for a delivery.
+// Receive verifies and persists one delivery before any provider requests.
 func (s *Store) Receive(ctx context.Context, id uuid.UUID, event, deliveryID, signature string, body []byte) error {
 	return s.receive(ctx, id, nil, "", event, deliveryID, signature, body)
 }

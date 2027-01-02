@@ -983,7 +983,7 @@ export interface paths {
         /**
          * Read pipeline documents from one resolved commit
          * @description Does not create a run. Paths are .flow.yaml, .flow/pipeline.yaml, and .flow/pipelines/*.yaml.
-         *     A path that is no longer in the commit is marked missing. Its runs stay.
+         *     Only refs/heads/<saved default branch> is eligible. A second tip check and a catalog generation fence protect the write. Only complete discovery marks a path missing. Its runs stay.
          */
         post: operations["discoverPipelineDefinitions"];
         delete?: never;
@@ -2497,7 +2497,28 @@ export interface components {
             /** @enum {string} */
             hook_status?: "active" | "setup_required";
         };
+        /** @description A receipt with push admission results. A started run does not imply a successful provider status. Legacy receipts have no verified source or revision. */
         GitDelivery: {
+            /** Format: uuid */
+            project_id?: string;
+            provider?: string;
+            /** @description Repository activation */
+            source?: string;
+            ref?: string;
+            sha?: string;
+            attempts?: number;
+            /** Format: date-time */
+            updated_at?: string;
+            /** Format: date-time */
+            retry_at?: string;
+            diagnostic?: string;
+            documents?: {
+                path: string;
+                outcome: string;
+                digest?: string;
+                /** Format: uuid */
+                pipeline_id?: string;
+            }[];
             /** Format: uuid */
             id: string;
             delivery_id: string;
@@ -3786,8 +3807,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Accepted or ignored */
+            /** @description Persisted for processing or recorded as ignored */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflicting delivery or inactive connection */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3824,8 +3852,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Accepted or ignored */
+            /** @description Persisted for processing or recorded as ignored */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflicting delivery or inactive connection */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

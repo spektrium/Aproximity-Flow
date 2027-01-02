@@ -183,7 +183,11 @@ async function discover() {
     const result = await discoverDefinitions(session.csrf, id, `refs/heads/${discoverName.value.trim()}`)
     if (project.value?.id !== id) return
     if (result.status !== 200) {
-      definitionError.value = describe(result.status, result.body, result.requestID).text
+      const code = apiCode(result.body)
+      if (code === 'canonical_ref_required') definitionError.value = t('git.canonicalOnly')
+      else if (code === 'source_changed' || code === 'tip_changed') definitionError.value = t('git.changedTip')
+      else if (code === 'files_unavailable') definitionError.value = t('git.outcomes.files_unavailable')
+      else definitionError.value = describe(result.status, result.body, result.requestID).text
       return
     }
     discoveryFailures.value = readApiFailure({ failures: result.body.failures ?? [] }).diagnostics
@@ -431,6 +435,12 @@ async function started(id: string) {
                   </td>
                   <td>{{ item.source }}</td>
                   <td>
+                    <div
+                      v-if="item.source === 'git' && !item.missing && !item.snapshot_id"
+                      class="caption"
+                    >
+                      {{ t('git.invalidConfig') }}
+                    </div>
                     <AppButton
                       v-if="writable && !item.missing"
                       size="sm"
