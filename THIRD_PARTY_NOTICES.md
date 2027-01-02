@@ -1294,7 +1294,7 @@ License identifiers below are taken from the upstream license file or the packag
   - Copyright (c) Pooya Parsa <pooya@pi0.io>
 - License text: [THIRD_PARTY_LICENSES/npm/jiti/LICENSE](THIRD_PARTY_LICENSES/npm/jiti/LICENSE)
 
-### js-yaml 4.3.2
+### js-yaml 4.3.3
 
 - Declared license: `MIT`
 - Copyright (C) 2011-2015 by Vitaly Puzrin
