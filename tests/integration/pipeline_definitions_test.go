@@ -4,9 +4,11 @@ package integration
 
 import (
 	"context"
+	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -122,31 +124,44 @@ jobs:
 			_, _ = w.Write([]byte(`{"commit":{"id":"` + tip.Load().(string) + `"}}`))
 		case "/api/v1/repos/ada/flow/branches/other":
 			_, _ = w.Write([]byte(`{"commit":{"id":"` + shaB + `"}}`))
-		case "/api/v1/repos/ada/flow/git/trees/" + shaA:
-			_, _ = w.Write([]byte(`{"sha":"` + shaA + `","truncated":false,"total_count":0,"tree":[]}`))
-		case "/api/v1/repos/ada/flow/git/trees/" + shaDocs:
-			_, _ = w.Write([]byte(`{"sha":"` + shaDocs + `","truncated":false,"total_count":1,"tree":[{"path":"docs/notes.md","mode":"100644","type":"blob","sha":"` + shaA + `"}]}`))
-		case "/api/v1/repos/ada/flow/git/trees/" + shaBackend:
-			_, _ = w.Write([]byte(`{"sha":"` + shaBackend + `","truncated":false,"total_count":1,"tree":[{"path":"backend/service.go","mode":"100644","type":"blob","sha":"` + shaB + `"}]}`))
-		case "/api/v1/repos/ada/flow/contents/.flow/pipelines":
-			ref := r.URL.Query().Get("ref")
-			if _, ok := files[ref+":.flow/pipelines/release.yaml"]; !ok {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-			_, _ = w.Write([]byte(`[{"type":"file","name":"release.yaml","path":".flow/pipelines/release.yaml"}]`))
 		default:
-			const prefix = "/api/v1/repos/ada/flow/contents/"
-			if !strings.HasPrefix(r.URL.Path, prefix) {
-				w.WriteHeader(http.StatusNotFound)
-				return
+			const repo = "/api/v1/repos/ada/flow/"
+			blob := func(source string) string {
+				return fmt.Sprintf("%x", sha1.Sum([]byte(fmt.Sprintf("blob %d\x00%s", len(source), source))))
 			}
-			source, ok := files[r.URL.Query().Get("ref")+":"+strings.TrimPrefix(r.URL.Path, prefix)]
-			if !ok {
+			switch {
+			case strings.HasPrefix(r.URL.Path, repo+"git/commits/"):
+				sha := strings.TrimPrefix(r.URL.Path, repo+"git/commits/")
+				_, _ = fmt.Fprintf(w, `{"sha":"%s","commit":{"tree":{"sha":"%s"}}}`, sha, sha)
+			case strings.HasPrefix(r.URL.Path, repo+"git/trees/"):
+				sha := strings.TrimPrefix(r.URL.Path, repo+"git/trees/")
+				entries := []map[string]string{}
+				add := func(path, source string) {
+					entries = append(entries, map[string]string{"type": "blob", "mode": "100644", "path": path, "sha": blob(source)})
+				}
+				for key, source := range files {
+					if path, ok := strings.CutPrefix(key, sha+":"); ok {
+						add(path, source)
+					}
+				}
+				if sha == shaDocs {
+					add("docs/notes.md", "docs")
+				}
+				if sha == shaBackend {
+					add("backend/service.go", "go")
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha, "tree": entries, "total_count": len(entries), "truncated": false})
+			case strings.HasPrefix(r.URL.Path, repo+"contents/"):
+				path := strings.TrimPrefix(r.URL.Path, repo+"contents/")
+				source, ok := files[r.URL.Query().Get("ref")+":"+path]
+				if !ok {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(source)), "size": len(source), "path": path, "sha": blob(source)})
+			default:
 				w.WriteHeader(http.StatusNotFound)
-				return
 			}
-			_, _ = w.Write([]byte(`{"type":"file","encoding":"base64","content":"` + base64.StdEncoding.EncodeToString([]byte(source)) + `"}`))
 		}
 	}))
 	defer gitServer.Close()

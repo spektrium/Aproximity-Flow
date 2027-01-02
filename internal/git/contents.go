@@ -1,189 +1,208 @@
 package git
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha1" // Git blob object IDs, never used to authenticate requests.
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"aproximity.dev/flow/internal/compiler"
 )
 
-// PipelineFile is the YAML of one discovered path at one commit.
+// Only a complete commit tree proves absence. A contents 404 is always
+// inconclusive, including on private repositories that hide access errors.
+var (
+	ErrIncomplete = errors.New("incomplete Git discovery")
+	ErrContent    = errors.New("invalid Git content")
+)
+
 type PipelineFile struct {
 	Path   string
 	Source string
 }
 
-// ListPipelineFiles reads the pipeline documents at sha. A missing path is
-// omitted. The commit SHA is the caller's, not a branch name.
-func (s *Store) ListPipelineFiles(ctx context.Context, projectID uuid.UUID, sha string) ([]PipelineFile, error) {
+func (s *Store) ListPipelineFiles(ctx context.Context, project uuid.UUID, sha string) ([]PipelineFile, error) {
+	return s.pipelineFiles(ctx, project, sha, "")
+}
+
+func (s *Store) ReadPipelineFile(ctx context.Context, project uuid.UUID, sha, path string) (string, error) {
+	if !compiler.ValidPipelinePath(path) {
+		return "", ErrInvalid
+	}
+	files, err := s.pipelineFiles(ctx, project, sha, path)
+	if err != nil {
+		return "", err
+	}
+	if len(files) == 0 {
+		return "", ErrNotFound
+	}
+	return files[0].Source, nil
+}
+
+func (s *Store) pipelineFiles(ctx context.Context, project uuid.UUID, sha, only string) ([]PipelineFile, error) {
 	if !exactSHA(sha) {
 		return nil, ErrInvalid
 	}
-	remote, owner, name, _, token, err := s.projectRemote(ctx, projectID)
+	remote, owner, name, _, token, err := s.projectRemote(ctx, project)
 	if err != nil {
 		return nil, err
 	}
-	var out []PipelineFile
-	for _, filePath := range []string{".flow.yaml", ".flow/pipeline.yaml"} {
-		file, found, err := readPipelineFile(ctx, remote, token, owner, name, sha, filePath)
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			out = append(out, file)
-		}
+	return discoverFiles(ctx, remote, token, owner, name, sha, only)
+}
+
+func discoverFiles(ctx context.Context, remote projectRemote, token, owner, name, sha, only string) ([]PipelineFile, error) {
+	var commit struct {
+		SHA  string `json:"sha"`
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+		Commit struct {
+			Tree struct {
+				SHA string `json:"sha"`
+			} `json:"tree"`
+		} `json:"commit"`
 	}
-	names, err := listPipelineDir(ctx, remote, token, owner, name, sha)
+	if err := readGitObject(ctx, remote, token, owner, name, "git/commits/"+sha, &commit, 1<<20); err != nil {
+		return nil, err
+	}
+	root := commit.Tree.SHA
+	if remote.provider != "github" {
+		root = commit.Commit.Tree.SHA
+	}
+	if commit.SHA != sha || !exactSHA(root) {
+		return nil, ErrIncomplete
+	}
+	tree, err := readCommitTree(remote.provider, func(query string, page *treePage) error {
+		if err := readGitObject(ctx, remote, token, owner, name, "git/trees/"+root+query, page, 8<<20); err != nil {
+			return err
+		}
+		if page.SHA != root || page.Entries == nil {
+			return ErrIncomplete
+		}
+		return nil
+	})
+	if errors.Is(err, ErrInvalid) {
+		return nil, ErrIncomplete
+	}
 	if err != nil {
 		return nil, err
 	}
-	for _, filePath := range names {
-		file, found, err := readPipelineFile(ctx, remote, token, owner, name, sha, filePath)
+	names := []string{}
+	for path, entry := range tree {
+		if path == ".flow" || path == ".flow/pipelines" {
+			if entry.Type != "tree" {
+				return nil, ErrContent
+			}
+			continue
+		}
+		if !compiler.ValidPipelinePath(path) {
+			continue
+		}
+		if entry.Type != "blob" || (entry.Mode != "100644" && entry.Mode != "100755") {
+			return nil, ErrContent
+		}
+		if only == "" || path == only {
+			names = append(names, path)
+		}
+	}
+	if len(names) > 64 {
+		return nil, ErrIncomplete
+	}
+	sort.Strings(names)
+	files := make([]PipelineFile, 0, len(names))
+	total := 0
+	for _, path := range names {
+		file, err := readPipelineFile(ctx, remote, token, owner, name, sha, path, tree[path].SHA)
 		if err != nil {
 			return nil, err
 		}
-		if found {
-			out = append(out, file)
+		// Also check bytes. A proxy or a provider returning a different revision
+		// must not substitute its YAML for the blob named in this tree.
+		blob := sha1.Sum([]byte(fmt.Sprintf("blob %d\x00%s", len(file.Source), file.Source)))
+		if fmt.Sprintf("%x", blob) != tree[path].SHA {
+			return nil, ErrIncomplete
 		}
+		total += len(file.Source)
+		if total > 4<<20 {
+			return nil, ErrIncomplete
+		}
+		files = append(files, file)
 	}
-	return out, nil
+	return files, nil
 }
 
-// ReadPipelineFile reads one document at sha.
-func (s *Store) ReadPipelineFile(ctx context.Context, projectID uuid.UUID, sha, filePath string) (string, error) {
-	if !exactSHA(sha) {
-		return "", ErrInvalid
-	}
-	remote, owner, name, _, token, err := s.projectRemote(ctx, projectID)
-	if err != nil {
-		return "", err
-	}
-	file, found, err := readPipelineFile(ctx, remote, token, owner, name, sha, filePath)
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		return "", ErrNotFound
-	}
-	return file.Source, nil
-}
-
-func readPipelineFile(ctx context.Context, remote projectRemote, token, owner, name, sha, filePath string) (PipelineFile, bool, error) {
-	payload, status, err := getContent(ctx, remote, token, owner, name, sha, filePath)
-	if err != nil || status == http.StatusNotFound {
-		return PipelineFile{}, false, err
-	}
+func readPipelineFile(ctx context.Context, remote projectRemote, token, owner, name, sha, path, expected string) (PipelineFile, error) {
 	var body struct {
-		Type     string `json:"type"`
-		Encoding string `json:"encoding"`
-		Content  string `json:"content"`
+		Type     string  `json:"type"`
+		Path     string  `json:"path"`
+		Encoding string  `json:"encoding"`
+		Content  *string `json:"content"`
+		Size     *int    `json:"size"`
+		SHA      string  `json:"sha"`
 	}
-	if json.Unmarshal(payload, &body) != nil || body.Type == "dir" || body.Content == "" {
-		return PipelineFile{}, false, nil
+	err := readGitObject(ctx, remote, token, owner, name, "contents/"+pathRef(path)+"?ref="+sha, &body, 1<<20)
+	if err != nil {
+		return PipelineFile{}, err
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\r' || r == ' ' {
-			return -1
-		}
-		return r
-	}, body.Content))
-	if err != nil || len(raw) == 0 || len(raw) > 256*1024 {
-		return PipelineFile{}, false, ErrInvalid
+	if body.Type != "file" || body.Path != path || body.Encoding != "base64" || body.Content == nil || body.Size == nil || body.SHA != expected {
+		return PipelineFile{}, ErrContent
 	}
-	return PipelineFile{Path: filePath, Source: string(raw)}, true, nil
+	raw, err := base64.StdEncoding.Strict().DecodeString(*body.Content)
+	if err != nil || len(raw) != *body.Size || len(raw) > compiler.MaxSource || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+		return PipelineFile{}, ErrContent
+	}
+	return PipelineFile{Path: path, Source: string(raw)}, nil
 }
 
-func listPipelineDir(ctx context.Context, remote projectRemote, token, owner, name, sha string) ([]string, error) {
-	payload, status, err := getContent(ctx, remote, token, owner, name, sha, ".flow/pipelines")
-	if err != nil || status == http.StatusNotFound {
-		return nil, err
-	}
-	var entries []struct {
-		Type string `json:"type"`
-		Name string `json:"name"`
-		Path string `json:"path"`
-	}
-	if json.Unmarshal(payload, &entries) != nil {
-		return nil, nil
-	}
-	out := []string{}
-	for _, item := range entries {
-		if item.Type != "file" || !strings.HasSuffix(item.Name, ".yaml") || strings.Contains(item.Name, "/") || strings.Contains(item.Name, "..") {
-			continue
-		}
-		filePath := item.Path
-		if filePath == "" {
-			filePath = ".flow/pipelines/" + item.Name
-		}
-		out = append(out, filePath)
-	}
-	return out, nil
-}
-
-func getContent(ctx context.Context, remote projectRemote, token, owner, name, sha, filePath string) ([]byte, int, error) {
-	owner, name = pathRef(owner), pathRef(name)
-	leaf := pathRef(filePath)
-	var path string
+func readGitObject(ctx context.Context, remote projectRemote, token, owner, name, path string, target any, limit int64) error {
+	prefix, auth := "/api/v1/repos/", "token "
 	if remote.provider == "github" {
-		path = "/repos/" + owner + "/" + name + "/contents/" + leaf + "?ref=" + sha
-	} else {
-		path = "/api/v1/repos/" + owner + "/" + name + "/contents/" + leaf + "?ref=" + sha
+		prefix, auth = "/repos/", "Bearer "
 	}
-	payload, status, err := callRaw(ctx, remote.client, remote.base.String()+path, authHeader(remote.provider, token))
-	if status == http.StatusNotFound {
-		return nil, status, nil
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, remote.base.String()+prefix+pathRef(owner)+"/"+pathRef(name)+"/"+path, nil)
+	if err != nil {
+		return ErrInvalid
 	}
-	return payload, status, err
-}
-
-func authHeader(provider, token string) string {
-	if provider == "github" {
-		return "Bearer " + token
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", auth+token)
+	res, err := remote.client.Do(req)
+	if err != nil {
+		return ErrUnavailable
 	}
-	return "token " + token
-}
-
-func callRaw(ctx context.Context, client *http.Client, rawURL, auth string) ([]byte, int, error) {
-	var last error
-	for attempt := 0; attempt < 2; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-		if err != nil {
-			return nil, 0, ErrInvalid
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		return ErrUnauthenticated
+	case http.StatusForbidden:
+		if res.Header.Get("Retry-After") != "" || res.Header.Get("X-RateLimit-Remaining") == "0" {
+			return ErrUnavailable
 		}
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("Authorization", auth)
-		res, err := client.Do(req)
-		if err != nil {
-			return nil, 0, ErrInvalid
-		}
-		payload, readErr := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-		res.Body.Close()
-		if readErr != nil {
-			return nil, 0, ErrInvalid
-		}
-		if (res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusServiceUnavailable) && attempt == 0 {
-			last = ErrInvalid
-			continue
-		}
-		switch res.StatusCode {
-		case http.StatusOK:
-			return payload, res.StatusCode, nil
-		case http.StatusNotFound:
-			return nil, res.StatusCode, nil
-		case http.StatusUnauthorized:
-			return nil, res.StatusCode, ErrUnauthenticated
-		case http.StatusForbidden:
-			return nil, res.StatusCode, ErrForbidden
-		default:
-			return nil, res.StatusCode, ErrInvalid
-		}
+		return ErrForbidden
+	case http.StatusNotFound:
+		return ErrIncomplete
+	default:
+		return ErrUnavailable
 	}
-	if last != nil {
-		return nil, 0, last
+	payload, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		return ErrUnavailable
 	}
-	return nil, 0, ErrInvalid
+	if int64(len(payload)) > limit || strings.Contains(res.Header.Get("Link"), `rel="next"`) && !strings.Contains(path, "/trees/") {
+		return ErrIncomplete
+	}
+	if !utf8.Valid(payload) || json.Unmarshal(payload, target) != nil {
+		return ErrContent
+	}
+	return nil
 }

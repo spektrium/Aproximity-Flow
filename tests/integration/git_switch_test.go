@@ -464,6 +464,9 @@ func checkLocalReturn(t *testing.T, provider, base, token, sha string, external 
 		return project.ID
 	}
 	project, peer := bind("primary", external), bind("neighbor", other.ID)
+	if files, err := store.ListPipelineFiles(ctx, project, sha); err != nil || len(files) != 0 {
+		t.Fatalf("%s exact empty discovery: %v (%d)", provider, err, len(files))
+	}
 	get := func(integration, id uuid.UUID) git.Binding {
 		items, e := store.Bindings(ctx, actor.ID, integration)
 		if e != nil {
@@ -527,4 +530,18 @@ func checkLocalReturn(t *testing.T, provider, base, token, sha string, external 
 	if after.ID != before.ID || after.WebhookURL == "" || len(hooks("flow")) != 1 || !slices.Equal(old, hooks("neighbor")) {
 		t.Fatal("wrong hooks after return")
 	}
+	var created struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
+	callProvider(t, "POST", base+"/api/v1/repos/flow/flow/contents/.flow.yaml", token, `{"content":"dmVyc2lvbjogWw==","message":"invalid pipeline"}`, &created)
+	files, e := store.ListPipelineFiles(ctx, project, created.Commit.SHA)
+	if e != nil || len(files) != 1 || files[0].Path != ".flow.yaml" || files[0].Source != "version: [" {
+		t.Fatalf("%s read pipeline by blob: %v (%d)", provider, e, len(files))
+	}
+	if old, e := store.ListPipelineFiles(ctx, project, sha); e != nil || len(old) != 0 {
+		t.Fatalf("%s old tree changed: %v", provider, e)
+	}
+
 }

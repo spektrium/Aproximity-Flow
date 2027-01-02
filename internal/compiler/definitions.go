@@ -42,7 +42,7 @@ func ValidPipelinePath(value string) bool {
 		return false
 	}
 	name := strings.TrimPrefix(value, ".flow/pipelines/")
-	return name != "" && name == path.Base(name) && !strings.Contains(name, "..") && strings.HasSuffix(name, ".yaml") && len(name) > len(".yaml")
+	return len(name) <= 255 && !strings.ContainsAny(name, "\\\x00\r\n\t") && name == path.Base(name) && !strings.Contains(name, "..") && strings.HasSuffix(name, ".yaml") && len(name) > len(".yaml")
 }
 
 // ListDefinitions returns the project's pipeline documents. Run history is not included.
