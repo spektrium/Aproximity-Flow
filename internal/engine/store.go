@@ -224,18 +224,16 @@ type Renewal struct {
 
 // RunMeta is optional execution context stored with a run.
 type RunMeta struct {
-	GitSource          string
-	SHA                string
-	Repository         string
-	Protected          bool
-	Ref                string
-	Trigger            string
-	Initiator          string
-	SnapshotID         uuid.UUID
-	Inputs             map[string]json.RawMessage
-	confirmUnknown     bool
-	webhookIntegration uuid.UUID
-	webhookDelivery    string
+	GitSource      string
+	SHA            string
+	Repository     string
+	Protected      bool
+	Ref            string
+	Trigger        string
+	Initiator      string
+	SnapshotID     uuid.UUID
+	Inputs         map[string]json.RawMessage
+	confirmUnknown bool
 	// serverTrust tells createRun to ignore Protected and compute it.
 	// The HTTP API sets this. In-process callers that build a trusted test job do not.
 	serverTrust bool
@@ -370,51 +368,16 @@ func (s *Store) RerunConfirmed(ctx context.Context, actor, originalID uuid.UUID,
 	}, nil)
 }
 
-// CreateWebhookRun commits the verified delivery and its execution plan together.
-func (s *Store) CreateWebhookRun(ctx context.Context, actor, projectID, integrationID uuid.UUID, deliveryID string, meta RunMeta) (Run, error) {
-	key := "webhook:" + integrationID.String() + ":" + deliveryID
-	meta.webhookIntegration = integrationID
-	meta.webhookDelivery = deliveryID
-	run, _, err := s.createRun(ctx, actor, projectID, uuid.Nil, key, "webhook", meta, func(tx pgx.Tx, runID uuid.UUID) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO webhook_deliveries (id, integration_id, delivery_id, event, detail, pipeline_id, created_at)
-			VALUES ($1, $2, $3, 'push', 'started', $4, $5) ON CONFLICT (integration_id, delivery_id) DO NOTHING`,
-			uuid.New(), integrationID, deliveryID, runID, s.now())
+func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid.UUID, idempotencyKey, requestID string, meta RunMeta, batch *deliveryTransaction) (Run, bool, error) {
+	var project identity.Project
+	if batch != nil {
+		project = batch.project
+	} else {
+		var err error
+		project, err = s.Accounts.GetProject(ctx, actor, projectID)
 		if err != nil {
-			return err
+			return Run{}, false, err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrDeliverySeen
-		}
-		return nil
-	})
-	if errors.Is(err, ErrTriggerIgnored) {
-		return Run{}, nil
-	}
-	return run, err
-}
-
-// CreateWebhookDocumentRun queues an additional document from the same
-// verified delivery, with an idempotency key scoped to its definition.
-func (s *Store) CreateWebhookDocumentRun(ctx context.Context, actor, projectID, integrationID uuid.UUID, deliveryID string, meta RunMeta) (bool, error) {
-	keyPart := meta.DefinitionID.String()
-	if meta.Document != nil {
-		keyPart = meta.Document.Path
-	} else if meta.DefinitionID == uuid.Nil {
-		return false, ErrInvalid
-	}
-	meta.webhookIntegration = integrationID
-	key := "webhook:" + integrationID.String() + ":" + deliveryID + ":" + keyPart
-	_, created, err := s.CreateRun(ctx, actor, projectID, key, "webhook", meta)
-	if errors.Is(err, ErrTriggerIgnored) {
-		return false, nil
-	}
-	return created, err
-}
-
-func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid.UUID, idempotencyKey, requestID string, meta RunMeta, link func(pgx.Tx, uuid.UUID) error) (Run, bool, error) {
-	project, err := s.Accounts.GetProject(ctx, actor, projectID)
-	if err != nil {
-		return Run{}, false, err
 	}
 	permission := identity.PermPipelineRun
 	if originalID != uuid.Nil {
@@ -428,7 +391,7 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 	meta.ActorPermissions = project.Permissions
 	var created bool
 	var runID uuid.UUID
-	err = s.tx(ctx, func(tx pgx.Tx) error {
+	write := func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE`, projectID); err != nil {
 			return err
 		}
@@ -439,21 +402,6 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 				}
 			}
 			if err := matchSource(ctx, tx, projectID, meta.GitSource, meta.Repository); err != nil {
-				return err
-			}
-		}
-		if meta.webhookIntegration != uuid.Nil {
-			// Serialize every document against changes to the repository binding.
-			var found uuid.UUID
-			err := tx.QueryRow(ctx, `
-				SELECT r.id FROM repositories r JOIN git_integrations i ON i.id = r.integration_id
-				WHERE r.project_id = $1 AND r.integration_id = $2 AND r.clone_url = $3
-				  AND NOT r.archived AND r.removed_at IS NULL AND i.status = 'active'
-				FOR SHARE OF r, i`, projectID, meta.webhookIntegration, meta.Repository).Scan(&found)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrConflict
-			}
-			if err != nil {
 				return err
 			}
 		}
@@ -489,7 +437,7 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		if idempotencyKey != "" {
 			err := tx.QueryRow(ctx, `SELECT id FROM pipeline_runs WHERE project_id = $1 AND idempotency_key = $2`, projectID, idempotencyKey).Scan(&runID)
 			if err == nil {
-				if link != nil {
+				if batch != nil {
 					return ErrDeliverySeen
 				}
 				return nil
@@ -606,24 +554,8 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			diff.Manual = true
 		}
 		admission := compiler.AdmitDelivery(snapshot, meta.Ref, diff)
-		if meta.Trigger == "webhook" {
-			if reason := admission.Reason; reason != "" {
-				if meta.webhookDelivery == "" {
-					return ErrTriggerIgnored
-				}
-				tag, err := tx.Exec(ctx, `
-					INSERT INTO webhook_deliveries (id, integration_id, delivery_id, event, detail, pipeline_id, created_at)
-					VALUES ($1, $2, $3, 'push', $4, NULL, $5)
-					ON CONFLICT (integration_id, delivery_id) DO NOTHING`,
-					uuid.New(), meta.webhookIntegration, meta.webhookDelivery, reason, s.now())
-				if err != nil {
-					return err
-				}
-				if tag.RowsAffected() == 0 {
-					return ErrDeliverySeen
-				}
-				return commitResult{err: ErrTriggerIgnored}
-			}
+		if meta.Trigger == "webhook" && admission.Reason != "" {
+			return ErrTriggerIgnored
 		}
 		var number int
 		if err := tx.QueryRow(ctx, `SELECT coalesce(max(number), 0) + 1 FROM pipeline_runs WHERE project_id = $1`, projectID).Scan(&number); err != nil {
@@ -731,11 +663,6 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 			uuid.New(), actor, runID.String()+" "+reason, trustResult, requestID, now); err != nil {
 			return err
 		}
-		if link != nil {
-			if err := link(tx, runID); err != nil {
-				return err
-			}
-		}
 		for _, job := range snapshot.Jobs {
 			if rollbackTarget != "" && skippedByPath[job.Name] && job.Environment == rollbackTarget {
 				// Refuse to claim success if a required upstream deployment
@@ -807,8 +734,12 @@ func (s *Store) createRun(ctx context.Context, actor, projectID, originalID uuid
 		}
 		created = true
 		return s.audit(ctx, tx, actor, "engine.run.create", runID.String(), requestID, now)
-	})
-	if err != nil {
+	}
+	if batch != nil {
+		err := write(batch.tx)
+		return Run{ID: runID}, created, err
+	}
+	if err := s.tx(ctx, write); err != nil {
 		return Run{}, false, err
 	}
 	run, err := s.loadRun(ctx, s.Pool, runID)

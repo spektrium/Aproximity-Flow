@@ -270,12 +270,21 @@ func TestGitConnectionsIsolateNamesAndStartOnce(t *testing.T) {
 
 func postHook(t *testing.T, handler http.Handler, id, secret, delivery string, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
+	return providerHook(t, handler, id, secret, delivery, body, "Gitea")
+}
+
+func providerHook(t *testing.T, handler http.Handler, id, secret, delivery string, body []byte, provider string) *httptest.ResponseRecorder {
+	t.Helper()
 	mac := hmac.New(sha256.New, []byte(secret))
 	_, _ = mac.Write(body)
 	req := httptest.NewRequest(http.MethodPost, "/hooks/"+id, bytes.NewReader(body))
-	req.Header.Set("X-Gitea-Event", "push")
-	req.Header.Set("X-Gitea-Delivery", delivery)
-	req.Header.Set("X-Gitea-Signature", hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("X-"+provider+"-Event", "push")
+	req.Header.Set("X-"+provider+"-Delivery", delivery)
+	if provider == "GitHub" {
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	} else {
+		req.Header.Set("X-"+provider+"-Signature", hex.EncodeToString(mac.Sum(nil)))
+	}
 	res := httptest.NewRecorder()
 	handler.ServeHTTP(res, req)
 	return res

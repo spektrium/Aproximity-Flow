@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -96,6 +97,7 @@ jobs:
 		shaB + ":.flow/pipelines/release.yaml": releaseYAML,
 		shaB + ":.flow.yaml":                   newerYAML,
 	}
+	var failRead atomic.Int32
 	var tip atomic.Value
 	var onSecondTip atomic.Pointer[func()]
 	var tipReads atomic.Int32
@@ -152,6 +154,10 @@ jobs:
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"sha": sha, "tree": entries, "total_count": len(entries), "truncated": false})
 			case strings.HasPrefix(r.URL.Path, repo+"contents/"):
+				if status := failRead.Load(); status != 0 {
+					w.WriteHeader(int(status))
+					return
+				}
 				path := strings.TrimPrefix(r.URL.Path, repo+"contents/")
 				source, ok := files[r.URL.Query().Get("ref")+":"+path]
 				if !ok {
@@ -516,6 +522,113 @@ jobs:
 		want, err := compiler.Compile([]byte(files[feature+":.flow.yaml"]))
 		if err != nil || sha != feature || digest != want.Digest || source != files[feature+":.flow.yaml"] {
 			t.Fatalf("wrong event snapshot: %s %s %v", sha, digest, err)
+		}
+	})
+	t.Run("durable delivery retries a whole document set", func(t *testing.T) {
+		const sha = "dddddddddddddddddddddddddddddddddddddddd"
+		files[sha+":.flow.yaml"] = commitYAML
+		files[sha+":.flow/pipelines/second.yaml"] = strings.ReplaceAll(commitYAML, "from-commit", "second")
+		files[sha+":.flow/pipelines/invalid.yaml"] = ""
+		connections.AsyncDeliveries = true
+		defer func() { connections.AsyncDeliveries = false }()
+		body := []byte(`{"after":"` + sha + `","ref":"refs/heads/main","repository":{"id":1},"discard":"must-not-persist"}`)
+		post := func(id string, b []byte) int { return postHook(t, handler, conn.ID, conn.WebhookSecret, id, b).Code }
+		query := func(query string, args ...any) int {
+			t.Helper()
+			var count int
+			if err := pool.QueryRow(ctx, query, args...).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			return count
+		}
+		exec := func(query string) {
+			t.Helper()
+			if _, err := pool.Exec(ctx, query); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if code := post("batch", body); code != 202 {
+			t.Fatalf("accept %d", code)
+		}
+		if query(`SELECT count(*) FROM webhook_deliveries WHERE delivery_id='batch' AND detail='queued' AND facts::text NOT LIKE '%must-not-persist%' AND attempts=0`) != 1 {
+			t.Fatal("ACK without durable sanitized receipt")
+		}
+		if code := post("batch", append(body, ' ')); code != 409 || query(`SELECT count(*) FROM audit_events WHERE action='git.delivery.conflict' AND project_id=$1`, project) != 1 {
+			t.Fatalf("conflict %d", code)
+		}
+		var replays sync.WaitGroup
+		for range 50 {
+			replays.Go(func() {
+				if code := post("batch", body); code != 200 {
+					t.Errorf("duplicate %d", code)
+				}
+			})
+		}
+		replays.Wait()
+		newWorker := func() *git.Store {
+			return &git.Store{Pool: pool, Accounts: accounts, Key: key, Engine: &engine.Store{Pool: pool, Accounts: accounts}, Documents: documents, Allow: []string{"127.0.0.1"}}
+		}
+		work := func(worker *git.Store) {
+			t.Helper()
+			if ok, err := worker.ProcessDelivery(ctx); err != nil || !ok {
+				t.Fatalf("worker %v %v", ok, err)
+			}
+		}
+		// Lose the first worker after claim, then fail provider reads.
+		exec(`UPDATE webhook_deliveries SET next_try=now()-interval '1 second',lease_id=gen_random_uuid(),detail='processing' WHERE delivery_id='batch'`)
+		for _, status := range []int32{429, 503, 404} {
+			failRead.Store(status)
+			work(newWorker())
+			if query(`SELECT count(*) FROM webhook_deliveries WHERE detail='retrying' AND diagnostic='files_unavailable' AND next_try IS NOT NULL AND delivery_id='batch'`) != 1 {
+				t.Fatalf("status %d was not retryable", status)
+			}
+			exec(`UPDATE webhook_deliveries SET next_try=now() WHERE delivery_id='batch'`)
+		}
+		failRead.Store(0)
+		// Inject a database failure only after the primary run has been inserted.
+		exec(`CREATE FUNCTION fail_sibling() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+ IF NEW.system_context->>'document_path'='.flow/pipelines/second.yaml' THEN
+  RAISE EXCEPTION 'reject sibling';
+ END IF;
+ RETURN NEW;
+ END $$;
+ CREATE TRIGGER stop_sibling BEFORE INSERT ON pipeline_runs FOR EACH ROW EXECUTE FUNCTION fail_sibling()`)
+		work(newWorker())
+		if query("SELECT count(*) FROM pipeline_runs WHERE sha=$1", sha) != 0 || query(`SELECT count(*) FROM webhook_deliveries WHERE delivery_id='batch' AND detail='retrying' AND diagnostic='dispatch_failed'`) != 1 {
+			t.Fatal("partial commit after sibling failure")
+		}
+		exec("DROP TRIGGER stop_sibling ON pipeline_runs")
+		exec(`UPDATE webhook_deliveries SET next_try=now() WHERE delivery_id='batch'`)
+		var workers sync.WaitGroup
+		var claimed atomic.Int32
+		for range 20 {
+			workers.Go(func() {
+				ok, err := newWorker().ProcessDelivery(ctx)
+				if err != nil {
+					t.Error(err)
+				}
+				if ok {
+					claimed.Add(1)
+				}
+			})
+		}
+		workers.Wait()
+		if claimed.Load() != 1 || query(`SELECT count(*) FROM pipeline_runs WHERE sha=$1 AND system_context->>'plan_digest'=(SELECT digest FROM pipeline_snapshots WHERE id=snapshot_id) AND system_context->>'git_source' IS NOT NULL`, sha) != 2 {
+			t.Fatalf("claims=%d expected two pinned runs", claimed.Load())
+		}
+		if query(`SELECT count(*) FROM webhook_deliveries w JOIN git_delivery_documents d ON d.receipt_id=w.id WHERE delivery_id='batch' AND detail='started' AND facts IS NULL AND next_try IS NULL AND ((outcome='started' AND d.pipeline_id IS NOT NULL) OR (outcome='invalid_document' AND d.pipeline_id IS NULL))`) != 3 {
+			t.Fatal("incomplete outcome history")
+		}
+		if query(`SELECT count(*) FROM pipeline_definitions WHERE project_id=$1 AND path='.flow/pipelines/second.yaml'`, project) != 0 {
+			t.Fatal("branch-only document leaked into catalog")
+		}
+		if post("batch", body) != 200 || post("batch-2", body) != 202 {
+			t.Fatal("delivery identity conflates SHA with id")
+		}
+		work(newWorker())
+		if query("SELECT count(*) FROM pipeline_runs WHERE sha=$1", sha) != 4 {
+			t.Fatal("second event on the same commit lost")
 		}
 	})
 	t.Run("disabled survives rediscovery and activation changes fence writes", func(t *testing.T) {

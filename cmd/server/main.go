@@ -266,7 +266,7 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	deployments := &deploy.Service{Pool: pool, Accounts: accounts, Key: cfg.CredentialKey}
 	queue.Deploy = deployments
 	deployments.Settle = queue.SettleApproval
-	connections := &git.Store{Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
+	connections := &git.Store{AsyncDeliveries: true, Pool: pool, Accounts: accounts, Engine: queue, Key: cfg.CredentialKey, Allow: cfg.GitAllow, PublicURL: cfg.PublicURL}
 	queue.Changed = connections.Publish
 	queue.Checkout = connections.CheckoutMaterial
 	queue.Resolve = connections.ResolveRef
@@ -363,9 +363,12 @@ func serve(stdout, stderr io.Writer, environ []string) int {
 	sweepExecutions(ctx, queue, log)
 	recoveryCtx, stopRecovery := context.WithCancel(ctx)
 	recoveryDone := make(chan struct{})
+	deliveriesDone := make(chan struct{})
+	go func() { defer close(deliveriesDone); connections.RunDeliveries(recoveryCtx, log) }()
 	defer func() {
 		stopRecovery()
 		<-recoveryDone
+		<-deliveriesDone
 	}()
 	go listenQueue(recoveryCtx, pool, queue, log)
 	go func() {

@@ -54,7 +54,7 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 	var compensated atomic.Int32
 	var statuses atomic.Int32
 	var mu sync.Mutex
-	type hook struct{ URL, Secret string }
+	type hook struct{ URL, Secret, Provider string }
 	hooks := map[string]hook{}
 	provider := func(kind string) git.Integration {
 		token := uuid.NewString()
@@ -110,6 +110,11 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 					return
 				}
 				mu.Lock()
+				if kind == "github" {
+					payload.Config.Provider = "GitHub"
+				} else {
+					payload.Config.Provider = "Forgejo"
+				}
 				hooks[kind+path] = payload.Config
 				mu.Unlock()
 				body = map[string]int{"id": 9}
@@ -160,7 +165,7 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 	push := func(h hook, id int, delivery string, want int) {
 		t.Helper()
 		b := []byte(fmt.Sprintf(`{"after":"%s","ref":"refs/heads/main","repository":{"id":%d}}`, sha, id))
-		got := postHook(t, handler, strings.TrimPrefix(h.URL, store.PublicURL+"/hooks/"), h.Secret, delivery, b)
+		got := providerHook(t, handler, strings.TrimPrefix(h.URL, store.PublicURL+"/hooks/"), h.Secret, delivery, b, h.Provider)
 		if got.Code != want {
 			t.Fatalf("push %s: %d, want %d", delivery, got.Code, want)
 		}
@@ -259,11 +264,11 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	dsn := pool.Config().ConnString()
-	if err = db.Down(ctx, dsn, files); err != nil {
-		t.Fatal(err)
+	if err = db.Down(ctx, dsn, files); err == nil || !strings.Contains(err.Error(), "Cannot discard delivery history") {
+		t.Fatalf("downgrade discarded receipts: %v", err)
 	}
 	if err = db.Up(ctx, dsn, files); err != nil || inventory() != before {
-		t.Fatalf("36 to 37: %v", err)
+		t.Fatalf("reopening after refused downgrade: %v", err)
 	}
 	request["confirmation"] = preview()
 	request["confirmation"] = "invalid"
@@ -288,7 +293,7 @@ func TestProjectSourceRoundTrip(t *testing.T) {
 	if inventory() != before {
 		t.Fatal("project inventory changed")
 	}
-	if err = db.Down(ctx, dsn, files); err == nil || !strings.Contains(err.Error(), "Cannot discard source history") {
+	if err = db.Down(ctx, dsn, files); err == nil || !strings.Contains(err.Error(), "Cannot discard delivery history") {
 		t.Fatalf("unsafe downgrade: %v", err)
 	}
 	restore := disposableDatabase(t)

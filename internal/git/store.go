@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,11 +33,12 @@ type Store struct {
 	Engine      *engine.Store
 	Documents   *compiler.Store
 	// ManagedOnly explicitly disables Git document discovery for legacy installations.
-	ManagedOnly bool
-	Key         []byte
-	Allow       []string
-	PublicURL   string
-	Now         func() time.Time
+	ManagedOnly     bool
+	AsyncDeliveries bool
+	Key             []byte
+	Allow           []string
+	PublicURL       string
+	Now             func() time.Time
 }
 
 // Integration is a public connection. The token is never included.
@@ -83,6 +83,7 @@ type Delivery struct {
 }
 
 type connection struct {
+	revision string
 	Integration
 	CreatedBy uuid.UUID
 	CAPEM     string
@@ -480,172 +481,7 @@ func (s *Store) Deliveries(ctx context.Context, actor, id uuid.UUID) ([]Delivery
 
 // Receive verifies a provider signature and starts at most one pipeline for a delivery.
 func (s *Store) Receive(ctx context.Context, id uuid.UUID, event, deliveryID, signature string, body []byte) error {
-	return s.receive(ctx, id, nil, event, deliveryID, signature, body)
-}
-
-func (s *Store) receive(ctx context.Context, id uuid.UUID, epoch *uuid.UUID, event, deliveryID, signature string, body []byte) error {
-	if err := s.ready(); err != nil {
-		return err
-	}
-	if s.Engine == nil || event == "" || len(event) > 64 || !deliveryOK(deliveryID) || len(body) == 0 || len(body) > maxBody {
-		return ErrInvalid
-	}
-	conn, secret, err := s.webhookSecret(ctx, id)
-	if err != nil {
-		return err
-	}
-	if conn.Status != "active" {
-		return ErrConflict
-	}
-	if epoch != nil {
-		secret = epochSecret(secret, *epoch)
-	}
-	if !validSignature(body, secret, signature) {
-		return ErrUnauthenticated
-	}
-	detail := "ignored"
-	var projectID *uuid.UUID
-	var meta engine.RunMeta
-	if event == "push" {
-		detail, projectID, meta, err = s.plan(ctx, conn, body, epoch)
-		if err != nil {
-			return err
-		}
-	}
-	if projectID == nil {
-		inserted, err := s.record(ctx, id, deliveryID, event, detail, nil)
-		if err == nil && !inserted {
-			return ErrDuplicate
-		}
-		return err
-	}
-	err = s.dispatchPush(ctx, conn, *projectID, deliveryID, meta)
-	if errors.Is(err, engine.ErrDeliverySeen) {
-		return ErrDuplicate
-	}
-	return err
-}
-
-func (s *Store) dispatchPush(ctx context.Context, conn connection, projectID uuid.UUID, deliveryID string, meta engine.RunMeta) error {
-	if !exactSHA(meta.SHA) || (s.Documents == nil && !s.ManagedOnly) {
-		return ErrInvalid
-	}
-	ctx = engine.WithGitSource(ctx, meta.GitSource)
-	var files []PipelineFile
-	var err error
-	if !s.ManagedOnly {
-		files, err = s.ListPipelineFiles(ctx, projectID, meta.SHA)
-		if err != nil {
-			return err
-		}
-	}
-	var diff compiler.Diff
-	if len(meta.Diff) > 0 {
-		if err := json.Unmarshal(meta.Diff, &diff); err != nil {
-			return err
-		}
-	}
-	if len(files) == 0 {
-		// Only the explicitly saved managed root may run in a managed-only
-		// project. Missing Git paths are never permission to switch plans.
-		err = s.Pool.QueryRow(ctx, `SELECT d.id,d.snapshot_id FROM pipeline_definitions d WHERE d.project_id=$1
- AND d.source_kind='managed' AND d.path='.flow.yaml' AND d.enabled AND NOT d.missing AND d.snapshot_id IS NOT NULL
- AND NOT EXISTS (SELECT FROM pipeline_definitions WHERE project_id=$1 AND source_kind='git')`, projectID).Scan(&meta.DefinitionID, &meta.SnapshotID)
-		if err == nil {
-			_, err = s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, meta)
-			return err
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		inserted, err := s.record(ctx, conn.ID, deliveryID, "push", "no_document", nil)
-		if err == nil && !inserted {
-			return engine.ErrDeliverySeen
-		}
-		return err
-	}
-	var starts []engine.RunMeta
-	filtered := ""
-	invalidDocument := false
-	for _, file := range files {
-		var id uuid.UUID
-		var enabled bool
-		err := s.Pool.QueryRow(ctx, "SELECT id,enabled FROM pipeline_definitions WHERE project_id=$1 AND source_kind='git' AND path=$2", projectID, file.Path).Scan(&id, &enabled)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if err == nil && !enabled {
-			filtered = "disabled"
-			continue
-		}
-		doc, err := s.Documents.CompileExecution(ctx, conn.CreatedBy, projectID, file.Path, file.Source)
-		if err != nil {
-			var invalid *compiler.Invalid
-			if !errors.As(err, &invalid) {
-				return err
-			}
-			invalidDocument = true
-			continue
-		}
-		snapshot := doc.Snapshot
-		if reason := compiler.AdmitDelivery(snapshot, meta.Ref, diff).Reason; reason != "" {
-			if filtered == "" || reason == "path_filter_unavailable" || (reason == "path_filtered" && filtered != "path_filter_unavailable") {
-				filtered = reason
-			}
-			continue
-		}
-		next := meta
-		next.Document = doc
-		next.DefinitionID = id
-		starts = append(starts, next)
-	}
-	if len(starts) == 0 {
-		detail := "manual_only"
-		if invalidDocument {
-			detail = "invalid_document"
-		} else if filtered != "" {
-			detail = filtered
-		}
-		inserted, err := s.record(ctx, conn.ID, deliveryID, "push", detail, nil)
-		if err == nil && !inserted {
-			return engine.ErrDeliverySeen
-		}
-		return err
-	}
-	_, err = s.Engine.CreateWebhookRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, starts[0])
-	seen := errors.Is(err, engine.ErrDeliverySeen)
-	if err != nil && !seen {
-		return err
-	}
-	if seen && len(starts) > 1 {
-		// If discovery or the path decision changed since the first delivery,
-		// do not create additional runs off a different primary document.
-		var primaryMatches bool
-		err := s.Pool.QueryRow(ctx, `
-			SELECT EXISTS (
-				SELECT 1 FROM webhook_deliveries w JOIN pipeline_runs r ON r.id = w.pipeline_id
-				WHERE w.integration_id = $1 AND w.delivery_id = $2 AND r.project_id = $3
-				  AND r.definition_id = $4 AND r.sha = $5
-			)`, conn.ID, deliveryID, projectID, starts[0].DefinitionID, meta.SHA).Scan(&primaryMatches)
-		if err != nil {
-			return err
-		}
-		if !primaryMatches {
-			return engine.ErrDeliverySeen
-		}
-	}
-	createdExtra := false
-	for _, extra := range starts[1:] {
-		created, err := s.Engine.CreateWebhookDocumentRun(ctx, conn.CreatedBy, projectID, conn.ID, deliveryID, extra)
-		if err != nil {
-			return err
-		}
-		createdExtra = createdExtra || created
-	}
-	if seen && !createdExtra {
-		return engine.ErrDeliverySeen
-	}
-	return nil
+	return s.receive(ctx, id, nil, "", event, deliveryID, signature, body)
 }
 
 // Publish posts the pipeline state to the linked commit. A missing link is ignored.
@@ -679,108 +515,6 @@ func (s *Store) Publish(ctx context.Context, pipelineID uuid.UUID) {
 	if err := postProviderStatus(ctx, remote.client, remote.provider, remote.base, token, owner, name, sha, statusState(status), target, "pipeline "+status, label); err != nil {
 		slog.Warn("git status failed", "pipeline_id", pipelineID, "reason", importCode(err))
 	}
-}
-
-func (s *Store) plan(ctx context.Context, conn connection, body []byte, epoch *uuid.UUID) (string, *uuid.UUID, engine.RunMeta, error) {
-	var payload struct {
-		After      string `json:"after"`
-		Before     string `json:"before"`
-		Ref        string `json:"ref"`
-		HeadCommit *struct {
-			ID string `json:"id"`
-		} `json:"head_commit"`
-		Sender struct {
-			Login string `json:"login"`
-		} `json:"sender"`
-		Repository struct {
-			ID int64 `json:"id"`
-		} `json:"repository"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil || payload.Repository.ID == 0 {
-		return "", nil, engine.RunMeta{}, ErrInvalid
-	}
-	// A deleted ref has a zero after SHA. It is recorded and does not start a release.
-	if zeroSHA(payload.After) {
-		return "deleted", nil, engine.RunMeta{}, nil
-	}
-	if !exactSHA(payload.After) {
-		return "", nil, engine.RunMeta{}, ErrInvalid
-	}
-	var projectID uuid.UUID
-	var cloneURL, owner, name, source, branch string
-	var archived bool
-	var removed *time.Time
-	err := s.Pool.QueryRow(ctx, `
-		SELECT project_id, clone_url, owner, name, archived, removed_at, default_branch, `+engine.SourceSQL+` FROM repositories r
-		WHERE integration_id = $1 AND external_id = $2 AND project_id IS NOT NULL AND source_epoch IS NOT DISTINCT FROM $3::uuid`,
-		conn.ID, strconv.FormatInt(payload.Repository.ID, 10), epoch).Scan(&projectID, &cloneURL, &owner, &name, &archived, &removed, &branch, &source)
-	if err == nil && (archived || removed != nil) {
-		detail := "archived"
-		if removed != nil {
-			detail = "removed"
-		}
-		return detail, nil, engine.RunMeta{}, nil
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "unlinked", nil, engine.RunMeta{}, nil
-	}
-	if err != nil {
-		return "", nil, engine.RunMeta{}, err
-	}
-	meta := engine.RunMeta{
-		GitSource: source, SHA: payload.After, Repository: cloneURL, Trigger: "webhook", Verified: true,
-		Provider: conn.Provider, RepositoryName: owner + "/" + name, DefaultBranch: branch,
-	}
-	if exactSHA(payload.Before) {
-		meta.BeforeSHA = strings.ToLower(payload.Before)
-	}
-	if _, _, ok := splitGitRef(payload.Ref); !ok || len(payload.Ref) > 1024 {
-		return "", nil, engine.RunMeta{}, ErrInvalid
-	}
-	meta.Ref = payload.Ref
-	if strings.HasPrefix(meta.Ref, "refs/tags/") {
-		// A non-zero before means the tag already pointed somewhere else. Production stays closed.
-		if meta.BeforeSHA != "" {
-			meta.TagMoved = true
-		}
-		resolved := ""
-		if sha, err := s.commitForTag(ctx, conn, owner, name, meta.Ref); err == nil {
-			resolved = sha
-		}
-		head, headPresent := "", false
-		if payload.HeadCommit != nil {
-			head, headPresent = payload.HeadCommit.ID, true
-		}
-		pin := pinTagCommit(payload.After, head, resolved, headPresent)
-		if pin.Unresolved {
-			return "tag_unresolved", nil, engine.RunMeta{}, nil
-		}
-		meta.SHA = pin.SHA
-		if pin.Raced {
-			meta.TagMoved = true
-		}
-	}
-	if len(payload.Sender.Login) <= 128 {
-		meta.Initiator = payload.Sender.Login
-	}
-	if strings.HasPrefix(meta.Ref, "refs/heads/") {
-		diffCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		meta.Diff = encodeDiff(s.compareDiff(diffCtx, conn, owner, name, payload.Before, payload.After))
-	}
-	return "accepted", &projectID, meta, nil
-}
-
-func (s *Store) record(ctx context.Context, id uuid.UUID, deliveryID, event, detail string, pipeline *uuid.UUID) (bool, error) {
-	tag, err := s.Pool.Exec(ctx, `
-		INSERT INTO webhook_deliveries (id, integration_id, delivery_id, event, detail, pipeline_id, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (integration_id, delivery_id) DO NOTHING`,
-		uuid.New(), id, deliveryID, event, detail, pipeline, s.now())
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() == 1, nil
 }
 
 func validSignature(body []byte, secret, header string) bool {
@@ -879,9 +613,9 @@ func (s *Store) webhookSecret(ctx context.Context, id uuid.UUID) (connection, st
 	var capabilities []byte
 	var sealed []byte
 	err := s.Pool.QueryRow(ctx, `
-		SELECT id, organization_id, created_by, provider, name, base_url, ca_pem, status, capabilities, webhook_secret, created_at
+		SELECT id, organization_id, created_by, provider, name, base_url, ca_pem, status, capabilities, webhook_secret, created_at,xmin::text
 		FROM git_integrations WHERE id = $1`, id).Scan(
-		&conn.ID, &conn.OrganizationID, &conn.CreatedBy, &conn.Provider, &conn.Name, &conn.BaseURL, &conn.CAPEM, &conn.Status, &capabilities, &sealed, &conn.CreatedAt)
+		&conn.ID, &conn.OrganizationID, &conn.CreatedBy, &conn.Provider, &conn.Name, &conn.BaseURL, &conn.CAPEM, &conn.Status, &capabilities, &sealed, &conn.CreatedAt, &conn.revision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return connection{}, "", ErrNotFound
 	}
